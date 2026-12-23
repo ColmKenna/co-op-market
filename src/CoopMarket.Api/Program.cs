@@ -2,9 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using CoopMarket.Api.Auth;
-using CoopMarket.Api.Data;
-using CoopMarket.Api.Features.Catalog;
-using CoopMarket.Api.Features.Orders;
+using CoopMarket.Api.Modules.Members;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -45,11 +43,7 @@ builder.Services.AddAuthorization(options =>
             .RequireAssertion(context => CoopMarketAuthPolicies.HasRequiredScope(context.User)));
 });
 
-builder.AddSqlServerDbContext<OrderingDbContext>("OrderingDb");
-builder.Services.AddHostedService<OrderingDatabaseInitializer>();
-
-builder.Services.AddCatalogFeature();
-builder.Services.AddOrdersFeature();
+builder.AddMembersModule();
 
 WebApplication app = builder.Build();
 
@@ -67,8 +61,8 @@ if (app.Environment.IsDevelopment())
 app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "CoopMarket.Api",
-        architecture = "monolith",
-        modules = new[] { "Catalog", "Orders" },
+        architecture = "modular-monolith",
+        modules = new[] { MembersModule.Name },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -89,8 +83,6 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
     .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
     .WithTags("Platform");
 
-app.MapCatalogEndpoints();
-app.MapOrdersEndpoints();
 app.MapDefaultEndpoints();
 
 app.Run();

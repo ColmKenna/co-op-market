@@ -9,6 +9,16 @@ async function signIn(page) {
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
 }
 
+test('a visitor signs in and the home page greets them by name', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle('Home - coop-market');
+  await expect(page.getByRole('heading', { name: 'Welcome to coop-market' })).toBeVisible();
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Welcome, Test User' })).toBeVisible();
+  // The page shows an alert unless the API accepts the website's access token.
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('signing out ends the web session and requires fresh credentials', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -27,19 +37,4 @@ test('an administrator can open the seeded customer record', async ({ page }) =>
   await page.getByRole('link', { name: 'Test User', exact: true }).click();
   await expect(page).toHaveURL(/\/Admin\/Users\/Details/i);
   await expect(page.getByText(customer, { exact: true }).first()).toBeVisible();
-});
-
-test('a customer can place an order and see it after reloading', async ({ page }) => {
-  await signIn(page);
-  await page.getByRole('link', { name: 'Orders' }).click();
-  const item = page.getByLabel('Catalog Item');
-  await item.selectOption({ index: 0 });
-  await expect(item.locator('option:checked')).toContainText('CoopMarket Starter Pack');
-  await page.getByLabel('Quantity').fill('2');
-  await page.getByRole('button', { name: 'Create Order' }).click();
-  await expect(page.getByRole('status')).toContainText('created for CoopMarket Starter Pack');
-  await page.goto('/Orders');
-  const latest = page.getByRole('table', { name: 'Your Orders' }).locator('tbody tr').first();
-  await expect(latest.getByRole('cell').nth(0)).toHaveText('CoopMarket Starter Pack');
-  await expect(latest.getByRole('cell').nth(1)).toHaveText('2');
 });

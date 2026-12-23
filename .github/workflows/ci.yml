@@ -56,14 +56,6 @@ jobs:
     name: Browser Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # samples:begin
-    strategy:
-      fail-fast: false
-      matrix:
-        apps: [samples, identity-only]
-    env:
-      Samples__Enabled: ${{ matrix.apps == 'samples' }}
-    # samples:end
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -100,11 +92,9 @@ jobs:
           set_secret sql-password "$password"
           set_secret seed-sysadmin-password "$password"
           echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-          # samples:begin
           set_secret razor-client-secret "$password"
           set_secret seed-test-user-password "$password"
           echo "E2E_USER_PASSWORD=$password" >> "$GITHUB_ENV"
-          # samples:end
 
       - name: Build
         run: dotnet build src/AppHost
@@ -115,9 +105,7 @@ jobs:
           wait_for() { curl --silent --fail --output /dev/null --retry 100 --retry-delay 3 --retry-max-time 300 --retry-all-errors "$1" && echo "Ready: $1"; }
           wait_for http://localhost:8025
           wait_for https://localhost:7201/.well-known/openid-configuration
-          # samples:begin
-          if [ "$Samples__Enabled" = true ]; then wait_for https://localhost:7203; fi
-          # samples:end
+          wait_for https://localhost:7203
 
       - name: Run the browser tests
         working-directory: tests/e2e
@@ -127,7 +115,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-tests-${{ strategy.job-index }}
+          name: browser-tests
           path: |
             apphost.log
             tests/e2e/test-results

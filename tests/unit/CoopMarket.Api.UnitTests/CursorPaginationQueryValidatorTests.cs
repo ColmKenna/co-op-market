@@ -1,4 +1,4 @@
-using CoopMarket.Api.Features;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.UnitTests;
 

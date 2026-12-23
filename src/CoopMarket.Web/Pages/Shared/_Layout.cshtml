@@ -8,17 +8,16 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - CoopMarket Web</title>
+    <title>@ViewData["Title"] - coop-market</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header">
         <div class="container header-row">
-            <a class="brand" asp-page="/Index">CoopMarket Web (Razor)</a>
+            <a class="brand" asp-page="/Index">coop-market</a>
             <nav class="nav-links" aria-label="Primary">
-                <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Catalog</a>
-                <a asp-page="/Orders/Index" aria-current="@AriaCurrent("/Orders/Index")">Orders</a>
+                <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Home</a>
             </nav>
             <div class="auth-controls">
                 @if (User.Identity?.IsAuthenticated == true)

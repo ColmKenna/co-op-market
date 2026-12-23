@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 
-namespace CoopMarket.Api.Features;
+namespace CoopMarket.Api.Pagination;
 
 /// <summary>
 ///     Shared cursor pagination limits, lookahead trimming, and versioned Base64Url cursor framing.

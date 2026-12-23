@@ -1,13 +1,9 @@
-// Run these from the AppHost directory. Identity-only mode needs just SQL and the administrator.
+// Run these from the AppHost directory.
 //
 //   dotnet user-secrets set "Parameters:sql-password"            "<a strong SQL Server SA password>"
 //   dotnet user-secrets set "Parameters:seed-sysadmin-password"  "<a strong password>"
-// samples:begin
-//
-// Additional parameters for Samples:Enabled=true (the default):
 //   dotnet user-secrets set "Parameters:razor-client-secret"     "<a random secret string>"
 //   dotnet user-secrets set "Parameters:seed-test-user-password" "<a strong password>"
-// samples:end
 
 using Microsoft.Extensions.Configuration;
 
@@ -53,44 +49,32 @@ var identityServer = builder.AddDotnetProject("identityserver", "../CoopMarket/C
     .WithEnvironment("Email__FromAddress", "accounts@example.com")
     .WithEnvironment("Accounts__AllowRegistration", "true");
 
-// samples:begin
-if (builder.Configuration.GetValue("Samples:Enabled", true))
-    AddCoopMarketSample();
+var razorClientSecret = builder.AddParameter("razor-client-secret", true);
+var testUserPassword = builder.AddParameter("seed-test-user-password", true);
 
-// samples:end
+identityServer
+    .WithEnvironment("Seed__Clients__coopmarket-web__DisplayName", "coop-market")
+    .WithEnvironment("Seed__Clients__coopmarket-web__Uri", "https://localhost:7203")
+    .WithEnvironment("Seed__Clients__coopmarket-web__Secret", razorClientSecret)
+    .WithEnvironment("Seed__TestUserPassword", testUserPassword);
+
+var coopMarketDb = sqlServer.AddDatabase("CoopMarketDb");
+var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Api/CoopMarket.Api.csproj")
+    .WithHttpsEndpoint(7202, name: "https")
+    .WithReference(coopMarketDb)
+    .WaitFor(sqlServer)
+    .WithReference(identityServer)
+    .WaitFor(identityServer)
+    .WithEnvironment("Auth__Authority", "https://localhost:7201");
+
+builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
+    .WithHttpsEndpoint(7203, name: "https")
+    .WithReference(coopMarketApi)
+    .WithReference(identityServer)
+    .WaitFor(identityServer)
+    .WaitFor(coopMarketApi)
+    .WithEnvironment("Auth__Authority", "https://localhost:7201")
+    .WithEnvironment("Auth__ClientId", "coopmarket-web")
+    .WithEnvironment("Auth__ClientSecret", razorClientSecret);
 
 builder.Build().Run();
-
-// samples:begin
-void AddCoopMarketSample()
-{
-    var razorClientSecret = builder.AddParameter("razor-client-secret", true);
-    var testUserPassword = builder.AddParameter("seed-test-user-password", true);
-
-    identityServer
-        .WithEnvironment("Seed__Clients__coopmarket-web__DisplayName", "CoopMarket Razor Web App")
-        .WithEnvironment("Seed__Clients__coopmarket-web__Uri", "https://localhost:7203")
-        .WithEnvironment("Seed__Clients__coopmarket-web__Secret", razorClientSecret)
-        .WithEnvironment("Seed__TestUserPassword", testUserPassword);
-
-    var orderingDb = sqlServer.AddDatabase("OrderingDb");
-    var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Api/CoopMarket.Api.csproj")
-        .WithHttpsEndpoint(7202, name: "https")
-        .WithReference(orderingDb)
-        .WaitFor(sqlServer)
-        .WithReference(identityServer)
-        .WaitFor(identityServer)
-        .WithEnvironment("Auth__Authority", "https://localhost:7201");
-
-    builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
-        .WithHttpsEndpoint(7203, name: "https")
-        .WithReference(coopMarketApi)
-        .WithReference(identityServer)
-        .WaitFor(identityServer)
-        .WaitFor(coopMarketApi)
-        .WithEnvironment("Auth__Authority", "https://localhost:7201")
-        .WithEnvironment("Auth__ClientId", "coopmarket-web")
-        .WithEnvironment("Auth__ClientSecret", razorClientSecret);
-
-}
-// samples:end

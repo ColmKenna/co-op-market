@@ -1,35 +1,17 @@
+using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using CoopMarket.Web.Services;
 
 namespace CoopMarket.Web.Pages;
 
 [AllowAnonymous]
-public sealed class IndexModel(CoopMarketPublicApiClient apiClient) : PageModel
+public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 {
-    public IReadOnlyList<CatalogItemDto> Items { get; private set; } = [];
-    public ApiInfoDto? ApiInfo { get; private set; }
-    public string? ErrorMessage { get; private set; }
-    public string? CurrentCursor { get; private set; }
-    public string? NextCursor { get; private set; }
+    public CurrentUserDto? CurrentUser { get; private set; }
 
-    public async Task OnGetAsync(string? cursor, CancellationToken cancellationToken)
+    public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        string? normalizedCursor = string.IsNullOrWhiteSpace(cursor) ? null : cursor;
-        CurrentCursor = normalizedCursor;
-
-        Task<ApiCallResult<CatalogPageDto>> itemsTask = apiClient.GetCatalogPageAsync(
-            CoopMarketPublicApiClient.DefaultCatalogPageLimit,
-            normalizedCursor,
-            cancellationToken);
-        Task<ApiInfoDto?> infoTask = apiClient.GetApiInfoAsync(cancellationToken);
-
-        await Task.WhenAll(itemsTask, infoTask);
-
-        ApiCallResult<CatalogPageDto> itemsResult = await itemsTask;
-        Items = itemsResult.Value?.Items ?? [];
-        NextCursor = itemsResult.Value?.NextCursor;
-        ErrorMessage = itemsResult.ErrorMessage;
-        ApiInfo = await infoTask;
+        if (User.Identity?.IsAuthenticated == true)
+            CurrentUser = await apiClient.GetCurrentUserAsync(cancellationToken);
     }
 }

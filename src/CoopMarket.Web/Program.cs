@@ -7,14 +7,7 @@ builder.AddServiceDefaults();
 builder.AddStaticAssetCompression();
 builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth");
 
-builder.Services.AddMemoryCache();
-
-builder.Services.AddHttpClient<CoopMarketPublicApiClient>(client =>
-{
-    client.BaseAddress = new Uri("https+http://coopmarket-api");
-});
-
-builder.Services.AddHttpClient<CoopMarketAuthorizedApiClient>(client =>
+builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 {
     client.BaseAddress = new Uri("https+http://coopmarket-api");
 })
