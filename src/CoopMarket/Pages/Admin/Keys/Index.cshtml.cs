@@ -1,0 +1,18 @@
+using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Services;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace CoopMarket.Pages.Admin.Keys;
+
+public sealed class IndexModel(IKeyMaterialService keyMaterialService) : PageModel
+{
+    private readonly IKeyMaterialService _keyMaterialService = keyMaterialService;
+
+    public List<SecurityKeyInfo> Keys { get; private set; } = [];
+
+    public async Task OnGetAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyCollection<SecurityKeyInfo> keys = await _keyMaterialService.GetValidationKeysAsync(cancellationToken);
+        Keys = keys.ToList();
+    }
+}

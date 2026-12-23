@@ -2,12 +2,12 @@
 """Verify WCAG 2.2 Level AA color contrast across web stylesheets.
 
 Parses root custom properties and component selector declarations directly from:
-  - src/IdentityServerProject/wwwroot/css/shared.css
-  - src/IdentityServerProject/wwwroot/css/admin.css
-  - src/IdentityServerProject/wwwroot/css/public.css
+  - src/CoopMarket/wwwroot/css/shared.css
+  - src/CoopMarket/wwwroot/css/admin.css
+  - src/CoopMarket/wwwroot/css/public.css
 # samples:begin
-  - src/Sales.Web/wwwroot/css/site.css
-  - src/Sales.Spa.Client/src/styles.css
+  - src/CoopMarket.Web/wwwroot/css/site.css
+  - src/CoopMarket.Spa.Client/src/styles.css
 # samples:end
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
@@ -295,32 +295,32 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .dashboard-card--warning border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning", "border-color"), prop("admin", ".dashboard-card", "background")),
         ContrastCheck("admin: .dashboard-card--warning:hover border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning:hover", "border-color"), prop("admin", ".dashboard-card", "background")),
         # samples:begin
-        # --- Sales.Web site.css (control borders, focus-visible, disabled button) ---
-        ContrastCheck("sales_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--surface")),
-        ContrastCheck("sales_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("sales_web", "--border-control"), tok("sales_web", "--bg")),
-        ContrastCheck("sales_web: .field input border", "SC 1.4.11", 3.0, prop("sales_web", ".field input", "border"), tok("sales_web", "--surface")),
-        ContrastCheck("sales_web: .field select border", "SC 1.4.11", 3.0, prop("sales_web", ".field select", "border"), tok("sales_web", "--surface")),
-        ContrastCheck("sales_web: .btn-secondary border", "SC 1.4.11", 3.0, prop("sales_web", ".btn-secondary", "border-color"), prop("sales_web", ".btn-secondary", "background")),
-        ContrastCheck("sales_web: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("sales_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_web", "--surface")),
-        ContrastCheck("sales_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("sales_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_web", "--bg")),
-        ContrastCheck("sales_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("sales_web", ".btn:disabled", "color"), prop("sales_web", ".btn:disabled", "background")),
-        ContrastCheck("sales_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("sales_web", ".btn:disabled", "border-color"), prop("sales_web", ".btn:disabled", "background")),
-        # --- Sales.Spa.Client styles.css (control borders, focus-visible, disabled button) ---
-        ContrastCheck("sales_spa: --border-control on --surface", "SC 1.4.11", 3.0, tok("sales_spa", "--border-control"), tok("sales_spa", "--surface")),
-        ContrastCheck("sales_spa: --border-control on --bg", "SC 1.4.11", 3.0, tok("sales_spa", "--border-control"), tok("sales_spa", "--bg")),
-        ContrastCheck("sales_spa: .field input border", "SC 1.4.11", 3.0, prop("sales_spa", ".field input", "border"), tok("sales_spa", "--surface")),
-        ContrastCheck("sales_spa: .field select border", "SC 1.4.11", 3.0, prop("sales_spa", ".field select", "border"), tok("sales_spa", "--surface")),
-        ContrastCheck("sales_spa: .btn-secondary border", "SC 1.4.11", 3.0, prop("sales_spa", ".btn-secondary", "border-color"), prop("sales_spa", ".btn-secondary", "background")),
-        ContrastCheck("sales_spa: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("sales_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_spa", "--surface")),
-        ContrastCheck("sales_spa: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("sales_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("sales_spa", "--bg")),
-        ContrastCheck("sales_spa: .btn:disabled text", "SC 1.4.3", 4.5, prop("sales_spa", ".btn:disabled", "color"), prop("sales_spa", ".btn:disabled", "background")),
-        ContrastCheck("sales_spa: .btn:disabled border", "SC 1.4.11", 3.0, prop("sales_spa", ".btn:disabled", "border-color"), prop("sales_spa", ".btn:disabled", "background")),
+        # --- CoopMarket.Web site.css (control borders, focus-visible, disabled button) ---
+        ContrastCheck("coopmarket_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--surface")),
+        ContrastCheck("coopmarket_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--bg")),
+        ContrastCheck("coopmarket_web: .field input border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".field input", "border"), tok("coopmarket_web", "--surface")),
+        ContrastCheck("coopmarket_web: .field select border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".field select", "border"), tok("coopmarket_web", "--surface")),
+        ContrastCheck("coopmarket_web: .btn-secondary border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn-secondary", "border-color"), prop("coopmarket_web", ".btn-secondary", "background")),
+        ContrastCheck("coopmarket_web: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--surface")),
+        ContrastCheck("coopmarket_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--bg")),
+        ContrastCheck("coopmarket_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".btn:disabled", "color"), prop("coopmarket_web", ".btn:disabled", "background")),
+        ContrastCheck("coopmarket_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn:disabled", "border-color"), prop("coopmarket_web", ".btn:disabled", "background")),
+        # --- CoopMarket.Spa.Client styles.css (control borders, focus-visible, disabled button) ---
+        ContrastCheck("coopmarket_spa: --border-control on --surface", "SC 1.4.11", 3.0, tok("coopmarket_spa", "--border-control"), tok("coopmarket_spa", "--surface")),
+        ContrastCheck("coopmarket_spa: --border-control on --bg", "SC 1.4.11", 3.0, tok("coopmarket_spa", "--border-control"), tok("coopmarket_spa", "--bg")),
+        ContrastCheck("coopmarket_spa: .field input border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".field input", "border"), tok("coopmarket_spa", "--surface")),
+        ContrastCheck("coopmarket_spa: .field select border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".field select", "border"), tok("coopmarket_spa", "--surface")),
+        ContrastCheck("coopmarket_spa: .btn-secondary border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".btn-secondary", "border-color"), prop("coopmarket_spa", ".btn-secondary", "background")),
+        ContrastCheck("coopmarket_spa: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("coopmarket_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_spa", "--surface")),
+        ContrastCheck("coopmarket_spa: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_spa", "--bg")),
+        ContrastCheck("coopmarket_spa: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_spa", ".btn:disabled", "color"), prop("coopmarket_spa", ".btn:disabled", "background")),
+        ContrastCheck("coopmarket_spa: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".btn:disabled", "border-color"), prop("coopmarket_spa", ".btn:disabled", "background")),
         # samples:end
     ]
 
 
 def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
-    default_web_dir = repo_root / "src" / "IdentityServerProject" / "wwwroot" / "css"
+    default_web_dir = repo_root / "src" / "CoopMarket" / "wwwroot" / "css"
 
     if (default_web_dir / "shared.css").is_file():
         web_dir = default_web_dir
@@ -331,19 +331,19 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
         web_dir = matches[0].parent
 
     # samples:begin
-    sales_web_css = repo_root / "src" / "Sales.Web" / "wwwroot" / "css" / "site.css"
-    if not sales_web_css.is_file():
+    coopmarket_web_css = repo_root / "src" / "CoopMarket.Web" / "wwwroot" / "css" / "site.css"
+    if not coopmarket_web_css.is_file():
         matches = sorted(repo_root.glob("src/*/wwwroot/css/site.css"))
         if not matches:
             raise FileNotFoundError(f"Could not locate site.css under {repo_root / 'src'}")
-        sales_web_css = matches[0]
+        coopmarket_web_css = matches[0]
 
-    sales_spa_css = repo_root / "src" / "Sales.Spa.Client" / "src" / "styles.css"
-    if not sales_spa_css.is_file():
+    coopmarket_spa_css = repo_root / "src" / "CoopMarket.Spa.Client" / "src" / "styles.css"
+    if not coopmarket_spa_css.is_file():
         matches = sorted(repo_root.glob("src/*/src/styles.css"))
         if not matches:
             raise FileNotFoundError(f"Could not locate styles.css under {repo_root / 'src'}")
-        sales_spa_css = matches[0]
+        coopmarket_spa_css = matches[0]
     # samples:end
 
     return {
@@ -351,8 +351,8 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
         "admin": web_dir / "admin.css",
         "public": web_dir / "public.css",
         # samples:begin
-        "sales_web": sales_web_css,
-        "sales_spa": sales_spa_css,
+        "coopmarket_web": coopmarket_web_css,
+        "coopmarket_spa": coopmarket_spa_css,
         # samples:end
     }
 
@@ -375,8 +375,8 @@ def main() -> int:
         "admin": web_tokens,
         "public": web_tokens,
         # samples:begin
-        "sales_web": parse_root_tokens(sheets["sales_web"]),
-        "sales_spa": parse_root_tokens(sheets["sales_spa"]),
+        "coopmarket_web": parse_root_tokens(sheets["coopmarket_web"]),
+        "coopmarket_spa": parse_root_tokens(sheets["coopmarket_spa"]),
         # samples:end
     }
 

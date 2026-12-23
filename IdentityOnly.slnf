@@ -1,13 +1,13 @@
 {
   "solution": {
-    "path": "Sales.slnx",
+    "path": "CoopMarket.slnx",
     "projects": [
       "src\\AppHost\\AppHost.csproj",
-      "src\\IdentityServerProject\\IdentityServerProject.csproj",
-      "src\\IdentityServerProject.Admin.Services\\IdentityServerProject.Admin.Services.csproj",
+      "src\\CoopMarket\\CoopMarket.csproj",
+      "src\\CoopMarket.Admin.Services\\CoopMarket.Admin.Services.csproj",
       "src\\ServiceDefaults\\ServiceDefaults.csproj",
-      "tests\\unit\\IdentityServerProject.Admin.UnitTests\\IdentityServerProject.Admin.UnitTests.csproj",
-      "tests\\integration\\IdentityServerProject.Admin.IntegrationTests\\IdentityServerProject.Admin.IntegrationTests.csproj"
+      "tests\\unit\\CoopMarket.Admin.UnitTests\\CoopMarket.Admin.UnitTests.csproj",
+      "tests\\integration\\CoopMarket.Admin.IntegrationTests\\CoopMarket.Admin.IntegrationTests.csproj"
     ]
   }
 }

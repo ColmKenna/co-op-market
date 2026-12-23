@@ -16,14 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src/Sales.Spa.Client
+        working-directory: src/CoopMarket.Spa.Client
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version-file: src/Sales.Spa.Client/.nvmrc
+          node-version-file: src/CoopMarket.Spa.Client/.nvmrc
           cache: npm
-          cache-dependency-path: src/Sales.Spa.Client/package-lock.json
+          cache-dependency-path: src/CoopMarket.Spa.Client/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -43,80 +43,31 @@ jobs:
           dotnet-version: '11.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore Sales.slnx
+        run: dotnet restore CoopMarket.slnx
 
       - name: Build solution
-        run: dotnet build Sales.slnx --no-restore
+        run: dotnet build CoopMarket.slnx --no-restore
 
       # SQL Server-backed tests (migration adoption, concurrency, secret-reveal instance
       # handoff) run for real here, not skipped — GitHub-hosted ubuntu runners ship Docker
       # already running, which Testcontainers needs. A silent skip would mean CI stops
       # proving the thing most likely to break: real schema migrations against real SQL Server.
       - name: Run test suite
-        run: dotnet test Sales.slnx --no-build --verbosity normal
+        run: dotnet test CoopMarket.slnx --no-build --verbosity normal
 
-  # samples:begin template:begin
-  # These jobs test the template itself. Renaming a project or removing the samples deletes them.
-  rename-smoke-test:
-    name: Rename Script Smoke Test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '11.0.x'
-
-      # ubuntu-latest ships PowerShell (pwsh) already; no install step needed.
-      #
-      # -SkipTests: the harness renames to two different prefixes and builds both,
-      # proving the rename produces a compiling solution under a new namespace without
-      # doubling this job's runtime by re-running the full suite (already covered, once,
-      # by build-and-test above) inside a renamed copy.
-      - name: Verify clone-and-rename script
-        run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
-
-  sample-free-test:
-    name: Test Without Samples
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '11.0.x'
-
-      # What most new projects start from. The full suite runs here because the smoke test above
-      # only builds its copies, so a test that depends on the original names would go unnoticed.
-      - name: Rename the projects and remove the samples
-        run: |
-          pwsh -File scripts/rename-template.ps1 -NewPrefix Contoso.Identity
-          pwsh -File scripts/remove-samples.ps1 -Force
-
-      - name: Build solution
-        run: dotnet build Contoso.Identity.slnx
-
-      - name: Run test suite
-        run: dotnet test Contoso.Identity.slnx --no-build --verbosity normal
-
-  # samples:end template:end
   admin-ui:
     name: Admin Console Tests
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: src/IdentityServerProject
+        working-directory: src/CoopMarket
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: src/IdentityServerProject/package-lock.json
+          cache-dependency-path: src/CoopMarket/package-lock.json
       - run: npm ci
       - run: npm run test:admin-ui
 

@@ -1,0 +1,99 @@
+@page
+@model CoopMarket.Web.Pages.Orders.IndexModel
+@{
+    ViewData["Title"] = "Orders";
+    bool hasCatalogItemError = ViewData.ModelState.TryGetValue(nameof(Model.SelectedCatalogItemId), out var catalogItemState)
+        && catalogItemState.Errors.Count > 0;
+    bool hasQuantityError = ViewData.ModelState.TryGetValue(nameof(Model.Quantity), out var quantityState)
+        && quantityState.Errors.Count > 0;
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div class="alert alert-success" role="status">@Model.StatusMessage</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
+}
+
+<section class="card">
+    <h1>Place Order</h1>
+    <form method="post">
+        @if (!string.IsNullOrWhiteSpace(Model.CatalogCursor))
+        {
+            <input type="hidden" asp-for="CatalogCursor" />
+        }
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div asp-validation-summary="All" class="alert alert-error" role="alert"></div>
+        }
+        <div class="form-row">
+            <div class="field">
+                <label asp-for="SelectedCatalogItemId">Catalog Item</label>
+                <select asp-for="SelectedCatalogItemId"
+                        aria-invalid="@(hasCatalogItemError ? "true" : null)"
+                        aria-describedby="@(hasCatalogItemError ? "SelectedCatalogItemId-error" : null)">
+                    @if (hasCatalogItemError && Model.SelectedCatalogItemId == Guid.Empty)
+                    {
+                        <option value="@Guid.Empty">Select a catalog item...</option>
+                    }
+                    @foreach (CatalogItemDto item in Model.CatalogItems)
+                    {
+                        <option value="@item.Id">@item.Sku - @item.Name (@item.UnitPrice.ToString("C"))</option>
+                    }
+                </select>
+                <span asp-validation-for="SelectedCatalogItemId" id="SelectedCatalogItemId-error"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Quantity">Quantity</label>
+                <input asp-for="Quantity"
+                       type="number"
+                       min="1"
+                       max="1000"
+                       aria-invalid="@(hasQuantityError ? "true" : null)"
+                       aria-describedby="@(hasQuantityError ? "Quantity-error" : null)" />
+                <span asp-validation-for="Quantity" id="Quantity-error"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Create Order</button>
+        </div>
+    </form>
+    @if (!string.IsNullOrWhiteSpace(Model.CatalogCursor) || !string.IsNullOrWhiteSpace(Model.NextCatalogCursor))
+    {
+        <nav class="pagination" aria-label="Catalog pagination">
+            @if (!string.IsNullOrWhiteSpace(Model.CatalogCursor))
+            {
+                <a class="btn btn-secondary" asp-page="/Orders/Index">First catalog page</a>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.NextCatalogCursor))
+            {
+                <a class="btn btn-secondary" asp-page="/Orders/Index" asp-route-catalogCursor="@Model.NextCatalogCursor">Next catalog page</a>
+            }
+        </nav>
+    }
+</section>
+
+<section class="card">
+    <h2 id="orders-heading">Your Orders</h2>
+    @if (Model.Orders.Count == 0)
+    {
+        <p>No orders placed yet.</p>
+    }
+    else
+    {
+        <partial name="_DataTable" model='new DataTableModel(
+            "Your orders",
+            ["Item", "Quantity", "Total", "Created (UTC)"],
+            Model.Orders
+                .Select(order => (IReadOnlyList<string>)[
+                    order.ItemName,
+                    order.Quantity.ToString(),
+                    order.TotalPrice.ToString("C"),
+                    order.CreatedAtUtc.ToString("u")
+                ])
+                .ToArray(),
+            AriaLabelledBy: "orders-heading",
+            WrapColumnIndexes: new HashSet<int> { 0 })' />
+    }
+</section>

@@ -1,0 +1,201 @@
+using Duende.IdentityServer.EntityFramework.Entities;
+using CoopMarket.Services.AuditLogs;
+using CoopMarket.Services.Scopes;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Services.Apis;
+
+public sealed partial class ApiResourceEditorService
+{
+    public async Task<ApiResourceEditorModel?> GetForEditAsync(ScopeName name,
+        CancellationToken cancellationToken = default)
+    {
+        if (name.IsEmpty)
+            return null;
+
+        ApiResource? entity = await LoadResourceAsync(name.Value.Trim(), cancellationToken);
+        return entity is null ? null : MapToEditorModel(entity);
+    }
+
+    public Task<SaveApiResourceBasicsResult> SaveBasicsAsync(
+        SaveApiResourceBasicsCommand command,
+        CancellationToken cancellationToken = default) =>
+        _audit.ExecuteAuditedAsync(
+            command?.OriginalName is null ? AuditAction.Create : AuditAction.UpdateBasics,
+            (command?.Name ?? command?.OriginalName)?.Value ?? string.Empty,
+            command?.DisplayName ?? (command?.Name ?? command?.OriginalName)?.Value ?? string.Empty,
+            () => SaveBasicsCoreAsync(command!, cancellationToken),
+            cancellationToken);
+
+    private async Task<SaveApiResourceBasicsResult> SaveBasicsCoreAsync(
+        SaveApiResourceBasicsCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        string? originalName = command.OriginalName?.Value?.Trim();
+        string name = command.Name.Value?.Trim() ?? string.Empty;
+        string? displayName = NormalizeNullableString(command.DisplayName);
+        string? description = NormalizeNullableString(command.Description);
+        AuditAction action = originalName is null ? AuditAction.Create : AuditAction.UpdateBasics;
+
+        if (await ValidateBasicsAsync(
+                action,
+                name,
+                displayName,
+                description,
+                cancellationToken) is { } validationFailure)
+            return validationFailure;
+
+        if (await CheckNameCollisionAsync(
+                action,
+                originalName,
+                name,
+                displayName,
+                cancellationToken) is { } collisionFailure)
+            return collisionFailure;
+
+        if (await ApplyBasicsChangesAsync(
+                action,
+                originalName,
+                name,
+                displayName,
+                description,
+                cancellationToken) is { } mutationFailure)
+            return mutationFailure;
+
+        return await PersistBasicsAsync(
+            action,
+            originalName,
+            name,
+            displayName,
+            cancellationToken);
+    }
+
+    private async Task<SaveApiResourceBasicsResult?> ValidateBasicsAsync(
+        AuditAction action,
+        string name,
+        string? displayName,
+        string? description,
+        CancellationToken cancellationToken)
+    {
+        var validationErrors = ApiResourceBasicsValidationErrors.Validate(name, displayName, description);
+        if (validationErrors.HasErrors)
+            return await _audit.AuditDeniedAsync(
+                action,
+                AuditReasonCode.ValidationFailed,
+                name,
+                displayName ?? name,
+                "API Resource validation failed.",
+                SaveApiResourceBasicsResult.ValidationFailure(validationErrors),
+                cancellationToken);
+
+        return null;
+    }
+
+    private async Task<SaveApiResourceBasicsResult?> CheckNameCollisionAsync(
+        AuditAction action,
+        string? originalName,
+        string name,
+        string? displayName,
+        CancellationToken cancellationToken)
+    {
+        bool collision = await _configurationDbContext.ApiResources
+            .AsNoTracking()
+            .AnyAsync(r => r.Name == name && r.Name != originalName, cancellationToken);
+
+        return collision
+            ? await CreateNameCollisionResultAsync(action, name, displayName, cancellationToken)
+            : null;
+    }
+
+    private async Task<SaveApiResourceBasicsResult?> ApplyBasicsChangesAsync(
+        AuditAction action,
+        string? originalName,
+        string name,
+        string? displayName,
+        string? description,
+        CancellationToken cancellationToken)
+    {
+        if (originalName is null)
+            return HandleResourceCreation(name, displayName, description);
+
+        ApiResource? entity = await _configurationDbContext.ApiResources
+            .FirstOrDefaultAsync(r => r.Name == originalName, cancellationToken);
+
+        if (entity is null)
+            return await _audit.AuditDeniedAsync(
+                action,
+                AuditReasonCode.NotFound,
+                originalName,
+                originalName,
+                $"API Resource '{originalName}' was not found.",
+                SaveApiResourceBasicsResult.NotFoundResult(),
+                cancellationToken);
+
+        entity.Name = name;
+        entity.DisplayName = displayName;
+        entity.Description = description;
+
+        return null;
+    }
+
+    private SaveApiResourceBasicsResult? HandleResourceCreation(string name, string? displayName, string? description)
+    {
+        _configurationDbContext.ApiResources.Add(new ApiResource
+        {
+            Name = name,
+            DisplayName = displayName,
+            Description = description,
+            Enabled = true
+        });
+
+        return null;
+    }
+
+    private async Task<SaveApiResourceBasicsResult> PersistBasicsAsync(
+        AuditAction action,
+        string? originalName,
+        string name,
+        string? displayName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+            await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
+            await _audit.AuditSucceededAsync(
+                action,
+                name,
+                displayName ?? name,
+                originalName is null
+                    ? $"Created API Resource '{name}'"
+                    : $"Updated basic settings for API Resource '{name}'",
+                cancellationToken);
+
+            return SaveApiResourceBasicsResult.SucceededResult();
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            return await CreateNameCollisionResultAsync(action, name, displayName, cancellationToken);
+        }
+    }
+
+    private async Task<SaveApiResourceBasicsResult> CreateNameCollisionResultAsync(
+        AuditAction action,
+        string name,
+        string? displayName,
+        CancellationToken cancellationToken)
+    {
+        await _audit.AuditDeniedAsync(
+            action,
+            AuditReasonCode.NameCollision,
+            name,
+            displayName ?? name,
+            $"An API Resource named '{name}' already exists.",
+            cancellationToken);
+
+        return SaveApiResourceBasicsResult.ConflictResult("Basics.Name",
+            $"An API resource named '{name}' already exists.");
+    }
+}

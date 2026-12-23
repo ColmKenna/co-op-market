@@ -455,8 +455,8 @@ FodyWeavers.xsd
 
 # React/Vite SPA dependencies and compiled BFF static bundle output.
 # samples:begin
-src/Sales.Spa.Client/node_modules/
-src/Sales.Spa.Bff/wwwroot/
+src/CoopMarket.Spa.Client/node_modules/
+src/CoopMarket.Spa.Bff/wwwroot/
 # samples:end
 *.tsbuildinfo
 

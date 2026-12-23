@@ -29,7 +29,7 @@ IResourceBuilder<SqlServerServerResource> sqlServer = builder.AddSqlServer("sqls
     // Testcontainers suite (Task02SqlServerFactory). An existing 2022 data volume is upgraded in place
     // on first start and cannot be opened by 2022 again.
     .WithImageTag("2025-latest")
-    .WithDataVolume();
+    .WithDataVolume("coopmarket-sqlserver-data");
 
 IResourceBuilder<SqlServerDatabaseResource> identityDb = sqlServer.AddDatabase("IdentityDb");
 IResourceBuilder<SqlServerDatabaseResource> identityConfigDb = sqlServer.AddDatabase("IdentityConfigDb");
@@ -41,7 +41,7 @@ var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.35.1")
     .WithEndpoint(targetPort: 1025, name: "smtp");
 EndpointReference smtp = mailpit.GetEndpoint("smtp");
 
-var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServerProject/IdentityServerProject.csproj")
+var identityServer = builder.AddDotnetProject("identityserver", "../CoopMarket/CoopMarket.csproj")
     .WithReference(identityDb)
     .WithReference(identityConfigDb)
     .WithReference(identityOperationalDb)
@@ -56,30 +56,30 @@ var identityServer = builder.AddDotnetProject("identityserver", "../IdentityServ
 
 // samples:begin
 if (builder.Configuration.GetValue("Samples:Enabled", true))
-    AddSalesSample();
+    AddCoopMarketSample();
 
 // samples:end
 
 builder.Build().Run();
 
 // samples:begin
-void AddSalesSample()
+void AddCoopMarketSample()
 {
     var razorClientSecret = builder.AddParameter("razor-client-secret", true);
     var spaBffClientSecret = builder.AddParameter("spa-bff-client-secret", true);
     var testUserPassword = builder.AddParameter("seed-test-user-password", true);
 
     identityServer
-        .WithEnvironment("Seed__Clients__sales-web__DisplayName", "Sales Razor Web App")
-        .WithEnvironment("Seed__Clients__sales-web__Uri", "https://localhost:7203")
-        .WithEnvironment("Seed__Clients__sales-web__Secret", razorClientSecret)
-        .WithEnvironment("Seed__Clients__sales-spa-bff__DisplayName", "Sales SPA (BFF)")
-        .WithEnvironment("Seed__Clients__sales-spa-bff__Uri", "https://localhost:7204")
-        .WithEnvironment("Seed__Clients__sales-spa-bff__Secret", spaBffClientSecret)
+        .WithEnvironment("Seed__Clients__coopmarket-web__DisplayName", "CoopMarket Razor Web App")
+        .WithEnvironment("Seed__Clients__coopmarket-web__Uri", "https://localhost:7203")
+        .WithEnvironment("Seed__Clients__coopmarket-web__Secret", razorClientSecret)
+        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__DisplayName", "CoopMarket SPA (BFF)")
+        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__Uri", "https://localhost:7204")
+        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__Secret", spaBffClientSecret)
         .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
     var orderingDb = sqlServer.AddDatabase("OrderingDb");
-    var salesApi = builder.AddDotnetProject("sales-api", "../Sales.Api/Sales.Api.csproj")
+    var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Api/CoopMarket.Api.csproj")
         .WithHttpsEndpoint(7202, name: "https")
         .WithReference(orderingDb)
         .WaitFor(sqlServer)
@@ -87,28 +87,28 @@ void AddSalesSample()
         .WaitFor(identityServer)
         .WithEnvironment("Auth__Authority", "https://localhost:7201");
 
-    builder.AddDotnetProject("sales-web", "../Sales.Web/Sales.Web.csproj")
+    builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
         .WithHttpsEndpoint(7203, name: "https")
-        .WithReference(salesApi)
+        .WithReference(coopMarketApi)
         .WithReference(identityServer)
         .WaitFor(identityServer)
-        .WaitFor(salesApi)
+        .WaitFor(coopMarketApi)
         .WithEnvironment("Auth__Authority", "https://localhost:7201")
-        .WithEnvironment("Auth__ClientId", "sales-web")
+        .WithEnvironment("Auth__ClientId", "coopmarket-web")
         .WithEnvironment("Auth__ClientSecret", razorClientSecret);
 
-    var spaClient = builder.AddViteApp("sales-spa-client", "../Sales.Spa.Client");
+    var spaClient = builder.AddViteApp("coopmarket-spa-client", "../CoopMarket.Spa.Client");
 
-    builder.AddDotnetProject("sales-spa-bff", "../Sales.Spa.Bff/Sales.Spa.Bff.csproj")
+    builder.AddDotnetProject("coopmarket-spa-bff", "../CoopMarket.Spa.Bff/CoopMarket.Spa.Bff.csproj")
         .WithHttpsEndpoint(7204, name: "https")
-        .WithReference(salesApi)
+        .WithReference(coopMarketApi)
         .WithReference(spaClient)
         .WithReference(identityServer)
         .WaitFor(identityServer)
-        .WaitFor(salesApi)
+        .WaitFor(coopMarketApi)
         .WaitFor(spaClient)
         .WithEnvironment("Auth__Authority", "https://localhost:7201")
-        .WithEnvironment("Auth__ClientId", "sales-spa-bff")
+        .WithEnvironment("Auth__ClientId", "coopmarket-spa-bff")
         .WithEnvironment("Auth__ClientSecret", spaBffClientSecret);
 }
 // samples:end
