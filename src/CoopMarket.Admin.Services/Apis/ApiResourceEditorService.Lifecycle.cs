@@ -1,0 +1,82 @@
+using Duende.IdentityServer.EntityFramework.Entities;
+using CoopMarket.Services.AuditLogs;
+using CoopMarket.Services.Scopes;
+using CoopMarket.Services.Validation;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Services.Apis;
+
+public sealed partial class ApiResourceEditorService
+{
+    public Task<AdminMutationResult> SetEnabledAsync(ScopeName name, bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.SetEnabled,
+            resourceName,
+            resourceName,
+            () => SetEnabledCoreAsync(resourceName, enabled, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<AdminMutationResult> SetEnabledCoreAsync(string name, bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        name = name?.Trim() ?? string.Empty;
+        ApiResource? entity =
+            await _configurationDbContext.ApiResources.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+        if (entity is null)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.SetEnabled, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
+
+        entity.Enabled = enabled;
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.SetEnabled, name, name,
+            $"Set API Resource enabled status to {enabled}", cancellationToken);
+
+        return AdminMutationResult.Success();
+    }
+
+    public Task<AdminMutationResult> DeleteAsync(ScopeName name, CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.Delete,
+            resourceName,
+            resourceName,
+            () => DeleteCoreAsync(resourceName, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<AdminMutationResult> DeleteCoreAsync(string name, CancellationToken cancellationToken = default)
+    {
+        name = name?.Trim() ?? string.Empty;
+        ApiResource? entity =
+            await _configurationDbContext.ApiResources.FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+        if (entity is null)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.Delete, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
+
+        _configurationDbContext.ApiResources.Remove(entity);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.Delete, name, name,
+            $"Deleted API Resource '{name}'", cancellationToken);
+
+        return AdminMutationResult.Success();
+    }
+}

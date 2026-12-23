@@ -34,12 +34,12 @@ test('a customer can place an order and see it after reloading', async ({ page }
   await page.getByRole('link', { name: 'Orders' }).click();
   const item = page.getByLabel('Catalog Item');
   await item.selectOption({ index: 0 });
-  await expect(item.locator('option:checked')).toContainText('Sales Starter Pack');
+  await expect(item.locator('option:checked')).toContainText('CoopMarket Starter Pack');
   await page.getByLabel('Quantity').fill('2');
   await page.getByRole('button', { name: 'Create Order' }).click();
-  await expect(page.getByRole('status')).toContainText('created for Sales Starter Pack');
+  await expect(page.getByRole('status')).toContainText('created for CoopMarket Starter Pack');
   await page.goto('/Orders');
   const latest = page.getByRole('table', { name: 'Your Orders' }).locator('tbody tr').first();
-  await expect(latest.getByRole('cell').nth(0)).toHaveText('Sales Starter Pack');
+  await expect(latest.getByRole('cell').nth(0)).toHaveText('CoopMarket Starter Pack');
   await expect(latest.getByRole('cell').nth(1)).toHaveText('2');
 });

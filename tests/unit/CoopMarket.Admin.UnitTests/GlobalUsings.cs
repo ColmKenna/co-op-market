@@ -1,0 +1,16 @@
+global using CoopMarket.Services;
+using CoopMarket.Configuration;
+using Microsoft.Extensions.Options;
+
+namespace CoopMarket.Admin.UnitTests.Infrastructure;
+
+public static class TestOptions
+{
+    public const int PageSize = 10;
+
+    public static IOptions<AdminConsoleOptions> AdminConsole { get; } =
+        Options.Create(new AdminConsoleOptions
+        {
+            DefaultPageSize = PageSize
+        });
+}

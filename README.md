@@ -11,12 +11,8 @@ You get:
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs;
 - unit, integration and browser tests.
 
-<!-- template:begin -->
-**This repository is a template.** Copy it, run one script to give it your project's name, and build on the result. Begin with [Start a new project](#start-a-new-project).
-
-<!-- template:end -->
 <!-- samples:begin -->
-It also includes sample applications that sign in through the server: a Web API (`Sales.Api`), a Razor Pages web app (`Sales.Web`), and a React app behind a Backend-for-Frontend (`Sales.Spa.Bff`). You can [remove them](#remove-the-sample-applications).
+It also includes sample applications that sign in through the server: a Web API (`CoopMarket.Api`) and a Razor Pages web app (`CoopMarket.Web`). You can [remove them](#remove-the-sample-applications).
 <!-- samples:end -->
 
 > [!IMPORTANT]
@@ -25,9 +21,6 @@ It also includes sample applications that sign in through the server: a Web API 
 ## Contents
 
 - [Prerequisites](#prerequisites)
-  <!-- template:begin -->
-- [Start a new project](#start-a-new-project)
-  <!-- template:end -->
 - [Run it locally](#run-it-locally)
 - [Make it yours](#make-it-yours)
 - [Connect your own application](#connect-your-own-application)
@@ -51,10 +44,6 @@ It also includes sample applications that sign in through the server: a Web API 
 | [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) | The scripts in `scripts/` |
 | Node.js 24.24.0 | Front-end and browser tests |
 
-<!-- samples:begin -->
-The React sample needs Node.js to run too.
-
-<!-- samples:end -->
 The commands below are written for PowerShell and run from the repository root.
 
 Trust the local HTTPS certificate once on each machine:
@@ -65,76 +54,6 @@ dotnet dev-certs https --trust
 
 ---
 
-<!-- template:begin -->
-## Start a new project
-
-Do this before you write any code of your own. The examples create a project called `MyCompany.Identity`.
-
-### Step 1: Copy the template
-
-If this repository's GitHub page has a **Use this template** button, use it to create your repository, then clone that one. Otherwise, clone this repository and point it at an empty one of your own:
-
-```pwsh
-git clone <this-repository-url> MyCompany.Identity
-cd MyCompany.Identity
-git remote set-url origin <your-repository-url>
-```
-
-<!-- samples:begin -->
-### Step 2: Remove the sample applications, if you don't want them
-
-Keep them if you want a working example of an API, a web app or a React app that signs in. Otherwise:
-
-```pwsh
-pwsh -File ./scripts/remove-samples.ps1
-git add -A
-git commit -m "Remove the sample applications"
-```
-
-You can also do this later.
-
-<!-- samples:end -->
-### Step 3: Rename the projects
-
-See what would change, then apply it:
-
-```pwsh
-pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity" -Preview
-pwsh -File ./scripts/rename-template.ps1 -NewPrefix "MyCompany.Identity"
-git add -A
-git commit -m "Rename the projects"
-```
-
-- The name must be a valid C# namespace: letters, digits, underscores and dots, but no hyphens.
-- You can run the script only once on each copy.
-- Both scripts stop if you have uncommitted changes, so commit after each one.
-
-The script:
-
-| Changes | To |
-|---|---|
-| Projects, namespaces, folders, solution file and CI | `MyCompany.Identity`, `MyCompany.Identity.Admin.Services` and so on |
-| Name shown on pages and in emails | "MyCompany Identity" |
-| User secrets and the local SQL Server data volume | New ones, so projects made from this template don't share secrets or data |
-| Sample applications, if you kept them | `MyCompany.Identity.Api`, with client IDs such as `mycompany-identity-web` <!-- samples:line --> |
-| This README and the CI workflow | Your project's names. Parts that apply only to the template are removed, including this section |
-
-`AppHost`, `ServiceDefaults` and the database names stay the same. The existing database migrations are kept.
-
-**To run two projects at the same time**, give one of them different ports. Add `-HttpsPort 7301` to move the identity server and everything that refers to it. Change the other ports by hand: the mail server (8025) and any sample applications (7202 to 7204) in `src/AppHost/AppHost.cs`, and the ones in each `Properties/launchSettings.json`, which include the Aspire dashboard.
-
-### Step 4: Check that it works
-
-```pwsh
-dotnet build MyCompany.Identity.slnx
-dotnet test MyCompany.Identity.slnx
-```
-
-Then continue with [Run it locally](#run-it-locally).
-
----
-
-<!-- template:end -->
 ## Run it locally
 
 ### 1. Set the passwords
@@ -149,11 +68,10 @@ dotnet user-secrets set "Parameters:seed-sysadmin-password" "<administrator pass
 Use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server and the identity server both reject weaker ones.
 
 <!-- samples:begin -->
-The sample applications need three more:
+The sample applications need two more:
 
 ```pwsh
 dotnet user-secrets set "Parameters:razor-client-secret"     "<any random text>"      --project src/AppHost
-dotnet user-secrets set "Parameters:spa-bff-client-secret"   "<any random text>"      --project src/AppHost
 dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's password>" --project src/AppHost
 ```
 
@@ -180,7 +98,6 @@ Press Ctrl+C to stop. SQL Server takes about 15 seconds to shut down. Wait for t
 | OpenID Connect discovery document | `https://localhost:7201/.well-known/openid-configuration` |
 | Sample API | `https://localhost:7202/api/v1/catalog/items` <!-- samples:line --> |
 | Sample web app | `https://localhost:7203` <!-- samples:line --> |
-| Sample React app | `https://localhost:7204` <!-- samples:line --> |
 | Mailbox: every email the server sends arrives here, and none are delivered | `http://localhost:8025` |
 | Aspire dashboard | `https://localhost:17256` (use the link from the console, which signs you in) |
 
@@ -199,9 +116,9 @@ These accounts are created only in Development, and only if they don't exist yet
 
 | To change | Edit |
 |---|---|
-| The name on pages, in emails and in authenticator apps | `Accounts:ApplicationName` in `src/IdentityServerProject/appsettings.json` |
-| Colours and layout | `shared.css`, `public.css` (sign-in pages) and `admin.css` in `src/IdentityServerProject/wwwroot/css` |
-| The "id" logo | `brand-icon` in `_AuthCardHeader.cshtml` and `_AdminLayout.cshtml`, in `src/IdentityServerProject/Pages/Shared` |
+| The name on pages, in emails and in authenticator apps | `Accounts:ApplicationName` in `src/CoopMarket/appsettings.json` |
+| Colours and layout | `shared.css`, `public.css` (sign-in pages) and `admin.css` in `src/CoopMarket/wwwroot/css` |
+| The "id" logo | `brand-icon` in `_AuthCardHeader.cshtml` and `_AdminLayout.cshtml`, in `src/CoopMarket/Pages/Shared` |
 | Registration, email and external sign-in | [Accounts, email and external sign-in](#accounts-email-and-external-sign-in) |
 | The title and introduction of this README | The top of this file |
 | The license | `LICENSE`. Choose one for your own code, and keep the MIT notice for the code that came from the template |
@@ -271,12 +188,11 @@ A TV or a command-line tool can let its user sign in on a phone or computer inst
 
 | To see how to | Look at |
 |---|---|
-| Sign in from a server-rendered app and call an API as the user | `src/Sales.Web`, `src/Shared/OidcClientAuthenticationExtensions.cs` |
-| Keep tokens out of the browser for a React app | `src/Sales.Spa.Bff`, `src/Sales.Spa.Client` |
-| Protect an API with scopes and roles | `src/Sales.Api/Program.cs`, `src/Sales.Api/Auth` |
-| Give an API its own database | `src/Sales.Api/Data`, and `AddSalesSample` in `src/AppHost/AppHost.cs` |
-| Page through results and handle duplicates | `CatalogStore.cs` and `OrderStore.cs` in `src/Sales.Api/Features` |
-| Test an API on SQLite and SQL Server | `tests/unit/Sales.Api.UnitTests`, `tests/integration/Sales.Platform.IntegrationTests` |
+| Sign in from a server-rendered app and call an API as the user | `src/CoopMarket.Web`, `src/Shared/OidcClientAuthenticationExtensions.cs` |
+| Protect an API with scopes and roles | `src/CoopMarket.Api/Program.cs`, `src/CoopMarket.Api/Auth` |
+| Give an API its own database | `src/CoopMarket.Api/Data`, and `AddCoopMarketSample` in `src/AppHost/AppHost.cs` |
+| Page through results and handle duplicates | `CatalogStore.cs` and `OrderStore.cs` in `src/CoopMarket.Api/Features` |
+| Test an API on SQLite and SQL Server | `tests/unit/CoopMarket.Api.UnitTests`, `tests/integration/CoopMarket.Platform.IntegrationTests` |
 
 ---
 
@@ -301,7 +217,7 @@ In Development, the server applies new migrations when it starts. After you chan
 ```pwsh
 dotnet tool restore
 dotnet restore
-dotnet ef migrations add <Name> --project src/IdentityServerProject --context ApplicationDbContext --output-dir Migrations/Application
+dotnet ef migrations add <Name> --project src/CoopMarket --context ApplicationDbContext --output-dir Migrations/Application
 ```
 
 | Context | Database | Folder | Holds |
@@ -316,7 +232,7 @@ Duende owns the last two, so they usually change only when you upgrade Duende.
 The sample API has a single context, so its command is shorter:
 
 ```pwsh
-dotnet ef migrations add <Name> --project src/Sales.Api
+dotnet ef migrations add <Name> --project src/CoopMarket.Api
 ```
 
 <!-- samples:end -->
@@ -332,7 +248,7 @@ Outside Development, the server doesn't create databases, accounts or clients, a
 ### 1. Publish
 
 ```pwsh
-dotnet publish src/IdentityServerProject -c Release -o artifacts/publish
+dotnet publish src/CoopMarket -c Release -o artifacts/publish
 ```
 
 ### 2. Provide the settings
@@ -379,7 +295,7 @@ $env:AdminBootstrap__Email    = "admin@your-company.example"
 $env:AdminBootstrap__Password = "<a strong password>"
 
 cd artifacts/publish
-dotnet IdentityServerProject.dll --bootstrap-admin
+dotnet CoopMarket.dll --bootstrap-admin
 ```
 
 The log says `Administrator account '…' successfully created`, and the program exits. Remove both settings afterwards.
@@ -416,13 +332,13 @@ If HTTPS ends at a proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` and hav
 
 ```pwsh
 # Everything
-dotnet test Sales.slnx
+dotnet test CoopMarket.slnx
 
 # Unit tests only: fast, and no Docker needed
-dotnet test tests/unit/IdentityServerProject.Admin.UnitTests
+dotnet test tests/unit/CoopMarket.Admin.UnitTests
 
 # Integration tests: the whole server, some of them on SQL Server in Docker
-dotnet test tests/integration/IdentityServerProject.Admin.IntegrationTests
+dotnet test tests/integration/CoopMarket.Admin.IntegrationTests
 ```
 
 Without Docker running, the SQL Server tests fail rather than being skipped.
@@ -430,7 +346,7 @@ Without Docker running, the SQL Server tests fail rather than being skipped.
 **Admin console scripts and components:**
 
 ```pwsh
-cd src/IdentityServerProject
+cd src/CoopMarket
 npm ci
 npm run test:admin-ui
 ```
@@ -441,14 +357,8 @@ The console uses two components in `wwwroot/lib` that contain local accessibilit
 **Sample applications:**
 
 ```pwsh
-dotnet test tests/unit/Sales.Api.UnitTests
-dotnet test tests/integration/Sales.Platform.IntegrationTests
-
-cd src/Sales.Spa.Client
-npm ci
-npm run typecheck
-npm test
-npm run build
+dotnet test tests/unit/CoopMarket.Api.UnitTests
+dotnet test tests/integration/CoopMarket.Platform.IntegrationTests
 ```
 
 <!-- samples:end -->
@@ -456,30 +366,11 @@ npm run build
 
 CI runs all of these on each pull request, and also checks colour contrast. If a browser test fails, the run's **browser-tests** download contains a recording to open with `npx playwright show-trace`.
 
-<!-- template:begin -->
-### Test the template itself
-
-Two scripts check that a new project made from the template works. Both use temporary copies of your latest commit, so commit your changes first.
-
-```pwsh
-# Renames copies, removes the samples and builds the results. CI runs this too.
-pwsh -File scripts/tests/test-rename.ps1 -SkipTests
-
-# Renames a copy, starts it and runs the browser tests.
-pwsh -File scripts/tests/test-first-run.ps1
-```
-
-`test-first-run.ps1` also needs PowerShell 7.3 or later, Node.js, the default ports free, and the Aspire CLI 17.0.1 or later on your `PATH`. If yours is older, run `aspire update --self`.
-<!-- samples:begin -->
-Add `-IdentityOnly` to run it without the sample applications.
-<!-- samples:end -->
-
-<!-- template:end -->
 ---
 
 ## Settings
 
-The identity server reads these from `src/IdentityServerProject/appsettings.json`, environment variables, and user secrets in Development. [Deploy](#deploy) lists the ones you must set outside Development.
+The identity server reads these from `src/CoopMarket/appsettings.json`, environment variables, and user secrets in Development. [Deploy](#deploy) lists the ones you must set outside Development.
 
 ### Accounts, email and external sign-in
 
@@ -537,39 +428,33 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 
 <!-- samples:begin -->
 ```text
-                      +----------------------------------------+
-                      |              .NET Aspire               |
-                      |                (AppHost)               |
-                      +---+---------------+---------------+----+
-                          |               |               |
-        +-----------------+               v               +------------------+
-        v                       +--------------------+                       v
-+---------------+               | IdentityServerHost |               +---------------+
-|   Sales.Web   | -- OIDC --->  |  Duende IS8 +      | <--- OIDC --  | Sales.Spa.Bff |
-| (Razor Pages) |               |  ASP.NET Identity  |               | (YARP + React)|
-+-------+-------+               +---------+----------+               +-------+-------+
-        |                                 |                                  |
-        | Bearer                          |                                  | Bearer
-        +------------------>  +-----------+------------+  <------------------+
-                              |       Sales.Api        |
-                              | (Modular Monolith API) |
-                              |  Catalog  |   Orders   |
-                              +-----------+------------+
-                                          |
-                                          v
-                                    [ OrderingDb ]
++----------------+   sign-in   +--------------------+
+| CoopMarket.Web | ----------> |     CoopMarket     |
+| (Razor Pages)  |    OIDC     | (Duende IS8 +      |
++-------+--------+             |  ASP.NET Identity) |
+        |                      +---------+----------+
+        | access token                   ^
+        v                                |
++-----------------+    token checks      |
+| CoopMarket.Api  | ---------------------+
+| Catalog, Orders |
++-------+---------+
+        |
+        v
+  [ OrderingDb ]
+
+.NET Aspire (AppHost) starts all three.
 ```
 
 <!-- samples:end -->
 | Path | Contents |
 |---|---|
-| `src/IdentityServerProject` | The server: IdentityServer, the account pages and the admin console |
-| `src/IdentityServerProject.Admin.Services` | The rules behind the admin console: validation, changes and audit. It doesn't reference the server's database context or user type; the server supplies adapters |
+| `src/CoopMarket` | The server: IdentityServer, the account pages and the admin console |
+| `src/CoopMarket.Admin.Services` | The rules behind the admin console: validation, changes and audit. It doesn't reference the server's database context or user type; the server supplies adapters |
 | `src/AppHost` | Starts everything locally with .NET Aspire |
 | `src/ServiceDefaults` | Shared telemetry, health checks and security headers |
-| `src/Sales.Api` | Sample API, with a folder for each feature: `Catalog` and `Orders` <!-- samples:line --> |
-| `src/Sales.Web` | Sample Razor Pages app <!-- samples:line --> |
-| `src/Sales.Spa.Bff`, `src/Sales.Spa.Client` | Sample React app and its backend <!-- samples:line --> |
+| `src/CoopMarket.Api` | Sample API, with a folder for each feature: `Catalog` and `Orders` <!-- samples:line --> |
+| `src/CoopMarket.Web` | Sample Razor Pages app <!-- samples:line --> |
 | `src/Shared` | Sign-in setup shared by the sample apps <!-- samples:line --> |
 | `tests/unit` | Tests that need no web server or database server |
 | `tests/integration` | Tests that start the server or use SQL Server |

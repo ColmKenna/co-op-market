@@ -1,0 +1,28 @@
+<Solution>
+    <Folder Name="/src/">
+        <Project Path="src/AppHost/AppHost.csproj"/>
+        <Project Path="src/CoopMarket.Admin.Services/CoopMarket.Admin.Services.csproj"/>
+        <Project Path="src/CoopMarket/CoopMarket.csproj"/>
+        <!-- samples:begin -->
+        <Project Path="src/CoopMarket.Api/CoopMarket.Api.csproj"/>
+        <Project Path="src/CoopMarket.Web/CoopMarket.Web.csproj"/>
+        <!-- samples:end -->
+        <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>
+    </Folder>
+    <Folder Name="/tests/"/>
+    <Folder Name="/tests/e2e/">
+        <File Path="tests/e2e/README.md"/>
+    </Folder>
+    <Folder Name="/tests/integration/">
+        <Project Path="tests/integration/CoopMarket.Admin.IntegrationTests/CoopMarket.Admin.IntegrationTests.csproj"/>
+        <!-- samples:begin -->
+        <Project Path="tests/integration/CoopMarket.Platform.IntegrationTests/CoopMarket.Platform.IntegrationTests.csproj"/>
+        <!-- samples:end -->
+    </Folder>
+    <Folder Name="/tests/unit/">
+        <Project Path="tests/unit/CoopMarket.Admin.UnitTests/CoopMarket.Admin.UnitTests.csproj"/>
+        <!-- samples:begin -->
+        <Project Path="tests/unit/CoopMarket.Api.UnitTests/CoopMarket.Api.UnitTests.csproj"/>
+        <!-- samples:end -->
+    </Folder>
+</Solution>

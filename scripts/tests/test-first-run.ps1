@@ -27,9 +27,9 @@ $parameters = @('sql-password', 'seed-sysadmin-password')
 $urls = @('https://localhost:7201/.well-known/openid-configuration')
 # samples:begin
 if (-not $IdentityOnly) {
-    $ports += 7202, 7203, 7204
-    $parameters += 'razor-client-secret', 'spa-bff-client-secret', 'seed-test-user-password'
-    $urls += 'https://localhost:7202/api/v1/catalog/items', 'https://localhost:7203/', 'https://localhost:7204/'
+    $ports += 7202, 7203
+    $parameters += 'razor-client-secret', 'seed-test-user-password'
+    $urls += 'https://localhost:7202/api/v1/catalog/items', 'https://localhost:7203/'
 }
 # samples:end
 foreach ($port in $ports) {

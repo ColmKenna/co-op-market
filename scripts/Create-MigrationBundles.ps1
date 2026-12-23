@@ -6,7 +6,7 @@ param (
 $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$identityProject = Join-Path $repositoryRoot "src/IdentityServerProject/IdentityServerProject.csproj"
+$identityProject = Join-Path $repositoryRoot "src/CoopMarket/CoopMarket.csproj"
 $resolvedOutputDir = [System.IO.Path]::GetFullPath($OutputDir, $repositoryRoot)
 
 $targetsWindows = if ([string]::IsNullOrWhiteSpace($RuntimeIdentifier)) { $IsWindows } else { $RuntimeIdentifier -like "win*" }
@@ -29,7 +29,7 @@ $bundles = @(
     @{ Context = "ConfigurationDbContext"; Name = "configuration"; Project = $identityProject }
     @{ Context = "PersistedGrantDbContext"; Name = "operational"; Project = $identityProject }
     # samples:begin
-    @{ Context = "OrderingDbContext"; Name = "ordering"; Project = Join-Path $repositoryRoot "src/Sales.Api/Sales.Api.csproj" }
+    @{ Context = "OrderingDbContext"; Name = "ordering"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     # samples:end
 )
 
