@@ -83,6 +83,8 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
     .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
     .WithTags("Platform");
 
+app.MapMembersEndpoints();
+
 app.MapDefaultEndpoints();
 
 app.Run();

@@ -38,13 +38,9 @@ async function signIn(page, address, secret) {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-test('a visitor can register, reset the password and turn on two-factor sign-in', async ({ page, request }) => {
-  const address = `visitor-${randomUUID()}@example.com`;
-
-  await page.goto(identity + '/Account/Login');
-  await page.getByRole('link', { name: 'Create an account' }).click();
-  await page.getByLabel('Full name').fill('Vera Visitor');
-  await page.getByLabel('Name others will see').fill('Vera');
+async function register(page, address, fullName, displayName) {
+  await page.getByLabel('Full name').fill(fullName);
+  await page.getByLabel('Name others will see').fill(displayName);
   await page.getByLabel('Email').fill(address);
   await page.getByLabel('Password', { exact: false }).first().fill(password);
   await page.getByLabel('Confirm password').fill(password);
@@ -54,6 +50,38 @@ test('a visitor can register, reset the password and turn on two-factor sign-in'
   await page.getByLabel('I agree to the privacy notice').check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+}
+
+test('a visitor registers, confirms in another browser and gets a member profile', async ({ page, request, browser, baseURL }) => {
+  const address = `member-${randomUUID()}@example.com`;
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await register(page, address, 'Mary Member', 'Mairead');
+
+  const phone = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const other = await phone.newPage();
+  await other.goto(await linkFromEmail(request, address, 'Confirm'));
+  await other.getByRole('button', { name: 'Confirm email address' }).click();
+  await other.getByRole('link', { name: 'Sign in to coop-market' }).click();
+  await other.getByLabel('Username').fill(address);
+  await other.getByLabel('Password').fill(password);
+  await other.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(other.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
+  await other.getByRole('link', { name: 'See your profile' }).click();
+  await expect(other.getByRole('heading', { name: 'Mairead' })).toBeVisible();
+  await expect(other.getByText('Not yet verified')).toBeVisible();
+  await expect(other.locator('main')).not.toContainText('Mary Member');
+  await expect(other.locator('main')).not.toContainText(address);
+  await phone.close();
+});
+
+test('a visitor can register, reset the password and turn on two-factor sign-in', async ({ page, request }) => {
+  const address = `visitor-${randomUUID()}@example.com`;
+
+  await page.goto(identity + '/Account/Login');
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await register(page, address, 'Vera Visitor', 'Vera');
 
   await page.goto(await linkFromEmail(request, address, 'Confirm'));
   await page.getByRole('button', { name: 'Confirm email address' }).click();

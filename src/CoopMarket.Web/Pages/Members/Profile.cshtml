@@ -1,0 +1,26 @@
+@page "/members/{id:guid}"
+@using System.Globalization
+@model CoopMarket.Web.Pages.Members.ProfileModel
+@{
+    ViewData["Title"] = Model.Member?.DisplayName ?? "Member";
+}
+
+@if (Model.Member is { } member)
+{
+    <section class="card">
+        <h1>@member.DisplayName</h1>
+        <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
+        <p>Not yet verified</p>
+    </section>
+}
+else if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        <h1>Member not found</h1>
+        <p>Check the link, or return to the <a asp-page="/Index">home page</a>.</p>
+    </section>
+}

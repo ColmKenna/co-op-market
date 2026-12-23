@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-/// <summary>Signs a request in from an <c>Authorization</c> value of <c>subject|scope|role+role</c>.</summary>
+/// <summary>Signs a request in from an <c>Authorization</c> value of <c>subject|scope|role+role|nickname</c>.</summary>
 internal sealed class TestAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
@@ -28,7 +28,7 @@ internal sealed class TestAuthHandler(
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
-        string[] parts = header.Parameter.Split('|', 3);
+        string[] parts = header.Parameter.Split('|', 4);
         string sub = parts[0];
         string scope = parts.Length > 1 ? parts[1] : string.Empty;
         string rolesPart = parts.Length > 2 ? parts[2] : string.Empty;
@@ -40,6 +40,8 @@ internal sealed class TestAuthHandler(
         ];
 
         if (sub.Length > 0) claims.Add(new Claim("sub", sub));
+
+        if (parts.Length > 3) claims.Add(new Claim("nickname", parts[3]));
 
         foreach (string role in rolesPart.Split(['+', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             claims.Add(new Claim("role", role));

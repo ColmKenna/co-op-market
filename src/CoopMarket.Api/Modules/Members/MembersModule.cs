@@ -7,6 +7,9 @@ internal static class MembersModule
 {
     public const string Name = "Members";
 
-    public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder) =>
-        builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
+    public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder)
+    {
+        builder.Services.AddScoped<MemberProfiles>();
+        return builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
+    }
 }

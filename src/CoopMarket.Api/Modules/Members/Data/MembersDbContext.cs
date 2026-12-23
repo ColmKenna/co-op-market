@@ -6,5 +6,19 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
 {
     public const string Schema = "members";
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.HasDefaultSchema(Schema);
+    public DbSet<Member> Members => Set<Member>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+
+        modelBuilder.Entity<Member>(member =>
+        {
+            member.Property(x => x.Id).ValueGeneratedNever();
+            // OpenID Connect subjects are case-sensitive, and SQL Server usually isn't.
+            member.Property(x => x.AccountId).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
+            member.HasIndex(x => x.AccountId).IsUnique();
+            member.Property(x => x.DisplayName).HasMaxLength(Member.DisplayNameMaxLength);
+        });
+    }
 }

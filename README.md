@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new, and so far there is only a home page.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new, and so far there is a home page and a profile page for each member.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -197,7 +197,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 
 | Context | Schema | Holds |
 |---|---|---|
-| `MembersDbContext` | `members` | Member profiles. It has no tables yet |
+| `MembersDbContext` | `members` | Member profiles |
 
 > [!NOTE]
 > **The database has to be SQL Server.** The registrations, the migrations and the local container are all specific to it. To use another database, you would change all three registrations and recreate every migration. Decide this before you build on the project.
@@ -358,7 +358,7 @@ The identity server reads these from `src/CoopMarket/appsettings.json`, environm
 }
 ```
 
-- **`Accounts:AllowRegistration`** is off by default and needs an email server. The server won't start with registration on and no `Email:Host`. The AppHost turns it on locally and sends email to the local mailbox.
+- **`Accounts:AllowRegistration`** is off by default and needs an email server. The server won't start with registration on and no `Email:Host`. The AppHost turns it on locally and sends email to the local mailbox. Give `CoopMarket.Web` the same setting, which shows its **Create an account** button.
 - **The privacy notice is a draft.** Outside Development, the server won't start with registration on until you finish the text in `Pages/Shared/_PrivacyNotice.cshtml` and remove `-draft` from `PrivacyNotice.Version`. Change the version whenever the text changes, because it is saved with each person's consent.
 - **`Email:Security`** is `StartTls`, `Tls` or `None`. `None` is refused when there is a user name, because the password would be sent unencrypted.
 - **Emails wait in memory** and are tried three times. Any still waiting when the server stops are lost, and the user has to ask for another.
