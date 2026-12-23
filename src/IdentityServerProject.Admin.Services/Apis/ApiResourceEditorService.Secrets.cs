@@ -1,0 +1,120 @@
+using Duende.IdentityModel;
+using Duende.IdentityServer.EntityFramework.Entities;
+using IdentityServerProject.Services.AuditLogs;
+using IdentityServerProject.Services.Scopes;
+using IdentityServerProject.Services.Secrets;
+using IdentityServerProject.Services.Validation;
+using static Duende.IdentityServer.Models.HashExtensions;
+
+namespace IdentityServerProject.Services.Apis;
+
+public sealed partial class ApiResourceEditorService
+{
+    public Task<ApiResourceAddSecretResult> AddSecretAsync(
+        AddApiResourceSecretCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(command?.ResourceName.Value);
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.GenerateSecret,
+            resourceName,
+            resourceName,
+            () => AddSecretCoreAsync(resourceName, command?.Description, command?.ExpirationUtc, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<ApiResourceAddSecretResult> AddSecretCoreAsync(
+        string name,
+        string? rawDescription,
+        DateTime? expiration,
+        CancellationToken cancellationToken = default)
+    {
+        name = name?.Trim() ?? string.Empty;
+        string? description = NormalizeNullableString(rawDescription);
+
+        var errors = new ValidationErrorDictionary();
+
+        AddIdentifierError(errors, "Name", "API Resource", name);
+
+        if (description is not null && description.Length > ValidationConstants.MaxSecretDescriptionLength)
+            errors.AddError("Secret.Description",
+                $"Description cannot exceed {ValidationConstants.MaxSecretDescriptionLength} characters.");
+
+        if (expiration.HasValue && expiration.Value <= _timeProvider.GetUtcNow().UtcDateTime)
+            errors.AddError("Secret.Expiration", "Secret expiration date must be in the future.");
+
+        if (errors.HasErrors)
+        {
+            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, name, name,
+                "API Resource secret validation failed.", cancellationToken);
+            return ApiResourceAddSecretResult.ValidationFailure(errors);
+        }
+
+        ApiResource? entity = await LoadTrackedResourceAsync(name, cancellationToken);
+        if (entity is null)
+        {
+            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' was not found.", cancellationToken);
+            return ApiResourceAddSecretResult.NotFound;
+        }
+
+        string plaintextSecret = CryptoRandom.CreateUniqueId();
+
+        entity.Secrets ??= [];
+        entity.Secrets.Add(new ApiResourceSecret
+        {
+            Description = description,
+            Value = plaintextSecret.Sha256(),
+            Type = SecretType.SharedSecret.ToSecretTypeValue(),
+            Expiration = expiration,
+            Created = _timeProvider.GetUtcNow().UtcDateTime
+        });
+
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.GenerateSecret, name, name,
+            "Added secret to API Resource", cancellationToken);
+
+        return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
+    }
+
+    public Task<AdminMutationResult> RevokeSecretAsync(ScopeName name, int secretId,
+        CancellationToken cancellationToken = default)
+    {
+        string resourceName = TrimOrEmpty(name.Value);
+        return _audit.ExecuteAuditedAsync(
+            AuditAction.RevokeSecret,
+            resourceName,
+            resourceName,
+            () => RevokeSecretCoreAsync(resourceName, secretId, cancellationToken),
+            cancellationToken);
+    }
+
+    private async Task<AdminMutationResult> RevokeSecretCoreAsync(string name, int secretId,
+        CancellationToken cancellationToken = default)
+    {
+        name = name?.Trim() ?? string.Empty;
+        ApiResource? entity = await LoadTrackedResourceWithSecretAsync(name, secretId, cancellationToken);
+        ApiResourceSecret? secret = entity?.Secrets.FirstOrDefault(s => s.Id == secretId);
+        if (entity is null || secret is null)
+            return await _audit.AuditDeniedAsync(
+                AuditAction.RevokeSecret, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' or secret {secretId} was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
+
+        entity.Secrets.Remove(secret);
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.RevokeSecret, name, name,
+            "Revoked secret from API Resource", cancellationToken);
+
+        return AdminMutationResult.Success();
+    }
+}

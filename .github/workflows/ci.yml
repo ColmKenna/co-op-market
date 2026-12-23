@@ -1,0 +1,212 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # samples:begin
+  react:
+    name: React tests and type checking
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/Sales.Spa.Client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: src/Sales.Spa.Client/.nvmrc
+          cache: npm
+          cache-dependency-path: src/Sales.Spa.Client/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # samples:end
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore Sales.slnx
+
+      - name: Build solution
+        run: dotnet build Sales.slnx --no-restore
+
+      # SQL Server-backed tests (migration adoption, concurrency, secret-reveal instance
+      # handoff) run for real here, not skipped — GitHub-hosted ubuntu runners ship Docker
+      # already running, which Testcontainers needs. A silent skip would mean CI stops
+      # proving the thing most likely to break: real schema migrations against real SQL Server.
+      - name: Run test suite
+        run: dotnet test Sales.slnx --no-build --verbosity normal
+
+  # samples:begin template:begin
+  # These jobs test the template itself. Renaming a project or removing the samples deletes them.
+  rename-smoke-test:
+    name: Rename Script Smoke Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      # ubuntu-latest ships PowerShell (pwsh) already; no install step needed.
+      #
+      # -SkipTests: the harness renames to two different prefixes and builds both,
+      # proving the rename produces a compiling solution under a new namespace without
+      # doubling this job's runtime by re-running the full suite (already covered, once,
+      # by build-and-test above) inside a renamed copy.
+      - name: Verify clone-and-rename script
+        run: pwsh -File scripts/tests/test-rename.ps1 -SkipTests
+
+  sample-free-test:
+    name: Test Without Samples
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      # What most new projects start from. The full suite runs here because the smoke test above
+      # only builds its copies, so a test that depends on the original names would go unnoticed.
+      - name: Rename the projects and remove the samples
+        run: |
+          pwsh -File scripts/rename-template.ps1 -NewPrefix Contoso.Identity
+          pwsh -File scripts/remove-samples.ps1 -Force
+
+      - name: Build solution
+        run: dotnet build Contoso.Identity.slnx
+
+      - name: Run test suite
+        run: dotnet test Contoso.Identity.slnx --no-build --verbosity normal
+
+  # samples:end template:end
+  admin-ui:
+    name: Admin Console Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/IdentityServerProject
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: src/IdentityServerProject/package-lock.json
+      - run: npm ci
+      - run: npm run test:admin-ui
+
+  # Starts everything the way the README describes, then uses it in a browser.
+  browser-tests:
+    name: Browser Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # samples:begin
+    strategy:
+      fail-fast: false
+      matrix:
+        apps: [samples, identity-only]
+    env:
+      Samples__Enabled: ${{ matrix.apps == 'samples' }}
+    # samples:end
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - name: Install the tests and their browser
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install chromium --only-shell --with-deps
+
+      # The servers call each other over HTTPS, so .NET has to trust the certificate as well as the
+      # browser. .NET looks in SSL_CERT_DIR, and Chromium in the NSS database, which must exist first.
+      - name: Trust the development certificate
+        run: |
+          sudo apt-get install --yes libnss3-tools
+          mkdir -p "$HOME/.pki/nssdb"
+          certutil -N -d "sql:$HOME/.pki/nssdb" --empty-password
+          export SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:/usr/lib/ssl/certs"
+          echo "SSL_CERT_DIR=$SSL_CERT_DIR" >> "$GITHUB_ENV"
+          dotnet dev-certs https --trust
+
+      - name: Set the passwords
+        run: |
+          set_secret() { dotnet user-secrets set "Parameters:$1" "$2" --project src/AppHost > /dev/null; }
+          password="T7!a$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          set_secret sql-password "$password"
+          set_secret seed-sysadmin-password "$password"
+          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          # samples:begin
+          set_secret razor-client-secret "$password"
+          set_secret spa-bff-client-secret "$password"
+          set_secret seed-test-user-password "$password"
+          echo "E2E_USER_PASSWORD=$password" >> "$GITHUB_ENV"
+          # samples:end
+
+      - name: Build
+        run: dotnet build src/AppHost
+
+      - name: Start the application
+        run: |
+          dotnet run --project src/AppHost --no-build > apphost.log 2>&1 &
+          wait_for() { curl --silent --fail --output /dev/null --retry 100 --retry-delay 3 --retry-max-time 300 --retry-all-errors "$1" && echo "Ready: $1"; }
+          wait_for http://localhost:8025
+          wait_for https://localhost:7201/.well-known/openid-configuration
+          # samples:begin
+          if [ "$Samples__Enabled" = true ]; then wait_for https://localhost:7203; fi
+          # samples:end
+
+      - name: Run the browser tests
+        working-directory: tests/e2e
+        run: npm test -- --trace retain-on-failure
+
+      - name: Keep the browser traces and the application's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-tests-${{ strategy.job-index }}
+          path: |
+            apphost.log
+            tests/e2e/test-results
+  contrast-check:
+    name: CSS Contrast Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify WCAG 2.2 Level AA color contrast
+        run: python3 scripts/tests/check-contrast.py
