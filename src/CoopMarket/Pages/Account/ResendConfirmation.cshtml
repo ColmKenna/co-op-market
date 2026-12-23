@@ -1,0 +1,20 @@
+@page
+@model ResendConfirmationModel
+@{
+    ViewData["Title"] = "Confirm your email address";
+}
+
+@if (Model.EmailSent)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Check your email")'/>
+    <p role="status">If <strong>@Model.Email</strong> is waiting to be confirmed, we sent it a link that works for 24 hours. We send at most one a minute.</p>
+}
+else
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Confirm your email address", "We will email you a new link")'/>
+    <partial name="_ResendConfirmationForm" model="new ResendConfirmationFormModel(Model.Email, Model.Client)"/>
+}
+
+<div class="auth-links">
+    <a asp-page="./Login">Back to sign in</a>
+</div>

@@ -1,3 +1,4 @@
+using CoopMarket.Configuration;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Hosting;
@@ -66,6 +67,24 @@ public sealed class SigningCredentialStartupTests : IDisposable
         });
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public void Should_RefuseRegistration_When_PrivacyNoticeIsADraft()
+    {
+        using var baseFactory = new AdminWebFactory();
+        using WebApplicationFactory<Program> factory = baseFactory
+            .WithWebHostBuilder(ConfigureProduction(withSigningCertificate: true))
+            .WithWebHostBuilder(builder =>
+            {
+                builder.UseSetting("Email:Host", "smtp.example.com");
+                builder.UseSetting("Email:FromAddress", "accounts@example.com");
+                builder.UseSetting("Accounts:AllowRegistration", "true");
+            });
+
+        string report = Record.Exception(() => factory.CreateClient())?.ToString() ?? "";
+
+        Assert.Equal(PrivacyNotice.IsDraft, report.Contains("needs an approved privacy notice"));
     }
 
     private Action<IWebHostBuilder> ConfigureProduction(bool withSigningCertificate)

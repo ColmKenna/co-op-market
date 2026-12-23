@@ -30,6 +30,16 @@ internal static class AccountPageExtensions
         page.Url.Page(pageName, pageHandler: null, values, page.Request.Scheme)
         ?? throw new InvalidOperationException($"No address could be built for the page '{pageName}'.");
 
+    /// <param name="client">The ID of the application to go to after confirming.</param>
+    public static async Task<string> CreateConfirmationLinkAsync(
+        this PageModel page, UserManager<ApplicationUser> userManager, ApplicationUser user, string? client) =>
+        page.AbsolutePageUrl("./ConfirmEmail", new
+        {
+            userId = user.Id,
+            code = EncodeToken(await userManager.GenerateEmailConfirmationTokenAsync(user)),
+            client
+        });
+
     public static async Task<IReadOnlyList<AuthenticationScheme>> GetExternalProvidersAsync(
         this SignInManager<ApplicationUser> signInManager) =>
         (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();

@@ -63,7 +63,7 @@ dotnet user-secrets set "Parameters:razor-client-secret"     "<any random text>"
 dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's password>"   --project src/AppHost
 ```
 
-For the three passwords, use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server and the identity server both reject weaker ones.
+For the three passwords, use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server rejects weaker ones.
 
 ### 2. Start it
 
@@ -284,7 +284,7 @@ If HTTPS ends at a proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` and hav
 - [ ] Run one instance. The caches and the email queue are kept in memory, so changes made on one instance would reach the others late.
 - [ ] Set your Duende license key as `options.LicenseKey` in `AddIdentityServer` in `Program.cs`. Read it from configuration rather than writing it in the code.
 - [ ] Set up [email](#accounts-email-and-external-sign-in) if people should be able to reset a forgotten password.
-- [ ] If registration is on, limit requests per visitor to `/Account/Register` and `/Account/ForgotPassword` at your proxy. The server limits only the number of emails to each address.
+- [ ] If registration is on, limit requests per visitor to `/Account/Register`, `/Account/ResendConfirmation` and `/Account/ForgotPassword` at your proxy. The server limits only the number of emails to each address.
 - [ ] If an application's back-channel logout address is on a private network, add its host to `IdentityServer:BackChannelLogout:AllowedHosts`.
 
 ---
@@ -359,10 +359,11 @@ The identity server reads these from `src/CoopMarket/appsettings.json`, environm
 ```
 
 - **`Accounts:AllowRegistration`** is off by default and needs an email server. The server won't start with registration on and no `Email:Host`. The AppHost turns it on locally and sends email to the local mailbox.
+- **The privacy notice is a draft.** Outside Development, the server won't start with registration on until you finish the text in `Pages/Shared/_PrivacyNotice.cshtml` and remove `-draft` from `PrivacyNotice.Version`. Change the version whenever the text changes, because it is saved with each person's consent.
 - **`Email:Security`** is `StartTls`, `Tls` or `None`. `None` is refused when there is a user name, because the password would be sent unencrypted.
 - **Emails wait in memory** and are tried three times. Any still waiting when the server stops are lost, and the user has to ask for another.
 - **External providers** can be any OpenID Connect provider. Give each one the redirect address `https://<your-host>/signin-<name>`, for example `https://auth.example.com/signin-contoso`.
-- **External accounts are never linked by matching email address.** The user signs in first and links the account from `/Account/Manage`. A new account is created only when registration is on and the provider sends `email_verified` as true.
+- **External accounts are never linked by matching email address.** The user signs in first and links the account from `/Account/Manage`. Signing in through a provider never creates an account, because only the registration form collects the consents.
 
 Keep passwords and client secrets in user secrets or your secret store, not in `appsettings.json`.
 
@@ -437,7 +438,8 @@ A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
 
 ### Account pages
 
-- **Registration** (`/Account/Register`): a new user must open a link sent by email before they can sign in. The page answers the same way whether or not the address already has an account.
+- **Registration** (`/Account/Register`): a new user gives their name, confirms that they are 18 or older and agrees to the privacy notice. The page answers the same way whether or not the address already has an account.
+- **Email confirmation**: a new user must open the link sent to them and press a button before they can sign in. The link works for 24 hours. Asking for another (`/Account/ResendConfirmation`) stops the earlier ones working.
 - **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 3 hours, and ends the user's other sessions.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
 - **Consent** (`/consent`): users choose what an application may use. To ask them, open the client, choose **Configure token lifetimes**, and select **Require Consent**. The **Required** and **Emphasize** settings of each scope apply here.

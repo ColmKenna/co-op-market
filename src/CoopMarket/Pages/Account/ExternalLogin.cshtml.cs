@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Services;
 using CoopMarket.Configuration;
@@ -15,8 +14,8 @@ namespace CoopMarket.Pages.Account;
 
 /// <summary>
 ///     Signs in through a provider from <c>ExternalProviders</c>. A provider account is never linked to an
-///     existing account because the addresses match. The user signs in first and links it on their
-///     account page.
+///     existing account because the addresses match, and never creates one. The user signs in first and
+///     links it on their account page.
 /// </summary>
 [AllowAnonymous]
 public sealed class ExternalLoginModel(
@@ -26,6 +25,7 @@ public sealed class ExternalLoginModel(
     IOptions<AccountOptions> options) : PageModel
 {
     public string? ReturnUrl { get; private set; }
+    public bool AllowRegistration { get; } = options.Value.AllowRegistration;
     public string ErrorMessage { get; private set; } = string.Empty;
 
     public IActionResult OnGet() => RedirectToPage("./Login");
@@ -55,9 +55,9 @@ public sealed class ExternalLoginModel(
         ApplicationUser? user = await signInManager.UserManager.FindByLoginAsync(login.LoginProvider, login.ProviderKey);
         if (user is null)
         {
-            (user, string? error) = await CreateUserAsync(login);
-            if (user is null)
-                return Refuse(error!);
+            // Only the registration form collects the names and consents that an account needs.
+            return Refuse($"No account is linked to this {login.ProviderDisplayName} sign-in. " +
+                          "Sign in with your password, then link it on your account page.");
         }
 
         SignInResult result = await signInManager.ExternalLoginSignInAsync(
@@ -77,29 +77,6 @@ public sealed class ExternalLoginModel(
             new UserLoginSuccessEvent(login.LoginProvider, login.ProviderKey, user.Id, user.UserName),
             HttpContext.RequestAborted);
         return this.RedirectAfterSignIn(interaction, returnUrl);
-    }
-
-    private async Task<(ApplicationUser? User, string? Error)> CreateUserAsync(ExternalLoginInfo login)
-    {
-        if (!options.Value.AllowRegistration)
-            return (null, $"No account is linked to this {login.ProviderDisplayName} sign-in. " +
-                          "Sign in with your password, then link it on your account page.");
-
-        string? email = login.Principal.FindFirstValue("email");
-        bool isVerified = string.Equals(
-            login.Principal.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(email) || !isVerified)
-            return (null, $"{login.ProviderDisplayName} did not confirm your email address. " +
-                          "Create an account with a password, then link it on your account page.");
-
-        var user = new ApplicationUser { UserName = email, Email = email, EmailConfirmed = true };
-        IdentityResult created = await signInManager.UserManager.CreateAsync(user);
-        if (!created.Succeeded)
-            return (null, "Your email address already has an account, or cannot be used for one. " +
-                          "If you have an account, sign in with your password, then link this sign-in on your account page.");
-
-        (await signInManager.UserManager.AddLoginAsync(user, login)).EnsureSucceeded();
-        return (user, null);
     }
 
     private PageResult Refuse(string message)

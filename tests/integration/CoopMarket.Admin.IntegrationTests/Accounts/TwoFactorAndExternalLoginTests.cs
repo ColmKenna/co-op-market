@@ -138,21 +138,16 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Should_CreateAnAccount_When_ProviderConfirmedTheAddress()
+    public async Task Should_KeepTheOnlyWayIn_When_AccountHasNoPassword()
     {
-        _site.ExternalUser = ExternalUser("bob-id", "bob@example.com", isVerified: true);
+        await CreateBobAsync();
         using Browser browser = _site.OpenBrowser();
 
         await SignInExternallyAsync(browser);
+
         Assert.Equal("/Account/Manage", browser.Location);
         Assert.Contains("bob@example.com", browser.Text);
-
-        // It is the only way in, so it cannot be removed.
         Assert.DoesNotContain("Remove", browser.Text);
-
-        using Browser again = _site.OpenBrowser();
-        await SignInExternallyAsync(again);
-        Assert.Contains("bob@example.com", again.Text);
     }
 
     [Fact]
@@ -163,34 +158,25 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
 
         await SignInExternallyAsync(browser);
 
-        Assert.Contains("already has an account", browser.Text);
+        Assert.Contains("No account is linked", browser.Text);
         await browser.OpenAsync("/Account/Manage");
         Assert.StartsWith("/Account/Login", browser.Location);
         Assert.Empty(await LoginsAsync());
     }
 
-    [Fact]
-    public async Task Should_NotCreateAnAccount_When_ProviderDidNotConfirmTheAddress()
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public async Task Should_NotCreateAnAccount_When_NoneIsLinked(string allowRegistration)
     {
-        _site.ExternalUser = ExternalUser("eve-id", "eve@example.com", isVerified: false);
-        using Browser browser = _site.OpenBrowser();
-
-        await SignInExternallyAsync(browser);
-
-        Assert.Contains("did not confirm your email address", browser.Text);
-        Assert.Null(await _site.FindAsync("eve@example.com"));
-    }
-
-    [Fact]
-    public async Task Should_NotCreateAnAccount_When_RegistrationIsOff()
-    {
-        using var site = new AccountSite(("Accounts:AllowRegistration", "false"));
+        using var site = new AccountSite(("Accounts:AllowRegistration", allowRegistration));
         site.ExternalUser = ExternalUser("bob-id", "bob@example.com", isVerified: true);
         using Browser browser = site.OpenBrowser();
 
         await SignInExternallyAsync(browser);
 
         Assert.Contains("No account is linked", browser.Text);
+        Assert.Equal(allowRegistration == "true", browser.Text.Contains("Create an account"));
         Assert.Null(await site.FindAsync("bob@example.com"));
     }
 
@@ -216,7 +202,7 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
     [Fact]
     public async Task Should_KeepTheOnlySignIn_When_RemovalIsPostedAnyway()
     {
-        _site.ExternalUser = ExternalUser("bob-id", "bob@example.com", isVerified: true);
+        await CreateBobAsync();
         using Browser browser = _site.OpenBrowser();
         await SignInExternallyAsync(browser);
 
@@ -228,9 +214,7 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
     [Fact]
     public async Task Should_RefuseExternalSignIn_When_AccountIsLocked()
     {
-        _site.ExternalUser = ExternalUser("bob-id", "bob@example.com", isVerified: true);
-        using Browser first = _site.OpenBrowser();
-        await SignInExternallyAsync(first);
+        await CreateBobAsync();
         await _site.WithUsersAsync(async users =>
             await users.SetLockoutEndDateAsync((await users.FindByEmailAsync("bob@example.com"))!, DateTimeOffset.MaxValue));
 
@@ -243,10 +227,7 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
     [Fact]
     public async Task Should_NotMoveALink_When_ItBelongsToSomeoneElse()
     {
-        _site.ExternalUser = ExternalUser("bob-id", "bob@example.com", isVerified: true);
-        using Browser bob = _site.OpenBrowser();
-        await SignInExternallyAsync(bob);
-
+        await CreateBobAsync();
         using Browser alice = _site.OpenBrowser();
         await alice.SignInAsync(Email);
         await alice.PressAsync("Link Contoso");
@@ -283,6 +264,19 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
         await browser.SignInAsync(Email);
         await browser.PressAsync("Link Contoso");
         Assert.Contains("nothing was linked", browser.Text);
+    }
+
+    /// <summary>Adds Bob, who has no password and can only sign in through the provider.</summary>
+    private async Task CreateBobAsync()
+    {
+        const string bob = "bob@example.com";
+        await _site.WithUsersAsync(async users =>
+        {
+            var user = new ApplicationUser { UserName = bob, Email = bob, EmailConfirmed = true };
+            Assert.True((await users.CreateAsync(user)).Succeeded);
+            return await users.AddLoginAsync(user, new UserLoginInfo(AccountSite.Provider, "bob-id", "Contoso"));
+        });
+        _site.ExternalUser = ExternalUser("bob-id", bob, isVerified: true);
     }
 
     private static Claim[] ExternalUser(string id, string email, bool isVerified) =>

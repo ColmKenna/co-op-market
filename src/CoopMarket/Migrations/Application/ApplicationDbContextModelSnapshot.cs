@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218220246_AddAdminListPrefixFilterIndexes";
+    public override string LastMigrationId => "20261223224113_AddConsentRecords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -186,6 +186,37 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Category", "Action", "Timestamp");
 
                 b.ToTable("AuditLogEntries");
+            });
+
+        modelBuilder.Entity("CoopMarket.Data.ConsentRecord", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<DateTimeOffset>("GivenAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<string>("NoticeVersion")
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
+                b.Property<string>("UserId")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(450)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("ConsentRecords");
             });
 
         modelBuilder.Entity("CoopMarket.Data.SecretRevealRecord", b =>
@@ -390,6 +421,15 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("AspNetUserTokens");
+            });
+
+        modelBuilder.Entity("CoopMarket.Data.ConsentRecord", b =>
+            {
+                b.HasOne("CoopMarket.Data.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

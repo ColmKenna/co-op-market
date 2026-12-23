@@ -13,18 +13,31 @@ public sealed class AccountEmailSender(
     /// <summary>The shortest time between two emails of one kind to one address.</summary>
     private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(1);
 
+    private readonly Lock _cooldownLock = new();
     private readonly string _application = options.Value.ApplicationName;
 
-    public void SendConfirmation(string email, string link) => Send(
-        email,
-        $"Confirm your email address for {_application}",
-        $"""
-         Someone used this address to create a {_application} account. If it was you, confirm the address here:
+    /// <summary>
+    ///     Asks for the link only if the email will be sent. Making a new link can cancel the earlier one,
+    ///     which must keep working when no email replaces it.
+    /// </summary>
+    public async Task SendConfirmationAsync(string email, Func<Task<string>> createLink)
+    {
+        string subject = $"Confirm your email address for {_application}";
+        if (!TryStartCooldown(email, subject))
+            return;
 
-         {link}
+        string link = await createLink();
+        delivery.Enqueue(new EmailMessage(
+            email,
+            subject,
+            $"""
+             Someone used this address to create a {_application} account. If it was you, confirm the address here:
 
-         If it was not you, ignore this email. The account cannot be used until the address is confirmed.
-         """);
+             {link}
+
+             The link works for 24 hours. If it was not you, ignore this email. The account cannot be used until the address is confirmed.
+             """));
+    }
 
     public void SendAlreadyRegistered(string email, string signInLink, string forgotPasswordLink) => Send(
         email,
@@ -51,12 +64,21 @@ public sealed class AccountEmailSender(
 
     private void Send(string email, string subject, string body)
     {
-        // Stops the public forms from being used to flood someone's inbox.
-        var key = (nameof(AccountEmailSender), subject, email.ToUpperInvariant());
-        if (cache.TryGetValue(key, out _))
-            return;
+        if (TryStartCooldown(email, subject))
+            delivery.Enqueue(new EmailMessage(email, subject, body));
+    }
 
-        cache.Set(key, true, Cooldown);
-        delivery.Enqueue(new EmailMessage(email, subject, body));
+    /// <summary>Stops the public forms from being used to flood someone's inbox.</summary>
+    private bool TryStartCooldown(string email, string subject)
+    {
+        var key = (nameof(AccountEmailSender), subject, email.ToUpperInvariant());
+        lock (_cooldownLock)
+        {
+            if (cache.TryGetValue(key, out _))
+                return false;
+
+            cache.Set(key, true, Cooldown);
+            return true;
+        }
     }
 }
