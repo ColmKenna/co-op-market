@@ -5,9 +5,7 @@ Parses root custom properties and component selector declarations directly from:
   - src/CoopMarket/wwwroot/css/shared.css
   - src/CoopMarket/wwwroot/css/admin.css
   - src/CoopMarket/wwwroot/css/public.css
-# samples:begin
   - src/CoopMarket.Web/wwwroot/css/site.css
-# samples:end
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
   - SC 1.4.3 (Normal text): >= 4.5:1
@@ -293,7 +291,6 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("admin: .dashboard-card-arrow stroke", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card-arrow", "stroke"), prop("admin", ".dashboard-card", "background")),
         ContrastCheck("admin: .dashboard-card--warning border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning", "border-color"), prop("admin", ".dashboard-card", "background")),
         ContrastCheck("admin: .dashboard-card--warning:hover border", "SC 1.4.11", 3.0, prop("admin", ".dashboard-card--warning:hover", "border-color"), prop("admin", ".dashboard-card", "background")),
-        # samples:begin
         # --- CoopMarket.Web site.css (control borders, focus-visible, disabled button) ---
         ContrastCheck("coopmarket_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--surface")),
         ContrastCheck("coopmarket_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--bg")),
@@ -304,7 +301,6 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("coopmarket_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--bg")),
         ContrastCheck("coopmarket_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".btn:disabled", "color"), prop("coopmarket_web", ".btn:disabled", "background")),
         ContrastCheck("coopmarket_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn:disabled", "border-color"), prop("coopmarket_web", ".btn:disabled", "background")),
-        # samples:end
     ]
 
 
@@ -319,7 +315,6 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate shared.css under {repo_root / 'src'}")
         web_dir = matches[0].parent
 
-    # samples:begin
     coopmarket_web_css = repo_root / "src" / "CoopMarket.Web" / "wwwroot" / "css" / "site.css"
     if not coopmarket_web_css.is_file():
         matches = sorted(repo_root.glob("src/*/wwwroot/css/site.css"))
@@ -327,15 +322,11 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate site.css under {repo_root / 'src'}")
         coopmarket_web_css = matches[0]
 
-    # samples:end
-
     return {
         "shared": web_dir / "shared.css",
         "admin": web_dir / "admin.css",
         "public": web_dir / "public.css",
-        # samples:begin
         "coopmarket_web": coopmarket_web_css,
-        # samples:end
     }
 
 
@@ -356,9 +347,7 @@ def main() -> int:
         "shared": web_tokens,
         "admin": web_tokens,
         "public": web_tokens,
-        # samples:begin
         "coopmarket_web": parse_root_tokens(sheets["coopmarket_web"]),
-        # samples:end
     }
 
     failures: list[str] = []

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace CoopMarket.Api.Features;
+namespace CoopMarket.Api.Pagination;
 
 internal static class CursorPaginationQueryValidator
 {

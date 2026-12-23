@@ -1,19 +1,16 @@
-# Duende IdentityServer with Admin Console
+# coop-market
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A sign-in server for your applications, with a web console to manage it. It runs **Duende IdentityServer 8** and **ASP.NET Core Identity** on .NET 11, stores its data in SQL Server, and starts locally with one command through .NET Aspire.
+The coop-market website, its API and its sign-in server. They run on .NET 11, store their data in SQL Server, and start locally with one command through .NET Aspire.
 
-You get:
+The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity**. It has:
 
 - sign-in, registration, password reset, two-factor sign-in and external providers;
-- an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs;
-- unit, integration and browser tests.
+- an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-<!-- samples:begin -->
-It also includes sample applications that sign in through the server: a Web API (`CoopMarket.Api`) and a Razor Pages web app (`CoopMarket.Web`). You can [remove them](#remove-the-sample-applications).
-<!-- samples:end -->
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new, and so far there is only a home page.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -24,7 +21,6 @@ It also includes sample applications that sign in through the server: a Web API 
 - [Run it locally](#run-it-locally)
 - [Make it yours](#make-it-yours)
 - [Connect your own application](#connect-your-own-application)
-- [Remove the sample applications](#remove-the-sample-applications) <!-- samples:line -->
 - [Change the database](#change-the-database)
 - [Deploy](#deploy)
 - [Test](#test)
@@ -61,30 +57,21 @@ dotnet dev-certs https --trust
 Nothing has a built-in password. Choose your own and store them as user secrets, which stay outside the repository:
 
 ```pwsh
-dotnet user-secrets set "Parameters:sql-password"           "<SQL Server password>"    --project src/AppHost
-dotnet user-secrets set "Parameters:seed-sysadmin-password" "<administrator password>" --project src/AppHost
+dotnet user-secrets set "Parameters:sql-password"            "<SQL Server password>"    --project src/AppHost
+dotnet user-secrets set "Parameters:seed-sysadmin-password"  "<administrator password>" --project src/AppHost
+dotnet user-secrets set "Parameters:razor-client-secret"     "<any random text>"        --project src/AppHost
+dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's password>"   --project src/AppHost
 ```
 
-Use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server and the identity server both reject weaker ones.
+For the three passwords, use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server and the identity server both reject weaker ones.
 
-<!-- samples:begin -->
-The sample applications need two more:
-
-```pwsh
-dotnet user-secrets set "Parameters:razor-client-secret"     "<any random text>"      --project src/AppHost
-dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's password>" --project src/AppHost
-```
-
-To start without the samples, skip these and add `-- --Samples:Enabled=false` to the command in the next step. To make that permanent, set `Samples:Enabled` to `false` in the same user secrets.
-
-<!-- samples:end -->
 ### 2. Start it
 
 ```pwsh
 dotnet run --project src/AppHost
 ```
 
-This starts SQL Server and a mail server in Docker, creates the databases, and starts the identity server. The first run takes longer because it downloads the container images. You don't need to install the Aspire CLI.
+This starts SQL Server and a mail server in Docker, creates the databases, and starts the sign-in server, the API and the website. The first run takes longer because it downloads the container images. You don't need to install the Aspire CLI.
 
 The console prints a link to the **Aspire dashboard**, which shows the logs and status of each part.
 
@@ -94,10 +81,10 @@ Press Ctrl+C to stop. SQL Server takes about 15 seconds to shut down. Wait for t
 
 | What | Address |
 |---|---|
+| Website | `https://localhost:7203` |
 | Admin console | `https://localhost:7201/Admin` |
 | OpenID Connect discovery document | `https://localhost:7201/.well-known/openid-configuration` |
-| Sample API | `https://localhost:7202/api/v1/catalog/items` <!-- samples:line --> |
-| Sample web app | `https://localhost:7203` <!-- samples:line --> |
+| API: what it contains | `https://localhost:7202/api/v1/info` |
 | Mailbox: every email the server sends arrives here, and none are delivered | `http://localhost:8025` |
 | Aspire dashboard | `https://localhost:17256` (use the link from the console, which signs you in) |
 
@@ -106,7 +93,7 @@ Press Ctrl+C to stop. SQL Server takes about 15 seconds to shut down. Wait for t
 | Account | User name | Password |
 |---|---|---|
 | Administrator | `admin@example.com` | Your `seed-sysadmin-password` |
-| Test user, with no special rights | `testuser@example.com` | Your `seed-test-user-password` <!-- samples:line --> |
+| Test user, with no special rights | `testuser@example.com` | Your `seed-test-user-password` |
 
 These accounts are created only in Development, and only if they don't exist yet. Changing a password in user secrets later doesn't change an existing account.
 
@@ -120,7 +107,6 @@ These accounts are created only in Development, and only if they don't exist yet
 | Colours and layout | `shared.css`, `public.css` (sign-in pages) and `admin.css` in `src/CoopMarket/wwwroot/css` |
 | The "id" logo | `brand-icon` in `_AuthCardHeader.cshtml` and `_AdminLayout.cshtml`, in `src/CoopMarket/Pages/Shared` |
 | Registration, email and external sign-in | [Accounts, email and external sign-in](#accounts-email-and-external-sign-in) |
-| The title and introduction of this README | The top of this file |
 | The license | `LICENSE`. Choose one for your own code, and keep the MIT notice for the code that came from the template |
 
 ---
@@ -183,31 +169,6 @@ A TV or a command-line tool can let its user sign in on a phone or computer inst
 3. The device shows the code and the address, or the link as a QR code. The user opens it, signs in, and chooses **Allow** or **Deny**.
 4. Meanwhile, the device asks `/connect/token` for its tokens every 5 seconds. The code works for 5 minutes.
 
-<!-- samples:begin -->
-### Learn from the samples
-
-| To see how to | Look at |
-|---|---|
-| Sign in from a server-rendered app and call an API as the user | `src/CoopMarket.Web`, `src/Shared/OidcClientAuthenticationExtensions.cs` |
-| Protect an API with scopes and roles | `src/CoopMarket.Api/Program.cs`, `src/CoopMarket.Api/Auth` |
-| Give an API its own database | `src/CoopMarket.Api/Data`, and `AddCoopMarketSample` in `src/AppHost/AppHost.cs` |
-| Page through results and handle duplicates | `CatalogStore.cs` and `OrderStore.cs` in `src/CoopMarket.Api/Features` |
-| Test an API on SQLite and SQL Server | `tests/unit/CoopMarket.Api.UnitTests`, `tests/integration/CoopMarket.Platform.IntegrationTests` |
-
----
-
-## Remove the sample applications
-
-This deletes the sample projects with their tests, settings and documentation. It works before or after the rename. Commit your work first:
-
-```pwsh
-pwsh -File ./scripts/remove-samples.ps1 -Preview
-pwsh -File ./scripts/remove-samples.ps1
-```
-
-If you have already run the samples locally, their clients and test user stay in your development database. Delete them in the admin console.
-
-<!-- samples:end -->
 ---
 
 ## Change the database
@@ -228,14 +189,16 @@ dotnet ef migrations add <Name> --project src/CoopMarket --context ApplicationDb
 
 Duende owns the last two, so they usually change only when you upgrade Duende.
 
-<!-- samples:begin -->
-The sample API has a single context, so its command is shorter:
+The API has one database, `CoopMarketDb`. Each module in `src/CoopMarket.Api/Modules` has its own context, schema and migrations there:
 
 ```pwsh
-dotnet ef migrations add <Name> --project src/CoopMarket.Api
+dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDbContext --output-dir Modules/Members/Data/Migrations
 ```
 
-<!-- samples:end -->
+| Context | Schema | Holds |
+|---|---|---|
+| `MembersDbContext` | `members` | Member profiles. It has no tables yet |
+
 > [!NOTE]
 > **The database has to be SQL Server.** The registrations, the migrations and the local container are all specific to it. To use another database, you would change all three registrations and recreate every migration. Decide this before you build on the project.
 
@@ -277,10 +240,8 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-<!-- samples:begin -->
-If you deploy the sample API, also run `./artifacts/migrations/ordering` with the `OrderingDb` connection string.
+For the API, also run `./artifacts/migrations/members` with the `CoopMarketDb` connection string.
 
-<!-- samples:end -->
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.
 - The machine that runs them needs the .NET 11 runtime.
@@ -353,15 +314,13 @@ npm run test:admin-ui
 
 The console uses two components in `wwwroot/lib` that contain local accessibility fixes. If you upgrade one, keep the changes listed at the top of its file and run these tests.
 
-<!-- samples:begin -->
-**Sample applications:**
+**Website and API:**
 
 ```pwsh
 dotnet test tests/unit/CoopMarket.Api.UnitTests
 dotnet test tests/integration/CoopMarket.Platform.IntegrationTests
 ```
 
-<!-- samples:end -->
 **Browser tests** run against the started application. See [tests/e2e](tests/e2e/README.md).
 
 CI runs all of these on each pull request, and also checks colour contrast. If a browser test fails, the run's **browser-tests** download contains a recording to open with `npx playwright show-trace`.
@@ -426,7 +385,6 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 
 ## How it is built
 
-<!-- samples:begin -->
 ```text
 +----------------+   sign-in   +--------------------+
 | CoopMarket.Web | ----------> |     CoopMarket     |
@@ -437,31 +395,41 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
         v                                |
 +-----------------+    token checks      |
 | CoopMarket.Api  | ---------------------+
-| Catalog, Orders |
+|    Members      |
 +-------+---------+
         |
         v
-  [ OrderingDb ]
+  [ CoopMarketDb ]
 
 .NET Aspire (AppHost) starts all three.
 ```
 
-<!-- samples:end -->
 | Path | Contents |
 |---|---|
 | `src/CoopMarket` | The server: IdentityServer, the account pages and the admin console |
 | `src/CoopMarket.Admin.Services` | The rules behind the admin console: validation, changes and audit. It doesn't reference the server's database context or user type; the server supplies adapters |
 | `src/AppHost` | Starts everything locally with .NET Aspire |
 | `src/ServiceDefaults` | Shared telemetry, health checks and security headers |
-| `src/CoopMarket.Api` | Sample API, with a folder for each feature: `Catalog` and `Orders` <!-- samples:line --> |
-| `src/CoopMarket.Web` | Sample Razor Pages app <!-- samples:line --> |
-| `src/Shared` | Sign-in setup shared by the sample apps <!-- samples:line --> |
+| `src/CoopMarket.Api` | The API. Each business area is a [module](#add-a-module-to-the-api) with its own folder |
+| `src/CoopMarket.Web` | The website, in Razor Pages. It keeps the access tokens, so the browser never sees them |
+| `src/Shared` | The website's sign-in setup |
 | `tests/unit` | Tests that need no web server or database server |
 | `tests/integration` | Tests that start the server or use SQL Server |
 | `tests/e2e` | Browser tests |
 | `scripts` | Migration programs and checks |
 
 Package versions are set in `Directory.Packages.props`, and the SDK version in `global.json`.
+
+### Add a module to the API
+
+Each module is a folder in `src/CoopMarket.Api/Modules`. `Members` is the one to copy:
+
+- `MembersModule.cs` registers the module's services. `Program.cs` calls it, and lists the module in `/api/v1/info`.
+- `Data` holds the module's database context and migrations.
+
+A module never reads another module's tables. It uses a public interface that the other module offers, or an event.
+
+A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
 
 ---
 

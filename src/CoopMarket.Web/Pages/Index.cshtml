@@ -1,50 +1,24 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "Catalog";
+    ViewData["Title"] = "Home";
+    bool signedIn = User.Identity?.IsAuthenticated == true;
+}
+
+@if (signedIn && Model.CurrentUser is null)
+{
+    <div class="alert alert-error" role="alert">Part of coop-market isn't responding. Please try again in a few minutes.</div>
 }
 
 <section class="card">
-    <h1 id="catalog-heading">Public Catalog</h1>
-    <p>
-        Served by <strong>CoopMarket.Web</strong> (ASP.NET Core Razor Pages) from <strong>CoopMarket.Api</strong>.
-        @if (Model.ApiInfo is not null)
-        {
-            <span>Active API modules: @string.Join(", ", Model.ApiInfo.Modules).</span>
-        }
-    </p>
-
-    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+    @if (!signedIn)
     {
-        <div class="alert alert-error" role="alert">@Model.ErrorMessage</div>
-    }
-    else if (Model.Items.Count == 0)
-    {
-        <p>No catalog items found.</p>
+        <h1>Welcome to coop-market</h1>
+        <p>Sign in to continue.</p>
     }
     else
     {
-        <partial name="_DataTable" model='new DataTableModel(
-            "Public catalog items",
-            ["SKU", "Name", "Unit Price"],
-            Model.Items
-                .Select(item => (IReadOnlyList<string>)[item.Sku, item.Name, item.UnitPrice.ToString("C")])
-                .ToArray(),
-            AriaLabelledBy: "catalog-heading",
-            WrapColumnIndexes: new HashSet<int> { 0, 1 })' />
-    }
-
-    @if (Model.CurrentCursor is not null || Model.NextCursor is not null)
-    {
-        <nav class="pagination" aria-label="Catalog pagination">
-            @if (Model.CurrentCursor is not null)
-            {
-                <a class="btn btn-secondary" asp-page="/Index">First page</a>
-            }
-            @if (Model.NextCursor is not null)
-            {
-                <a class="btn btn-secondary" asp-page="/Index" asp-route-cursor="@Model.NextCursor">Next page</a>
-            }
-        </nav>
+        <h1>@(User.Identity?.Name is { Length: > 0 } name ? $"Welcome, {name}" : "Welcome")</h1>
+        <p>There is nothing here yet.</p>
     }
 </section>
