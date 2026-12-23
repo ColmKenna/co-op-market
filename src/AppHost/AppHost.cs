@@ -6,7 +6,6 @@
 //
 // Additional parameters for Samples:Enabled=true (the default):
 //   dotnet user-secrets set "Parameters:razor-client-secret"     "<a random secret string>"
-//   dotnet user-secrets set "Parameters:spa-bff-client-secret"   "<a random secret string>"
 //   dotnet user-secrets set "Parameters:seed-test-user-password" "<a strong password>"
 // samples:end
 
@@ -66,16 +65,12 @@ builder.Build().Run();
 void AddCoopMarketSample()
 {
     var razorClientSecret = builder.AddParameter("razor-client-secret", true);
-    var spaBffClientSecret = builder.AddParameter("spa-bff-client-secret", true);
     var testUserPassword = builder.AddParameter("seed-test-user-password", true);
 
     identityServer
         .WithEnvironment("Seed__Clients__coopmarket-web__DisplayName", "CoopMarket Razor Web App")
         .WithEnvironment("Seed__Clients__coopmarket-web__Uri", "https://localhost:7203")
         .WithEnvironment("Seed__Clients__coopmarket-web__Secret", razorClientSecret)
-        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__DisplayName", "CoopMarket SPA (BFF)")
-        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__Uri", "https://localhost:7204")
-        .WithEnvironment("Seed__Clients__coopmarket-spa-bff__Secret", spaBffClientSecret)
         .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
     var orderingDb = sqlServer.AddDatabase("OrderingDb");
@@ -97,18 +92,5 @@ void AddCoopMarketSample()
         .WithEnvironment("Auth__ClientId", "coopmarket-web")
         .WithEnvironment("Auth__ClientSecret", razorClientSecret);
 
-    var spaClient = builder.AddViteApp("coopmarket-spa-client", "../CoopMarket.Spa.Client");
-
-    builder.AddDotnetProject("coopmarket-spa-bff", "../CoopMarket.Spa.Bff/CoopMarket.Spa.Bff.csproj")
-        .WithHttpsEndpoint(7204, name: "https")
-        .WithReference(coopMarketApi)
-        .WithReference(spaClient)
-        .WithReference(identityServer)
-        .WaitFor(identityServer)
-        .WaitFor(coopMarketApi)
-        .WaitFor(spaClient)
-        .WithEnvironment("Auth__Authority", "https://localhost:7201")
-        .WithEnvironment("Auth__ClientId", "coopmarket-spa-bff")
-        .WithEnvironment("Auth__ClientSecret", spaBffClientSecret);
 }
 // samples:end

@@ -4,13 +4,12 @@ using Microsoft.AspNetCore.HttpsPolicy;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using CoopMarket.Api;
-using CoopMarket.Spa.Bff;
 using CoopMarket.Web;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
 /// <summary>
-///     Verifies that <c>CoopMarket.Web</c>, <c>CoopMarket.Spa.Bff</c>, and <c>CoopMarket.Api</c> enforce fail-closed
+///     Verifies that <c>CoopMarket.Web</c> and <c>CoopMarket.Api</c> enforce fail-closed
 ///     <c>AllowedHosts</c> validation outside <c>Development</c> and <c>Testing</c> and reject plain
 ///     HTTP requests with untrusted <c>Host</c> headers with <c>400 Bad Request</c> before
 ///     <c>UseHttpsRedirection()</c> runs.
@@ -34,10 +33,6 @@ public sealed class HostSecurityIntegrationTests
         await AssertPlainHttpHostFilteringAsync<CoopMarketWebEntryPoint>("/");
 
     [Fact]
-    public async Task CoopMarketSpaBff_PlainHttpRequest_WithUntrustedHostHeader_Returns400WithoutHttpsRedirect() =>
-        await AssertPlainHttpHostFilteringAsync<CoopMarketSpaBffEntryPoint>("/");
-
-    [Fact]
     public async Task CoopMarketApi_PlainHttpRequest_WithUntrustedHostHeader_Returns400WithoutHttpsRedirect() =>
         await AssertPlainHttpHostFilteringAsync<CoopMarketApiEntryPoint>("/");
 
@@ -47,13 +42,6 @@ public sealed class HostSecurityIntegrationTests
         string environmentName,
         string? allowedHosts) =>
         await AssertStartupFailsForInvalidAllowedHostsAsync<CoopMarketWebEntryPoint>(environmentName, allowedHosts);
-
-    [Theory]
-    [MemberData(nameof(InvalidAllowedHostsCases))]
-    public async Task CoopMarketSpaBff_OutsideDevelopmentAndTesting_WithBlankOrWildcardAllowedHosts_StartupFails(
-        string environmentName,
-        string? allowedHosts) =>
-        await AssertStartupFailsForInvalidAllowedHostsAsync<CoopMarketSpaBffEntryPoint>(environmentName, allowedHosts);
 
     [Theory]
     [MemberData(nameof(InvalidAllowedHostsCases))]
@@ -67,10 +55,6 @@ public sealed class HostSecurityIntegrationTests
         await AssertProductionExplicitAllowedHostsAsync<CoopMarketWebEntryPoint>("web.example.com");
 
     [Fact]
-    public async Task CoopMarketSpaBff_ProductionWithExplicitAllowedHosts_StartsAndRejectsUntrustedHost() =>
-        await AssertProductionExplicitAllowedHostsAsync<CoopMarketSpaBffEntryPoint>("app.example.com");
-
-    [Fact]
     public async Task CoopMarketApi_ProductionWithExplicitAllowedHosts_StartsAndRejectsUntrustedHost() =>
         await AssertProductionExplicitAllowedHostsAsync<CoopMarketApiEntryPoint>("api.example.com");
 
@@ -81,7 +65,6 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
-                builder.UseSetting("SpaDevServer:Enabled", "false");
                 builder.UseSqliteOrderingDatabase();
                 builder.ConfigureServices(services =>
                 {
@@ -123,7 +106,6 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment(environmentName);
-                builder.UseSetting("SpaDevServer:Enabled", "false");
                 builder.UseSqliteOrderingDatabase();
                 if (allowedHosts is not null)
                     builder.UseSetting("AllowedHosts", allowedHosts);
@@ -148,7 +130,6 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Production");
-                builder.UseSetting("SpaDevServer:Enabled", "false");
                 builder.UseSqliteOrderingDatabase();
                 builder.UseSetting("AllowedHosts", allowedHost);
                 builder.ConfigureServices(services =>

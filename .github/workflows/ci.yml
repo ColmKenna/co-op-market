@@ -10,26 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  # samples:begin
-  react:
-    name: React tests and type checking
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src/CoopMarket.Spa.Client
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: src/CoopMarket.Spa.Client/.nvmrc
-          cache: npm
-          cache-dependency-path: src/CoopMarket.Spa.Client/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-
-  # samples:end
   build-and-test:
     name: Build & Test
     runs-on: ubuntu-latest
@@ -122,7 +102,6 @@ jobs:
           echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           # samples:begin
           set_secret razor-client-secret "$password"
-          set_secret spa-bff-client-secret "$password"
           set_secret seed-test-user-password "$password"
           echo "E2E_USER_PASSWORD=$password" >> "$GITHUB_ENV"
           # samples:end

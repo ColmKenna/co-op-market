@@ -23,7 +23,6 @@
     <ItemGroup>
         <ProjectReference Include="..\..\..\src\CoopMarket.Api\CoopMarket.Api.csproj" />
         <ProjectReference Include="..\..\..\src\CoopMarket.Web\CoopMarket.Web.csproj" />
-        <ProjectReference Include="..\..\..\src\CoopMarket.Spa.Bff\CoopMarket.Spa.Bff.csproj" />
     </ItemGroup>
 
 </Project>

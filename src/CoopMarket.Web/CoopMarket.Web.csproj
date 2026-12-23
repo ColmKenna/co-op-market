@@ -20,4 +20,8 @@
         <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="CoopMarket.Api.UnitTests" />
+    </ItemGroup>
+
 </Project>

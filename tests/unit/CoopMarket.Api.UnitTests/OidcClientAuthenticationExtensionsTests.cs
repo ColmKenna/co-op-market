@@ -66,7 +66,7 @@ public sealed class OidcClientAuthenticationExtensionsTests
             ["Auth:ClientSecret"] = "super-secret"
         });
 
-        builder.AddOidcClientAuthentication("coopmarket-spa-bff", "CoopMarket.Spa.Bff.Auth");
+        builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth");
 
         using ServiceProvider provider = builder.Services.BuildServiceProvider();
         OpenIdConnectOptions oidcOptions = provider
@@ -89,7 +89,7 @@ public sealed class OidcClientAuthenticationExtensionsTests
         SameSiteMode? seenSameSite = null;
         CookieSecurePolicy? seenSecurePolicy = null;
 
-        builder.AddOidcClientAuthentication("coopmarket-spa-bff", "CoopMarket.Spa.Bff.Auth", options =>
+        builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth", options =>
         {
             seenCookieName = options.Cookie.Name;
             seenHttpOnly = options.Cookie.HttpOnly;
@@ -113,12 +113,12 @@ public sealed class OidcClientAuthenticationExtensionsTests
             .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(CookieAuthenticationDefaults.AuthenticationScheme);
 
-        Assert.Equal("CoopMarket.Spa.Bff.Auth", seenCookieName);
+        Assert.Equal("CoopMarket.Web.Auth", seenCookieName);
         Assert.True(seenHttpOnly);
         Assert.Equal(SameSiteMode.Lax, seenSameSite);
         Assert.Equal(CookieSecurePolicy.Always, seenSecurePolicy);
 
-        Assert.Equal("CoopMarket.Spa.Bff.Auth", cookieOptions.Cookie.Name);
+        Assert.Equal("CoopMarket.Web.Auth", cookieOptions.Cookie.Name);
         Assert.True(cookieOptions.Cookie.HttpOnly);
         Assert.Equal(SameSiteMode.Lax, cookieOptions.Cookie.SameSite);
         Assert.Equal(CookieSecurePolicy.Always, cookieOptions.Cookie.SecurePolicy);

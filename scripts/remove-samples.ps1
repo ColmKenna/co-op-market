@@ -64,8 +64,6 @@ if ((Test-Path -LiteralPath (Join-Path $Root '.git')) -and -not $Force -and -not
 }
 
 $directories = @($projects | ForEach-Object { (Split-Path -Parent $_).Replace('\', '/') })
-# The React client has no .csproj, so the solution does not list it.
-$directories += @($directories | Where-Object { $_ -like '*.Spa.Bff' } | ForEach-Object { $_ -replace '\.Bff$', '.Client' })
 $targets = $directories + @(
     'src/Shared',                       # compiled into the sample web hosts only
     'IdentityOnly.slnf',                # the whole solution is identity-only afterwards

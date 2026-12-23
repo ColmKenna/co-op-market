@@ -7,7 +7,6 @@ Parses root custom properties and component selector declarations directly from:
   - src/CoopMarket/wwwroot/css/public.css
 # samples:begin
   - src/CoopMarket.Web/wwwroot/css/site.css
-  - src/CoopMarket.Spa.Client/src/styles.css
 # samples:end
 
 Exits 0 when every audited pair meets WCAG 2.2 Level AA thresholds:
@@ -305,16 +304,6 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("coopmarket_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--bg")),
         ContrastCheck("coopmarket_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".btn:disabled", "color"), prop("coopmarket_web", ".btn:disabled", "background")),
         ContrastCheck("coopmarket_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn:disabled", "border-color"), prop("coopmarket_web", ".btn:disabled", "background")),
-        # --- CoopMarket.Spa.Client styles.css (control borders, focus-visible, disabled button) ---
-        ContrastCheck("coopmarket_spa: --border-control on --surface", "SC 1.4.11", 3.0, tok("coopmarket_spa", "--border-control"), tok("coopmarket_spa", "--surface")),
-        ContrastCheck("coopmarket_spa: --border-control on --bg", "SC 1.4.11", 3.0, tok("coopmarket_spa", "--border-control"), tok("coopmarket_spa", "--bg")),
-        ContrastCheck("coopmarket_spa: .field input border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".field input", "border"), tok("coopmarket_spa", "--surface")),
-        ContrastCheck("coopmarket_spa: .field select border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".field select", "border"), tok("coopmarket_spa", "--surface")),
-        ContrastCheck("coopmarket_spa: .btn-secondary border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".btn-secondary", "border-color"), prop("coopmarket_spa", ".btn-secondary", "background")),
-        ContrastCheck("coopmarket_spa: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("coopmarket_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_spa", "--surface")),
-        ContrastCheck("coopmarket_spa: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_spa", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_spa", "--bg")),
-        ContrastCheck("coopmarket_spa: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_spa", ".btn:disabled", "color"), prop("coopmarket_spa", ".btn:disabled", "background")),
-        ContrastCheck("coopmarket_spa: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_spa", ".btn:disabled", "border-color"), prop("coopmarket_spa", ".btn:disabled", "background")),
         # samples:end
     ]
 
@@ -338,12 +327,6 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
             raise FileNotFoundError(f"Could not locate site.css under {repo_root / 'src'}")
         coopmarket_web_css = matches[0]
 
-    coopmarket_spa_css = repo_root / "src" / "CoopMarket.Spa.Client" / "src" / "styles.css"
-    if not coopmarket_spa_css.is_file():
-        matches = sorted(repo_root.glob("src/*/src/styles.css"))
-        if not matches:
-            raise FileNotFoundError(f"Could not locate styles.css under {repo_root / 'src'}")
-        coopmarket_spa_css = matches[0]
     # samples:end
 
     return {
@@ -352,7 +335,6 @@ def locate_stylesheets(repo_root: Path) -> dict[str, Path]:
         "public": web_dir / "public.css",
         # samples:begin
         "coopmarket_web": coopmarket_web_css,
-        "coopmarket_spa": coopmarket_spa_css,
         # samples:end
     }
 
@@ -376,7 +358,6 @@ def main() -> int:
         "public": web_tokens,
         # samples:begin
         "coopmarket_web": parse_root_tokens(sheets["coopmarket_web"]),
-        "coopmarket_spa": parse_root_tokens(sheets["coopmarket_spa"]),
         # samples:end
     }
 

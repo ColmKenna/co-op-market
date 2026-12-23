@@ -5,7 +5,6 @@
         <Project Path="src/CoopMarket/CoopMarket.csproj"/>
         <!-- samples:begin -->
         <Project Path="src/CoopMarket.Api/CoopMarket.Api.csproj"/>
-        <Project Path="src/CoopMarket.Spa.Bff/CoopMarket.Spa.Bff.csproj"/>
         <Project Path="src/CoopMarket.Web/CoopMarket.Web.csproj"/>
         <!-- samples:end -->
         <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>

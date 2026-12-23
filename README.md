@@ -12,7 +12,7 @@ You get:
 - unit, integration and browser tests.
 
 <!-- samples:begin -->
-It also includes sample applications that sign in through the server: a Web API (`CoopMarket.Api`), a Razor Pages web app (`CoopMarket.Web`), and a React app behind a Backend-for-Frontend (`CoopMarket.Spa.Bff`). You can [remove them](#remove-the-sample-applications).
+It also includes sample applications that sign in through the server: a Web API (`CoopMarket.Api`) and a Razor Pages web app (`CoopMarket.Web`). You can [remove them](#remove-the-sample-applications).
 <!-- samples:end -->
 
 > [!IMPORTANT]
@@ -44,10 +44,6 @@ It also includes sample applications that sign in through the server: a Web API 
 | [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) | The scripts in `scripts/` |
 | Node.js 24.24.0 | Front-end and browser tests |
 
-<!-- samples:begin -->
-The React sample needs Node.js to run too.
-
-<!-- samples:end -->
 The commands below are written for PowerShell and run from the repository root.
 
 Trust the local HTTPS certificate once on each machine:
@@ -72,11 +68,10 @@ dotnet user-secrets set "Parameters:seed-sysadmin-password" "<administrator pass
 Use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server and the identity server both reject weaker ones.
 
 <!-- samples:begin -->
-The sample applications need three more:
+The sample applications need two more:
 
 ```pwsh
 dotnet user-secrets set "Parameters:razor-client-secret"     "<any random text>"      --project src/AppHost
-dotnet user-secrets set "Parameters:spa-bff-client-secret"   "<any random text>"      --project src/AppHost
 dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's password>" --project src/AppHost
 ```
 
@@ -103,7 +98,6 @@ Press Ctrl+C to stop. SQL Server takes about 15 seconds to shut down. Wait for t
 | OpenID Connect discovery document | `https://localhost:7201/.well-known/openid-configuration` |
 | Sample API | `https://localhost:7202/api/v1/catalog/items` <!-- samples:line --> |
 | Sample web app | `https://localhost:7203` <!-- samples:line --> |
-| Sample React app | `https://localhost:7204` <!-- samples:line --> |
 | Mailbox: every email the server sends arrives here, and none are delivered | `http://localhost:8025` |
 | Aspire dashboard | `https://localhost:17256` (use the link from the console, which signs you in) |
 
@@ -195,7 +189,6 @@ A TV or a command-line tool can let its user sign in on a phone or computer inst
 | To see how to | Look at |
 |---|---|
 | Sign in from a server-rendered app and call an API as the user | `src/CoopMarket.Web`, `src/Shared/OidcClientAuthenticationExtensions.cs` |
-| Keep tokens out of the browser for a React app | `src/CoopMarket.Spa.Bff`, `src/CoopMarket.Spa.Client` |
 | Protect an API with scopes and roles | `src/CoopMarket.Api/Program.cs`, `src/CoopMarket.Api/Auth` |
 | Give an API its own database | `src/CoopMarket.Api/Data`, and `AddCoopMarketSample` in `src/AppHost/AppHost.cs` |
 | Page through results and handle duplicates | `CatalogStore.cs` and `OrderStore.cs` in `src/CoopMarket.Api/Features` |
@@ -366,12 +359,6 @@ The console uses two components in `wwwroot/lib` that contain local accessibilit
 ```pwsh
 dotnet test tests/unit/CoopMarket.Api.UnitTests
 dotnet test tests/integration/CoopMarket.Platform.IntegrationTests
-
-cd src/CoopMarket.Spa.Client
-npm ci
-npm run typecheck
-npm test
-npm run build
 ```
 
 <!-- samples:end -->
@@ -441,27 +428,22 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 
 <!-- samples:begin -->
 ```text
-                      +----------------------------------------+
-                      |              .NET Aspire               |
-                      |                (AppHost)               |
-                      +---+---------------+---------------+----+
-                          |               |               |
-        +-----------------+               v               +------------------+
-        v                       +--------------------+                       v
-+---------------+               | IdentityServerHost |               +---------------+
-|   CoopMarket.Web   | -- OIDC --->  |  Duende IS8 +      | <--- OIDC --  | CoopMarket.Spa.Bff |
-| (Razor Pages) |               |  ASP.NET Identity  |               | (YARP + React)|
-+-------+-------+               +---------+----------+               +-------+-------+
-        |                                 |                                  |
-        | Bearer                          |                                  | Bearer
-        +------------------>  +-----------+------------+  <------------------+
-                              |       CoopMarket.Api        |
-                              | (Modular Monolith API) |
-                              |  Catalog  |   Orders   |
-                              +-----------+------------+
-                                          |
-                                          v
-                                    [ OrderingDb ]
++----------------+   sign-in   +--------------------+
+| CoopMarket.Web | ----------> |     CoopMarket     |
+| (Razor Pages)  |    OIDC     | (Duende IS8 +      |
++-------+--------+             |  ASP.NET Identity) |
+        |                      +---------+----------+
+        | access token                   ^
+        v                                |
++-----------------+    token checks      |
+| CoopMarket.Api  | ---------------------+
+| Catalog, Orders |
++-------+---------+
+        |
+        v
+  [ OrderingDb ]
+
+.NET Aspire (AppHost) starts all three.
 ```
 
 <!-- samples:end -->
@@ -473,7 +455,6 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 | `src/ServiceDefaults` | Shared telemetry, health checks and security headers |
 | `src/CoopMarket.Api` | Sample API, with a folder for each feature: `Catalog` and `Orders` <!-- samples:line --> |
 | `src/CoopMarket.Web` | Sample Razor Pages app <!-- samples:line --> |
-| `src/CoopMarket.Spa.Bff`, `src/CoopMarket.Spa.Client` | Sample React app and its backend <!-- samples:line --> |
 | `src/Shared` | Sign-in setup shared by the sample apps <!-- samples:line --> |
 | `tests/unit` | Tests that need no web server or database server |
 | `tests/integration` | Tests that start the server or use SQL Server |
