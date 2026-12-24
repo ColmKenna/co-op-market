@@ -396,13 +396,4 @@ public sealed class ModerationTests(SqlServerFixture sqlServer) : LadderTests(sq
     private Task<HttpStatusCode> CloseCaseAsync(
         Guid id, string? outcome, string? note, int reportCount = 1, HttpClient? client = null) =>
         StatusOfAsync(DecideAsync(id, outcome, note, reportCount, client));
-
-    /// <returns>The fields that were wrong.</returns>
-    private static async Task<string[]> ErrorsAsync(Task<HttpResponseMessage> call)
-    {
-        using HttpResponseMessage response = await call;
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        JsonElement errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
-        return [.. errors.EnumerateObject().Select(error => error.Name).Order()];
-    }
 }

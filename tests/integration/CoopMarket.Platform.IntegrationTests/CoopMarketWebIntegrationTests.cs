@@ -707,6 +707,97 @@ public sealed class CoopMarketWebIntegrationTests
             $$"""{"id":"44444444-4444-4444-4444-44444444444{{i}}","kind":"{{kind}}","subjectId":"{{(kind == "ListingChanged" ? ListingPath : RequestPath).Split('/')[2]}}","title":"Ladder","actorName":{{(kind.StartsWith("RequestExpir") ? "null" : "\"Bobby\"")}},"createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":{{(isSeen ? "true" : "false")}}}""";
     }
 
+    [Theory]
+    [InlineData("""{"identityAtUtc":"2027-03-02T23:30:00+00:00","addressAtUtc":null,"hasMoved":false}""", "Identity verified on 2 March 2027.", "Verified. ")]
+    [InlineData("""{"identityAtUtc":null,"addressAtUtc":"2027-07-02T23:30:00+00:00","hasMoved":false}""", "Address verified on 3 July 2027.", "Verified. ")]
+    [InlineData("""{"identityAtUtc":null,"addressAtUtc":"2027-03-02T10:00:00+00:00","hasMoved":true}""", "Verified (previous address) on 2 March 2027.", "Verified (previous address). ")]
+    [InlineData("null", "Not yet verified.", null)]
+    public async Task Should_ShowWhatWasVerified(string verification, string text, string? brief)
+    {
+        string property = $"\"verification\":{verification},";
+        using var api = new StubApi(
+            HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false").Replace("\"isAvailable\"", property + "\"isAvailable\""))
+        {
+            Others =
+            {
+                ["/api/v1/listings/nearby"] = NearbyListings.Replace("\"distanceKm\"", property + "\"distanceKm\""),
+                ["/api/v1/requests"] = "[]"
+            }
+        };
+
+        Assert.Contains(text, (await GetAsync(api, ListingPath, Alice)).Html);
+        Assert.Contains(text, (await GetAsync(api, ListingPath, user: null)).Html);
+        (_, string search) = await GetAsync(api, "/listings?place=Cork", user: null);
+        Assert.Equal(brief is not null, search.Contains("Verified"));
+        Assert.Contains(brief ?? "Lent by", search);
+    }
+
+    private const string VerificationId = "66666666-6666-6666-6666-666666666666";
+
+    [Theory]
+    [InlineData("null", "null", "Get verified</a>", null)]
+    [InlineData("Pending", "null", "Withdraw and delete it</button>", "Get verified</a>")]
+    [InlineData("Rejected", "null", "Blurred &lt;b&gt;", "Withdraw")]
+    [InlineData("Expired", "null", "Nobody checked your evidence within 30 days", "Withdraw")]
+    [InlineData("Approved", """{"identityAtUtc":null,"addressAtUtc":"2027-03-02T10:00:00+00:00","hasMoved":true}""", "Verify your new address</a>", "Withdraw")]
+    public async Task Should_ShowMembersHowTheirVerificationStands(string status, string summary, string text, string? missing)
+    {
+        string latest = status == "null"
+            ? "null"
+            : $$"""{"id":"{{VerificationId}}","kind":"Address","status":"{{status}}","sentAtUtc":"2027-03-01T10:00:00+00:00","reason":{{(status == "Rejected" ? "\"Blurred <b>\"" : "null")}},"hasMoved":false}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile.Replace("{\"id\"", "{\"isYou\":true,\"id\""))
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = "[]",
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = """{"summary":null,"reviews":[],"hasMore":false}""",
+                ["/api/v1/members/me/verifications"] = $$"""{"summary":{{summary}},"area":"Cork, Co. Cork","latest":{{latest}}}"""
+            }
+        };
+        (_, string profile) = await GetAsync(api, ProfilePath, Alice);
+        (_, string form) = await GetAsync(api, "/members/verify", Alice);
+
+        Assert.Contains(text, profile);
+        Assert.DoesNotContain("role=\"alert\"", profile);
+        if (missing is not null)
+            Assert.DoesNotContain(missing, profile);
+        Assert.Equal(status != "Pending", form.Contains(">Send for checking</button>"));
+        Assert.Equal(status is "Pending" or "Rejected" or "Expired", form.Contains(text));
+    }
+
+    [Theory]
+    [InlineData("/verifications", HttpStatusCode.Redirect)]
+    [InlineData("/verifications/" + VerificationId, HttpStatusCode.Redirect)]
+    [InlineData("/verifications/" + VerificationId + "/pictures/" + VerificationId, HttpStatusCode.NotFound)]
+    public async Task Should_RefuseEvidence_When_TheApiDoes(string path, HttpStatusCode expected)
+    {
+        using var api = new StubApi(HttpStatusCode.Forbidden, "");
+
+        Assert.Equal(expected, (await GetAsync(api, path, Alice)).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(api, path, user: null)).Status);
+    }
+
+    [Theory]
+    [InlineData("Pending", true)]
+    [InlineData("Approved", false)]
+    public async Task Should_ShowAdministratorsTheEvidenceOnlyWhileItWaits(string status, bool isShown)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"id":"{{VerificationId}}","memberId":"{{VerificationId}}","memberName":"Ally","fullName":{{(isShown ? "\"Alice <b>\"" : "null")}},"kind":"Address","place":"Cork, Co. Cork","hasMoved":false,"isNewAddress":true,"sentAtUtc":"2027-03-01T10:00:00+00:00","status":"{{status}}","decidedAtUtc":null,"reason":null,"pictureIds":[{{(isShown ? $"\"{VerificationId}\"" : "")}}]}""")
+        {
+            Others = { ["/api/v1/verifications"] = $$"""{"waiting":[{"id":"{{VerificationId}}","memberName":"Ally","kind":"Address","place":"Cork, Co. Cork","isNewAddress":true,"sentAtUtc":"2027-03-01T10:00:00+00:00","isLate":true}],"hasMore":false}""" }
+        };
+        (_, string html) = await GetAsync(api, $"/verifications/{VerificationId}", Alice);
+        (_, string queue) = await GetAsync(api, "/verifications", Alice);
+
+        Assert.Equal(isShown, html.Contains("Alice &lt;b&gt;"));
+        Assert.Equal(isShown, html.Contains($"<img src=\"/verifications/{VerificationId}/pictures/{VerificationId}\""));
+        Assert.Equal(isShown, html.Contains(">Approve</button>"));
+        Assert.Contains("New address, Cork, Co. Cork", queue);
+        Assert.Contains("Waiting for more than 3 days", queue);
+    }
+
     private const string CaseId = "55555555-5555-5555-5555-555555555555";
 
     private const string Case =

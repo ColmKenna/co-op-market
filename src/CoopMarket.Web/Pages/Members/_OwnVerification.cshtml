@@ -1,0 +1,26 @@
+@using CoopMarket.Web.Services
+@model OwnVerificationDto?
+@if (Model?.Latest is { Status: VerificationStatus.Pending } pending)
+{
+    <p>We are checking the evidence of your @(pending.Kind == VerificationKind.Identity ? "identity" : "address") that you sent on @IrishTime.Describe(pending.SentAtUtc).@(pending.HasMoved ? " It is for your previous town. To verify the new one, withdraw it and send new evidence." : "")</p>
+    <form method="post" asp-page="/Members/Verify" asp-page-handler="Withdraw">
+        <input type="hidden" name="id" value="@pending.Id" />
+        <button type="submit" class="btn btn-secondary">Withdraw and delete it</button>
+    </form>
+}
+else if (Model is not null)
+{
+    @if (Model.Latest is { Status: VerificationStatus.Rejected } rejected)
+    {
+        <p>We couldn't verify your @(rejected.Kind == VerificationKind.Identity ? "identity" : "address"). The reason given: <span class="multiline">@rejected.Reason</span></p>
+    }
+    else if (Model.Latest is { Status: VerificationStatus.Expired })
+    {
+        <p>Nobody checked your evidence within 30 days, so we deleted it. We are sorry. Please send it again.</p>
+    }
+    else if (Model.Summary is { HasMoved: true })
+    {
+        <p>We checked your address in your previous town. Send evidence of the new one to be verified again.</p>
+    }
+    <p><a asp-page="/Members/Verify">@(Model.Latest is { Status: VerificationStatus.Rejected or VerificationStatus.Expired } ? "Try again" : Model.Summary is null ? "Get verified" : Model.Summary.HasMoved ? "Verify your new address" : "Verify something else")</a></p>
+}

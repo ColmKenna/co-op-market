@@ -1,6 +1,6 @@
 using SkiaSharp;
 
-namespace CoopMarket.Api.Modules.Sharing;
+namespace CoopMarket.Api.Photos;
 
 /// <summary>
 ///     Redraws an uploaded photo as a new JPEG. That drops everything hidden in the file, such as the position
@@ -9,6 +9,7 @@ namespace CoopMarket.Api.Modules.Sharing;
 internal sealed class PhotoCleaner
 {
     public const int MaxUploadBytes = 10 * 1024 * 1024;
+    public const string NotAPhoto = "One of the files isn't a photo we can use. Choose JPEG, PNG or WebP photos.";
 
     /// <summary>The longest side of a stored photo, in pixels.</summary>
     public const int MaxSide = 1600;
@@ -19,6 +20,21 @@ internal sealed class PhotoCleaner
 
     // Unpacked photos are large, so only a few are held in memory together.
     private readonly SemaphoreSlim _turns = new(2);
+
+    /// <returns>The new files, or null when one of them isn't a photo we can use.</returns>
+    public async Task<List<byte[]>?> CleanAsync(IEnumerable<IFormFile> uploads, CancellationToken cancellationToken)
+    {
+        var photos = new List<byte[]>();
+        foreach (IFormFile file in uploads)
+        {
+            await using Stream upload = file.OpenReadStream();
+            if (await CleanAsync(upload, cancellationToken) is not { } photo)
+                return null;
+            photos.Add(photo);
+        }
+
+        return photos;
+    }
 
     /// <returns>The new file, or null when the upload isn't a JPEG, PNG or WebP photo of a sensible size.</returns>
     public async Task<byte[]?> CleanAsync(Stream upload, CancellationToken cancellationToken)

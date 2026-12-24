@@ -1,3 +1,4 @@
+using CoopMarket.Api.Photos;
 using System.Text.Json.Serialization;
 using CoopMarket.Api.Places;
 

@@ -65,6 +65,7 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
+                builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
                 builder.WithoutModuleDatabases();
                 builder.ConfigureServices(services =>
                 {
@@ -106,6 +107,7 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment(environmentName);
+                builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
                 builder.WithoutModuleDatabases();
                 if (allowedHosts is not null)
                     builder.UseSetting("AllowedHosts", allowedHosts);
@@ -130,6 +132,7 @@ public sealed class HostSecurityIntegrationTests
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Production");
+                builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
                 builder.WithoutModuleDatabases();
                 builder.UseSetting("AllowedHosts", allowedHost);
                 builder.ConfigureServices(services =>

@@ -34,6 +34,7 @@ public abstract class LadderTests : IAsyncLifetime
         _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
@@ -222,6 +223,15 @@ public abstract class LadderTests : IAsyncLifetime
 
     protected Task<HttpStatusCode> CloseAsync(HttpClient client, string? reason, Guid? exchange = null) =>
         StatusOfAsync(client.PostAsJsonAsync($"/api/v1/exchanges/{exchange ?? RequestId}/closing", new { reason }));
+
+    /// <returns>The fields that were wrong.</returns>
+    protected static async Task<string[]> ErrorsAsync(Task<HttpResponseMessage> call)
+    {
+        using HttpResponseMessage response = await call;
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        return [.. errors.EnumerateObject().Select(error => error.Name).Order()];
+    }
 
     protected static async Task<HttpStatusCode> StatusOfAsync(Task<HttpResponseMessage> call)
     {

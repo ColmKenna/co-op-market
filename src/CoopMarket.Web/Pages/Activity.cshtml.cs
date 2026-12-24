@@ -18,6 +18,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
     public IReadOnlyList<RequestSummaryDto> Requests { get; private set; } = [];
     public bool ApiFailed { get; private set; }
     public bool CanModerate { get; private set; }
+    public bool CanVerify { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -31,7 +32,9 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(listingId: null, cancellationToken)).Value;
         Requests = requests ?? [];
         ApiFailed = Activity is null || requests is null;
-        CanModerate = (await apiClient.GetAccountAsync(cancellationToken)).Value is { CanModerate: true };
+        AccountDto? account = (await apiClient.GetAccountAsync(cancellationToken)).Value;
+        CanModerate = account is { CanModerate: true };
+        CanVerify = account is { IsAdministrator: true };
 
         Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
@@ -71,6 +74,9 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.ReportDismissed => $"We looked into your report about {DescribeReported(alert)}",
             AlertKind.OwnListingTakenDown => $"We removed your listing: {alert.Title}",
             AlertKind.WarningReceived => "You received a formal warning",
+            AlertKind.VerificationApproved => "You are verified now",
+            AlertKind.VerificationRejected => "We couldn't verify you. See why",
+            AlertKind.VerificationExpired => "We deleted your evidence before anyone checked it. Please send it again",
             _ => alert.Title
         };
     }
@@ -102,6 +108,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.ListingChanged => "/Listings/Details",
             AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
                 "/Reports/Details",
+            AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired => "/Members/Profile",
             _ => "/Requests/Details"
         };
 }

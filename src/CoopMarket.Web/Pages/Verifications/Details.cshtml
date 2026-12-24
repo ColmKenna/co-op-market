@@ -1,0 +1,90 @@
+@page "/verifications/{id:guid}"
+@using CoopMarket.Web.Services
+@model DetailsModel
+@{
+    ViewData["Title"] = Model.Verification is { } shown ? $"Verify {shown.MemberName ?? "a former member"}" : "Verification";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">This changed before your click, so your decision wasn't saved. This is how it stands now.</div>
+}
+<p><a asp-page="/Verifications/Index">Verification</a></p>
+@if (Model.Verification is { } verification)
+{
+    bool isIdentity = verification.Kind == VerificationKind.Identity;
+    <section class="card">
+        <h1>@ViewData["Title"]</h1>
+        <dl class="details">
+            <dt>What to check</dt>
+            <dd>@IndexModel.Describe(verification.Kind, verification.IsNewAddress)</dd>
+            @if (verification.Status == VerificationStatus.Pending)
+            {
+                <dt>Full name</dt>
+                <dd>@(verification.FullName ?? "Can't be read. Reject this, and ask for it again.")</dd>
+            }
+            <dt>Town</dt>
+            <dd>@(verification.Place ?? "None")@(verification.HasMoved ? ". The member has chosen another town since." : "")</dd>
+            <dt>Sent</dt>
+            <dd>@IrishTime.Describe(verification.SentAtUtc)</dd>
+        </dl>
+        <p><a asp-page="/Members/Profile" asp-route-id="@verification.MemberId">See @(verification.MemberName ?? "the member")'s profile</a></p>
+    </section>
+    @if (verification.Status == VerificationStatus.Pending)
+    {
+        <section class="card">
+            <h2>Evidence</h2>
+            <p>@(isIdentity ? "It should be a passport, passport card or driving licence that shows this full name and a photo." : "It should be a bill, bank letter or official letter from the last 3 months that shows this full name and an address in or near this town.") Reject a Public Services Card. Each time you open this page, it is recorded that you saw the photos.</p>
+            <div class="photos">
+                @for (int i = 0; i < verification.PictureIds.Count; i++)
+                {
+                    <a href="/verifications/@verification.Id/pictures/@verification.PictureIds[i]"><img src="/verifications/@verification.Id/pictures/@verification.PictureIds[i]" alt="Photo @(i + 1) of @verification.PictureIds.Count, full size" /></a>
+                }
+            </div>
+        </section>
+        <section class="card">
+            <h2>Decide</h2>
+            <p>Either choice deletes the photos and the full name for good, and tells the member.</p>
+            <form method="post" asp-page-handler="Approve" asp-route-id="@verification.Id">
+                <p><button type="submit" class="btn btn-primary">Approve</button></p>
+            </form>
+            <form method="post" asp-page-handler="Reject" asp-route-id="@verification.Id" class="form-stack">
+                <div class="field">
+                    <label for="reason">Why do you reject it?</label>
+                    <textarea id="reason" name="reason" rows="3" maxlength="500" required aria-describedby="reason-hint reason-error">@Model.Reason</textarea>
+                    <span id="reason-hint" class="hint">The member reads this. Say what to send instead.</span>
+                    <span id="reason-error" asp-validation-for="Reason"></span>
+                </div>
+                <div><button type="submit" class="btn btn-secondary">Reject</button></div>
+            </form>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <h2>@(verification.Status switch
+                {
+                    VerificationStatus.Approved => "Approved",
+                    VerificationStatus.Rejected => "Rejected",
+                    VerificationStatus.Withdrawn => "Withdrawn by the member",
+                    _ => "Deleted, because nobody decided within 30 days"
+                })</h2>
+            @if (verification.Reason is not null)
+            {
+                <p>The reason given: <span class="multiline">@verification.Reason</span></p>
+            }
+            <p>The photos and the full name were deleted@(verification.DecidedAtUtc is { } decided ? $" on {IrishTime.Describe(decided)}" : "").</p>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Not found</h1>
+        <p>Check the link, or go back to the list.</p>
+    </section>
+}

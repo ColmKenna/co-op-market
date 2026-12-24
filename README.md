@@ -197,17 +197,17 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 
 | Context | Schema | Holds |
 |---|---|---|
-| `MembersDbContext` | `members` | Member profiles |
+| `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, and each time an administrator opened it |
 | `SharingDbContext` | `sharing` | Listings and their photos |
 | `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans and reviews |
 | `AlertsDbContext` | `alerts` | What members see on their activity page |
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 
-A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, and delete old reports.
+A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, and delete evidence that nobody checked within 30 days.
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
-`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, in `moderation.ConversationAccesses` and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
+`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, in `moderation.ConversationAccesses`, in `members.EvidenceViews` and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
 
 ```pwsh
 dotnet ef migrations add <Name> --project src/CoopMarket.Modules --startup-project src/CoopMarket.Api --context RefusalsDbContext --output-dir Refusals/Migrations
@@ -239,6 +239,14 @@ Use environment variables or your platform's secret store. **User secrets are no
 | `IdentityServer:IssuerUri` | Your public address, such as `https://auth.example.com` |
 | `IdentityServer:SigningCertificatePath`<br>`IdentityServer:SigningCertificatePassword` | A `.pfx` certificate that signs tokens |
 | `DataProtection:CertificatePath`<br>`DataProtection:CertificatePassword` | A second `.pfx` certificate, which encrypts stored keys |
+
+The API needs one more, and doesn't start without it:
+
+| Setting | Value |
+|---|---|
+| `Verification:EvidenceKey` | A random secret of at least 32 characters. It encrypts the photos that members send to be verified. Keep it out of the database and its backups. If you change it, evidence that is still waiting can't be read, and members have to send it again |
+
+Database backups can still hold evidence that the site has deleted, so don't keep them longer than you need. The AppHost makes a key for local use.
 
 Other settings are optional. See [Settings](#settings).
 

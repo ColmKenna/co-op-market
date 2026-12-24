@@ -229,6 +229,31 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await other.getByRole('link', { name: `We acted on your report about ${title}` }).click();
   await expect(other.getByText('A moderator agreed with you and acted on it.')).toBeVisible();
 
+  // The borrower gets verified, and the owner sees it.
+  await other.goto('/members/verify');
+  await other.getByLabel('Who I am').check();
+  await other.getByLabel('Photos').setInputFiles({ name: 'passport.png', mimeType: 'image/png', buffer: await other.screenshot() });
+  await other.getByRole('button', { name: 'Send for checking' }).click();
+  await expect(other.getByRole('heading', { name: 'Verification pending' })).toBeVisible();
+  const office = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const administrator = await office.newPage();
+  await administrator.goto('/activity');
+  await authenticate(administrator, true);
+  await administrator.getByRole('link', { name: 'Members to verify' }).click();
+  await administrator.getByRole('link', { name: 'Bríd' }).last().click();
+  await expect(administrator.getByText('Bríd Borrower')).toBeVisible();
+  const evidence = administrator.getByRole('img', { name: 'Photo 1 of 1' });
+  await expect.poll(() => evidence.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await administrator.getByRole('button', { name: 'Approve' }).click();
+  await expect(administrator.getByRole('heading', { name: 'Approved' })).toBeVisible();
+  await expect(evidence).toHaveCount(0);
+  await office.close();
+  await other.goto('/activity');
+  await other.getByRole('link', { name: 'You are verified now' }).click();
+  await expect(other.getByText(/Identity verified on/)).toBeVisible();
+  await lending.goto(other.url());
+  await expect(lending.getByText(/Identity verified on/)).toBeVisible();
+
   // They try again. Once both confirm the handover, the item is on loan.
   await other.goto(item);
   await other.getByRole('link', { name: 'Ask to borrow' }).click();

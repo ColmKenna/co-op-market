@@ -7,6 +7,7 @@ using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using CoopMarket.Modules.Refusals;
 
@@ -56,6 +57,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddSingleton<PlaceDirectory>();
+builder.Services.AddSingleton<PhotoCleaner>();
 builder.AddMembersModule();
 builder.AddSharingModule();
 builder.AddExchangesModule();
@@ -103,6 +105,7 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
 
 app.MapPlacesEndpoints();
 app.MapMembersEndpoints();
+app.MapVerificationEndpoints();
 app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();

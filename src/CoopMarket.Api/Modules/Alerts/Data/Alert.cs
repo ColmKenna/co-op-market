@@ -17,7 +17,8 @@ public enum AlertKind
 
     /// <summary>
     ///     The only kind whose subject is a listing. The others are about a request or its exchange, which share an ID,
-    ///     or a moderator's case from <see cref="ReportUpheld" /> on.
+    ///     a moderator's case from <see cref="ReportUpheld" /> on, or the
+    ///     member's own profile from <see cref="VerificationApproved" /> on.
     /// </summary>
     ListingChanged = 5,
 
@@ -72,7 +73,15 @@ public enum AlertKind
     /// <summary>For the owner of a listing that a moderator removed.</summary>
     OwnListingTakenDown = 25,
 
-    WarningReceived = 26
+    WarningReceived = 26,
+
+    /// <summary>This kind and the later ones are about the member's own profile.</summary>
+    VerificationApproved = 27,
+
+    VerificationRejected = 28,
+
+    /// <summary>Nobody decided in time, so the evidence was deleted.</summary>
+    VerificationExpired = 29
 }
 
 /// <summary>Something a member should know about.</summary>

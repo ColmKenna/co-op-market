@@ -55,6 +55,16 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
     return Results.Bytes(photo, "image/jpeg");
 }).AllowAnonymous();
 
+// Evidence is never kept by the browser. The API records each view, and refuses everyone but administrators.
+app.MapGet("/verifications/{id:guid}/pictures/{pictureId:guid}", async (
+    Guid id, Guid pictureId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return (await api.GetEvidenceAsync(id, pictureId, cancellationToken)).Value is { } picture
+        ? Results.Bytes(picture, "image/jpeg")
+        : Results.NotFound();
+});
+
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();
 app.MapDefaultEndpoints();
 

@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224174729_AddAreaPrompt";
+    public override string LastMigrationId => "20261224221315_AddVerifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,99 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.OutgoingAlert", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AlertId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.ToTable("OutgoingAlerts", "members");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.EvidencePicture", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<int>("Position")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("VerificationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VerificationId");
+
+                b.ToTable("EvidencePictures", "members");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.EvidenceView", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<string>("AccountId")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("PictureId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("VerificationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VerificationId");
+
+                b.ToTable("EvidenceViews", "members", t =>
+                    {
+                        t.HasTrigger("TR_EvidenceViews_Permanent");
+                    });
+
+                b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+            });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Member", b =>
             {
@@ -71,6 +164,91 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Members", "members");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Verification", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("DecidedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("DecidedBy")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<byte[]>("FullName")
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<bool>("HasMoved")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Place")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MemberId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_Verifications_OnePending")
+                    .HasFilter("[Status] = 0");
+
+                b.HasIndex("MemberId", "Status");
+
+                b.HasIndex("Status", "SentAtUtc");
+
+                b.ToTable("Verifications", "members", t =>
+                    {
+                        t.HasCheckConstraint("CK_Verifications_NameOnlyWhilePending", "[Status] = 0 OR [FullName] IS NULL");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.EvidencePicture", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Members.Data.Verification", null)
+                    .WithMany("Pictures")
+                    .HasForeignKey("VerificationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Verification", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Members.Data.Member", null)
+                    .WithMany()
+                    .HasForeignKey("MemberId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Verification", b =>
+            {
+                b.Navigation("Pictures");
             });
 #pragma warning restore 612, 618
     }
