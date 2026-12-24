@@ -17,10 +17,26 @@ public sealed partial class ClientDetailsService
         if (clientId.IsEmpty)
             return null;
 
-        Client? client = await _configurationDbContext.Clients
+        ClientSecretsRow? client = await _configurationDbContext.Clients
             .AsNoTracking()
-            .Include(c => c.ClientSecrets)
-            .FirstOrDefaultAsync(c => c.ClientId == clientId.Value, cancellationToken);
+            .Where(c => c.ClientId == clientId.Value)
+            .Select(c => new ClientSecretsRow
+            {
+                ClientId = c.ClientId,
+                ClientName = c.ClientName,
+                RequireClientSecret = c.RequireClientSecret,
+                Secrets = c.ClientSecrets
+                    .OrderBy(s => s.Id)
+                    .Select(s => new ClientSecretSummary
+                    {
+                        Id = s.Id,
+                        Description = s.Description,
+                        Created = s.Created,
+                        Expiration = s.Expiration
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (client is null)
             return null;
@@ -30,17 +46,16 @@ public sealed partial class ClientDetailsService
             ClientId = ClientId.Create(client.ClientId),
             ClientName = string.IsNullOrWhiteSpace(client.ClientName) ? client.ClientId : client.ClientName,
             RequireClientSecret = client.RequireClientSecret,
-            Secrets = client.ClientSecrets
-                .OrderBy(s => s.Id)
-                .Select(s => new ClientSecretSummary
-                {
-                    Id = s.Id,
-                    Description = s.Description,
-                    Created = s.Created,
-                    Expiration = s.Expiration
-                })
-                .ToList()
+            Secrets = client.Secrets
         };
+    }
+
+    private sealed class ClientSecretsRow
+    {
+        public required string ClientId { get; init; }
+        public string? ClientName { get; init; }
+        public bool RequireClientSecret { get; init; }
+        public List<ClientSecretSummary> Secrets { get; init; } = [];
     }
 
     public Task<ClientSecretGenerateResult> GenerateClientSecretAsync(ClientId clientId, string? description,
