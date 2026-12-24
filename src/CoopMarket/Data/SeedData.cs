@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
+using CoopMarket.Accounts;
 using CoopMarket.Services.IdentityResources;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -69,7 +70,7 @@ public static class SeedData
                 throw new InvalidOperationException(
                     $"Failed to seed user '{email}': {string.Join(", ", result.Errors.Select(e => e.Description))}");
 
-            await userManager.AddClaimsAsync(user, [new Claim("name", fullName)]);
+            await userManager.AddClaimsAsync(user, [new Claim("name", fullName), new Claim(AccountRegistration.DisplayNameClaim, fullName)]);
 
             if (role is not null)
                 await userManager.AddToRoleAsync(user, role);

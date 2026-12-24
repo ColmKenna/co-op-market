@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
 using CoopMarket;
+using CoopMarket.Accounts;
 using CoopMarket.Configuration;
 using CoopMarket.Data;
 using CoopMarket.Data.Adapters;
@@ -99,6 +100,10 @@ builder.Services.AddOptions<AccountOptions>()
     .Validate<IOptions<EmailOptions>>(
         (accounts, email) => !accounts.AllowRegistration || email.Value.IsConfigured,
         "Accounts:AllowRegistration needs an email server. Set Email:Host and Email:FromAddress.")
+    .Validate(
+        accounts => !accounts.AllowRegistration || isDevelopmentOrTesting || !PrivacyNotice.IsDraft,
+        "Accounts:AllowRegistration needs an approved privacy notice. Finish Pages/Shared/_PrivacyNotice.cshtml, " +
+        "then remove '-draft' from PrivacyNotice.Version.")
     .ValidateOnStart();
 
 builder.Services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
@@ -112,12 +117,18 @@ builder.Services
         // Accounts created by an administrator or by seeding are already confirmed.
         options.SignIn.RequireConfirmedEmail = true;
         options.Password.RequiredLength = 8;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireLowercase = false;
+        options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
         options.User.RequireUniqueEmail = true;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>()
-    .AddDefaultTokenProviders();
+    .AddDefaultTokenProviders()
+    .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
 
-// How long the links in confirmation and password reset emails work.
+builder.Services.AddScoped<AccountRegistration>();
+
+// How long the links in password reset emails work. EmailConfirmationTokenOptions covers the others.
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
     options.TokenLifespan = TimeSpan.FromHours(3));
 
@@ -186,6 +197,9 @@ IIdentityServerBuilder isBuilder = builder.Services
 
         // Where a refused sign-in request ends up. The default is a page this site doesn't have.
         options.UserInteraction.ErrorUrl = "/Error";
+
+        // Lets an application send a visitor straight to registration, with prompt=create.
+        options.UserInteraction.CreateAccountUrl = "/Account/Register";
 
         options.EmitStaticAudienceClaim = true;
         options.Events.RaiseSuccessEvents = true;

@@ -95,6 +95,8 @@ public static class Config
             ClientSecrets = { new Secret(spec.Secret.Sha256()) },
             RedirectUris = { $"{spec.Uri}/signin-oidc" },
             PostLogoutRedirectUris = { $"{spec.Uri}/signout-callback-oidc" },
+            // Where someone goes to sign in after confirming their email address.
+            InitiateLoginUri = $"{spec.Uri}/Account/Login",
             FrontChannelLogoutUri = $"{spec.Uri}/signout-oidc",
             AllowedScopes =
             {

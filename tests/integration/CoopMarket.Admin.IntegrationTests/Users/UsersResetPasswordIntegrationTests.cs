@@ -37,7 +37,7 @@ public class UsersResetPasswordIntegrationTests(AdminPageFactory<IUserDetailsSer
         Assert.NotNull(newPasswordHint);
         Assert.Equal("new-password-policy-help new-password-error", newPasswordInput!.GetAttribute("aria-describedby"));
         Assert.Equal(
-            "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol.",
+            "At least 8 characters, including a number and a symbol.",
             newPasswordHint!.TextContent.Trim());
 
         IElement? confirmInput = document.QuerySelector("input[name='Input.ConfirmPassword']");

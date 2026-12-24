@@ -65,7 +65,7 @@ public class UsersCreateIntegrationTests(AdminPageFactory<IUserCreateService> fi
         Assert.NotNull(passwordHint);
         Assert.Equal("password-policy-help password-error", passwordInput!.GetAttribute("aria-describedby"));
         Assert.Equal(
-            "At least 8 characters, including an uppercase letter, a lowercase letter, a number, and a symbol.",
+            "At least 8 characters, including a number and a symbol.",
             passwordHint!.TextContent.Trim());
 
         IElement? confirmInput = document.QuerySelector("input[name='Input.ConfirmPassword']");

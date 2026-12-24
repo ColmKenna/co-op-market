@@ -7,6 +7,7 @@ using AngleSharp.Html.Dom;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
+using CoopMarket.Accounts;
 using CoopMarket.Admin.IntegrationTests.Infrastructure;
 using CoopMarket.Data;
 using CoopMarket.Email;
@@ -49,6 +50,8 @@ public sealed class AccountSite : IDisposable
                 services.AddSingleton<IEmailTransport>(Mailbox);
                 services.AddSingleton(this);
                 services.AddSingleton(Clock);
+                services.PostConfigure<EmailConfirmationTokenOptions>(options =>
+                    options.TokenLifespan = ConfirmationLinkLifespan ?? options.TokenLifespan);
                 services.AddAuthentication(options =>
                     {
                         options.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
@@ -62,6 +65,9 @@ public sealed class AccountSite : IDisposable
     public Mailbox Mailbox { get; } = new();
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    /// <summary>Replaces how long confirmation links work. Identity measures it with the real clock.</summary>
+    public TimeSpan? ConfirmationLinkLifespan { get; set; }
 
     /// <summary>The claims the provider returns, or null when the user cancels there.</summary>
     public Claim[]? ExternalUser { get; set; }
@@ -89,6 +95,17 @@ public sealed class AccountSite : IDisposable
         await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
     }
+
+    public async Task<T> WithServiceAsync<TService, T>(Func<TService, Task<T>> action) where TService : notnull
+    {
+        await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+
+    /// <summary>Lets the next email of each kind go out without waiting for the minute between them.</summary>
+    public void EndEmailCooldown() =>
+        ((Microsoft.Extensions.Caching.Memory.MemoryCache)_factory.Services
+            .GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>()).Clear();
 
     public Task<ApplicationUser?> FindAsync(string email) => WithUsersAsync(users => users.FindByEmailAsync(email));
 
@@ -173,12 +190,23 @@ public sealed class Browser(HttpClient client) : IDisposable
     /// <summary>Clears the checkbox whose label starts with this text.</summary>
     public void Clear(string labelText)
     {
-        IHtmlInputElement checkbox = Page.QuerySelectorAll("label")
-            .Single(label => label.TextContent.Trim().StartsWith(labelText, StringComparison.Ordinal))
-            .QuerySelector<IHtmlInputElement>("input[type=checkbox]")!;
+        IHtmlInputElement checkbox = FindCheckbox(labelText);
         Assert.True(checkbox.IsChecked && !checkbox.IsDisabled);
         checkbox.IsChecked = false;
     }
+
+    /// <summary>Ticks the empty checkbox whose label starts with this text.</summary>
+    public void Tick(string labelText)
+    {
+        IHtmlInputElement checkbox = FindCheckbox(labelText);
+        Assert.True(!checkbox.IsChecked && !checkbox.IsDisabled);
+        checkbox.IsChecked = true;
+    }
+
+    private IHtmlInputElement FindCheckbox(string labelText) =>
+        Page.QuerySelectorAll("label")
+            .Single(label => label.TextContent.Trim().StartsWith(labelText, StringComparison.Ordinal))
+            .QuerySelector<IHtmlInputElement>("input[type=checkbox]")!;
 
     /// <summary>Fills in the form that holds the button with this text, then presses the button.</summary>
     public Task PressAsync(string buttonText, params (string Name, string Value)[] inputs)

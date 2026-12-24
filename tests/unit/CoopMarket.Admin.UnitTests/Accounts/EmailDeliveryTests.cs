@@ -41,7 +41,7 @@ public sealed class EmailDeliveryTests
 
         emails.SendPasswordReset("a@example.com", "https://one");
         emails.SendPasswordReset("A@EXAMPLE.COM", "https://two");
-        emails.SendConfirmation("a@example.com", "https://three");
+        await emails.SendConfirmationAsync("a@example.com", () => Task.FromResult("https://three"));
         emails.SendPasswordReset("b@example.com", "https://four");
         await transport.WaitForAttemptsAsync(3);
 
@@ -49,6 +49,21 @@ public sealed class EmailDeliveryTests
         Assert.Contains("https://one", transport.Delivered.First().Body);
         Assert.All(transport.Delivered, message => Assert.Contains("Contoso", message.Subject));
         await delivery.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Should_MakeOneLink_When_ConfirmationIsRequestedAtTheSameTime()
+    {
+        using var delivery = CreateDelivery(new StubTransport());
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var emails = new AccountEmailSender(delivery, cache, Options.Create(new AccountOptions { ApplicationName = "Contoso" }));
+        int links = 0;
+
+        // Making a second link would cancel the one that was sent.
+        await Parallel.ForAsync(0, 50, async (_, _) => await emails.SendConfirmationAsync(
+            "a@example.com", () => Task.FromResult($"https://{Interlocked.Increment(ref links)}")));
+
+        Assert.Equal(1, links);
     }
 
     private static EmailDeliveryService CreateDelivery(IEmailTransport transport) =>

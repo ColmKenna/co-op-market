@@ -1,81 +1,12 @@
 using System.Net;
-using CoopMarket.Email;
 
 namespace CoopMarket.Admin.IntegrationTests.Accounts;
 
-public sealed class RegistrationAndPasswordTests : IDisposable
+public sealed class PasswordResetTests : IDisposable
 {
     private readonly AccountSite _site = new();
 
     public void Dispose() => _site.Dispose();
-
-    [Fact]
-    public async Task Should_SignInAndReturnToTheClient_When_NewAccountIsConfirmed()
-    {
-        const string email = "new@example.com";
-        using Browser browser = _site.OpenBrowser();
-
-        await RegisterAsync(browser, email, returnUrl: "/Account/Manage?from=client");
-        Assert.Contains("Check your email", browser.Text);
-
-        await browser.SignInAsync(email);
-        Assert.Contains("Invalid username or password", browser.Text);
-
-        string link = await _site.Mailbox.NextLinkAsync(email);
-        await browser.OpenAsync(link);
-        Assert.False((await _site.FindAsync(email))!.EmailConfirmed); // a mail scanner opening the link changes nothing
-
-        await browser.PressAsync("Confirm email address");
-        Assert.Contains("Email address confirmed", browser.Text);
-        await browser.OpenAsync(browser.Page.QuerySelector("a.btn-primary")!.GetAttribute("href")!);
-        await browser.PressAsync("Sign in", ("Input.Username", email), ("Input.Password", AccountSite.Password));
-
-        Assert.Equal("/Account/Manage?from=client", browser.Location);
-        Assert.Contains(email, browser.Text);
-    }
-
-    [Fact]
-    public async Task Should_AnswerInTheSameWay_When_AddressAlreadyHasAnAccount()
-    {
-        await _site.CreateUserAsync("taken@example.com");
-        using Browser browser = _site.OpenBrowser();
-
-        await RegisterAsync(browser, "free@example.com");
-        string answerForNew = browser.Text.Replace("free@example.com", "");
-        await RegisterAsync(browser, "TAKEN@example.com");
-
-        Assert.Equal(answerForNew, browser.Text.Replace("TAKEN@example.com", ""));
-        Assert.StartsWith("Confirm", (await _site.Mailbox.NextAsync()).Subject);
-        EmailMessage toOwner = await _site.Mailbox.NextAsync();
-        Assert.StartsWith("You already have", toOwner.Subject);
-        Assert.DoesNotContain("code=", toOwner.Body);
-    }
-
-    [Theory]
-    [InlineData("free@example.com")]
-    [InlineData("taken@example.com")]
-    public async Task Should_ExplainWeakPasswordWithoutRevealingTheAccount(string email)
-    {
-        await _site.CreateUserAsync("taken@example.com");
-        using Browser browser = _site.OpenBrowser();
-
-        await RegisterAsync(browser, email, "password");
-
-        Assert.Contains("Passwords must have at least one digit", browser.Text);
-        Assert.True(_site.Mailbox.IsEmpty);
-    }
-
-    [Theory]
-    [InlineData("userId=missing&code=abc")]
-    [InlineData("code=!!!")]
-    [InlineData("")]
-    public async Task Should_OfferANewLink_When_ConfirmationLinkIsWrong(string query)
-    {
-        using Browser browser = _site.OpenBrowser();
-        await browser.OpenAsync("/Account/ConfirmEmail?" + query);
-        await browser.PressAsync("Confirm email address");
-        Assert.Contains("This link does not work", browser.Text);
-    }
 
     [Fact]
     public async Task Should_ChangePasswordAndEndEverySession_When_ResetLinkIsUsed()
@@ -175,6 +106,7 @@ public sealed class RegistrationAndPasswordTests : IDisposable
         Assert.DoesNotContain("Forgot your password?", browser.Text);
         Assert.DoesNotContain("Create an account", browser.Text);
         Assert.Equal(HttpStatusCode.NotFound, await browser.StatusOfAsync("/Account/Register"));
+        Assert.Equal(HttpStatusCode.NotFound, await browser.StatusOfAsync("/Account/ResendConfirmation"));
         Assert.Equal(HttpStatusCode.NotFound, await browser.StatusOfAsync("/Account/ForgotPassword"));
     }
 
@@ -184,14 +116,6 @@ public sealed class RegistrationAndPasswordTests : IDisposable
         using var site = new AccountSite(("Email:Host", ""));
         Exception error = Assert.ThrowsAny<Exception>(() => site.OpenBrowser());
         Assert.Contains("Accounts:AllowRegistration needs an email server", error.ToString());
-    }
-
-    private static async Task RegisterAsync(
-        Browser browser, string email, string password = AccountSite.Password, string returnUrl = "/")
-    {
-        await browser.OpenAsync("/Account/Register?returnUrl=" + Uri.EscapeDataString(returnUrl));
-        await browser.PressAsync("Create account",
-            ("Input.Email", email), ("Input.Password", password), ("Input.ConfirmPassword", password));
     }
 
     private static async Task RequestResetAsync(Browser browser, string email)

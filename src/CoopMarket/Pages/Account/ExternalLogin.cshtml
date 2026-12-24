@@ -8,4 +8,8 @@
 <p role="alert">@Model.ErrorMessage</p>
 <div class="auth-links">
     <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a>
+    @if (Model.AllowRegistration)
+    {
+        <a asp-page="./Register" asp-route-returnUrl="@Model.ReturnUrl">Create an account</a>
+    }
 </div>

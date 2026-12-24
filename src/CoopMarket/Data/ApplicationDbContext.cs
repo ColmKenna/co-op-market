@@ -13,6 +13,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
     }
 
     public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
+    public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
     public DbSet<SecretRevealRecord> SecretRevealRecords => Set<SecretRevealRecord>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -62,6 +63,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             entity.HasIndex(x => new { x.Outcome, x.Timestamp });
             entity.HasIndex(x => new { x.Action, x.Timestamp });
             entity.HasIndex(x => x.CorrelationId);
+        });
+
+        builder.Entity<ConsentRecord>(entity =>
+        {
+            entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30);
+            entity.Property(x => x.NoticeVersion).HasMaxLength(30);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId);
         });
 
         builder.Entity<SecretRevealRecord>(entity =>

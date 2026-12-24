@@ -43,9 +43,15 @@ test('a visitor can register, reset the password and turn on two-factor sign-in'
 
   await page.goto(identity + '/Account/Login');
   await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByLabel('Full name').fill('Vera Visitor');
+  await page.getByLabel('Name others will see').fill('Vera');
   await page.getByLabel('Email').fill(address);
   await page.getByLabel('Password', { exact: false }).first().fill(password);
   await page.getByLabel('Confirm password').fill(password);
+  await page.getByLabel('I am 18 or older').check();
+  await page.getByText('Read the privacy notice').click();
+  await expect(page.getByRole('heading', { name: 'What we keep' })).toBeVisible();
+  await page.getByLabel('I agree to the privacy notice').check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 

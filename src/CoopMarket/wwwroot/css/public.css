@@ -291,3 +291,35 @@ body.public-page .public-container {
     justify-content: center;
     font-size: .95rem;
 }
+
+.auth-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.auth-check input {
+    flex-shrink: 0;
+    margin-top: 3px;
+}
+
+.privacy-notice {
+    margin-bottom: 10px;
+}
+
+.privacy-notice summary {
+    cursor: pointer;
+}
+
+.privacy-notice ul {
+    padding-left: 20px;
+}
+
+.auth-form-intro {
+    margin-bottom: 16px;
+}
+
+.privacy-notice h2 {
+    margin: 12px 0 4px;
+    font-size: 1rem;
+}
