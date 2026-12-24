@@ -24,7 +24,7 @@ internal sealed class WebsiteSite : IAsyncDisposable
 {
     private readonly WebApplicationFactory<CoopMarketWebEntryPoint> _factory;
 
-    public WebsiteSite(string connectionString)
+    public WebsiteSite(string connectionString, Action<IServiceCollection>? configureServices = null)
     {
         _factory = new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
         {
@@ -43,7 +43,8 @@ internal sealed class WebsiteSite : IAsyncDisposable
                 });
                 services.AddHttpClient<CoopMarketApiClient>()
                     .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                    .ConfigurePrimaryHttpMessageHandler(() => new NoApi());
+                    .ConfigurePrimaryHttpMessageHandler(() => new StubApi(this));
+                configureServices?.Invoke(services);
             });
         });
     }
@@ -52,6 +53,11 @@ internal sealed class WebsiteSite : IAsyncDisposable
     public FakeTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
 
     public SignInServer SignInServer { get; } = new();
+
+    /// <summary>The API's answer to every call.</summary>
+    public HttpStatusCode ApiStatus { get; set; } = HttpStatusCode.ServiceUnavailable;
+
+    public IServiceProvider Services => _factory.Services;
 
     public WebsiteBrowser OpenBrowser() => new(CreateClient(), SignInServer);
 
@@ -72,10 +78,10 @@ internal sealed class WebsiteSite : IAsyncDisposable
         HandleCookies = false
     });
 
-    private sealed class NoApi : HttpMessageHandler
+    private sealed class StubApi(WebsiteSite site) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            Task.FromResult(new HttpResponseMessage(site.ApiStatus));
     }
 }
 
@@ -95,9 +101,10 @@ internal sealed class WebsiteBrowser(HttpClient client, SignInServer signInServe
 
     /// <returns>Where the website sends the browser after the sign-in server's answer.</returns>
     public async Task<Uri?> TrySignInAsync(
-        string account, string sessionId, bool rememberMe = false, TimeSpan passwordAge = default)
+        string account, string sessionId, bool rememberMe = false, TimeSpan passwordAge = default,
+        string page = "/Account/Login", HttpMethod? method = null)
     {
-        using HttpResponseMessage challenge = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "/Account/Login"));
+        using HttpResponseMessage challenge = await SendAsync(new HttpRequestMessage(method ?? HttpMethod.Get, page));
         Assert.True(challenge.Headers.Location is not null, await challenge.Content.ReadAsStringAsync());
         var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
         signInServer.PrepareSignIn(account, sessionId, query["nonce"]!, rememberMe, passwordAge);
@@ -108,6 +115,8 @@ internal sealed class WebsiteBrowser(HttpClient client, SignInServer signInServe
         });
         return callback.Headers.Location;
     }
+
+    public Task<HttpResponseMessage> OpenAsync(string page) => SendAsync(new HttpRequestMessage(HttpMethod.Get, page));
 
     public async Task<bool> IsSignedInAsync() => (await GetHomePageAsync()).Contains("Sign out");
 

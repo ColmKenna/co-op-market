@@ -21,8 +21,12 @@ public sealed class AuditWriter(
     {
         HttpContext? context = _httpContextAccessor.HttpContext;
         (string actorSubjectId, string actorName) = AuditActorResolver.Resolve(context?.User);
+        if (auditEvent.OmitsNameAndIpAddress)
+            actorName = string.Empty;
         string correlationId = context?.TraceIdentifier ?? string.Empty;
-        string? ipAddress = context?.Connection.RemoteIpAddress?.ToString();
+        string? ipAddress = auditEvent.OmitsNameAndIpAddress
+            ? null
+            : context?.Connection.RemoteIpAddress?.ToString();
         DateTime timestamp = _timeProvider.GetUtcNow().UtcDateTime;
 
         LogLevel logLevel = auditEvent.Outcome switch

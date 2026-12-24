@@ -17,6 +17,7 @@ using CoopMarket.Services.Roles;
 using CoopMarket.Services.SecretReveals;
 using CoopMarket.Services.Users;
 using CoopMarket.Services.Validation;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -188,6 +189,21 @@ builder.Services.ConfigureApplicationCookie(options =>
     {
         context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
         return Task.CompletedTask;
+    };
+
+    // The person may be any member, so the permanent record leaves out what identifies them outside the site.
+    Func<RedirectContext<CookieAuthenticationOptions>, Task> redirect = options.Events.OnRedirectToAccessDenied;
+    options.Events.OnRedirectToAccessDenied = async context =>
+    {
+        await context.HttpContext.RequestServices.GetRequiredService<IAuditWriter>().WriteAsync(new AdminAuditEvent(
+            AuditCategory.Access,
+            AuditAction.OpenPage,
+            AuditOutcome.Denied,
+            AuditReasonCode.MissingPermission,
+            TargetName: context.Request.PathBase.Add(context.Request.Path).ToUriComponent(),
+            Details: $"Refused {context.Request.Method} request",
+            OmitsNameAndIpAddress: true));
+        await redirect(context);
     };
 });
 

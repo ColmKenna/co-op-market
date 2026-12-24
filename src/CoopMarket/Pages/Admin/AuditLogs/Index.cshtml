@@ -6,7 +6,7 @@
     ViewData[AdminComponents.ViewDataKey] = AdminComponent.ResponsiveTable;
 }
 
-<page-header title="Audit Log" sub="Searchable, read-only history of administrative actions">
+<page-header title="Audit Log" sub="Searchable, read-only history of administrative actions and refused pages">
 </page-header>
 
 <div class="panel">
@@ -59,8 +59,9 @@
         <ck-responsive-tbody>
             @foreach (var entry in Model.AuditLogEntries.Items)
             {
+                string? actor = string.IsNullOrWhiteSpace(entry.ActorName) ? entry.ActorSubjectId?.Value : entry.ActorName;
                 <ck-responsive-row>
-                    <ck-responsive-col>@entry.ActorName</ck-responsive-col>
+                    <ck-responsive-col>@actor</ck-responsive-col>
                     <ck-responsive-col>
                         @switch (entry.Outcome)
                         {
@@ -80,7 +81,7 @@
                     <ck-responsive-col>
                         <div>@(string.IsNullOrWhiteSpace(entry.Details) ? "—" : entry.Details)</div>
                         <details class="audit-metadata">
-                            <summary>Metadata <span class="visually-hidden">for @entry.Category / @entry.Action by @entry.ActorName</span></summary>
+                            <summary>Metadata <span class="visually-hidden">for @entry.Category / @entry.Action by @actor</span></summary>
                             <dl>
                                 <dt>Outcome</dt>
                                 <dd>@entry.Outcome</dd>

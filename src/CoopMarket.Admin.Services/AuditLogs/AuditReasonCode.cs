@@ -32,6 +32,7 @@ public readonly record struct AuditReasonCode(string Value)
     // Project-specific additions
     public static readonly AuditReasonCode SelfAction = new("SelfAction");
     public static readonly AuditReasonCode ReservedClaimType = new("ReservedClaimType");
+    public static readonly AuditReasonCode MissingPermission = new("MissingPermission");
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Value);
 

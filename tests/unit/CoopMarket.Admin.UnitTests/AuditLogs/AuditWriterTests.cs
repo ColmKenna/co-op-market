@@ -56,6 +56,21 @@ public class AuditWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_KeepOnlyTheActorsId_When_TheEventOmitsNameAndIpAddress()
+    {
+        AuditWriter writer = CreateWriter(MakeAuthenticatedHttpContext("user-42", "alice@example.com"));
+
+        await writer.WriteAsync(new AdminAuditEvent(
+            AuditCategory.Access, AuditAction.OpenPage, AuditOutcome.Denied, AuditReasonCode.MissingPermission,
+            OmitsNameAndIpAddress: true));
+
+        AuditLogRecord entry = Assert.Single(_entries);
+        Assert.Equal("user-42", entry.ActorSubjectId.Value);
+        Assert.Empty(entry.ActorName);
+        Assert.Null(entry.IpAddress);
+    }
+
+    [Fact]
     public async Task Should_EnrichActorSubjectIdAndName_When_WriteWithAuthenticatedActor()
     {
         HttpContext context = MakeAuthenticatedHttpContext("user-42", "alice@example.com");

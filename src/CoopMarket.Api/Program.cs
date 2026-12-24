@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Modules.Refusals;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -44,6 +45,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.AddMembersModule();
+builder.AddRefusalLog();
 
 WebApplication app = builder.Build();
 

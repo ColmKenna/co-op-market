@@ -11,6 +11,9 @@ namespace CoopMarket.Web.Pages.Account;
 [Authorize]
 internal sealed class LogoutModel(EndedSessions endedSessions) : PageModel
 {
+    /// <summary>Someone whose session had already ended comes back here after signing in again.</summary>
+    public IActionResult OnGet() => RedirectToPage("/Index");
+
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         // Clearing the cookie doesn't stop a copy of it.

@@ -20,6 +20,7 @@ public readonly record struct AuditCategory(string Value)
     public static readonly AuditCategory IdentityResource = new("IdentityResource");
     public static readonly AuditCategory SecretReveal = new("SecretReveal");
     public static readonly AuditCategory Role = new("Role");
+    public static readonly AuditCategory Access = new("Access");
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Value);
 

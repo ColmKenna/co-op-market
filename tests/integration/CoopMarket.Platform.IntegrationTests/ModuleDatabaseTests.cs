@@ -1,5 +1,6 @@
 using CoopMarket.Api;
 using CoopMarket.Modules;
+using CoopMarket.Modules.Refusals;
 using CoopMarket.Api.Modules.Members.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -33,9 +34,9 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
 
         await using MembersDbContext db = CreateContext();
         List<string> schemas = await db.Database
-            .SqlQuery<string>($"SELECT TABLE_SCHEMA AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = '__EFMigrationsHistory'")
+            .SqlQuery<string>($"SELECT TABLE_SCHEMA AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = '__EFMigrationsHistory' ORDER BY TABLE_SCHEMA")
             .ToListAsync();
-        Assert.Equal(["members"], schemas);
+        Assert.Equal(["members", "security"], schemas);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -50,6 +51,15 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         }
 
         await using (MembersDbContext db = CreateContext())
+            await db.Database.MigrateAsync();
+
+        await using (WebApplicationFactory<CoopMarketApiEntryPoint> halfMigrated = CreateFactory("Production"))
+        {
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => halfMigrated.CreateClient());
+            Assert.Contains("'security' migration bundle", error.Message);
+        }
+
+        await using (RefusalsDbContext db = RefusalRecords.OpenDatabase(_connectionString))
             await db.Database.MigrateAsync();
 
         await using WebApplicationFactory<CoopMarketApiEntryPoint> migrated = CreateFactory("Production");
