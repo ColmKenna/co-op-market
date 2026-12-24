@@ -109,7 +109,7 @@ public class LoginPageTests
         IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
 
         Assert.IsType<PageResult>(result);
-        Assert.Equal("Invalid username or password.", pageModel.ErrorMessage);
+        Assert.Equal("Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.", pageModel.ErrorMessage);
 
         mockUserManager.Verify(u => u.FindByNameAsync(TestUsername), Times.Once);
         mockSignInManager.Verify(
@@ -155,7 +155,7 @@ public class LoginPageTests
         IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
 
         Assert.IsType<PageResult>(result);
-        Assert.Equal("Invalid username or password.", pageModel.ErrorMessage);
+        Assert.Equal("Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.", pageModel.ErrorMessage);
 
         mockUserManager.Verify(u => u.FindByNameAsync(TestUsername), Times.Once);
         mockSignInManager.Verify(s => s.PasswordSignInAsync(user, TestPassword, false, true), Times.Once);
@@ -226,7 +226,7 @@ public class LoginPageTests
     {
         var mockUserManager = new Mock<UserManager<ApplicationUser>>(
             new Mock<IUserStore<ApplicationUser>>().Object,
-            null!, null!, null!, null!, null!, null!, null!, null!);
+            null!, new PasswordHasher<ApplicationUser>(), null!, null!, null!, null!, null!, null!);
 
         var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
             mockUserManager.Object,

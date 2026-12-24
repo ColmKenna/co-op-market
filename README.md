@@ -284,7 +284,7 @@ If HTTPS ends at a proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` and hav
 - [ ] Run one instance. The caches and the email queue are kept in memory, so changes made on one instance would reach the others late.
 - [ ] Set your Duende license key as `options.LicenseKey` in `AddIdentityServer` in `Program.cs`. Read it from configuration rather than writing it in the code.
 - [ ] Set up [email](#accounts-email-and-external-sign-in) if people should be able to reset a forgotten password.
-- [ ] If registration is on, limit requests per visitor to `/Account/Register`, `/Account/ResendConfirmation` and `/Account/ForgotPassword` at your proxy. The server limits only the number of emails to each address.
+- [ ] If registration is on, limit requests per visitor to `/Account/Login`, `/Account/Register`, `/Account/ResendConfirmation` and `/Account/ForgotPassword` at your proxy. The server limits only the number of emails to each address.
 - [ ] If an application's back-channel logout address is on a private network, add its host to `IdentityServer:BackChannelLogout:AllowedHosts`.
 
 ---
@@ -440,7 +440,9 @@ A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
 
 - **Registration** (`/Account/Register`): a new user gives their name, confirms that they are 18 or older and agrees to the privacy notice. The page answers the same way whether or not the address already has an account.
 - **Email confirmation**: a new user must open the link sent to them and press a button before they can sign in. The link works for 24 hours. Asking for another (`/Account/ResendConfirmation`) stops the earlier ones working.
-- **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 3 hours, and ends the user's other sessions.
+- **Sign-in** (`/Account/Login`): five wrong passwords or two-factor codes in a row pause sign-in for 15 minutes, and the owner gets an email. The page shows one message for every failure, so it doesn't reveal which addresses have an account.
+- **Remember me**: a session ends when the browser closes, or after 30 days without a visit if the box is ticked. It has no effect for administrators, or after signing in with a recovery code.
+- **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 1 hour. Using it ends a pause and all of the user's sessions on this server.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
 - **Consent** (`/consent`): users choose what an application may use. To ask them, open the client, choose **Configure token lifetimes**, and select **Require Consent**. The **Required** and **Emphasize** settings of each scope apply here.
 - **Device sign-in** (`/device`): a user approves a TV or command-line tool by entering the code it shows. See [Sign in on a device without a browser](#sign-in-on-a-device-without-a-browser).

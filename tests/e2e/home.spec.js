@@ -28,7 +28,7 @@ test('signing out ends the web session and requires fresh credentials', async ({
   if (await confirm.isVisible()) await confirm.click();
   await back.click();
   await page.getByRole('link', { name: 'Sign in' }).click();
-  await expect(page.getByLabel('Username')).toBeVisible();
+  await expect(page.getByLabel('Email address')).toBeVisible();
 });
 
 test('an administrator can open the seeded customer record', async ({ page }) => {

@@ -7,7 +7,6 @@ using CoopMarket.Data;
 using CoopMarket.Email;
 using Duende.IdentityServer.Models;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Admin.IntegrationTests.Accounts;
@@ -158,7 +157,7 @@ public sealed class RegistrationTests : IDisposable
         using Browser browser = _site.OpenBrowser();
         await RegisterAsync(browser, Email);
         await browser.SignInAsync(Email);
-        Assert.Contains("Invalid username or password", browser.Text);
+        Assert.Contains("Confirm your email address first", browser.Text);
 
         string link = await _site.Mailbox.NextLinkAsync(Email);
         await browser.OpenAsync(link);
@@ -191,20 +190,21 @@ public sealed class RegistrationTests : IDisposable
         Assert.NotNull(second.Page.QuerySelector("a.btn-primary"));
     }
 
-    [Fact]
-    public async Task Should_GiveLinksTheirOwnLifetime()
+    [Theory]
+    [InlineData(23 * 60 + 59, true)]
+    [InlineData(24 * 60 + 1, false)]
+    public async Task Should_AcceptTheLinkForOneDay(int ageInMinutes, bool accepted)
     {
-        Assert.Equal(TimeSpan.FromHours(24), await _site.WithServiceAsync<IOptions<EmailConfirmationTokenOptions>, TimeSpan>(
-            options => Task.FromResult(options.Value.TokenLifespan)));
-
-        using var site = new AccountSite { ConfirmationLinkLifespan = TimeSpan.FromMilliseconds(1) };
-        using Browser browser = site.OpenBrowser();
+        using Browser browser = _site.OpenBrowser();
         await RegisterAsync(browser, Email);
-        await browser.OpenAsync(await site.Mailbox.NextLinkAsync(Email));
+        string link = await _site.Mailbox.NextLinkAsync(Email);
+
+        await browser.OpenAsync(await _site.AgeLinkAsync(
+            link, EmailConfirmationTokenProvider.ProviderName, TimeSpan.FromMinutes(ageInMinutes)));
         await browser.PressAsync("Confirm email address");
 
-        Assert.Contains("This link has expired or been replaced", browser.Text);
-        Assert.False((await site.FindAsync(Email))!.EmailConfirmed);
+        Assert.Contains(accepted ? "Email address confirmed" : "This link has expired or been replaced", browser.Text);
+        Assert.Equal(accepted, (await _site.FindAsync(Email))!.EmailConfirmed);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class RegistrationTests : IDisposable
         }
 
         await browser.SignInAsync(Email);
-        Assert.Contains("Invalid username or password", browser.Text);
+        Assert.Contains("Confirm your email address first", browser.Text);
         await browser.OpenAsync(links[2]);
         await browser.PressAsync("Confirm email address");
         Assert.Contains("Email address confirmed", browser.Text);

@@ -30,10 +30,6 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
 
     public ConfirmationStep Step { get; private set; }
 
-    /// <summary>
-    ///     Starts a new sign-in at the application. The request that led to registration can't be resumed,
-    ///     because the application forgets it after 15 minutes and it belongs to one browser.
-    /// </summary>
     public string SignInUrl { get; private set; } = string.Empty;
 
     public string? ClientName { get; private set; }
@@ -61,15 +57,6 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
     private async Task ShowAsync(ConfirmationStep step)
     {
         Step = step;
-        SignInUrl = Url.Page("./Login")!;
-
-        // The link only names a registered application, so changing it can't send anyone to another site.
-        if (!string.IsNullOrEmpty(Client) &&
-            await clients.FindEnabledClientByIdAsync(Client, HttpContext.RequestAborted) is
-                { InitiateLoginUri: { Length: > 0 } uri } client)
-        {
-            SignInUrl = uri;
-            ClientName = client.ClientName;
-        }
+        (SignInUrl, ClientName) = await this.FindSignInAddressAsync(clients, Client);
     }
 }

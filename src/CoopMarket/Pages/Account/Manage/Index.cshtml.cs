@@ -128,7 +128,7 @@ public sealed class IndexModel(
 
         if (await _userManager.IsLockedOutAsync(user))
         {
-            ErrorMessage = "Too many attempts. Wait a few minutes, then try again.";
+            ErrorMessage = "Too many attempts. Wait 15 minutes, then try again.";
             return false;
         }
 
