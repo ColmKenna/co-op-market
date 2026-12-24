@@ -15,6 +15,8 @@ namespace CoopMarket.Pages.Account;
 
 internal static class AccountPageExtensions
 {
+    private const int MaxReturnPageLength = 500;
+
     /// <summary>
     ///     Continues to <paramref name="returnUrl" /> when it belongs to this site or to a sign-in request
     ///     from a registered client, and otherwise to the home page.
@@ -28,10 +30,15 @@ internal static class AccountPageExtensions
                 ? returnUrl
                 : "~/");
 
-    /// <summary>The application whose sign-in request led to this page, if there is one.</summary>
-    public static async Task<string?> GetClientIdAsync(
+    /// <summary>
+    ///     The application whose sign-in request led to this page, if there is one, and the page the visitor
+    ///     came from there. An application names that page with the parameter "return_page".
+    /// </summary>
+    public static async Task<(string? Client, string? ReturnPage)> GetOriginAsync(
         this IIdentityServerInteractionService interaction, string? returnUrl, CancellationToken cancellationToken) =>
-        (await interaction.GetAuthorizationContextAsync(returnUrl, cancellationToken))?.Client.ClientId;
+        await interaction.GetAuthorizationContextAsync(returnUrl, cancellationToken) is { } request
+            ? (request.Client.ClientId, request.Parameters["return_page"])
+            : (null, null);
 
     /// <summary>
     ///     Finds where to start a new sign-in at an application. A link in an email can't resume the original
@@ -43,14 +50,32 @@ internal static class AccountPageExtensions
     ///     The application's ID. Only a registered application is used, so changing it in a link can't send
     ///     anyone to another site.
     /// </param>
+    /// <param name="returnPage">The application's page to open after signing in.</param>
     /// <returns>The application's address and name, or this site's own sign-in page and no name.</returns>
     public static async Task<(string Url, string? ClientName)> FindSignInAddressAsync(
-        this PageModel page, IClientStore clients, string? client) =>
+        this PageModel page, IClientStore clients, string? client, string? returnPage = null) =>
+        await page.FindApplicationAsync(clients, client) is not { InitiateLoginUri: { } uri } found
+            ? (page.Url.Page("./Login")!, null)
+            : (page.IsPath(returnPage) ? QueryHelpers.AddQueryString(uri, "returnUrl", returnPage!) : uri, found.ClientName);
+
+    /// <summary>Finds the way back for a visitor who decides not to sign in or register.</summary>
+    /// <returns>The page at the application, or null when no application sent the visitor.</returns>
+    public static async Task<(string Url, string ClientName)?> FindWayBackAsync(
+        this PageModel page, IClientStore clients, string? client, string? returnPage) =>
+        await page.FindApplicationAsync(clients, client) is { InitiateLoginUri: { } uri } found
+            ? (new Uri(new Uri(uri), page.IsPath(returnPage) ? returnPage : "/").AbsoluteUri, found.ClientName ?? found.ClientId)
+            : null;
+
+    private static async Task<Client?> FindApplicationAsync(this PageModel page, IClientStore clients, string? client) =>
         !string.IsNullOrEmpty(client) &&
         await clients.FindEnabledClientByIdAsync(client, page.HttpContext.RequestAborted) is
-            { InitiateLoginUri: { Length: > 0 } uri } found
-            ? (uri, found.ClientName)
-            : (page.Url.Page("./Login")!, null);
+            { InitiateLoginUri.Length: > 0 } found
+            ? found
+            : null;
+
+    /// <summary>Whether this is a path, so that joining it to an application's address can't lead to another site.</summary>
+    private static bool IsPath(this PageModel page, string? returnPage) =>
+        returnPage is { Length: <= MaxReturnPageLength } && returnPage.StartsWith('/') && page.Url.IsLocalUrl(returnPage);
 
     /// <summary>
     ///     Administrators are never remembered, because the same sign-in opens the admin console.
@@ -64,13 +89,16 @@ internal static class AccountPageExtensions
         ?? throw new InvalidOperationException($"No address could be built for the page '{pageName}'.");
 
     /// <param name="client">The ID of the application to go to after confirming.</param>
+    /// <param name="returnPage">The application's page to open.</param>
     public static async Task<string> CreateConfirmationLinkAsync(
-        this PageModel page, UserManager<ApplicationUser> userManager, ApplicationUser user, string? client) =>
+        this PageModel page, UserManager<ApplicationUser> userManager, ApplicationUser user, string? client,
+        string? returnPage) =>
         page.AbsolutePageUrl("./ConfirmEmail", new
         {
             userId = user.Id,
             code = EncodeToken(await userManager.GenerateEmailConfirmationTokenAsync(user)),
-            client
+            client,
+            returnPage = page.IsPath(returnPage) ? returnPage : null
         });
 
     public static async Task<IReadOnlyList<AuthenticationScheme>> GetExternalProvidersAsync(

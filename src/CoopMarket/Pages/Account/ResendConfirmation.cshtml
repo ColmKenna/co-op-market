@@ -12,7 +12,7 @@
 else
 {
     <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Confirm your email address", "We will email you a new link")'/>
-    <partial name="_ResendConfirmationForm" model="new ResendConfirmationFormModel(Model.Email, Model.Client)"/>
+    <partial name="_ResendConfirmationForm" model="new ResendConfirmationFormModel(Model.Email, Model.Client, Model.ReturnPage)"/>
 }
 
 <div class="auth-links">

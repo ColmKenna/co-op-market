@@ -16,6 +16,7 @@
         <form method="post" asp-page="./ResendConfirmation" class="auth-form">
             <input type="hidden" name="Email" value="@Model.UnconfirmedEmail"/>
             <input type="hidden" name="Client" value="@Model.Client"/>
+            <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
             <button type="submit" class="btn-primary auth-submit-btn">Send it again</button>
         </form>
     }
@@ -83,7 +84,7 @@
     </form>
 }
 
-@if (Model.AllowPasswordReset || Model.AllowRegistration)
+@if (Model.AllowPasswordReset || Model.AllowRegistration || Model.WayBack is not null)
 {
     <div class="auth-links">
         @if (Model.AllowPasswordReset)
@@ -93,6 +94,10 @@
         @if (Model.AllowRegistration)
         {
             <a asp-page="./Register" asp-route-returnUrl="@Model.ReturnUrl">Create an account</a>
+        }
+        @if (Model.WayBack is { } back)
+        {
+            <a href="@back.Url">Back to @back.ClientName</a>
         }
     </div>
 }

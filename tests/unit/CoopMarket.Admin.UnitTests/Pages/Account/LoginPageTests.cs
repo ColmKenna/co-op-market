@@ -1,5 +1,6 @@
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Services;
+using Duende.IdentityServer.Stores;
 using CoopMarket.Configuration;
 using CoopMarket.Data;
 using CoopMarket.Pages.Account;
@@ -241,6 +242,7 @@ public class LoginPageTests
         var pageModel = new LoginModel(
             mockSignInManager.Object,
             mockInteraction.Object,
+            new Mock<IClientStore>().Object,
             mockEvents.Object,
             Options.Create(new AccountOptions()),
             Options.Create(new EmailOptions()))

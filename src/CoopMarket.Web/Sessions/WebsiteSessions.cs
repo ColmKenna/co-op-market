@@ -22,6 +22,25 @@ internal static class WebsiteSessions
         builder.Services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
             .Configure(options =>
             {
+                // Lets the sign-in server lead back to this page from a confirmation email, which may be opened
+                // on another device, and for someone who changes their mind.
+                Func<RedirectContext, Task> redirect = options.Events.OnRedirectToIdentityProvider;
+                options.Events.OnRedirectToIdentityProvider = context =>
+                {
+                    // Browsers fetch pictures and icons by themselves. A sign-in started for one would run beside
+                    // the visitor's own and replace its cookies, so their password form would be refused.
+                    if (context.Request.Headers["Sec-Fetch-Dest"].ToString() is not ("" or "document"))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        context.HandleResponse();
+                        return Task.CompletedTask;
+                    }
+
+                    if (context.Properties.RedirectUri is { Length: > 1 } page)
+                        context.ProtocolMessage.SetParameter("return_page", page);
+                    return redirect(context);
+                };
+
                 // Access token management may have added a step of its own.
                 Func<TokenValidatedContext, Task> next = options.Events.OnTokenValidated;
                 options.Events.OnTokenValidated = async context =>

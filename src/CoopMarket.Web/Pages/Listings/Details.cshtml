@@ -5,6 +5,10 @@
     ViewData["Title"] = Model.Listing?.Title ?? "Listing";
 }
 
+@if (!string.IsNullOrEmpty(Model.Place))
+{
+    <p><a asp-page="/Listings/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@Model.PageNumber">Back to items near @Model.Place</a></p>
+}
 @if (Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
@@ -35,6 +39,27 @@
             }
             Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
         </p>
+        @if (listing.IsAvailable && User.Identity?.IsAuthenticated != true)
+        {
+            <details class="prompt">
+                <summary class="btn btn-primary">Ask to borrow</summary>
+                <h2>Join to borrow this</h2>
+                <p>You need an account, so that @listing.MemberName knows who is asking. With one, you can:</p>
+                <ul>
+                    <li>ask to borrow items, and agree a time to collect them</li>
+                    <li>see the profiles of the people who lend them</li>
+                    <li>lend items of your own</li>
+                </ul>
+                <p>You'll come straight back to this page.</p>
+                <p class="actions">
+                    @if (Model.AllowRegistration)
+                    {
+                        <a class="btn btn-primary" asp-page="/Account/Register" asp-route-returnUrl="@Model.Address">Create an account</a>
+                    }
+                    <a class="btn btn-secondary" asp-page="/Account/Login" asp-route-returnUrl="@Model.Address">I have an account</a>
+                </p>
+            </details>
+        }
     </section>
     @if (listing.IsYours)
     {

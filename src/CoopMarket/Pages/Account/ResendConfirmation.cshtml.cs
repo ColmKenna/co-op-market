@@ -30,6 +30,9 @@ public sealed class ResendConfirmationModel(
     /// <summary>The application to go to after confirming.</summary>
     [BindProperty(SupportsGet = true)] public string? Client { get; set; }
 
+    /// <summary>The application's page to open then.</summary>
+    [BindProperty(SupportsGet = true)] public string? ReturnPage { get; set; }
+
     public bool EmailSent { get; private set; }
 
     public override void OnPageHandlerExecuting(PageHandlerExecutingContext context)
@@ -59,7 +62,7 @@ public sealed class ResendConfirmationModel(
                 {
                     // Every earlier link contains the old stamp.
                     (await userManager.UpdateSecurityStampAsync(user)).EnsureSucceeded();
-                    return await this.CreateConfirmationLinkAsync(userManager, user, Client);
+                    return await this.CreateConfirmationLinkAsync(userManager, user, Client, ReturnPage);
                 });
         }
 

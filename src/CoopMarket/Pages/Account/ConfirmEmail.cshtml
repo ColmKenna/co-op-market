@@ -13,13 +13,14 @@
             <input type="hidden" asp-for="UserId"/>
             <input type="hidden" asp-for="Code"/>
             <input type="hidden" asp-for="Client"/>
+            <input type="hidden" asp-for="ReturnPage"/>
             <button type="submit" class="btn-primary auth-submit-btn">Confirm email address</button>
         </form>
         break;
     case ConfirmationStep.LinkRejected:
         <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "This link has expired or been replaced")'/>
         <p role="alert" class="auth-form-intro">Links work for 24 hours, and only the newest one works. Enter your email address to get a new one.</p>
-        <partial name="_ResendConfirmationForm" model="new ResendConfirmationFormModel(null, Model.Client)"/>
+        <partial name="_ResendConfirmationForm" model="new ResendConfirmationFormModel(null, Model.Client, Model.ReturnPage)"/>
         break;
     default:
         <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", Model.Step == ConfirmationStep.Confirmed ? "Email address confirmed" : "Already confirmed", "You can now sign in")'/>

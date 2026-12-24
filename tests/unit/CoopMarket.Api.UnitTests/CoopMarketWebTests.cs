@@ -15,19 +15,22 @@ public sealed class CoopMarketWebTests
     [InlineData("//example.com", "/")]
     public void Should_ChallengeWithLocalRedirect_When_Login(string? url, string expected)
     {
-        var model = new LoginModel { Url = new UrlHelper(new ActionContext { RouteData = new Microsoft.AspNetCore.Routing.RouteData() }) };
+        var model = new LoginModel { Url = Urls() };
         var result = Assert.IsType<ChallengeResult>(model.OnGet(url));
         Assert.Equal("OpenIdConnect", Assert.Single(result.AuthenticationSchemes));
         Assert.Equal(expected, result.Properties!.RedirectUri);
     }
 
-    [Fact]
-    public void Should_AskTheSignInServerForItsForm_When_Register()
+    [Theory]
+    [InlineData("/listings/1?place=Cork", "/listings/1?place=Cork")]
+    [InlineData(null, "/")]
+    [InlineData("//example.com", "/")]
+    public void Should_AskTheSignInServerForItsForm_When_Register(string? url, string expected)
     {
-        var result = Assert.IsType<ChallengeResult>(new RegisterModel().OnGet());
+        var result = Assert.IsType<ChallengeResult>(new RegisterModel { Url = Urls() }.OnGet(url));
         Assert.Equal("OpenIdConnect", Assert.Single(result.AuthenticationSchemes));
         Assert.Equal("create", result.Properties!.GetParameter<string>("prompt"));
-        Assert.Equal("/", result.Properties.RedirectUri);
+        Assert.Equal(expected, result.Properties.RedirectUri);
     }
 
     [Theory]
@@ -58,6 +61,8 @@ public sealed class CoopMarketWebTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => new CoopMarketApiClient(http).EnsureOwnProfileAsync("Ally", cts.Token));
     }
+
+    private static UrlHelper Urls() => new(new ActionContext { RouteData = new Microsoft.AspNetCore.Routing.RouteData() });
 
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
         new(new StubHandler(respond)) { BaseAddress = new Uri("https://coopmarket.test") };

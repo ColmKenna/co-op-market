@@ -4,6 +4,7 @@ using CoopMarket.Configuration;
 using CoopMarket.Data;
 using CoopMarket.Email;
 using Duende.IdentityServer.Services;
+using Duende.IdentityServer.Stores;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,7 @@ public sealed class RegisterModel(
     UserManager<ApplicationUser> userManager,
     AccountRegistration registration,
     IIdentityServerInteractionService interaction,
+    IClientStore clients,
     AccountEmailSender emails,
     IOptions<AccountOptions> options) : PageModel
 {
@@ -29,8 +31,17 @@ public sealed class RegisterModel(
 
     public string? ReturnUrl { get; private set; }
 
-    /// <summary>The application to go to after confirming.</summary>
-    public string? Client { get; private set; }
+    /// <summary>
+    ///     The application to go to after confirming. The form carries it, because the application's request
+    ///     may have expired by the time the form is sent.
+    /// </summary>
+    [BindProperty] public string? Client { get; set; }
+
+    /// <summary>The application's page to open then.</summary>
+    [BindProperty] public string? ReturnPage { get; set; }
+
+    /// <summary>For a visitor who decides not to register.</summary>
+    public (string Url, string ClientName)? WayBack { get; private set; }
 
     public bool EmailSent { get; private set; }
 
@@ -40,11 +51,17 @@ public sealed class RegisterModel(
             context.Result = NotFound();
     }
 
-    public void OnGet(string? returnUrl) => ReturnUrl = returnUrl;
+    public async Task OnGetAsync(string? returnUrl)
+    {
+        ReturnUrl = returnUrl;
+        (Client, ReturnPage) = await interaction.GetOriginAsync(returnUrl, HttpContext.RequestAborted);
+        WayBack = await this.FindWayBackAsync(clients, Client, ReturnPage);
+    }
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl)
     {
         ReturnUrl = returnUrl;
+        WayBack = await this.FindWayBackAsync(clients, Client, ReturnPage);
         if (!ModelState.IsValid)
             return Page();
 
@@ -64,10 +81,9 @@ public sealed class RegisterModel(
 
         IdentityResult result = await registration.CreateAsync(
             user, Input.DisplayName.Trim(), Input.Password, HttpContext.RequestAborted);
-        Client = await interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
         if (result.Succeeded)
         {
-            await emails.SendConfirmationAsync(email, () => this.CreateConfirmationLinkAsync(userManager, user, Client));
+            await emails.SendConfirmationAsync(email, () => this.CreateConfirmationLinkAsync(userManager, user, Client, ReturnPage));
         }
         else if (result.Errors.All(IsDuplicate))
         {

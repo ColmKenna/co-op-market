@@ -143,6 +143,36 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_ExplainWhatAnAccountUnlocks_When_AVisitorWantsToBorrow(bool allowRegistration)
+    {
+        const string search = "?place=Cork&radius=50&pageNumber=2";
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"));
+        (_, string html) = await GetAsync(api, ListingPath + search, user: null, allowRegistration);
+
+        string returnUrl = "?returnUrl=" + Uri.EscapeDataString(ListingPath + search);
+        Assert.Contains(">Ask to borrow</summary>", html);
+        Assert.Contains("With one, you can:", html);
+        Assert.Contains($"href=\"/Account/Login{returnUrl}\">I have an account</a>", html);
+        Assert.Equal(allowRegistration, html.Contains($"href=\"/Account/Register{returnUrl}\">Create an account</a>"));
+        Assert.Contains($"href=\"/listings{search.Replace("&", "&amp;")}\">Back to items near Cork</a>", html);
+    }
+
+    [Theory]
+    [InlineData(Alice, true)]
+    [InlineData(null, false)]
+    public async Task Should_NotAskToJoin_When_ThereIsNoPoint(string? user, bool isAvailable)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK, isAvailable ? Listing : Listing.Replace("\"isAvailable\":true", "\"isAvailable\":false"));
+        (_, string html) = await GetAsync(api, ListingPath, user);
+
+        Assert.DoesNotContain("Ask to borrow", html);
+        Assert.DoesNotContain("Back to items", html);
+    }
+
+    [Theory]
     [InlineData("/listings?place=Cork&radius=50", "radiusKm=50&page=1")]
     [InlineData("/listings?place=Cork&radius=7&pageNumber=-3", "radiusKm=25&page=1")] // changed by hand
     [InlineData("/listings?place=Cork&pageNumber=2", "radiusKm=25&page=2")]
@@ -152,7 +182,7 @@ public sealed class CoopMarketWebIntegrationTests
         (HttpStatusCode status, string html) = await GetAsync(api, path, user: null);
 
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains($"href=\"{ListingPath}\">Ladder</a>", html);
+        Assert.Contains($"href=\"{ListingPath}?place=Cork&amp;radius=", html);
         Assert.Contains("Cobh, Co. Cork, about 14 km away", html);
         Assert.Contains("Lent by Ally", html);
         Assert.Contains(">More items</a>", html);

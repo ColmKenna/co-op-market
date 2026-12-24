@@ -28,6 +28,9 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
     /// <summary>The application to go to afterwards.</summary>
     [BindProperty(SupportsGet = true)] public string? Client { get; set; }
 
+    /// <summary>The application's page to open then.</summary>
+    [BindProperty(SupportsGet = true)] public string? ReturnPage { get; set; }
+
     public ConfirmationStep Step { get; private set; }
 
     public string SignInUrl { get; private set; } = string.Empty;
@@ -57,6 +60,6 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
     private async Task ShowAsync(ConfirmationStep step)
     {
         Step = step;
-        (SignInUrl, ClientName) = await this.FindSignInAddressAsync(clients, Client);
+        (SignInUrl, ClientName) = await this.FindSignInAddressAsync(clients, Client, ReturnPage);
     }
 }

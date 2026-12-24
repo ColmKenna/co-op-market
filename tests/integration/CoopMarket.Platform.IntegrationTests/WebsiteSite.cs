@@ -116,7 +116,8 @@ internal sealed class WebsiteBrowser(HttpClient client, SignInServer signInServe
         return callback.Headers.Location;
     }
 
-    public Task<HttpResponseMessage> OpenAsync(string page) => SendAsync(new HttpRequestMessage(HttpMethod.Get, page));
+    public Task<HttpResponseMessage> OpenAsync(string page, string destination = "document") =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, page) { Headers = { { "Sec-Fetch-Dest", destination } } });
 
     public async Task<bool> IsSignedInAsync() => (await GetHomePageAsync()).Contains("Sign out");
 
