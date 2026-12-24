@@ -22,7 +22,7 @@ public enum RequestStatus
     /// <summary>Someone else collected the produce before the owner answered.</summary>
     ListingClosed = 5,
 
-    /// <summary>One of the two members was suspended before the owner answered.</summary>
+    /// <summary>One of the two members was suspended or left before the owner answered.</summary>
     MemberUnavailable = 6
 }
 

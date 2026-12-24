@@ -21,6 +21,7 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
     public DbSet<EvidencePicture> EvidencePictures => Set<EvidencePicture>();
     public DbSet<EvidenceView> EvidenceViews => Set<EvidenceView>();
     public DbSet<Suspension> Suspensions => Set<Suspension>();
+    public DbSet<Departure> Departures => Set<Departure>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -61,6 +62,14 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
             picture.HasOne<Verification>().WithMany(x => x.Pictures).HasForeignKey(x => x.VerificationId);
         });
 
+        modelBuilder.Entity<Departure>(departure =>
+        {
+            departure.HasKey(x => x.AccountId);
+            departure.Property(x => x.AccountId).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
+            departure.HasIndex(x => x.MemberId);
+        });
+
+        // Not tied to the member, because it is kept when they delete their account.
         modelBuilder.Entity<Suspension>(suspension =>
         {
             suspension.Property(x => x.Id).ValueGeneratedNever();
@@ -69,7 +78,6 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
             suspension.Property(x => x.StartedBy).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
             suspension.Property(x => x.EndedBy).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
             suspension.Property(x => x.Version).IsRowVersion();
-            suspension.HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
             // One suspension runs at a time.
             suspension.HasIndex(x => x.MemberId).IsUnique().HasFilter("[EndedAtUtc] IS NULL")
                 .HasDatabaseName("IX_Suspensions_OneRunning");

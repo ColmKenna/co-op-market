@@ -66,6 +66,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
                 builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 builder.ConfigureServices(services =>
@@ -109,6 +110,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment(environmentName);
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
                 builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 if (allowedHosts is not null)
@@ -135,6 +137,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Production");
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
                 builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 builder.UseSetting("AllowedHosts", allowedHost);

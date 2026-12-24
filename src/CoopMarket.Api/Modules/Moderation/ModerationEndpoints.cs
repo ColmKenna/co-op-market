@@ -92,7 +92,7 @@ internal static class ModerationEndpoints
                 Dictionary<Guid, string> names = await members.FindNamesAsync(
                     [.. messages.Select(message => message.AuthorId).Distinct()], cancellationToken);
                 return Results.Ok(messages.Select(message => new ReadMessageResponse(
-                    names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc)));
+                    names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message.IsDeleted)));
             },
             cancellationToken);
 
@@ -203,5 +203,6 @@ internal sealed record CaseResponse(
     CaseSummaryResponse Case, string? Description, string? Note, ReviewOutcome? Review, string? ReviewNote, int EarlierCases, IReadOnlyList<CaseEventResponse> Events);
 
 /// <param name="AuthorName">Who wrote it, or null when they left.</param>
+/// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
 internal sealed record ReadMessageResponse(
-    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);

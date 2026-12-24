@@ -136,10 +136,10 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     }
 
     /// <summary>
-    ///     Closes everything a suspended member asked for or was asked for, except what changed hands, and tells the
-    ///     other members. Safe to repeat.
+    ///     Closes everything that a suspended or former member asked for or was asked for, except what changed hands, and
+    ///     tells the other members. Safe to repeat.
     /// </summary>
-    public async Task CloseForSuspendedAsync(Guid memberId, CancellationToken cancellationToken)
+    public async Task CloseForUnavailableAsync(Guid memberId, CancellationToken cancellationToken)
     {
         List<Guid> open = await db.Requests
             .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
@@ -166,6 +166,50 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                     return true;
                 },
                 cancellationToken);
+    }
+
+    /// <summary>
+    ///     Closes every open request of a member who is leaving in one step, and tells the other members. Someone who
+    ///     accepts one at the same moment either comes first, and the member can't leave, or is too late.
+    /// </summary>
+    /// <returns>Whether nothing is left to finish. Otherwise nothing changed.</returns>
+    public async Task<bool> TryCloseForLeavingAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            IQueryable<ListingRequest> own = db.Requests.Where(request => request.SeekerId == memberId || request.SharerId == memberId);
+            // Read before looking for unfinished exchanges. If one is accepted after this, saving it fails.
+            List<ListingRequest> open = await own.Where(request => request.Status == RequestStatus.Open).ToListAsync(cancellationToken);
+            if (await own.AnyAsync(
+                    request => request.Exchange!.Status == ExchangeStatus.Arranging || request.Exchange.Status == ExchangeStatus.Agreed ||
+                               request.Exchange.Status == ExchangeStatus.OnLoan,
+                    cancellationToken))
+            {
+                db.ChangeTracker.Clear();
+                return false;
+            }
+
+            foreach (ListingRequest request in open)
+            {
+                bool isOwner = request.SharerId == memberId;
+                request.Status = isOwner ? RequestStatus.ListingRemoved : RequestStatus.MemberUnavailable;
+                Alert(
+                    request, request.OtherMember(memberId), isOwner ? AlertKind.ListingRemoved : AlertKind.MemberUnavailable, memberId);
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            await alerts.DeliverAsync(cancellationToken);
+            return true;
+        }
     }
 
     /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>

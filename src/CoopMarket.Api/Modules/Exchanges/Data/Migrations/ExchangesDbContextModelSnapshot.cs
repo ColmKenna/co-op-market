@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224225413_CloseForSuspended";
+    public override string LastMigrationId => "20261224233447_DeleteAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -150,6 +150,12 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("nvarchar(500)");
 
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("MustErase")
+                    .HasColumnType("bit");
+
                 b.Property<DateOnly?>("ReturnBy")
                     .HasColumnType("date");
 
@@ -162,6 +168,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(2000)");
 
                 b.HasKey("Id");
+
+                b.HasIndex("MustErase")
+                    .HasFilter("[MustErase] = 1");
 
                 b.HasIndex("ExchangeId", "SentAtUtc");
 

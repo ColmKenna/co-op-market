@@ -10,7 +10,9 @@ internal static class MembersModule
 {
     public const string Name = "Members";
 
-    public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder)
+    /// <param name="builder">The API.</param>
+    /// <param name="authority">The sign-in server's address.</param>
+    public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder, string authority)
     {
         builder.Services.AddScoped<MemberProfiles>();
         builder.Services.AddScoped<IMemberDirectory>(services => services.GetRequiredService<MemberProfiles>());
@@ -29,11 +31,15 @@ internal static class MembersModule
             .Validate(options => options.HistoryYears is >= 1 and <= 100, "Suspension:HistoryYears must be from 1 to 100.")
             .ValidateOnStart();
         builder.Services.AddScoped<Suspensions>();
+        builder.Services.AddScoped<Departures>();
+        SignInAccounts.Add(builder.Services, authority);
         builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<Verifications>().KeepTimeAsync(cancellationToken));
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<Suspensions>().KeepTimeAsync(cancellationToken));
+        builder.Services.AddEveryMinute((services, cancellationToken) =>
+            services.GetRequiredService<Departures>().KeepTimeAsync(cancellationToken));
         return builder;
     }
 }

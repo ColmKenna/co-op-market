@@ -1,0 +1,82 @@
+@page
+@using CoopMarket.Web.Services
+@model DeleteModel
+@{
+    ViewData["Title"] = "Delete your account";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">Your account wasn't deleted, because something here isn't finished yet.</div>
+}
+@if (Model.SignInExpired)
+{
+    <div class="alert alert-error" role="alert">Your account wasn't deleted, because you signed in more than 5 minutes ago. Please sign in again.</div>
+}
+<section class="card">
+    <h1>Delete your account</h1>
+    <p>This deletes the account of <strong>@Model.DisplayName</strong> for good. Nobody can bring it back, not even us.</p>
+    <h2>What we delete</h2>
+    <ul>
+        <li>Your name, email address and password, and everything else on your account</li>
+        <li>Your profile, your town or village, and what we checked to verify you</li>
+        <li>Your listings and their photos</li>
+        <li>Your alerts</li>
+        <li>What you wrote to other members. If a moderator still has to decide about a report on a conversation, your messages in it go after that</li>
+    </ul>
+    <p>Requests that nobody has accepted yet are withdrawn.</p>
+    <h2>What stays</h2>
+    <ul>
+        <li>Finished exchanges and the terms you agreed, by "a former member"</li>
+        <li>Reviews you wrote or received, by or about "a former member". If you wrote something in a review that shows who you are, change it before you go on</li>
+        <li>Reports, what moderators decided and any suspension, for 6 years, without your name</li>
+    </ul>
+</section>
+@if (Model.IsStaff)
+{
+    <section class="card">
+        <h2>You can't delete it yet</h2>
+        <p>You help to run coop-market. Ask another administrator to remove your role first, and then sign in again.</p>
+    </section>
+}
+else if (Model.Unfinished.Count > 0)
+{
+    <section class="card">
+        <h2>Finish these first</h2>
+        <p>Other members count on you for these. Finish or cancel each one, and then come back here.</p>
+        <ul class="activity">
+            @foreach (RequestSummaryDto request in Model.Unfinished)
+            {
+                <li>
+                    <a asp-page="/Requests/Details" asp-route-id="@request.Id">@request.ListingTitle</a>
+                    <div class="hint">@ActivityModel.Describe(request)</div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+else if (!Model.IsFresh)
+{
+    <section class="card">
+        <h2>First, sign in again</h2>
+        <p>This makes sure that it is you. Nothing is deleted until you confirm on this page afterwards.</p>
+        <form method="post" asp-page-handler="SignIn">
+            <button type="submit" class="btn btn-primary">Sign in again</button>
+        </form>
+    </section>
+}
+else if (!Model.ApiFailed || Model.CanRetry)
+{
+    <section class="card">
+        <h2>Delete it now?</h2>
+        <p>You are signed out at once. It takes a few minutes until everything is deleted, and then we send you one last email.</p>
+        <form method="post">
+            <button type="submit" class="btn btn-primary">Delete my account for good</button>
+        </form>
+    </section>
+}
+<p><a asp-page="/Index">Keep my account</a></p>

@@ -6,8 +6,11 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>Marks a change that a suspended member may still make.</summary>
 internal sealed class AllowedWhileSuspended;
 
+/// <summary>Marks a change that someone who is deleting their account may still make.</summary>
+internal sealed class AllowedWhileLeaving;
+
 /// <summary>
-///     Refuses every change by a suspended member, unless its endpoint says otherwise. A new endpoint is therefore closed
+///     Refuses every change by a suspended member, or by one who is deleting their account, unless its endpoint says otherwise. A new endpoint is therefore closed
 ///     to them until someone decides that it shouldn't be.
 /// </summary>
 internal static class SuspensionGate
@@ -15,14 +18,15 @@ internal static class SuspensionGate
     public static TBuilder AllowWhileSuspended<TBuilder>(this TBuilder endpoint) where TBuilder : IEndpointConventionBuilder =>
         endpoint.WithMetadata(new AllowedWhileSuspended());
 
+    public static TBuilder AllowWhileLeaving<TBuilder>(this TBuilder endpoint) where TBuilder : IEndpointConventionBuilder =>
+        endpoint.WithMetadata(new AllowedWhileLeaving());
+
     public static void UseSuspensionGate(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
             if (context.GetEndpoint() is { } endpoint && !IsRead(context.Request.Method) &&
-                endpoint.Metadata.GetMetadata<AllowedWhileSuspended>() is null &&
                 context.User.FindFirstValue("sub") is { Length: > 0 } accountId &&
-                await context.RequestServices.GetRequiredService<IMemberDirectory>()
-                    .FindByAccountAsync(accountId, context.RequestAborted) is { IsSuspended: true })
+                await IsRefusedAsync(context, endpoint, accountId))
             {
                 await context.ForbidAsync();
                 return;
@@ -30,6 +34,14 @@ internal static class SuspensionGate
 
             await next(context);
         });
+
+    private static async Task<bool> IsRefusedAsync(HttpContext context, Endpoint endpoint, string accountId) =>
+        (endpoint.Metadata.GetMetadata<AllowedWhileLeaving>() is null &&
+         await context.RequestServices.GetRequiredService<MemberProfiles>()
+             .IsLeavingAsync(accountId, context.RequestAborted)) ||
+        (endpoint.Metadata.GetMetadata<AllowedWhileSuspended>() is null &&
+         await context.RequestServices.GetRequiredService<IMemberDirectory>()
+             .FindByAccountAsync(accountId, context.RequestAborted) is { IsSuspended: true });
 
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 }

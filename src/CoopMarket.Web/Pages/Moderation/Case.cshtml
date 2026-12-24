@@ -38,7 +38,10 @@
             {
                 <a asp-page="/Listings/Details" asp-route-id="@reported.SubjectId">See the listing now</a>
             }
-            <a asp-page="/Members/Profile" asp-route-id="@reported.MemberId">See @(reported.MemberName ?? "the member")'s profile</a>
+            @if (reported.MemberName is { } name)
+            {
+                <a asp-page="/Members/Profile" asp-route-id="@reported.MemberId">See @name's profile</a>
+            }
         </p>
         <p>@(current.EarlierCases == 0 ? $"No other report about {who} has led to action." : current.EarlierCases == 1 ? $"1 report about {who} has led to action." : $"{current.EarlierCases} reports about {who} have led to action.")</p>
     </section>
@@ -68,7 +71,7 @@
                 {
                     <li>
                         <div class="hint">@(message.AuthorName ?? "A former member"), @IrishTime.Describe(message.SentAtUtc)</div>
-                        <p class="multiline">@(message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
+                        <p class="multiline">@(message.IsDeleted ? "Message deleted" : message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
                     </li>
                 }
             </ol>

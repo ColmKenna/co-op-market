@@ -47,10 +47,14 @@
             }
         </p>
         <dl class="details">
-            <dt>@(isProduce ? "How much, and what for" : "What it is for")</dt>
-            <dd class="multiline">@request.Purpose</dd>
-            <dt>When</dt>
-            <dd>@request.Timing</dd>
+            @* Empty once the member who wrote it has left. *@
+            @if (request.Purpose.Length > 0)
+            {
+                <dt>@(isProduce ? "How much, and what for" : "What it is for")</dt>
+                <dd class="multiline">@request.Purpose</dd>
+                <dt>When</dt>
+                <dd>@request.Timing</dd>
+            }
             <dt>Sent</dt>
             <dd>@IrishTime.Describe(request.CreatedAtUtc)</dd>
         </dl>

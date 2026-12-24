@@ -54,6 +54,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
         modelBuilder.Entity<ExchangeMessage>(message =>
         {
             message.Property(x => x.Id).ValueGeneratedNever();
+            message.HasIndex(x => x.MustErase).HasFilter("[MustErase] = 1");
             message.Property(x => x.Text).HasMaxLength(ExchangeMessage.TextMaxLength);
             message.Property(x => x.InReturn).HasMaxLength(ExchangeMessage.InReturnMaxLength);
             message.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);

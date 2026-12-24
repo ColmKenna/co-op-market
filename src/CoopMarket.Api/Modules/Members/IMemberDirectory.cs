@@ -4,7 +4,7 @@ using CoopMarket.Api.Places;
 
 namespace CoopMarket.Api.Modules.Members;
 
-/// <summary>What other modules may ask about members.</summary>
+/// <summary>What other modules may ask about members. Someone who is deleting their account counts as gone.</summary>
 internal interface IMemberDirectory
 {
     Task<MemberSummary?> FindAsync(Guid id, CancellationToken cancellationToken);

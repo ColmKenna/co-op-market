@@ -10,15 +10,15 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
     private const int DuplicateIndexKey = 2601;
 
     Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
-        SummariseAsync(db.Members.Where(member => member.Id == id), cancellationToken);
+        SummariseAsync(Present().Where(member => member.Id == id), cancellationToken);
 
     Task<Dictionary<Guid, string>> IMemberDirectory.FindNamesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
-        db.Members.Where(member => ids.Contains(member.Id))
+        Present().Where(member => ids.Contains(member.Id))
             .ToDictionaryAsync(member => member.Id, member => member.DisplayName, cancellationToken);
 
     Task<MemberSummary?> IMemberDirectory.FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
-        SummariseAsync(db.Members.Where(member => member.AccountId == accountId), cancellationToken);
+        SummariseAsync(Present().Where(member => member.AccountId == accountId), cancellationToken);
 
     /// <summary>
     ///     Whether to ask the member for their location. The answer is yes only once, and never when they have one or
@@ -87,6 +87,14 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
             return (await FindByAccountAsync(accountId, cancellationToken))!;
         }
     }
+
+    /// <summary>Whether an account is being deleted, or was a moment ago. It can't change anything then.</summary>
+    public Task<bool> IsLeavingAsync(string accountId, CancellationToken cancellationToken) =>
+        db.Departures.AnyAsync(departure => departure.AccountId == accountId, cancellationToken);
+
+    /// <summary>Everyone but the members who are leaving. To the other modules, those are gone already.</summary>
+    private IQueryable<Member> Present() => db.Members.Where(
+        member => !db.Departures.Any(departure => departure.MemberId == member.Id && departure.ConfirmedAtUtc != null));
 
     private async Task<MemberSummary?> SummariseAsync(IQueryable<Member> found, CancellationToken cancellationToken) =>
         await found.AsNoTracking()

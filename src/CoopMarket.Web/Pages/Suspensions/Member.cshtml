@@ -2,7 +2,7 @@
 @using CoopMarket.Web.Services
 @model MemberModel
 @{
-    ViewData["Title"] = Model.History is { } shown ? $"Suspension: {shown.MemberName}" : "Suspension";
+    ViewData["Title"] = Model.History is { } shown ? $"Suspension: {shown.MemberName ?? "Former member"}" : "Suspension";
 }
 
 @if (Model.ApiFailed)
@@ -17,17 +17,26 @@
 @if (Model.History is { } history)
 {
     <section class="card">
-        <h1>@history.MemberName</h1>
+        <h1>@(history.MemberName ?? "Former member")</h1>
         <p><strong>@(history.Running is null ? "Not suspended." : "Suspended now.")</strong></p>
         <p>
-            <a asp-page="/Members/Profile" asp-route-id="@Model.Id">See their profile</a>
+            @if (history.MemberName is not null)
+            {
+                <a asp-page="/Members/Profile" asp-route-id="@Model.Id">See their profile</a>
+            }
             @if (Model.Case is { } from)
             {
                 <a asp-page="/Moderation/Case" asp-route-id="@from">See the report</a>
             }
         </p>
     </section>
-    @if (history.IsYou)
+    @if (history.MemberName is null)
+    {
+        <section class="card">
+            <p>They deleted their account. This record is kept for 6 years.</p>
+        </section>
+    }
+    else if (history.IsYou)
     {
         <section class="card">
             <p>This is you. Only another administrator can suspend or reinstate you.</p>
@@ -87,7 +96,7 @@
                         <div class="hint">Suspended @IrishTime.Describe(suspension.StartedAtUtc), by account @suspension.StartedBy</div>
                         @if (suspension.EndedAtUtc is { } ended)
                         {
-                            <div class="hint">Reinstated @IrishTime.Describe(ended), by account @suspension.EndedBy</div>
+                            <div class="hint">@(suspension.EndedBy is { } by ? $"Reinstated {IrishTime.Describe(ended)}, by account {by}" : $"Ended {IrishTime.Describe(ended)}, when they deleted their account")</div>
                         }
                     </li>
                 }

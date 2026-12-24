@@ -28,14 +28,16 @@ public sealed record RunningSuspensionsDto(IReadOnlyList<RunningSuspensionDto> R
 /// <param name="PrivateNote">What only administrators read, or null.</param>
 /// <param name="CaseId">The report that led to it, or null.</param>
 /// <param name="StartedBy">The administrator's account.</param>
+/// <param name="EndedBy">Who reinstated the member, or null when it still runs or they left.</param>
 /// <param name="EndedAtUtc">Null while it runs.</param>
 public sealed record SuspensionDto(
     Guid Id, string Reason, string? PrivateNote, Guid? CaseId, string StartedBy, DateTimeOffset StartedAtUtc,
     string? EndedBy, DateTimeOffset? EndedAtUtc);
 
+/// <param name="MemberName">Whose record it is, or null when they left.</param>
 /// <param name="IsYou">Whether it is the administrator's own record, which they can't change.</param>
 /// <param name="Suspensions">Latest first.</param>
-public sealed record SuspensionHistoryDto(string MemberName, bool IsYou, IReadOnlyList<SuspensionDto> Suspensions)
+public sealed record SuspensionHistoryDto(string? MemberName, bool IsYou, IReadOnlyList<SuspensionDto> Suspensions)
 {
     public SuspensionDto? Running => Suspensions.FirstOrDefault(suspension => suspension.EndedAtUtc is null);
 }
@@ -182,8 +184,9 @@ public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? 
 
 /// <param name="Text">Empty when the message only proposes terms.</param>
 /// <param name="InReturn">Part of the terms it proposes, or null when it proposes none.</param>
+/// <param name="IsDeleted">Whether its author left, so that what it said is gone.</param>
 public sealed record MessageDto(
-    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false);
 
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null.</param>
@@ -372,8 +375,10 @@ public sealed record CaseDto(
     ReviewOutcome? Review = null, string? ReviewNote = null);
 
 /// <summary>A message in a conversation that a moderator opened.</summary>
+/// <param name="AuthorName">Who wrote it, or null when they left.</param>
+/// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
 public sealed record ReadMessageDto(
-    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false);
 
 public sealed record AccountDto(IReadOnlyList<string> Roles)
 {
@@ -400,6 +405,13 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<MemberDto>> EnsureOwnProfileAsync(string displayName, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/members/me", new { displayName }, token), cancellationToken);
+
+    /// <summary>
+    ///     Starts deleting the signed-in member's account for good. The answer is 401 when they signed in too long ago, 409
+    ///     when something isn't finished with another member, and 403 for the staff. Safe to repeat.
+    /// </summary>
+    public Task<ApiResult<Done>> DeleteAccountAsync(CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync("/api/v1/members/me", token), Nothing, cancellationToken);
 
     public Task<ApiResult<MemberDto>> GetMemberAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(token => httpClient.GetAsync($"/api/v1/members/{id}", token), cancellationToken);

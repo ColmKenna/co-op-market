@@ -197,13 +197,13 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 
 | Context | Schema | Holds |
 |---|---|---|
-| `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, each time an administrator opened it, and suspensions |
+| `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, each time an administrator opened it, suspensions and members who are deleting their account |
 | `SharingDbContext` | `sharing` | Listings and their photos |
 | `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans and reviews |
 | `AlertsDbContext` | `alerts` | What members see on their activity page |
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 
-A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, and delete evidence that nobody checked within 30 days.
+A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, delete evidence that nobody checked within 30 days, and delete the data and account of members who asked for it.
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
@@ -240,12 +240,13 @@ Use environment variables or your platform's secret store. **User secrets are no
 | `IdentityServer:SigningCertificatePath`<br>`IdentityServer:SigningCertificatePassword` | A `.pfx` certificate that signs tokens |
 | `DataProtection:CertificatePath`<br>`DataProtection:CertificatePassword` | A second `.pfx` certificate, which encrypts stored keys |
 
-The API needs two more, and doesn't start without them:
+The API needs three more, and doesn't start without them:
 
 | Setting | Value |
 |---|---|
 | `Verification:EvidenceKey` | A random secret of at least 32 characters. It encrypts the photos that members send to be verified. Keep it out of the database and its backups. If you change it, evidence that is still waiting can't be read, and members have to send it again |
 | `Suspension:ContactEmail` | The email address where a suspended member can object. They see it with the reason |
+| `AccountDeletion:ClientSecret` | The secret of the client that lets the API delete accounts. You create it in [step 5](#5-start-the-server-and-finish-the-setup) of the setup |
 
 Database backups can still hold evidence that the site has deleted, so don't keep them longer than you need. The AppHost makes a key for local use.
 
@@ -298,7 +299,7 @@ Start the server the usual way for your platform, sign in at `/Admin`, then:
 
 4. Under **Roles**, create `Moderator`, and give it to the people who handle what members report. They find the reports from their activity page on the website. Administrators can handle them too.
 
-5. Let the API delete accounts, when members ask for it on the website. Create the API scope `accounts.delete`, and a machine-to-machine client that may use only that scope. A token with it can delete any account except those of administrators and moderators, so keep the client's secret in the API's secret store.
+5. Let the API delete accounts, when members ask for it on the website. Create the API scope `accounts.delete`, and a machine-to-machine client that may use only that scope. A token with it can delete any account except those of administrators and moderators, so keep the client's secret in the API's secret store, as `AccountDeletion:ClientSecret`. If its client ID isn't `coopmarket-api`, set `AccountDeletion:ClientId` too.
 
 To stop a member from taking part, suspend them on the website: open **Members to review** from your activity page, or the member's profile. That hides their listings, closes what hasn't changed hands and tells the people affected, while anything on loan can still be returned. **Suspend User** in the admin console is different. It only stops the account from signing in, so a borrower couldn't arrange a return. Use it for a stolen account.
 
@@ -410,6 +411,7 @@ Keep passwords and client secrets in user secrets or your secret store, not in `
 | `IdentityServer:BackChannelLogout:AllowedHosts` | none | Private or local hosts that may receive sign-out notifications |
 | `IdentityServer:TokenLifetimes:*` | 3600, 300, 300 | Access token, identity token and authorization code lifetimes in seconds, for clients the server adds in Development. Set other clients' lifetimes in the console |
 | `Moderation:HistoryYears` | 6 | For the API: how long a closed report is kept, from 1 to 100 |
+| `AccountDeletion:ClientId` | `coopmarket-api` | For the API: the client that the sign-in server lets delete accounts |
 | `Suspension:HistoryYears` | 6 | For the API: how long a suspension is kept after it ended, from 1 to 100 |
 | `Seed:*` | | Accounts and clients to add. Development only, and usually set by the AppHost |
 

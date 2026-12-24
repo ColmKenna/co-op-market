@@ -16,6 +16,7 @@ internal static class ModerationModule
             .ValidateOnStart();
         builder.Services.AddScoped<Cases>();
         builder.Services.AddScoped<IEscalations>(services => services.GetRequiredService<Cases>());
+        builder.Services.AddScoped<IReportedConversations>(services => services.GetRequiredService<Cases>());
         builder.AddModuleDatabase<ModerationDbContext>(ModerationDbContext.Schema, bundleName: "moderation");
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<Cases>().KeepTimeAsync(cancellationToken));

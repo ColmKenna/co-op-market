@@ -1,0 +1,445 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Modules.Sharing.Data;
+using Microsoft.EntityFrameworkCore;
+using SkiaSharp;
+
+namespace CoopMarket.Platform.IntegrationTests;
+
+/// <summary>Covers members who delete their account, and what is left of them for everyone else.</summary>
+[Collection(SqlServerCollection.Name)]
+public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+{
+    private const string Secret = "12 Hidden Lane";
+
+    /// <summary>
+    ///     Every table in the database, and what becomes of a member's rows. Decide about a new one, make
+    ///     <see cref="Departures" /> do it, and add it here.
+    /// </summary>
+    private static readonly Dictionary<string, string> Tables = new()
+    {
+        ["alerts.Alerts"] = "Those sent to them are deleted",
+        ["exchanges.Exchanges"] = "Stay without the reason that they gave",
+        ["exchanges.Messages"] = "Stay without what they wrote, except agreed terms",
+        ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
+        ["exchanges.Requests"] = "Stay without what they wrote",
+        ["exchanges.Reviews"] = "Stay",
+        ["members.Departures"] = "Deleted a day later. Holds only IDs",
+        ["members.EvidencePictures"] = "Deleted",
+        ["members.EvidenceViews"] = "Stay. Hold only IDs",
+        ["members.Members"] = "Deleted",
+        ["members.OutgoingAlerts"] = "Delivered within a minute",
+        ["members.Suspensions"] = "Stay for 6 years after they left",
+        ["members.Verifications"] = "Deleted",
+        ["moderation.CaseEvents"] = "Stay with the case",
+        ["moderation.Cases"] = "Stay for 6 years after the decision",
+        ["moderation.ConversationAccesses"] = "Stay. Hold only IDs",
+        ["moderation.OutgoingAlerts"] = "Delivered within a minute",
+        ["moderation.Reports"] = "Stay with the case",
+        ["security.RefusedRequests"] = "Stay. Hold only IDs",
+        ["sharing.Listings"] = "Deleted",
+        ["sharing.OutgoingAlerts"] = "Delivered within a minute",
+        ["sharing.Photos"] = "Deleted with the listing"
+    };
+
+    [Fact]
+    public async Task Should_HaveDecidedAboutEveryTable() =>
+        Assert.Equal(Tables.Keys.Order(StringComparer.Ordinal), (await TablesAsync()).Order(StringComparer.Ordinal));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_LeaveNothingPersonal_And_KeepWhatOthersNeed(bool isSharer)
+    {
+        (string account, string name, HttpClient leaving, HttpClient other) =
+            isSharer ? ("alice", "Ally", Alice, Bob) : ("bob", "Bobby", Bob, Alice);
+        await SetAreaAsync(leaving, "Cobh, Co. Cork");
+        await SendEvidenceAsync(leaving);
+        await AskAsync(Bob);
+        await AnswerAsync(Alice, accept: true);
+        Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(leaving, $"Come to {Secret}"));
+        Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(other, "Thanks, see you there"));
+        await ProposeAsync(leaving, $"Tea at {Secret}");
+        await HandOverAsync();
+        await ReturnAsync(Alice);
+        await ReviewAsync(leaving, 4, "Easy to deal with");
+        await ReviewAsync(other, 2, "Rather late");
+        Guid leavingId = await MemberIdAsync(leaving), otherId = await MemberIdAsync(other);
+        Assert.NotEmpty(await FindAsync(name));
+        Assert.NotEmpty(await FindAsync(Secret));
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync(account));
+        await FinishAsync(account);
+
+        Assert.Equal([account], SignInServer.Deleted);
+        Assert.Empty(await FindAsync(name));
+        Assert.Empty(await FindAsync(Secret));
+        Assert.Empty(await FindAsync("Cobh"));
+        if (!isSharer)
+            Assert.Empty(await FindAsync("Painting"));
+        // Nothing that is linked to them stays, except in the tables where that was decided.
+        Assert.Equal(
+            ["exchanges.Messages", "exchanges.Requests", "exchanges.Reviews", "members.Departures"], await FindIdAsync(leavingId));
+        Assert.Equal(isSharer ? 0 : 1, await WithAsync<SharingDbContext, int>(db => db.Photos.CountAsync()));
+
+        JsonElement request = await RequestAsync(other);
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("memberName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, request.GetProperty("memberId").ValueKind);
+        JsonElement exchange = await ExchangeAsync(other);
+        Assert.Equal("Completed", exchange.GetProperty("status").GetString());
+        Assert.Equal("Eggs", exchange.GetProperty("agreed").GetProperty("inReturn").GetString());
+        Assert.Equal("Easy to deal with", exchange.GetProperty("theirReview").GetProperty("comment").GetString());
+        Assert.Equal("Rather late", exchange.GetProperty("yourReview").GetProperty("comment").GetString());
+        JsonElement[] messages = Messages(exchange);
+        Assert.Equal(4, messages.Length);
+        Assert.Single(messages, message => message.GetProperty("text").GetString() == "Thanks, see you there");
+        Assert.Equal(2, messages.Count(message => message.GetProperty("isDeleted").GetBoolean()));
+
+        JsonElement reviews = await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/members/{otherId}/reviews");
+        Assert.Equal(4, reviews.GetProperty("summary").GetProperty("average").GetDouble());
+        JsonElement review = Assert.Single(reviews.GetProperty("reviews").EnumerateArray());
+        Assert.Equal("Easy to deal with", review.GetProperty("comment").GetString());
+        Assert.Equal(JsonValueKind.Null, review.GetProperty("authorName").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/members/{leavingId}")));
+        Assert.All(await AlertsAsync(other), alert => Assert.Null(Read(alert).Item4));
+    }
+
+    [Theory]
+    [InlineData("Arranging")]
+    [InlineData("Agreed")]
+    [InlineData("OnLoan")]
+    public async Task Should_ChangeNothing_When_SomethingIsUnfinished(string status)
+    {
+        Guid open = Guid.NewGuid();
+        await AskAsync(Carol, open);
+        await AskAsync(Bob);
+        await AnswerAsync(Alice, accept: true);
+        if (status == "Agreed")
+            await AgreeOnAsync("Eggs");
+        else if (status == "OnLoan")
+            await HandOverAsync();
+
+        foreach (string account in new[] { "alice", "bob" })
+            Assert.Equal(HttpStatusCode.Conflict, await DeleteAsync(account));
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        await Task.Delay(500);
+
+        Assert.Empty(SignInServer.Deleted);
+        Assert.Equal(status, await ExchangeStatusAsync());
+        Assert.Contains(await RequestsAsync(Carol), request => request.GetProperty("id").GetGuid() == open);
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+        Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(Alice, "I am still here"));
+        Assert.Equal(0, await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_WithdrawOpenRequests_And_RefuseEverythingAtOnce()
+    {
+        await AskAsync(Bob);
+        await AskAsync(Carol, Guid.NewGuid());
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("bob"));
+
+        Assert.Equal(("MemberUnavailable", RequestId, "Ladder", null), Read((await AlertsAsync(Alice))[0]));
+        Assert.Equal(HttpStatusCode.Conflict, await AnswerAsync(Alice, accept: true));
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+
+        (string? kind, _, string? title, string? actor) = Read((await AlertsAsync(Carol))[0]);
+        Assert.Equal(("ListingRemoved", "Ladder", null), (kind, title, actor));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+        Assert.Equal(HttpStatusCode.NotFound, await AskAsync(Carol));
+        Assert.Equal(HttpStatusCode.Forbidden, await AskAsync(Bob));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Bob.PutAsJsonAsync("/api/v1/members/me/area", new { place = "Cork" })));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(SaveListingAsync("", id: Guid.NewGuid())));
+        Assert.Empty(SignInServer.Deleted);
+        await FinishAsync("alice", "bob");
+    }
+
+    [Theory]
+    [InlineData("sharing.Listings")]
+    [InlineData("exchanges.Messages")]
+    [InlineData("alerts.Alerts")]
+    [InlineData("members.Verifications")]
+    [InlineData(null)]
+    public async Task Should_TryAgain_When_AStepFails(string? table)
+    {
+        await SendEvidenceAsync(Alice);
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+        SignInServer.IsUnreachable = table is null;
+        if (table is not null)
+            await ExecuteAsync($"EXEC sp_rename '{table}', 'Broken'");
+
+        Clock.Advance(TimeSpan.FromMinutes(2));
+        await Task.Delay(1000);
+
+        Assert.Empty(SignInServer.Deleted);
+        Assert.Equal(1, await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync(departure => departure.FinishedAtUtc == null)));
+
+        SignInServer.IsUnreachable = false;
+        if (table is not null)
+            await ExecuteAsync($"EXEC sp_rename '{table.Split('.')[0]}.Broken', '{table.Split('.')[1]}'");
+        await FinishAsync("alice");
+        Assert.Equal(["alice"], SignInServer.Deleted);
+        Assert.Empty(await FindAsync("Ally"));
+    }
+
+    [Fact]
+    public async Task Should_LetOnlyOneCount_When_ARequestIsAcceptedAtTheSameMoment()
+    {
+        await AskAsync(Bob);
+
+        Task<HttpStatusCode> accepting = AnswerAsync(Alice, accept: true), leaving = DeleteAsync("bob");
+        await Task.WhenAll(accepting, leaving);
+
+        Assert.Contains((await accepting, await leaving), new[]
+        {
+            (HttpStatusCode.NoContent, HttpStatusCode.Conflict), (HttpStatusCode.Conflict, HttpStatusCode.Accepted)
+        });
+        Assert.Equal(
+            await accepting == HttpStatusCode.NoContent ? 1 : 0, await WithAsync<ExchangesDbContext, int>(db => db.Exchanges.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_CloseARequest_When_ItArrivesAfterTheMemberLeft()
+    {
+        Guid alice = await MemberIdAsync(Alice), carol = await MemberIdAsync(Carol);
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+        DateTimeOffset now = Clock.GetUtcNow();
+        // It passed every check before the member left, and is saved only now.
+        Assert.True(await WithAsync<Requests, bool>(requests => requests.SendAsync(
+            new ListingRequest
+            {
+                Id = RequestId, ListingId = ListingId, ListingKind = ListingKind.Item, ListingTitle = "Ladder", SharerId = alice,
+                SeekerId = carol, Purpose = "Painting", Timing = "Saturday", CreatedAtUtc = now, ExpiresAtUtc = now.AddDays(7)
+            },
+            CancellationToken.None)));
+
+        await FinishAsync("alice");
+
+        Assert.Equal("MemberUnavailable", (await RequestAsync(Carol)).GetProperty("status").GetString());
+        Assert.Equal(("MemberUnavailable", RequestId, "Ladder", null), Read(Assert.Single(await AlertsAsync(Carol))));
+        Assert.Empty(await FindIdAsync(alice, "alerts.Alerts", "MemberId"));
+    }
+
+    [Fact]
+    public async Task Should_DeleteOnce_When_ConfirmedTwice()
+    {
+        HttpStatusCode[] answers = await Task.WhenAll(DeleteAsync("alice"), DeleteAsync("alice"));
+        Assert.Equal([HttpStatusCode.Accepted, HttpStatusCode.Accepted], answers);
+        await FinishAsync("alice");
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+        Assert.Equal(["alice"], SignInServer.Deleted);
+    }
+
+    [Theory]
+    [InlineData(4, "", HttpStatusCode.Accepted)]
+    [InlineData(6, "", HttpStatusCode.Unauthorized)]
+    [InlineData(null, "", HttpStatusCode.Unauthorized)]
+    [InlineData(1, "Moderator", HttpStatusCode.Forbidden)]
+    [InlineData(1, "SysAdmin", HttpStatusCode.Forbidden)]
+    public async Task Should_WantAFreshSignInByAnOrdinaryMember(int? minutes, string roles, HttpStatusCode expected)
+    {
+        Assert.Equal(expected, await DeleteAsync("alice", minutes, roles));
+        Assert.Equal(
+            expected == HttpStatusCode.Accepted ? 1 : 0, await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_KeepMessagesForTheModerator_UntilTheReportIsDecided()
+    {
+        HttpClient moderator = SignInAs("mod", "Moderator");
+        await AskAsync(Bob);
+        await AnswerAsync(Alice, accept: true);
+        await WriteAsync(Bob, $"Meet me at {Secret}");
+        await CloseAsync(Alice, "Not like this");
+        using HttpResponseMessage report = await Alice.PutAsJsonAsync(
+            $"/api/v1/reports/{Guid.NewGuid()}",
+            new { subjectType = "Conversation", subjectId = RequestId, reason = "Unsafe", details = "Rude" });
+        Guid id = (await report.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("caseId").GetGuid();
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("bob"));
+        await FinishAsync("bob");
+
+        Assert.Equal(["bob"], SignInServer.Deleted);
+        JsonElement hidden = Assert.Single(Messages(await ExchangeAsync(Alice)));
+        Assert.True(hidden.GetProperty("isDeleted").GetBoolean());
+        Assert.Equal("", hidden.GetProperty("text").GetString());
+        JsonElement read = Assert.Single(await ReadAsync());
+        Assert.Contains(Secret, read.GetProperty("text").GetString());
+        Assert.False(read.GetProperty("isDeleted").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(moderator.PostAsJsonAsync(
+            $"/api/v1/moderation/cases/{id}/closing", new { outcome = "Warned", note = "Be kind", reportCount = 1 })));
+
+        await WaitForAsync(async () => (await FindAsync(Secret)).Length == 0);
+        // The warning has nobody to go to.
+        Assert.Equal(["ReportUpheld"], await WithAsync<AlertsDbContext, List<string>>(
+            db => db.Alerts.Where(alert => alert.SubjectId == id).Select(alert => alert.Kind.ToString()).ToListAsync()));
+
+        async Task<JsonElement[]> ReadAsync()
+        {
+            using HttpResponseMessage response = await moderator.PostAsync($"/api/v1/moderation/cases/{id}/conversation", null);
+            return [.. (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()];
+        }
+    }
+
+    [Fact]
+    public async Task Should_LetASuspendedMemberLeave_And_KeepTheRecord()
+    {
+        HttpClient administrator = SignInAs("root", "SysAdmin");
+        Guid alice = await MemberIdAsync(Alice);
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(administrator.PutAsJsonAsync(
+            $"/api/v1/suspensions/{Guid.NewGuid()}", new { memberId = alice, reason = "You sold a drill" })));
+
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+        await FinishAsync("alice");
+
+        JsonElement history = await administrator.GetFromJsonAsync<JsonElement>($"/api/v1/members/{alice}/suspensions");
+        Assert.Equal(JsonValueKind.Null, history.GetProperty("memberName").ValueKind);
+        JsonElement suspension = Assert.Single(history.GetProperty("suspensions").EnumerateArray());
+        Assert.Equal("You sold a drill", suspension.GetProperty("reason").GetString());
+        Assert.NotEqual(JsonValueKind.Null, suspension.GetProperty("endedAtUtc").ValueKind);
+        Assert.Equal(JsonValueKind.Null, suspension.GetProperty("endedBy").ValueKind);
+        Assert.Empty((await administrator.GetFromJsonAsync<JsonElement>("/api/v1/suspensions")).GetProperty("running").EnumerateArray());
+
+        Clock.Advance(TimeSpan.FromDays((6 * 365) + 3));
+        await WaitForAsync(async () => await StatusOfAsync(administrator.GetAsync($"/api/v1/members/{alice}/suspensions")) == HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Should_StartAfresh_When_SomeoneJoinsAgain()
+    {
+        Guid before = await MemberIdAsync(Alice);
+        await DeleteAsync("alice");
+        await FinishAsync("alice");
+
+        // An access token outlives the account for a while, and mustn't bring the profile back.
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Alice.PutAsJsonAsync("/api/v1/members/me", new { displayName = "Ally" })));
+        HttpClient again = await SignInAsync("alice-2", "Ally");
+        Assert.NotEqual(before, await MemberIdAsync(again));
+        Assert.Empty(await RequestsAsync(again));
+
+        Clock.Advance(TimeSpan.FromDays(1));
+        await WaitForAsync(async () => (await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync())) == 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_FinishTheCheck_When_ItWasInterrupted(bool isUnfinished)
+    {
+        await AskAsync(Bob);
+        if (isUnfinished)
+            await AnswerAsync(Alice, accept: true);
+        Guid alice = await MemberIdAsync(Alice);
+        await WithAsync<MembersDbContext, int>(db =>
+        {
+            db.Departures.Add(new Departure { AccountId = "alice", MemberId = alice, StartedAtUtc = Clock.GetUtcNow() });
+            return db.SaveChangesAsync();
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(SaveListingAsync("", id: Guid.NewGuid())));
+
+        if (!isUnfinished)
+            await FinishAsync("alice");
+        else
+            await WaitForAsync(async () => (await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync())) == 0);
+
+        Assert.Equal(isUnfinished ? 0 : 1, SignInServer.Deleted.Count);
+        Assert.Equal(isUnfinished, await StatusOfAsync(SaveListingAsync("", id: Guid.NewGuid())) != HttpStatusCode.Forbidden);
+    }
+
+    private Task<HttpStatusCode> DeleteAsync(string account, int? minutesSinceSignIn = 1, string roles = "")
+    {
+        string signedInAt = minutesSinceSignIn is { } minutes
+            ? "|" + Clock.GetUtcNow().AddMinutes(-minutes).ToUnixTimeSeconds()
+            : "";
+        HttpClient client = OpenVisitor();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(TestAuthHandler.SchemeName, $"{account}|api|{roles}|{account}{signedInAt}");
+        return StatusOfAsync(client.DeleteAsync("/api/v1/members/me"));
+    }
+
+    /// <summary>Lets the job delete everything.</summary>
+    private Task FinishAsync(params string[] accounts) => WaitForAsync(() => WithAsync<MembersDbContext, bool>(
+        async db => await db.Departures.CountAsync(departure => accounts.Contains(departure.AccountId) && departure.FinishedAtUtc != null)
+                    == accounts.Length));
+
+    private Task<HttpStatusCode> ReviewAsync(HttpClient client, int rating, string comment) =>
+        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/review", new { rating, comment }));
+
+    private static async Task SendEvidenceAsync(HttpClient client)
+    {
+        using var bitmap = new SKBitmap(20, 10);
+        using SKData photo = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("Identity"), "kind" },
+            { new StringContent("Someone Real"), "fullName" },
+            { new ByteArrayContent(photo.ToArray()), "photos", "photo.png" }
+        };
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            client.PutAsync($"/api/v1/members/me/verifications/{Guid.NewGuid()}", form)));
+    }
+
+    private static async Task<Guid> MemberIdAsync(HttpClient client)
+    {
+        // Answers with the profile that they already have.
+        using HttpResponseMessage response = await client.PutAsJsonAsync("/api/v1/members/me", new { displayName = "Ignored" });
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private Task<int> ExecuteAsync(string sql) => WithAsync<MembersDbContext, int>(db => db.Database.ExecuteSqlRawAsync(sql));
+
+    private Task<List<string>> QueryAsync(string sql, params object[] values) =>
+        WithAsync<MembersDbContext, List<string>>(db => db.Database.SqlQueryRaw<string>(sql, values).ToListAsync());
+
+    private Task<List<string>> TablesAsync() => QueryAsync(
+        "SELECT TABLE_SCHEMA + '.' + TABLE_NAME AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> '__EFMigrationsHistory'");
+
+    /// <returns>Every column of text in the whole database that contains it.</returns>
+    private async Task<string[]> FindAsync(string text)
+    {
+        List<string> columns = await QueryAsync(
+            """
+            SELECT c.TABLE_SCHEMA + '.' + c.TABLE_NAME + '.' + c.COLUMN_NAME AS Value FROM INFORMATION_SCHEMA.COLUMNS c
+            WHERE c.DATA_TYPE IN ('nvarchar', 'varchar', 'nchar', 'char')
+            """);
+        var found = new List<string>();
+        foreach (string[] column in columns.Select(column => column.Split('.')))
+            if ((await QueryAsync(
+                    $"SELECT TOP 1 'x' AS Value FROM [{column[0]}].[{column[1]}] WHERE [{column[2]}] LIKE {{0}}", $"%{text}%")).Count > 0)
+                found.Add(string.Join('.', column));
+        return [.. found];
+    }
+
+    /// <returns>Every table that holds a member's ID.</returns>
+    private async Task<string[]> FindIdAsync(Guid id, string? onlyTable = null, string? onlyColumn = null)
+    {
+        List<string> columns = await QueryAsync(
+            """
+            SELECT c.TABLE_SCHEMA + '.' + c.TABLE_NAME + '.' + c.COLUMN_NAME AS Value FROM INFORMATION_SCHEMA.COLUMNS c
+            WHERE c.DATA_TYPE = 'uniqueidentifier'
+            """);
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string[] column in columns.Select(column => column.Split('.')))
+        {
+            string table = $"{column[0]}.{column[1]}";
+            // Alerts to others name who did something, by ID only.
+            if (table == "alerts.Alerts" && column[2] == "ActorId")
+                continue;
+            if ((onlyTable is null || (table == onlyTable && column[2] == onlyColumn)) &&
+                (await QueryAsync($"SELECT TOP 1 'x' AS Value FROM [{column[0]}].[{column[1]}] WHERE [{column[2]}] = {{0}}", id)).Count > 0)
+                found.Add(table);
+        }
+
+        return [.. found];
+    }
+}

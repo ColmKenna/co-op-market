@@ -63,7 +63,7 @@
             <h3>What you wrote about @who</h3>
             <partial name="_Review" model="@(yours with { AuthorName = "You" })" />
         }
-        @if (!Model.IsSuspended)
+        @if (!Model.IsSuspended && (request.MemberName is not null || exchange.YourReview is not null))
         {
         <details open="@(exchange.YourReview is null || IsWrong("rating") || IsWrong("comment"))">
             <summary>@(exchange.YourReview is null ? $"Review {who}" : "Change your review")</summary>
@@ -197,7 +197,11 @@
             {
                 <li class="@(message.IsYours ? "yours" : null)">
                     <div class="hint">@(message.IsYours ? "You" : who), @IrishTime.Describe(message.SentAtUtc)</div>
-                    @if (message.InReturn is not null)
+                    @if (message.IsDeleted)
+                    {
+                        <p><em>Message deleted</em></p>
+                    }
+                    else if (message.InReturn is not null)
                     {
                         <p class="multiline">Proposed terms. In return: @message.InReturn@(message.ReturnBy is null ? "" : $". Back by {Day(message.ReturnBy)}")</p>
                     }

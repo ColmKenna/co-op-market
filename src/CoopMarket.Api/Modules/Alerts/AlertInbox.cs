@@ -1,11 +1,12 @@
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Members;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Alerts;
 
 /// <summary>Every member's alerts.</summary>
-internal sealed class AlertInbox(AlertsDbContext db)
+internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 {
     public const int PageSize = 20;
 
@@ -20,7 +21,8 @@ internal sealed class AlertInbox(AlertsDbContext db)
                 .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
                                 alert.CreatedAtUtc < message.CreatedAtUtc)
                 .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.IsUrgent, false), cancellationToken);
-        if (message.Kind is not { } kind)
+        // Nobody reads the alerts of a member who left.
+        if (message.Kind is not { } kind || await members.FindAsync(message.MemberId, cancellationToken) is null)
             return;
 
         // A lively conversation makes one alert, not one for every message.
@@ -56,6 +58,10 @@ internal sealed class AlertInbox(AlertsDbContext db)
             db.Entry(alert).State = EntityState.Detached;
         }
     }
+
+    /// <summary>Deletes every alert of a member who left. Safe to repeat.</summary>
+    public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
+        db.Alerts.Where(alert => alert.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
 
     /// <summary>Everything that is still urgent, newest first.</summary>
     public Task<List<Alert>> FindUrgentAsync(Guid memberId, CancellationToken cancellationToken) =>

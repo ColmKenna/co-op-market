@@ -27,6 +27,7 @@ public sealed class ApiRefusalTests : IAsyncLifetime
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+            builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting($"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}", _connectionString);
             builder.UseTestAuthentication();
             builder.ConfigureLogging(logging => logging.AddProvider(_errors));
