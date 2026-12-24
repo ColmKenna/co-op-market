@@ -9,4 +9,5 @@ public sealed record AdminAuditEvent(
     string? TargetName = null,
     object? OldValues = null,
     object? NewValues = null,
-    string? Details = null);
+    string? Details = null,
+    bool OmitsNameAndIpAddress = false);

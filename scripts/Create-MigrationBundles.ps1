@@ -29,6 +29,7 @@ $bundles = @(
     @{ Context = "ConfigurationDbContext"; Name = "configuration"; Project = $identityProject }
     @{ Context = "PersistedGrantDbContext"; Name = "operational"; Project = $identityProject }
     @{ Context = "MembersDbContext"; Name = "members"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
+    @{ Context = "RefusalsDbContext"; Name = "security"; Project = Join-Path $repositoryRoot "src/CoopMarket.Modules/CoopMarket.Modules.csproj"; StartupProject = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     @{ Context = "SessionsDbContext"; Name = "website"; Project = Join-Path $repositoryRoot "src/CoopMarket.Web/CoopMarket.Web.csproj" }
 )
 
@@ -39,10 +40,12 @@ foreach ($project in $bundles.Project | Select-Object -Unique) {
 foreach ($bundle in $bundles) {
     $artifactName = if ($targetsWindows) { "$($bundle.Name).exe" } else { $bundle.Name }
     $artifactPath = Join-Path $resolvedOutputDir $artifactName
+    # A library can't start, so its bundle needs an application that uses it.
+    $startupProject = if ($bundle.StartupProject) { $bundle.StartupProject } else { $bundle.Project }
     $arguments = @(
         "ef", "migrations", "bundle",
         "--project", $bundle.Project,
-        "--startup-project", $bundle.Project,
+        "--startup-project", $startupProject,
         "--context", $bundle.Context,
         "--configuration", "Release",
         "--output", $artifactPath,

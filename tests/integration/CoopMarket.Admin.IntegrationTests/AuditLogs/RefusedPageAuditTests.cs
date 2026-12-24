@@ -1,0 +1,75 @@
+using CoopMarket.Admin.IntegrationTests.Accounts;
+using CoopMarket.Admin.IntegrationTests.Infrastructure;
+using CoopMarket.Data;
+using CoopMarket.Services.AuditLogs;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CoopMarket.Admin.IntegrationTests.AuditLogs;
+
+public sealed class RefusedPageAuditTests : IDisposable
+{
+    private const string Email = "alice@example.com";
+
+    private readonly AccountSite _site = new();
+
+    public void Dispose() => _site.Dispose();
+
+    [Fact]
+    public async Task Should_RecordTheRefusalWithoutPersonalDetails_When_AMemberOpensTheConsole()
+    {
+        await _site.CreateUserAsync(Email);
+        using Browser browser = _site.OpenBrowser();
+        await browser.SignInAsync(Email);
+        Assert.Empty(await ReadEntriesAsync());
+
+        await browser.OpenAsync("/Admin/Clients?Filter.Search=" + Email);
+
+        Assert.Contains("does not have permission", browser.Text);
+        AuditLogEntry entry = Assert.Single(await ReadEntriesAsync());
+        Assert.Equal((await _site.FindAsync(Email))!.Id, entry.ActorSubjectId);
+        Assert.Equal(("Access", "OpenPage", AuditOutcome.Denied, "MissingPermission"),
+            (entry.Category, entry.Action, entry.Outcome, entry.ReasonCode));
+        Assert.Equal("/Admin/Clients", entry.TargetName);
+        Assert.Equal("Refused GET request", entry.Details);
+        Assert.Empty(entry.ActorName);
+        Assert.Null(entry.IpAddress);
+    }
+
+    [Fact]
+    public async Task Should_RecordNothing_When_AVisitorOpensTheConsole()
+    {
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/Admin/Clients");
+
+        Assert.StartsWith("/Account/Login", browser.Location);
+        Assert.Empty(await ReadEntriesAsync());
+    }
+
+    private Task<List<AuditLogEntry>> ReadEntriesAsync() =>
+        _site.WithServiceAsync<ApplicationDbContext, List<AuditLogEntry>>(db => db.AuditLogEntries.ToListAsync());
+}
+
+[Collection(Task02SqlServerCollection.Name)]
+public sealed class PermanentAuditLogSqlServerTests(Task02SqlServerFactory sqlServer)
+{
+    [Theory]
+    [InlineData("UPDATE [AuditLogEntries] SET [ActorName] = 'bob' WHERE [CorrelationId] = {0}")]
+    [InlineData("DELETE FROM [AuditLogEntries] WHERE [CorrelationId] = {0}")]
+    public async Task Should_KeepTheEntry_When_SomethingTriesToChangeIt(string command)
+    {
+        string id = Guid.NewGuid().ToString();
+        await sqlServer.RunInScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<ApplicationDbContext>();
+            db.AuditLogEntries.Add(new AuditLogEntry { CorrelationId = id, ActorName = "alice" });
+            await db.SaveChangesAsync();
+
+            SqlException error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(command, id));
+
+            Assert.Contains("permanent record", error.Message);
+            Assert.Equal("alice", (await db.AuditLogEntries.AsNoTracking().SingleAsync(entry => entry.CorrelationId == id)).ActorName);
+        });
+    }
+}

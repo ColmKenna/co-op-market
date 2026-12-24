@@ -201,6 +201,12 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
+`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
+
+```pwsh
+dotnet ef migrations add <Name> --project src/CoopMarket.Modules --startup-project src/CoopMarket.Api --context RefusalsDbContext --output-dir Refusals/Migrations
+```
+
 > [!NOTE]
 > **The database has to be SQL Server.** The registrations, the migrations and the local container are all specific to it. To use another database, you would change all three registrations and recreate every migration. Decide this before you build on the project.
 
@@ -242,7 +248,7 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-For the API and the website, also run `./artifacts/migrations/members` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
+For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
 
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.
@@ -417,7 +423,7 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 | `src/ServiceDefaults` | Shared telemetry, health checks and security headers |
 | `src/CoopMarket.Api` | The API. Each business area is a [module](#add-a-module-to-the-api) with its own folder |
 | `src/CoopMarket.Web` | The website, in Razor Pages. It keeps the access tokens, so the browser never sees them, and ends its sessions when the server says so |
-| `src/CoopMarket.Modules` | Database setup shared by the API's modules and the website |
+| `src/CoopMarket.Modules` | Database setup and the record of refused requests, shared by the API and the website |
 | `src/Shared` | The website's sign-in setup |
 | `tests/unit` | Tests that need no web server or database server |
 | `tests/integration` | Tests that start the server or use SQL Server |
@@ -436,6 +442,8 @@ Each module is a folder in `src/CoopMarket.Api/Modules`. `Members` is the one to
 A module never reads another module's tables. It uses a public interface that the other module offers, or an event.
 
 A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
+
+Every page and endpoint needs sign-in unless you mark it `[AllowAnonymous]`. To refuse someone, use an authorization policy or `Forbid()`, and the refusal is recorded for you. If you answer "not found" instead, to hide something, call `RefusalLog.RecordAsync` first.
 
 ---
 
@@ -463,7 +471,7 @@ Only users in the `SysAdmin` role can open `/Admin`.
 | **Identity Resources** | Define which user details applications can ask for. `openid` is protected |
 | **Users**, **Roles** | Create users, reset passwords, assign roles and claims |
 | **Persisted Grants** | Find and revoke refresh tokens, codes and consent |
-| **Audit Log** | See who changed what, including failed attempts |
+| **Audit Log** | See who changed what, including failed attempts, and who was refused a console page |
 | **Diagnostics**, **Signing Keys** | Check the databases, signing keys and settings |
 
 ### Security

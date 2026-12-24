@@ -49,6 +49,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
 
         builder.Entity<AuditLogEntry>(entity =>
         {
+            // Rejects changes and deletions. The migration creates it.
+            entity.ToTable(table => table.HasTrigger("TR_AuditLogEntries_Permanent"));
             entity.Property(x => x.ActorSubjectId).HasMaxLength(450).IsRequired();
             entity.Property(x => x.Category).HasMaxLength(450).IsRequired();
             entity.Property(x => x.Action).HasMaxLength(450).IsRequired();

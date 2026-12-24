@@ -24,6 +24,9 @@ public readonly record struct AuditAction(string Value)
     public static readonly AuditAction RevokeSecret = new("RevokeSecret");
     public static readonly AuditAction Delete = new("Delete");
 
+    // Access
+    public static readonly AuditAction OpenPage = new("OpenPage");
+
     // User
     public static readonly AuditAction ResetPassword = new("ResetPassword");
     public static readonly AuditAction ResetTwoFactor = new("ResetTwoFactor");

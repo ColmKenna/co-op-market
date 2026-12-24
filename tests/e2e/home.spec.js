@@ -66,3 +66,32 @@ test('an administrator can open the seeded customer record', async ({ page }) =>
   await expect(page).toHaveURL(/\/Admin\/Users\/Details/i);
   await expect(page.getByText(customer, { exact: true }).first()).toBeVisible();
 });
+
+test('a signed-out visitor who opens a profile signs in and lands on it', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('link', { name: 'See your profile' }).click();
+  const profile = page.url();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByLabel('Password')).toBeVisible();
+
+  await page.goto(profile);
+  await authenticate(page);
+  await expect(page).toHaveURL(profile);
+  await expect(page.getByText('Not yet verified')).toBeVisible();
+});
+
+test('a member is refused the admin console, and the audit log shows it', async ({ page, browser, baseURL }) => {
+  const address = '/Admin/Clients/Create';
+  await page.goto(identity + address);
+  await authenticate(page);
+  await expect(page.getByRole('heading', { name: 'Access denied' })).toBeVisible();
+
+  const office = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const admin = await office.newPage();
+  await admin.goto(identity + '/Admin/AuditLogs?Filter.Category=Access&Filter.Outcome=Denied');
+  await authenticate(admin, true);
+  await expect(admin.getByText(address, { exact: true }).first()).toBeVisible();
+  await expect(admin.getByText(customer)).toHaveCount(0);
+  await office.close();
+});

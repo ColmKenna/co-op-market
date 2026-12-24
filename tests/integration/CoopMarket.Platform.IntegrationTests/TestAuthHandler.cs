@@ -36,7 +36,8 @@ internal sealed class TestAuthHandler(
         List<Claim> claims =
         [
             new Claim("name", sub),
-            new Claim("scope", scope)
+            new Claim("scope", scope),
+            new Claim("client_id", "test-client")
         ];
 
         if (sub.Length > 0) claims.Add(new Claim("sub", sub));
