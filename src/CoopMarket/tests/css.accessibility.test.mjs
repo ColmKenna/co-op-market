@@ -161,12 +161,18 @@ test('admin.css uses fluid minmax(min(100%, ...), 1fr) minimums on responsive gr
     }
 });
 
-test('admin.css reduces nested panel padding and relaxes field-label min-width below 768px', async () => {
+test('admin.css reduces nested panel padding, relaxes field-label min-width, and stacks audit metadata below 768px', async () => {
     const adminCss = await readCss('src/CoopMarket/wwwroot/css/admin.css');
     const fieldLabelWideIndex = adminCss.indexOf('.field-label-wide {');
     assert.ok(fieldLabelWideIndex > 0, 'Expected .field-label-wide base rule');
+    const auditMetadataDlIndex = adminCss.indexOf('.audit-metadata dl {');
+    assert.ok(auditMetadataDlIndex > 0, 'Expected .audit-metadata dl base rule');
 
-    const trailingCss = adminCss.slice(fieldLabelWideIndex);
+    const auditMetadataDtBody = getRuleBodies(adminCss, '.audit-metadata dt');
+    assert.match(auditMetadataDtBody, /min-width:\s*0/, '.audit-metadata dt should set min-width: 0');
+    assert.match(auditMetadataDtBody, /overflow-wrap:\s*anywhere/, '.audit-metadata dt should set overflow-wrap: anywhere');
+
+    const trailingCss = adminCss.slice(Math.max(fieldLabelWideIndex, auditMetadataDlIndex));
     const mobileBlockMatch = trailingCss.match(/@media\s*\(\s*max-width:\s*768px\s*\)\s*\{([\s\S]*?)\n\}/);
     assert.ok(mobileBlockMatch, 'Expected a @media (max-width: 768px) block after base rules so mobile overrides win the cascade');
     const mobileBlock = mobileBlockMatch[1];
@@ -180,6 +186,44 @@ test('admin.css reduces nested panel padding and relaxes field-label min-width b
         const body = getRuleBodies(mobileBlock, selector);
         assert.match(body, /min-width:\s*0/, `Mobile media query should relax min-width on ${selector}`);
     }
+
+    const auditMetadataDlMobileBody = getRuleBodies(mobileBlock, '.audit-metadata dl');
+    assert.match(
+        auditMetadataDlMobileBody,
+        /grid-template-columns:\s*minmax\(\s*0\s*,\s*1fr\s*\)/,
+        'Mobile media query should stack .audit-metadata dl to a single column'
+    );
+    const auditMetadataDtSpacingBody = getRuleBodies(mobileBlock, '.audit-metadata dt:not(:first-child)');
+    assert.match(
+        auditMetadataDtSpacingBody,
+        /margin-top\s*:/,
+        'Mobile media query should separate stacked .audit-metadata dt pairs with top margin'
+    );
+});
+
+test('public.css uses fluid minmax on .access-answer and stacks it below 480px', async () => {
+    const publicCss = await readCss('src/CoopMarket/wwwroot/css/public.css');
+    const accessAnswerIndex = publicCss.indexOf('.access-answer {');
+    assert.ok(accessAnswerIndex > 0, 'Expected .access-answer base rule');
+
+    const baseBody = getRuleBodies(publicCss.slice(0, publicCss.indexOf('}', accessAnswerIndex) + 1), '.access-answer');
+    assert.match(
+        baseBody,
+        /grid-template-columns:\s*repeat\(\s*auto-fit\s*,\s*minmax\(\s*min\(\s*100%\s*,\s*160px\s*\)\s*,\s*1fr\s*\)\s*\)/,
+        '.access-answer should use fluid repeat(auto-fit, minmax(min(100%, 160px), 1fr))'
+    );
+
+    const trailingCss = publicCss.slice(accessAnswerIndex);
+    const mobileBlockMatch = trailingCss.match(/@media\s*\(\s*max-width:\s*480px\s*\)\s*\{([\s\S]*?)\n\}/);
+    assert.ok(mobileBlockMatch, 'Expected a @media (max-width: 480px) block after .access-answer so the mobile override wins the cascade');
+    const mobileBlock = mobileBlockMatch[1];
+
+    const accessAnswerMobileBody = getRuleBodies(mobileBlock, '.access-answer');
+    assert.match(
+        accessAnswerMobileBody,
+        /grid-template-columns:\s*minmax\(\s*0\s*,\s*1fr\s*\)/,
+        'Mobile media query should stack .access-answer to a single column'
+    );
 });
 
 function parseRootTokens(css) {

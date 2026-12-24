@@ -282,7 +282,7 @@ body.public-page .public-container {
 
 .access-answer {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
     gap: 12px;
     margin-top: 10px;
 }
@@ -322,4 +322,12 @@ body.public-page .public-container {
 .privacy-notice h2 {
     margin: 12px 0 4px;
     font-size: 1rem;
+}
+
+/* ============ Mobile Reflow Overrides (WCAG 2.2 SC 1.4.10) ============ */
+/* Placed after .access-answer so the single-column override wins the cascade at <= 480px. */
+@media (max-width: 480px) {
+    .access-answer {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
