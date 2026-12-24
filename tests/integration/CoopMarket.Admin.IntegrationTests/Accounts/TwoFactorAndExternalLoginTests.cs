@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CoopMarket.Data;
+using CoopMarket.Email;
 using Microsoft.AspNetCore.Identity;
 
 namespace CoopMarket.Admin.IntegrationTests.Accounts;
@@ -70,6 +71,34 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
 
         await other.PressAsync("Sign in", ("Code", recoveryCodes[0]));
 
+        Assert.Contains("Too many attempts", other.Text);
+    }
+
+    [Fact]
+    public async Task Should_LockTheAccount_When_WrongRecoveryCodesAreRepeatedAtSignIn()
+    {
+        using Browser browser = _site.OpenBrowser();
+        (_, string[] recoveryCodes) = await TurnOnTwoFactorAsync(browser);
+        using Browser other = _site.OpenBrowser();
+        await other.SignInAsync(Email);
+
+        for (int i = 0; i < 4; i++)
+        {
+            await other.PressAsync("Sign in", ("Code", "WRONG-CODE"));
+            Assert.Contains("That code did not work", other.Text);
+        }
+
+        await other.PressAsync("Sign in", ("Code", "WRONG-CODE"));
+        Assert.Contains("Too many attempts", other.Text);
+        Assert.True(await _site.WithUsersAsync(async users =>
+            await users.IsLockedOutAsync((await users.FindByEmailAsync(Email))!)));
+
+        EmailMessage message = await _site.Mailbox.NextAsync();
+        Assert.Equal(Email, message.To);
+        Assert.Contains("is paused", message.Subject);
+        Assert.True(_site.Mailbox.IsEmpty);
+
+        await other.PressAsync("Sign in", ("Code", recoveryCodes[0]));
         Assert.Contains("Too many attempts", other.Text);
     }
 
