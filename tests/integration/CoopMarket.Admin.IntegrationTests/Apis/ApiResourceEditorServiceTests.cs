@@ -3,6 +3,7 @@ using Duende.IdentityServer.EntityFramework.Entities;
 using CoopMarket.Admin.IntegrationTests.Infrastructure;
 using CoopMarket.Services.Apis;
 using CoopMarket.Services.Scopes;
+using CoopMarket.Services.Secrets;
 using CoopMarket.Services.Validation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -517,6 +518,108 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.Equal(4, capture.ReadCount);
+    }
+
+    [Fact]
+    public async Task Should_ProjectNarrowColumnsWithoutSecretValue_When_GetForEditAsync()
+    {
+        string name = $"{Guid.NewGuid():N}-projected-api";
+        DateTime olderCreated = new(2026, 1, 10, 8, 0, 0, DateTimeKind.Utc);
+        DateTime newerCreated = new(2026, 2, 15, 12, 0, 0, DateTimeKind.Utc);
+        DateTime expiration = new(2027, 12, 31, 0, 0, 0, DateTimeKind.Utc);
+
+        ApiResource resource = new()
+        {
+            Name = name,
+            DisplayName = "Projected API Display",
+            Description = "Projected API description",
+            Enabled = true,
+            AllowedAccessTokenSigningAlgorithms = "RS256",
+            ShowInDiscoveryDocument = true,
+            Secrets = new List<ApiResourceSecret>
+            {
+                new()
+                {
+                    Value = "hashed-older-secret",
+                    Description = "Older secret",
+                    Type = "SharedSecret",
+                    Created = olderCreated,
+                    Expiration = null
+                },
+                new()
+                {
+                    Value = "hashed-newer-secret",
+                    Description = "Newer secret",
+                    Type = "X509Thumbprint",
+                    Created = newerCreated,
+                    Expiration = expiration
+                }
+            },
+            Scopes = new List<ApiResourceScope>
+            {
+                new() { Scope = "z.scope" },
+                new() { Scope = "a.scope" }
+            },
+            UserClaims = new List<ApiResourceClaim>
+            {
+                new() { Type = "role" },
+                new() { Type = "email" }
+            }
+        };
+
+        await SeedApiResourceAsync(resource);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        ApiResourceEditorModel? model = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IApiResourceEditorService service = sp.GetRequiredService<IApiResourceEditorService>();
+            model = await service.GetForEditAsync(ScopeName.Create(name));
+        });
+
+        Assert.NotNull(model);
+        Assert.False(model!.IsNew);
+        Assert.Equal(name, model.Name);
+        Assert.Equal("Projected API Display", model.DisplayName);
+        Assert.Equal("Projected API description", model.Description);
+        Assert.True(model.Enabled);
+
+        Assert.Equal(2, model.Secrets.Count);
+        Assert.Equal("Newer secret", model.Secrets[0].Description);
+        Assert.Equal(SecretType.X509Thumbprint, model.Secrets[0].Type);
+        Assert.Equal(newerCreated, model.Secrets[0].Created);
+        Assert.Equal(expiration, model.Secrets[0].Expiration);
+        Assert.Equal("Older secret", model.Secrets[1].Description);
+        Assert.Equal(SecretType.SharedSecret, model.Secrets[1].Type);
+        Assert.Equal(olderCreated, model.Secrets[1].Created);
+        Assert.Null(model.Secrets[1].Expiration);
+
+        Assert.Equal(new[] { "a.scope", "z.scope" }, model.Scopes);
+        Assert.Equal(new[] { "email", "role" }, model.Claims);
+
+        Assert.Equal(4, capture.ReadCount);
+        string[] selectCommands = GetSelectCommands(capture);
+        Assert.Equal(4, selectCommands.Length);
+
+        string rootSql = selectCommands[0];
+        Assert.DoesNotContain(".\"AllowedAccessTokenSigningAlgorithms\"", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"ShowInDiscoveryDocument\"", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"NonEditable\"", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"Created\"", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"Updated\"", rootSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"LastAccessed\"", rootSql, StringComparison.OrdinalIgnoreCase);
+
+        string secretsSql = Assert.Single(selectCommands,
+            sql => sql.Contains("ApiResourceSecrets", StringComparison.Ordinal));
+        Assert.DoesNotContain(".\"Value\"", secretsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".\"Description\"", secretsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".\"Type\"", secretsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".\"Expiration\"", secretsSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".\"Created\"", secretsSql, StringComparison.OrdinalIgnoreCase);
+
+        string combinedSql = string.Join("\n", selectCommands);
+        Assert.DoesNotContain(".\"Value\"", combinedSql, StringComparison.OrdinalIgnoreCase);
     }
 
     // ---------- Mutation query-scoping regression tests ----------
