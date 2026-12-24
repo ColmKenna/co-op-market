@@ -13,7 +13,8 @@ namespace CoopMarket.Pages.Account;
 public sealed class ResetPasswordModel(
     AccountUserManager userManager,
     IClientStore clients,
-    IUserDetailsService userDetails) : PageModel
+    IUserDetailsService userDetails,
+    TimeProvider timeProvider) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? UserId { get; set; }
     [BindProperty(SupportsGet = true)] public string? Code { get; set; }
@@ -71,7 +72,7 @@ public sealed class ResetPasswordModel(
 
         // Tokens count time in whole seconds. Signing in within this one would look earlier than the reset,
         // and applications would refuse it.
-        await Task.Delay(1000 - DateTimeOffset.UtcNow.Millisecond, cancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(1000 - timeProvider.GetUtcNow().Millisecond), timeProvider, cancellationToken);
 
         SignInNotice = "Your password was changed, and you were signed out everywhere. Sign in with the new password.";
         return Redirect((await this.FindSignInAddressAsync(clients, Client)).Url);
