@@ -2,6 +2,10 @@
 @using Microsoft.Extensions.Options
 @model AuthCardHeaderModel
 @inject IOptions<AccountOptions> Accounts
+@{
+    ViewData["Title"] = Model.PageTitle;
+    Context.Items[AuthCardHeaderModel.PageTitleItemKey] = Model.PageTitle;
+}
 
 <div class="auth-card-header">
     <div class="auth-brand">
