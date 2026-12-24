@@ -9,8 +9,8 @@ namespace CoopMarket.Web.Pages.Account;
 [AllowAnonymous]
 public sealed class RegisterModel : PageModel
 {
-    public IActionResult OnGet() =>
+    public IActionResult OnGet(string? returnUrl) =>
         Challenge(
-            new OpenIdConnectChallengeProperties { RedirectUri = "/", Prompt = "create" },
+            new OpenIdConnectChallengeProperties { RedirectUri = Url.IsLocalUrl(returnUrl) ? returnUrl : "/", Prompt = "create" },
             OpenIdConnectDefaults.AuthenticationScheme);
 }

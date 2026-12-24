@@ -44,7 +44,7 @@
                 <li>
                     <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
                     <div>
-                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
+                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
                         <div class="hint">@listing.Area@(listing.DistanceKm == 0 ? "" : $", about {listing.DistanceKm} km away")</div>
                         <div class="hint">Lent by @listing.MemberName</div>
                     </div>

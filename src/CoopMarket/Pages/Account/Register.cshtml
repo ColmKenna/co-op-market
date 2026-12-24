@@ -11,6 +11,7 @@
     <form method="post" asp-page="./ResendConfirmation" class="auth-form">
         <input type="hidden" name="Email" value="@Model.Input.Email"/>
         <input type="hidden" name="Client" value="@Model.Client"/>
+        <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
         <p class="auth-form-intro">No email after a minute? Check your spam folder, or ask for another.</p>
         <button type="submit" class="btn-secondary auth-submit-btn">Send it again</button>
     </form>
@@ -23,6 +24,8 @@
 <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Create an account")'/>
 
 <form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
+    <input type="hidden" asp-for="Client"/>
+    <input type="hidden" asp-for="ReturnPage"/>
     <partial name="_RequiredFieldsLegend" />
 
     <div class="form-field">
@@ -77,4 +80,8 @@
 
 <div class="auth-links">
     <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Sign in instead</a>
+    @if (Model.WayBack is { } back)
+    {
+        <a href="@back.Url">Back to @back.ClientName</a>
+    }
 </div>

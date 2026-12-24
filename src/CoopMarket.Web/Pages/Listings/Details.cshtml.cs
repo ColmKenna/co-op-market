@@ -7,8 +7,20 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Listings;
 
 [AllowAnonymous]
-public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration configuration) : PageModel
 {
+    /// <summary>Matches the sign-in server's setting, so the button never leads to a page that is turned off.</summary>
+    public bool AllowRegistration { get; } = configuration.GetValue<bool>("Accounts:AllowRegistration");
+
+    /// <summary>The search that led here, for the way back to it.</summary>
+    [BindProperty(SupportsGet = true)] public string? Place { get; set; }
+
+    [BindProperty(SupportsGet = true)] public int? Radius { get; set; }
+    [BindProperty(SupportsGet = true)] public int? PageNumber { get; set; }
+
+    /// <summary>This page, with the search that led here.</summary>
+    public string Address => Request.Path + Request.QueryString;
+
     public ListingDto? Listing { get; private set; }
     public bool ApiFailed { get; private set; }
 

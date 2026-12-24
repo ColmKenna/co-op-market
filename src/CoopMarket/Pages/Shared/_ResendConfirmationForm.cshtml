@@ -2,6 +2,7 @@
 
 <form method="post" asp-page="/Account/ResendConfirmation" class="auth-form" novalidate>
     <input type="hidden" name="Client" value="@Model.Client"/>
+    <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
     <div class="form-field">
         <label for="Email" class="form-label">Email</label>
         <input id="Email" name="Email" type="email" value="@Model.Email" class="form-control" autocomplete="email" aria-required="true" aria-describedby="email-error"/>

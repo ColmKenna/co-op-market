@@ -50,6 +50,27 @@ public sealed class WebsiteAccessTests : IAsyncLifetime
         Assert.Empty(await RefusalRecords.ReadAsync(_connectionString));
     }
 
+    [Theory]
+    [InlineData(ProfilePage + "?tab=reviews", ProfilePage + "?tab=reviews")]
+    [InlineData("/Account/Register?returnUrl=%2Flistings%2F1", "/listings/1")]
+    [InlineData("/Account/Login", null)]
+    public async Task Should_TellTheSignInServerWhichPageToComeBackTo(string page, string? expected)
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        using HttpResponseMessage response = await browser.OpenAsync(page);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(response.Headers.Location!.Query);
+        Assert.Equal(expected, query.TryGetValue("return_page", out var sent) ? sent.ToString() : null);
+    }
+
+    [Fact]
+    public async Task Should_NotStartASignIn_When_TheBrowserFetchesAnIcon()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        using HttpResponseMessage response = await browser.OpenAsync("/favicon.ico", destination: "image");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
     [Fact]
     public async Task Should_ReturnToTheFormsPage_When_ItWasSentAfterTheSessionEnded()
     {

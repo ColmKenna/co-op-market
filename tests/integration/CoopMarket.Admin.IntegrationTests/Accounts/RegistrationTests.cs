@@ -310,6 +310,56 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal(ClientSignIn, signIn.Href);
     }
 
+    [Theory]
+    [InlineData("/listings/1?place=Cork&radius=50", "/listings/1?place=Cork&radius=50")]
+    [InlineData("https://evil.example/", null)]
+    [InlineData("//evil.example/", null)]
+    [InlineData("/\\evil.example/", null)]
+    [InlineData("~/listings", null)]
+    public async Task Should_LeadBackToThePageTheVisitorCameFrom(string returnPage, string? kept)
+    {
+        await AddWebsiteAsync();
+        string expected = kept is null ? ClientSignIn : $"{ClientSignIn}?returnUrl={Uri.EscapeDataString(kept)}";
+        string wayBack = "https://shop.example" + (kept ?? "/");
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/connect/authorize?client_id=website&response_type=code&scope=openid" +
+                                "&redirect_uri=https://shop.example/signin-oidc&prompt=create" +
+                                $"&return_page={Uri.EscapeDataString(returnPage)}");
+        Assert.Equal(wayBack, LinkTo(browser, "Back to Corner Shop"));
+
+        // A refused form keeps the way back too.
+        await browser.PressAsync("Create account", Fields(Email));
+        Assert.Equal(wayBack, LinkTo(browser, "Back to Corner Shop"));
+        await FillInAndCreateAsync(browser, Email);
+        string first = await _site.Mailbox.NextLinkAsync(Email);
+        _site.EndEmailCooldown();
+        await browser.PressAsync("Send it again");
+        string second = await _site.Mailbox.NextLinkAsync(Email);
+
+        // The first link was replaced by the second. Both are opened in another browser.
+        using Browser phone = _site.OpenBrowser();
+        await phone.OpenAsync(first);
+        await phone.PressAsync("Confirm email address");
+        Assert.Equal(kept ?? "", phone.Page.QuerySelector<IHtmlInputElement>("input[name=ReturnPage]")!.Value);
+        await phone.OpenAsync(second);
+        await phone.PressAsync("Confirm email address");
+        Assert.Equal(expected, LinkTo(phone, "Sign in to Corner Shop"));
+    }
+
+    [Fact]
+    public async Task Should_LeadBackFromSignIn_When_AVisitorChangesTheirMind()
+    {
+        await AddWebsiteAsync();
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/connect/authorize?client_id=website&response_type=code&scope=openid" +
+                                "&redirect_uri=https://shop.example/signin-oidc&return_page=%2Flistings%2F1");
+        Assert.StartsWith("/Account/Login", browser.Location);
+        Assert.Equal("https://shop.example/listings/1", LinkTo(browser, "Back to Corner Shop"));
+
+        await browser.OpenAsync("/Account/Login");
+        Assert.DoesNotContain("Back to", browser.Text);
+    }
+
     [Fact]
     public async Task Should_ReachSignIn_When_VisitorAlreadyHasAnAccount()
     {
@@ -341,6 +391,9 @@ public sealed class RegistrationTests : IDisposable
 
         Assert.Equal("/Account/Login", browser.Page.QuerySelector("a.btn-primary")!.GetAttribute("href"));
     }
+
+    private static string LinkTo(Browser browser, string text) => browser.Page.QuerySelectorAll<IHtmlAnchorElement>("a")
+        .Single(link => link.TextContent.Trim() == text).GetAttribute("href")!;
 
     private Task AddWebsiteAsync() => _site.AddClientAsync(
         new Client

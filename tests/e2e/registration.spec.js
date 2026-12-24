@@ -1,6 +1,6 @@
 const { createHmac, randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
-const { identity } = require('./auth');
+const { identity, authenticate } = require('./auth');
 
 const mailbox = 'http://localhost:8025';
 const password = 'Browser123!';
@@ -94,6 +94,58 @@ test('a visitor registers, confirms in another browser, gets a member profile an
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
   await phone.close();
+});
+
+test('a visitor who wants to borrow joins, confirms on another device and returns to the item', async ({ page, request, browser, baseURL }) => {
+  // The seeded member lends something.
+  const lender = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const lending = await lender.newPage();
+  await lending.goto('/listings/new');
+  await authenticate(lending);
+  const title = `Tent ${Date.now()}`;
+  await lending.getByLabel('What is it?').fill(title);
+  await lending.getByLabel('Description').fill('Sleeps four.');
+  await lending.getByLabel('Pickup area').fill('Westport, Co. Mayo');
+  await lending.getByLabel('Photos').setInputFiles({ name: 'tent.png', mimeType: 'image/png', buffer: await lending.screenshot() });
+  await lending.getByRole('button', { name: 'Publish' }).click();
+  await expect(lending.getByRole('heading', { name: title })).toBeVisible();
+
+  await page.goto('/listings?place=Westport, Co. Mayo&radius=10');
+  await page.getByRole('link', { name: title }).click();
+  const item = page.url();
+  await page.getByText('Ask to borrow', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Join to borrow this' })).toBeVisible();
+
+  // Changing your mind leads back to the item, and from there to the same search.
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByRole('link', { name: 'Back to coop-market' }).click();
+  await expect(page).toHaveURL(item);
+  await page.getByRole('link', { name: 'Back to items near Westport, Co. Mayo' }).click();
+  await expect(page.getByLabel('Distance')).toHaveValue('10');
+  await expect(page.getByLabel('Town or village')).toHaveValue('Westport, Co. Mayo');
+
+  await page.getByRole('link', { name: title }).click();
+  await page.getByText('Ask to borrow', { exact: true }).click();
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  const address = `borrower-${randomUUID()}@example.com`;
+  await register(page, address, 'Bríd Borrower', 'Bríd');
+
+  const phone = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const other = await phone.newPage();
+  await other.goto(await linkFromEmail(request, address, 'Confirm'));
+  await other.getByRole('button', { name: 'Confirm email address' }).click();
+  await other.getByRole('link', { name: 'Sign in to coop-market' }).click();
+  await other.getByLabel('Email address').fill(address);
+  await other.getByLabel('Password').fill(password);
+  await other.getByRole('button', { name: 'Sign in' }).click();
+  await expect(other).toHaveURL(item);
+  await expect(other.getByRole('heading', { name: title })).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+
+  await lending.getByText('Delete this listing').click();
+  await lending.getByRole('button', { name: 'Delete for good' }).click();
+  await phone.close();
+  await lender.close();
 });
 
 test('a visitor can register, reset the password and turn on two-factor sign-in', async ({ page, request }) => {

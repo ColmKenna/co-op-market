@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Services;
+using Duende.IdentityServer.Stores;
 using CoopMarket.Configuration;
 using CoopMarket.Data;
 using Microsoft.AspNetCore.Authentication;
@@ -18,6 +19,7 @@ namespace CoopMarket.Pages.Account;
 public sealed class LoginModel(
     SignInManager<ApplicationUser> signInManager,
     IIdentityServerInteractionService interaction,
+    IClientStore clients,
     IEventService events,
     IOptions<AccountOptions> accountOptions,
     IOptions<EmailOptions> emailOptions) : PageModel
@@ -37,24 +39,23 @@ public sealed class LoginModel(
     /// <summary>The application that asked for this sign-in.</summary>
     public string? Client { get; private set; }
 
+    /// <summary>The application's page that the visitor came from.</summary>
+    public string? ReturnPage { get; private set; }
+
+    /// <summary>For a visitor who decides not to sign in.</summary>
+    public (string Url, string ClientName)? WayBack { get; private set; }
+
     /// <summary>The address to confirm, after the right password for an account that is waiting for it.</summary>
     public string? UnconfirmedEmail { get; private set; }
     public IReadOnlyList<AuthenticationScheme> ExternalProviders { get; private set; } = [];
     public bool AllowRegistration { get; } = accountOptions.Value.AllowRegistration;
     public bool AllowPasswordReset { get; } = emailOptions.Value.IsConfigured;
 
-    public async Task OnGetAsync(string? returnUrl)
-    {
-        ReturnUrl = returnUrl;
-        ExternalProviders = await _signInManager.GetExternalProvidersAsync();
-        Client = await _interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
-    }
+    public Task OnGetAsync(string? returnUrl) => LoadAsync(returnUrl);
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl)
     {
-        ReturnUrl = returnUrl;
-        ExternalProviders = await _signInManager.GetExternalProvidersAsync();
-        Client = await _interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
+        await LoadAsync(returnUrl);
 
         if (!ModelState.IsValid) return Page();
 
@@ -102,6 +103,14 @@ public sealed class LoginModel(
         // The same words whatever went wrong, so they don't show whether an account exists.
         ErrorMessage = "Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.";
         return Page();
+    }
+
+    private async Task LoadAsync(string? returnUrl)
+    {
+        ReturnUrl = returnUrl;
+        ExternalProviders = await _signInManager.GetExternalProvidersAsync();
+        (Client, ReturnPage) = await _interaction.GetOriginAsync(returnUrl, HttpContext.RequestAborted);
+        WayBack = await this.FindWayBackAsync(clients, Client, ReturnPage);
     }
 
     /// <summary>Stops a quick refusal from showing that an address has no account, or that it is paused.</summary>
