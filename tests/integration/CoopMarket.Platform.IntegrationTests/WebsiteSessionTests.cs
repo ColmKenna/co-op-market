@@ -1,10 +1,15 @@
+using System.Diagnostics;
 using System.Net;
+using System.Security.Claims;
 using CoopMarket.Modules;
 using CoopMarket.Web;
+using CoopMarket.Web.Sessions;
 using CoopMarket.Web.Sessions.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit.Abstractions;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -13,9 +18,11 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
 {
     private readonly string _connectionString;
     private readonly WebsiteSite _site;
+    private readonly ITestOutputHelper _output;
 
-    public WebsiteSessionTests(SqlServerFixture sqlServer)
+    public WebsiteSessionTests(SqlServerFixture sqlServer, ITestOutputHelper output)
     {
+        _output = output;
         _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
         _site = new WebsiteSite(_connectionString);
     }
@@ -222,6 +229,156 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
     {
         using SessionsDbContext db = CreateContext();
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task Should_AvoidDatabaseReads_When_SessionIsCachedInSteadyState()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+
+        // Expire the cache populated during sign-in so we observe the warm-up read explicitly.
+        _site.Clock.Advance(EndedSessions.CacheDuration + TimeSpan.FromSeconds(1));
+        _site.ResetSessionsReadCount();
+
+        Assert.True(await browser.IsSignedInAsync());
+        Assert.Equal(1, _site.SessionsReadCount);
+
+        _site.ResetSessionsReadCount();
+        const int requestCount = 50;
+        var latenciesMs = new double[requestCount];
+        var stopwatch = new Stopwatch();
+        for (int i = 0; i < requestCount; i++)
+        {
+            stopwatch.Restart();
+            Assert.True(await browser.IsSignedInAsync());
+            stopwatch.Stop();
+            latenciesMs[i] = stopwatch.Elapsed.TotalMilliseconds;
+        }
+
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        Array.Sort(latenciesMs);
+        double averageMs = latenciesMs.Average();
+        double medianMs = (latenciesMs[(requestCount / 2) - 1] + latenciesMs[requestCount / 2]) / 2.0;
+        _output.WriteLine(
+            $"Steady-state ({requestCount} requests): SQL reads = {_site.SessionsReadCount}, " +
+            $"avg = {averageMs:F3} ms, median = {medianMs:F3} ms");
+    }
+
+    [Fact]
+    public async Task Should_RejectCachedSessionImmediately_When_RevokedViaSignOutBackChannelOrRenewal()
+    {
+        // 1. Local sign-out (LogoutModel -> EndAsync)
+        using WebsiteBrowser signOutBrowser = _site.OpenBrowser();
+        await signOutBrowser.SignInAsync("alice", "s1", rememberMe: true);
+        WebsiteBrowser signOutCopy = signOutBrowser.Copy();
+        Assert.True(await signOutCopy.IsSignedInAsync());
+        _site.ResetSessionsReadCount();
+        Assert.True(await signOutCopy.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        await signOutBrowser.SignOutAsync();
+        Assert.False(await signOutCopy.IsSignedInAsync());
+
+        // 2. Back-channel single-session logout (BackChannelLogoutEndpoint -> EndAsync)
+        using WebsiteBrowser sessionBrowser = _site.OpenBrowser();
+        await sessionBrowser.SignInAsync("alice", "s2");
+        Assert.True(await sessionBrowser.IsSignedInAsync());
+        _site.ResetSessionsReadCount();
+        Assert.True(await sessionBrowser.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        Assert.Equal(HttpStatusCode.OK, await _site.NotifyAsync(_site.SignInServer.CreateNotice("alice", "s2")));
+        Assert.False(await sessionBrowser.IsSignedInAsync());
+
+        // 3. Back-channel account-wide logout (BackChannelLogoutEndpoint -> EndAllAsync)
+        using WebsiteBrowser accountBrowser = _site.OpenBrowser();
+        await accountBrowser.SignInAsync("bob", "s3");
+        Assert.True(await accountBrowser.IsSignedInAsync());
+        _site.ResetSessionsReadCount();
+        Assert.True(await accountBrowser.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        Assert.Equal(HttpStatusCode.OK, await _site.NotifyAsync(_site.SignInServer.CreateNotice("bob")));
+        Assert.False(await accountBrowser.IsSignedInAsync());
+
+        // 4. Refused token renewal (UseSessionRenewal -> EndAsync)
+        using WebsiteBrowser renewalBrowser = _site.OpenBrowser();
+        await renewalBrowser.SignInAsync("carol", "s4");
+        WebsiteBrowser renewalCopy = renewalBrowser.Copy();
+        _site.SignInServer.Renewal = RenewalAnswer.Refuse;
+        _site.Clock.Advance(TimeSpan.FromHours(1));
+
+        // OnValidatePrincipal caches session:s4 at T+1h, then UseSessionRenewal revokes and evicts it.
+        Assert.False(await renewalBrowser.IsSignedInAsync());
+        _site.SignInServer.Renewal = RenewalAnswer.Accept;
+        Assert.False(await renewalCopy.IsSignedInAsync());
+    }
+
+    [Fact]
+    public async Task Should_QueryDatabaseAgain_When_CacheTtlExpires()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+        Assert.True(await browser.IsSignedInAsync());
+
+        _site.ResetSessionsReadCount();
+        _site.Clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.True(await browser.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        _site.Clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.True(await browser.IsSignedInAsync());
+        Assert.Equal(1, _site.SessionsReadCount);
+
+        _site.ResetSessionsReadCount();
+        Assert.True(await browser.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+    }
+
+    [Fact]
+    public async Task Should_IsolateCaseSensitiveSessionIdsInCache()
+    {
+        using WebsiteBrowser lower = _site.OpenBrowser();
+        using WebsiteBrowser upper = _site.OpenBrowser();
+        await lower.SignInAsync("alice", "s1");
+        await upper.SignInAsync("alice", "S1");
+
+        Assert.True(await lower.IsSignedInAsync());
+        Assert.True(await upper.IsSignedInAsync());
+
+        Assert.Equal(HttpStatusCode.OK, await _site.NotifyAsync(_site.SignInServer.CreateNotice("alice", "s1")));
+
+        _site.ResetSessionsReadCount();
+        Assert.True(await upper.IsSignedInAsync());
+        Assert.Equal(0, _site.SessionsReadCount);
+
+        Assert.False(await lower.IsSignedInAsync());
+        Assert.Equal(1, _site.SessionsReadCount);
+    }
+
+    [Fact]
+    public async Task Should_RejectMissingClaimsWithoutTouchingCacheOrDatabase()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+
+        using IServiceScope scope = _site.Services.CreateScope();
+        var endedSessions = scope.ServiceProvider.GetRequiredService<EndedSessions>();
+        string authTime = _site.Clock.GetUtcNow().ToUnixTimeSeconds().ToString();
+
+        _site.ResetSessionsReadCount();
+        Assert.True(await endedSessions.HasEndedAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new("sub", "alice"), new("auth_time", authTime)])),
+            CancellationToken.None));
+        Assert.True(await endedSessions.HasEndedAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new("sid", "s1"), new("auth_time", authTime)])),
+            CancellationToken.None));
+        Assert.True(await endedSessions.HasEndedAsync(
+            new ClaimsPrincipal(new ClaimsIdentity([new("sid", "s1"), new("sub", "alice")])),
+            CancellationToken.None));
+        Assert.Equal(0, _site.SessionsReadCount);
     }
 
     private SessionsDbContext CreateContext()

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using CoopMarket.Web.Sessions.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace CoopMarket.Web.Sessions;
 
@@ -10,12 +11,16 @@ namespace CoopMarket.Web.Sessions;
 ///     Remembers which sessions have ended. The session itself is in the browser's cookie, so without this a
 ///     copy of the cookie would keep working.
 /// </summary>
-internal sealed class EndedSessions(SessionsDbContext db, TimeProvider timeProvider)
+internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCache, TimeProvider timeProvider)
 {
     /// <summary>How long a session lasts after the last visit, if the member asked to be remembered.</summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(30);
 
+    /// <summary>How long ended-session lookups stay cached in memory before re-checking SQL Server.</summary>
+    public static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(60);
+
     private const int DuplicatePrimaryKey = 2627;
+    private const string CacheKeyPrefix = "EndedSession:";
 
     /// <summary>
     ///     Checks a signed-in person's session. One without the usual claims can't be checked, so it has ended.
@@ -31,9 +36,47 @@ internal sealed class EndedSessions(SessionsDbContext db, TimeProvider timeProvi
 
         string session = SessionKey(sessionId);
         string account = AccountKey(accountId);
-        return await db.EndedSessions.AnyAsync(
-            ended => (ended.Key == session || ended.Key == account) && ended.EndedAtUtc >= signedInAtUtc,
-            cancellationToken);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        bool hasSession = TryGetCached(session, now, out DateTimeOffset? sessionEndedAtUtc);
+        if (hasSession && sessionEndedAtUtc >= signedInAtUtc)
+            return true;
+
+        bool hasAccount = TryGetCached(account, now, out DateTimeOffset? accountEndedAtUtc);
+        if (hasAccount && accountEndedAtUtc >= signedInAtUtc)
+            return true;
+
+        if (hasSession && hasAccount)
+            return false;
+
+        List<EndedSession> rows = (!hasSession, !hasAccount) switch
+        {
+            (true, true) => await db.EndedSessions.AsNoTracking()
+                .Where(ended => ended.Key == session || ended.Key == account)
+                .ToListAsync(cancellationToken),
+            (true, false) => await db.EndedSessions.AsNoTracking()
+                .Where(ended => ended.Key == session)
+                .ToListAsync(cancellationToken),
+            (false, true) => await db.EndedSessions.AsNoTracking()
+                .Where(ended => ended.Key == account)
+                .ToListAsync(cancellationToken),
+            _ => []
+        };
+
+        DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
+        if (!hasSession)
+        {
+            sessionEndedAtUtc = FindEndedAt(rows, session);
+            SetCached(session, sessionEndedAtUtc, expiresAtUtc);
+        }
+
+        if (!hasAccount)
+        {
+            accountEndedAtUtc = FindEndedAt(rows, account);
+            SetCached(account, accountEndedAtUtc, expiresAtUtc);
+        }
+
+        return sessionEndedAtUtc >= signedInAtUtc || accountEndedAtUtc >= signedInAtUtc;
     }
 
     /// <summary>Ends the session that a signed-in person is using.</summary>
@@ -64,6 +107,37 @@ internal sealed class EndedSessions(SessionsDbContext db, TimeProvider timeProvi
 
     private static string AccountKey(string accountId) => $"account:{accountId}";
 
+    private static string CacheKey(string key) => $"{CacheKeyPrefix}{key}";
+
+    private static DateTimeOffset? FindEndedAt(List<EndedSession> rows, string key)
+    {
+        foreach (EndedSession row in rows)
+            if (string.Equals(row.Key, key, StringComparison.Ordinal))
+                return row.EndedAtUtc;
+
+        return null;
+    }
+
+    private bool TryGetCached(string key, DateTimeOffset now, out DateTimeOffset? endedAtUtc)
+    {
+        if (memoryCache.TryGetValue(CacheKey(key), out CachedEndedSession? cached) &&
+            cached is not null &&
+            cached.ExpiresAtUtc > now)
+        {
+            endedAtUtc = cached.EndedAtUtc;
+            return true;
+        }
+
+        endedAtUtc = null;
+        return false;
+    }
+
+    private void SetCached(string key, DateTimeOffset? endedAtUtc, DateTimeOffset expiresAtUtc) =>
+        memoryCache.Set(
+            CacheKey(key),
+            new CachedEndedSession(endedAtUtc, expiresAtUtc),
+            new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = CacheDuration });
+
     private async Task SaveAsync(string key, DateTimeOffset endedAtUtc, CancellationToken cancellationToken)
     {
         // By now even a copied cookie has expired, so there is nothing left to refuse.
@@ -71,26 +145,29 @@ internal sealed class EndedSessions(SessionsDbContext db, TimeProvider timeProvi
         await db.EndedSessions.Where(ended => ended.EndedAtUtc < expired).ExecuteDeleteAsync(cancellationToken);
 
         if (await db.EndedSessions.AnyAsync(ended => ended.Key == key, cancellationToken))
-        {
             await MoveForwardAsync(key, endedAtUtc, cancellationToken);
-            return;
+        else
+        {
+            db.EndedSessions.Add(new EndedSession { Key = key, EndedAtUtc = endedAtUtc });
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+            {
+                // Another request saved it first.
+                db.ChangeTracker.Clear();
+                await MoveForwardAsync(key, endedAtUtc, cancellationToken);
+            }
         }
 
-        db.EndedSessions.Add(new EndedSession { Key = key, EndedAtUtc = endedAtUtc });
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
-        {
-            // Another request saved it first.
-            db.ChangeTracker.Clear();
-            await MoveForwardAsync(key, endedAtUtc, cancellationToken);
-        }
+        memoryCache.Remove(CacheKey(key));
     }
 
     private Task MoveForwardAsync(string key, DateTimeOffset endedAtUtc, CancellationToken cancellationToken) =>
         db.EndedSessions
             .Where(ended => ended.Key == key && ended.EndedAtUtc < endedAtUtc)
             .ExecuteUpdateAsync(update => update.SetProperty(ended => ended.EndedAtUtc, endedAtUtc), cancellationToken);
+
+    private sealed record CachedEndedSession(DateTimeOffset? EndedAtUtc, DateTimeOffset ExpiresAtUtc);
 }
