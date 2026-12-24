@@ -65,7 +65,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
                 sp.GetRequiredService<RoleManager<IdentityRole>>(),
                 sp.GetRequiredService<TimeProvider>());
 
-            UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create(user.Id));
+            UserUnlockOutcome outcome = await store.UnlockUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("another-admin")));
 
             Assert.Equal(UserUnlockStatus.Failed, outcome.Result.Status);
             Assert.Equal("Lockout state update failed.", Assert.Single(outcome.Result.Errors));
@@ -96,7 +97,8 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
                 sp.GetRequiredService<RoleManager<IdentityRole>>(),
                 sp.GetRequiredService<TimeProvider>());
 
-            UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create(user.Id));
+            UserUnlockOutcome outcome = await store.UnlockUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("another-admin")));
 
             Assert.Equal(UserUnlockStatus.Failed, outcome.Result.Status);
             Assert.Equal("Access-failure reset failed.", Assert.Single(outcome.Result.Errors));
@@ -117,10 +119,79 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
                 sp.GetRequiredService<RoleManager<IdentityRole>>(),
                 sp.GetRequiredService<TimeProvider>());
 
-            UserUnlockOutcome outcome = await store.UnlockUserAsync(UserId.Create("missing-user"));
+            UserUnlockOutcome outcome = await store.UnlockUserAsync(
+                new UserActionContext(UserId.Create("missing-user"), UserId.Create("another-admin")));
 
             Assert.Equal(UserUnlockStatus.NotFound, outcome.Result.Status);
             Assert.Equal("missing-user", outcome.TargetName);
+        });
+    }
+
+    [Fact]
+    public async Task UnlockUserAsync_SelfAction_ReturnsSelfActionBlockedWithoutCallingUserManagerMutations()
+    {
+        ApplicationUser user = MakeUser(Guid.NewGuid().ToString("N"), "self-unlock");
+        Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+        userManager.Setup(manager => manager.FindByIdAsync(user.Id)).ReturnsAsync(user);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var store = new EfIdentityUserAdministrationStore(
+                sp.GetRequiredService<ApplicationDbContext>(),
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>());
+
+            UserUnlockOutcome outcome = await store.UnlockUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create(user.Id)));
+
+            Assert.Equal(UserUnlockStatus.SelfActionBlocked, outcome.Result.Status);
+            Assert.Equal(user.UserName, outcome.TargetName);
+            userManager.Verify(manager => manager.SetLockoutEndDateAsync(It.IsAny<ApplicationUser>(), It.IsAny<DateTimeOffset?>()),
+                Times.Never);
+            userManager.Verify(manager => manager.ResetAccessFailedCountAsync(It.IsAny<ApplicationUser>()),
+                Times.Never);
+        });
+    }
+
+    [Fact]
+    public async Task SuspendUserAsync_RotatesSecurityStampAndInvalidatesCacheAfterCommit()
+    {
+        ApplicationUser user = MakeUser(Guid.NewGuid().ToString("N"), "suspend-stamp");
+        Mock<UserManager<ApplicationUser>> userManager = CreateUserManager();
+        userManager.Setup(manager => manager.FindByIdAsync(user.Id)).ReturnsAsync(user);
+        userManager
+            .Setup(manager => manager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue))
+            .ReturnsAsync(IdentityResult.Success);
+        userManager
+            .Setup(manager => manager.UpdateSecurityStampAsync(user))
+            .ReturnsAsync(IdentityResult.Success);
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            bool transactionActiveDuringInvalidation = false;
+            var invalidator = new Mock<ISecurityStampCacheInvalidator>();
+            invalidator
+                .Setup(i => i.InvalidateUserAsync(user.Id, It.IsAny<CancellationToken>()))
+                .Callback(() => transactionActiveDuringInvalidation = dbContext.Database.CurrentTransaction is not null)
+                .Returns(Task.CompletedTask);
+
+            var store = new EfIdentityUserAdministrationStore(
+                dbContext,
+                userManager.Object,
+                sp.GetRequiredService<RoleManager<IdentityRole>>(),
+                sp.GetRequiredService<TimeProvider>(),
+                invalidator.Object);
+
+            UserSuspendOutcome outcome = await store.SuspendUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("another-admin")));
+
+            Assert.Equal(UserSuspendStatus.Succeeded, outcome.Status);
+            Assert.False(transactionActiveDuringInvalidation);
+            userManager.Verify(manager => manager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue), Times.Once);
+            userManager.Verify(manager => manager.UpdateSecurityStampAsync(user), Times.Once);
+            invalidator.Verify(i => i.InvalidateUserAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
         });
     }
 

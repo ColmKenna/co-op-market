@@ -1139,3 +1139,103 @@ test('admin shell moves focus to populated validation-summary alert on page load
     }
 });
 
+test('sticky header scroll offset tracks initial height, wrapped growth, shrink without ratcheting, and static mobile reset via ResizeObserver', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    const {document} = dom.window;
+    const header = document.querySelector('header.header');
+
+    let headerHeight = 64;
+    header.style.position = 'sticky';
+    header.getBoundingClientRect = () => ({
+        top: 0,
+        bottom: headerHeight,
+        left: 290,
+        right: 1280,
+        width: 990,
+        height: headerHeight
+    });
+
+    let observedTarget = null;
+    let observerCallback = null;
+    dom.window.ResizeObserver = class {
+        constructor(callback) {
+            observerCallback = callback;
+        }
+
+        observe(target) {
+            observedTarget = target;
+        }
+
+        disconnect() {
+        }
+    };
+
+    await executeDomReadyScript(dom, script);
+
+    assert.equal(observedTarget, header);
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '64px');
+    assert.equal(document.documentElement.style.getPropertyValue('--header-h'), '');
+
+    // Wrapped breadcrumbs grow the sticky header (subpixel value rounds up)
+    headerHeight = 112.2;
+    observerCallback();
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '113px');
+    assert.equal(document.documentElement.style.getPropertyValue('--header-h'), '');
+
+    // Widening back shrinks the header without ratcheting
+    headerHeight = 64;
+    observerCallback();
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '64px');
+    assert.equal(document.documentElement.style.getPropertyValue('--header-h'), '');
+
+    // Mobile static header resets --header-offset to 0px
+    header.style.position = 'static';
+    headerHeight = 88;
+    observerCallback();
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '0px');
+});
+
+test('sticky header scroll offset falls back to window resize when ResizeObserver is unavailable', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(sidebarShellMarkup);
+    const {document, Event} = dom.window;
+    const header = document.querySelector('header.header');
+
+    let headerHeight = 64;
+    header.style.position = 'sticky';
+    header.getBoundingClientRect = () => ({
+        top: 0,
+        bottom: headerHeight,
+        left: 290,
+        right: 1024,
+        width: 734,
+        height: headerHeight
+    });
+
+    dom.window.ResizeObserver = undefined;
+
+    await executeDomReadyScript(dom, script);
+
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '64px');
+
+    headerHeight = 104.6;
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '105px');
+
+    headerHeight = 64;
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '64px');
+
+    header.style.position = 'static';
+    dom.window.dispatchEvent(new Event('resize'));
+    assert.equal(document.documentElement.style.getPropertyValue('--header-offset'), '0px');
+});
+
+test('admin shell does not throw or set --header-offset when header.header is absent', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom('<main class="main" id="main-content">Content</main>');
+
+    await assert.doesNotReject(() => executeDomReadyScript(dom, script));
+    assert.equal(dom.window.document.documentElement.style.getPropertyValue('--header-offset'), '');
+});

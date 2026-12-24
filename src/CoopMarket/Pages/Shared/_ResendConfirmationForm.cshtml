@@ -5,7 +5,7 @@
     <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
     <div class="form-field">
         <label for="Email" class="form-label">Email</label>
-        <input id="Email" name="Email" type="email" value="@Model.Email" class="form-control" autocomplete="email" aria-required="true" aria-describedby="email-error"/>
+        <input id="Email" name="Email" type="email" value="@Model.Email" class="form-control" autocomplete="email" aria-required="true" aria-describedby="email-error" asp-validation-error-id="email-error"/>
         <span asp-validation-for="Email" id="email-error" class="field-validation-error"></span>
     </div>
     <button type="submit" class="btn-primary auth-submit-btn">Send a new link</button>

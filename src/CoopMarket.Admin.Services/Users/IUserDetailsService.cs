@@ -160,9 +160,9 @@ public interface IUserDetailsService
     Task<UserSuspendResult> SuspendUserAsync(UserActionContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Unlocks a locked-out user account.
+    ///     Unlocks a locked-out user account. Blocked when the target is the current administrator.
     /// </summary>
-    Task<UserUnlockResult> UnlockUserAsync(UserId userId, CancellationToken cancellationToken = default);
+    Task<UserUnlockResult> UnlockUserAsync(UserActionContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
     ///     Deletes a user account entirely. Blocked when the target is the current administrator.
@@ -187,8 +187,10 @@ public sealed class TwoFactorResetResult
 {
     public bool Success { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? WarningMessage { get; init; }
 
-    public static TwoFactorResetResult Succeeded() => new() { Success = true };
+    public static TwoFactorResetResult Succeeded(string? warningMessage = null) =>
+        new() { Success = true, WarningMessage = warningMessage };
 
     public static TwoFactorResetResult Failed(string errorMessage) =>
         new() { Success = false, ErrorMessage = errorMessage };
@@ -198,8 +200,10 @@ public sealed class UserSuspendResult
 {
     public bool Success { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? WarningMessage { get; init; }
 
-    public static UserSuspendResult Succeeded() => new() { Success = true };
+    public static UserSuspendResult Succeeded(string? warningMessage = null) =>
+        new() { Success = true, WarningMessage = warningMessage };
 
     public static UserSuspendResult Failed(string errorMessage) =>
         new() { Success = false, ErrorMessage = errorMessage };
@@ -209,8 +213,10 @@ public sealed class UserDeleteResult
 {
     public bool Success { get; init; }
     public string? ErrorMessage { get; init; }
+    public string? WarningMessage { get; init; }
 
-    public static UserDeleteResult Succeeded() => new() { Success = true };
+    public static UserDeleteResult Succeeded(string? warningMessage = null) =>
+        new() { Success = true, WarningMessage = warningMessage };
 
     public static UserDeleteResult Failed(string errorMessage) =>
         new() { Success = false, ErrorMessage = errorMessage };

@@ -24,7 +24,8 @@
         <form method="post" class="auth-form" novalidate>
             <div class="form-field">
                 <label asp-for="Code" class="form-label">Code from your app, or a recovery code</label>
-                <input asp-for="Code" class="form-control" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-required="true"/>
+                <input asp-for="Code" class="form-control" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-required="true" asp-validation-error-id="code-error"/>
+                <span asp-validation-for="Code" id="code-error" class="field-validation-error"></span>
             </div>
             <button type="submit" asp-page-handler="NewRecoveryCodes" class="btn-secondary auth-submit-btn">Get new recovery codes</button>
             <button type="submit" asp-page-handler="DisableTwoFactor" class="btn-secondary auth-submit-btn">Turn off two-factor sign-in</button>

@@ -7,13 +7,17 @@ namespace CoopMarket.Data.Adapters;
 public sealed partial class EfIdentityUserAdministrationStore
 {
     public async Task<UserUnlockOutcome> UnlockUserAsync(
-        UserId userId, CancellationToken cancellationToken = default)
+        UserActionContext context, CancellationToken cancellationToken = default)
     {
-        string userIdValue = userId.Value ?? string.Empty;
+        string userIdValue = context.Target.Value ?? string.Empty;
+        string? actingUserIdValue = context.ActingUser?.Value;
+
         ApplicationUser? user = await _userManager.FindByIdAsync(userIdValue);
         if (user is null) return new UserUnlockOutcome(UserUnlockResult.NotFound, userIdValue);
 
         string targetName = user.UserName ?? user.Id;
+        if (IsSelfAction(actingUserIdValue, user.Id))
+            return new UserUnlockOutcome(UserUnlockResult.SelfActionBlocked, targetName);
 
         IdentityResult lockoutResult = await _userManager.SetLockoutEndDateAsync(user, null);
         if (!lockoutResult.Succeeded) return new UserUnlockOutcome(UserUnlockResult.Failed(lockoutResult), targetName);
@@ -134,10 +138,15 @@ public sealed partial class EfIdentityUserAdministrationStore
                 IsSelfAction(actingUserIdValue, user.Id)
                     ? Task.FromResult(new UserSuspendOutcome(UserSuspendStatus.SelfActionBlocked, targetName))
                     : ExecuteIdentityTransactionAsync(
-                        () => _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue),
+                        async () =>
+                        {
+                            IdentityResult locked = await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
+                            return locked.Succeeded ? await _userManager.UpdateSecurityStampAsync(user) : locked;
+                        },
                         () => new UserSuspendOutcome(UserSuspendStatus.Succeeded, targetName),
                         _ => new UserSuspendOutcome(UserSuspendStatus.ValidationFailed, targetName),
-                        cancellationToken),
+                        cancellationToken,
+                        onCommitted: () => _securityStampCacheInvalidator.InvalidateUserAsync(user.Id, cancellationToken)),
             cancellationToken);
     }
 

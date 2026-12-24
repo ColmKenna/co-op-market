@@ -33,7 +33,7 @@ public sealed class IndexModel(
     public Task<IActionResult> OnPostNewRecoveryCodesAsync() => WithUserAsync(async user =>
     {
         if (!await VerifyCodeAsync(user))
-            return RedirectToPage();
+            return await ShowAsync(user);
 
         RecoveryCodes = [.. (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(
             user, EnableAuthenticatorModel.RecoveryCodeCount))!];
@@ -43,7 +43,7 @@ public sealed class IndexModel(
     public Task<IActionResult> OnPostDisableTwoFactorAsync(CancellationToken cancellationToken) => WithUserAsync(async user =>
     {
         if (!await VerifyCodeAsync(user))
-            return RedirectToPage();
+            return await ShowAsync(user);
 
         (await _userManager.SetTwoFactorEnabledAsync(user, false)).EnsureSucceeded();
         (await _userManager.ResetAuthenticatorKeyAsync(user)).EnsureSucceeded();
@@ -128,7 +128,7 @@ public sealed class IndexModel(
 
         if (await _userManager.IsLockedOutAsync(user))
         {
-            ErrorMessage = "Too many attempts. Wait 15 minutes, then try again.";
+            ModelState.AddModelError(nameof(Code), "Too many attempts. Wait 15 minutes, then try again.");
             return false;
         }
 
@@ -146,7 +146,7 @@ public sealed class IndexModel(
         }
 
         await _userManager.AccessFailedAsync(user);
-        ErrorMessage = "That code did not work, so nothing was changed.";
+        ModelState.AddModelError(nameof(Code), "That code did not work, so nothing was changed.");
         return false;
     }
 

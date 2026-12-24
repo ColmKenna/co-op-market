@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', initializeAdminPage);
 function initializeAdminPage() {
     const sidebar = initializeSidebar();
 
+    initializeHeaderScrollOffset();
     initializeUserMenu();
     initializeTooltips(sidebar.burger);
     initializeScopeDeletionDialog();
@@ -14,6 +15,32 @@ function initializeAdminPage() {
     initializeDialogFocusReturn();
     initializeCopyButtons();
     initializeValidationErrorFocus();
+}
+
+function initializeHeaderScrollOffset() {
+    const header = document.querySelector('header.header');
+    if (!header) {
+        return;
+    }
+
+    function syncHeaderScrollOffset() {
+        if (window.getComputedStyle(header).position !== 'sticky') {
+            document.documentElement.style.setProperty('--header-offset', '0px');
+            return;
+        }
+
+        const height = Math.ceil(header.getBoundingClientRect().height);
+        document.documentElement.style.setProperty('--header-offset', `${Math.max(0, height)}px`);
+    }
+
+    syncHeaderScrollOffset();
+
+    if (typeof window.ResizeObserver === 'function') {
+        const observer = new window.ResizeObserver(syncHeaderScrollOffset);
+        observer.observe(header);
+    } else {
+        window.addEventListener('resize', syncHeaderScrollOffset);
+    }
 }
 
 function initializeSidebar() {
