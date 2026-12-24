@@ -14,6 +14,22 @@ function getAvailablePresets() {
     return [];
 }
 
+function setUriSectionVisible(uriSection, isVisible) {
+    if (!uriSection) {
+        return;
+    }
+
+    if (typeof setConditionalSectionVisible === 'function') {
+        setConditionalSectionVisible(uriSection, isVisible);
+    } else {
+        const visible = Boolean(isVisible);
+        uriSection.style.display = visible ? 'block' : 'none';
+        uriSection.querySelectorAll('input, select, textarea, button').forEach(control => {
+            control.disabled = !visible;
+        });
+    }
+}
+
 function selectPreset(presetKey) {
     document.getElementById('selected-preset-input').value = presetKey;
 
@@ -38,9 +54,8 @@ function selectPreset(presetKey) {
     clientCredsCheck.checked = preset.grantTypes.includes('client_credentials');
 
     const showUriSection = preset.grantTypes.includes('authorization_code') || preset.grantTypes.includes('implicit');
+    setUriSectionVisible(uriSection, showUriSection);
     if (!showUriSection) {
-        if (uriSection) uriSection.style.display = 'none';
-
         // Uncheck oidc identity scopes
         document.querySelectorAll('.scope-checkbox').forEach(cb => {
             if (cb.value === 'openid' || cb.value === 'profile') {
@@ -48,7 +63,6 @@ function selectPreset(presetKey) {
             }
         });
     } else {
-        if (uriSection) uriSection.style.display = 'block';
         checkDefaultScopes();
     }
 
@@ -77,8 +91,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const currentPresetId = document.getElementById('selected-preset-input').value || 'web';
     const preset = presets.find(p => p.id === currentPresetId);
 
-    if (preset && !preset.grantTypes.includes('authorization_code') && !preset.grantTypes.includes('implicit')) {
+    if (preset) {
+        const showUriSection = preset.grantTypes.includes('authorization_code') || preset.grantTypes.includes('implicit');
         const uriSection = document.getElementById('uri-configuration-section');
-        if (uriSection) uriSection.style.display = 'none';
+        setUriSectionVisible(uriSection, showUriSection);
     }
 });

@@ -20,7 +20,7 @@
     <partial name="_SecretRevealBanner" model='new SecretRevealBannerModel(Model.CreatedSecret, Model.CreatedClientId)' />
 }
 
-<form method="post" id="create-client-form">
+<form method="post" id="create-client-form" novalidate>
     <div asp-validation-summary="All" role="alert" class="validation-summary alert-panel alert-danger"></div>
     <partial name="_RequiredFieldsLegend" />
 

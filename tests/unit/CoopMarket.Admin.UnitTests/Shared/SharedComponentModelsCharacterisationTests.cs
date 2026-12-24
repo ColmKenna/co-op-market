@@ -159,4 +159,39 @@ public class SharedComponentModelsCharacterisationTests
         viewData[AdminComponents.ViewDataKey] = AdminComponent.Tabs | AdminComponent.ResponsiveTable;
         Assert.Equal(AdminComponent.Tabs | AdminComponent.ResponsiveTable, AdminComponents.Required(viewData));
     }
+
+    [Fact]
+    public void Should_DefaultPageTitleToTitle_When_AuthCardHeaderModelHasNoPageTitleOverride()
+    {
+        var model = new AuthCardHeaderModel("AUTHENTICATION", "Create an account");
+
+        Assert.Equal("AUTHENTICATION", model.BrandSubtitle);
+        Assert.Equal("Create an account", model.Title);
+        Assert.Null(model.Description);
+        Assert.Equal("Create an account", model.PageTitle);
+    }
+
+    [Fact]
+    public void Should_UseExplicitPageTitle_When_AuthCardHeaderModelHasPageTitleOverride()
+    {
+        var model = new AuthCardHeaderModel(
+            "AUTHENTICATION",
+            "Welcome back",
+            "Sign in to your account to continue",
+            pageTitle: "Sign in");
+
+        Assert.Equal("Welcome back", model.Title);
+        Assert.Equal("Sign in", model.PageTitle);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Should_FallBackToTitle_When_AuthCardHeaderModelPageTitleIsBlank(string? pageTitle)
+    {
+        var model = new AuthCardHeaderModel("AUTHENTICATION", "You are not signed in", pageTitle: pageTitle);
+
+        Assert.Equal("You are not signed in", model.PageTitle);
+    }
 }

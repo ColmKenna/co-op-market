@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -5,11 +6,15 @@ using System.Text.Json;
 using CoopMarket.Modules;
 using CoopMarket.Web;
 using CoopMarket.Web.Services;
+using CoopMarket.Web.Sessions.Data;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -23,6 +28,7 @@ namespace CoopMarket.Platform.IntegrationTests;
 internal sealed class WebsiteSite : IAsyncDisposable
 {
     private readonly WebApplicationFactory<CoopMarketWebEntryPoint> _factory;
+    private readonly SessionsReadInterceptor _sessionsReadInterceptor = new();
 
     public WebsiteSite(string connectionString, Action<IServiceCollection>? configureServices = null)
     {
@@ -35,6 +41,8 @@ internal sealed class WebsiteSite : IAsyncDisposable
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<TimeProvider>(Clock);
+                services.AddSingleton<IDbContextOptionsConfiguration<SessionsDbContext>>(
+                    new SessionsInterceptorConfiguration(_sessionsReadInterceptor));
                 services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
                 {
                     options.ConfigurationManager =
@@ -59,6 +67,10 @@ internal sealed class WebsiteSite : IAsyncDisposable
 
     public IServiceProvider Services => _factory.Services;
 
+    public int SessionsReadCount => _sessionsReadInterceptor.ReadCount;
+
+    public void ResetSessionsReadCount() => _sessionsReadInterceptor.Reset();
+
     public WebsiteBrowser OpenBrowser() => new(CreateClient(), SignInServer);
 
     public async Task<HttpStatusCode> NotifyAsync(string logoutToken)
@@ -82,6 +94,60 @@ internal sealed class WebsiteSite : IAsyncDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(site.ApiStatus));
+    }
+
+    private sealed class SessionsInterceptorConfiguration(SessionsReadInterceptor interceptor)
+        : IDbContextOptionsConfiguration<SessionsDbContext>
+    {
+        public void Configure(IServiceProvider serviceProvider, DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.AddInterceptors(interceptor);
+    }
+
+    private sealed class SessionsReadInterceptor : DbCommandInterceptor
+    {
+        private int _readCount;
+
+        public int ReadCount => Volatile.Read(ref _readCount);
+
+        public void Reset() => Interlocked.Exchange(ref _readCount, 0);
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            CountIfEndedSessionsRead(command);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            CountIfEndedSessionsRead(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            CountIfEndedSessionsRead(command);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            CountIfEndedSessionsRead(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void CountIfEndedSessionsRead(DbCommand command)
+        {
+            string sql = command.CommandText.TrimStart();
+            if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("EndedSessions", StringComparison.Ordinal))
+                Interlocked.Increment(ref _readCount);
+        }
     }
 }
 

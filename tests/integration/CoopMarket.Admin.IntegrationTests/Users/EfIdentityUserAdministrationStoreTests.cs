@@ -1189,9 +1189,216 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
             Assert.Contains(details.Claims, c => c.Type == "dept" && c.Value == "Engineering");
             Assert.Contains(details.Claims, c => c.Type == "region" && c.Value == "EMEA");
             Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
-            Assert.True(capture.ReadCount <= 2,
-                $"Expected at most 2 IdentityDb reads (profile+roles+claims and AllRoles), got {capture.ReadCount}.");
+            Assert.Equal(4, capture.ReadCount);
         });
+    }
+
+    [Fact]
+    public async Task FindUserDetailsAsync_UsesSplitQueriesWithLinearRowCountsForMultipleRolesAndClaims()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string[] roleNames =
+        [
+            $"Role-05-{tag}",
+            $"Role-01-{tag}",
+            $"Role-04-{tag}",
+            $"Role-02-{tag}",
+            $"Role-03-{tag}"
+        ];
+        (string Type, string Value)[] claims =
+        [
+            ("z-claim", "val-2"),
+            ("a-claim", "val-2"),
+            ("a-claim", "val-1"),
+            ("m-claim", "val-1"),
+            ("dept", "Engineering"),
+            ("dept", "Architecture"),
+            ("region", "EMEA"),
+            ("region", "APAC"),
+            ("team", "Core"),
+            ("level", "Senior")
+        ];
+        ApplicationUser user = MakeUser(tag, "split-projection");
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            foreach (string roleName in roleNames)
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(roleName))).Succeeded);
+
+            Assert.True((await userManager.CreateAsync(user, "P@ssw0rd123456!")).Succeeded);
+            foreach (string roleName in roleNames)
+                Assert.True((await userManager.AddToRoleAsync(user, roleName)).Succeeded);
+
+            foreach ((string type, string value) in claims)
+                Assert.True((await userManager.AddClaimAsync(user, new Claim(type, value))).Succeeded);
+        });
+
+        string[] expectedRoles = roleNames.Order().ToArray();
+        (string Type, string Value)[] expectedSortedClaims = claims
+            .OrderBy(c => c.Type)
+            .ThenBy(c => c.Value)
+            .ToArray();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ApplicationDbContext dbContext = sp.GetRequiredService<ApplicationDbContext>();
+            IIdentityUserAdministrationStore store = sp.GetRequiredService<IIdentityUserAdministrationStore>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserAccountDetails? details = await store.FindUserDetailsAsync(UserId.Create(user.Id));
+
+            Assert.NotNull(details);
+            Assert.Equal(UserId.Create(user.Id), details!.Id);
+            Assert.Equal(user.UserName, details.UserName);
+            Assert.Equal(user.Email, details.Email);
+            Assert.Equal(user.FullName, details.FullName);
+            Assert.Equal(expectedRoles, details.AssignedRoles);
+            Assert.Equal(claims.Length, details.Claims.Count);
+            Assert.Equal(
+                expectedSortedClaims,
+                details.Claims.OrderBy(c => c.Type).ThenBy(c => c.Value).Select(c => (c.Type, c.Value)).ToArray());
+            Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
+            AssertSplitUserDetailsQueries(capture, expectedRolesRows: roleNames.Length, expectedClaimsRows: claims.Length);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserDetailsModel? model =
+                await service.GetUserDetailsAsync(new UserActionContext(UserId.Create(user.Id), null));
+
+            Assert.NotNull(model);
+            Assert.Equal(expectedRoles, model!.AssignedRoles);
+            Assert.Equal(
+                expectedSortedClaims,
+                model.Claims.Select(c => (c.Type, c.Value)).ToArray());
+            AssertSplitUserDetailsQueries(capture, expectedRolesRows: roleNames.Length, expectedClaimsRows: claims.Length);
+        });
+    }
+
+    [Theory]
+    [InlineData(0, 4)]
+    [InlineData(3, 0)]
+    [InlineData(0, 0)]
+    public async Task FindUserDetailsAsync_SplitQueryBoundaryCases_ReturnsExpectedRowsAndOutput(
+        int roleCount,
+        int claimCount)
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string[] roleNames = Enumerable.Range(1, roleCount)
+            .Reverse()
+            .Select(i => $"Role-{i:D2}-{tag}")
+            .ToArray();
+        (string Type, string Value)[] claims = Enumerable.Range(1, claimCount)
+            .Reverse()
+            .Select(i => ($"claim-{i:D2}", $"value-{i:D2}"))
+            .ToArray();
+        ApplicationUser user = MakeUser(tag, $"split-boundary-{roleCount}-{claimCount}");
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            RoleManager<IdentityRole> roleManager = sp.GetRequiredService<RoleManager<IdentityRole>>();
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            foreach (string roleName in roleNames)
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(roleName))).Succeeded);
+
+            Assert.True((await userManager.CreateAsync(user, "P@ssw0rd123456!")).Succeeded);
+            foreach (string roleName in roleNames)
+                Assert.True((await userManager.AddToRoleAsync(user, roleName)).Succeeded);
+
+            foreach ((string type, string value) in claims)
+                Assert.True((await userManager.AddClaimAsync(user, new Claim(type, value))).Succeeded);
+        });
+
+        string[] expectedRoles = roleNames.Order().ToArray();
+        (string Type, string Value)[] expectedSortedClaims = claims
+            .OrderBy(c => c.Type)
+            .ThenBy(c => c.Value)
+            .ToArray();
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IIdentityUserAdministrationStore store = sp.GetRequiredService<IIdentityUserAdministrationStore>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserAccountDetails? details = await store.FindUserDetailsAsync(UserId.Create(user.Id));
+
+            Assert.NotNull(details);
+            Assert.Equal(expectedRoles, details!.AssignedRoles);
+            Assert.Equal(claimCount, details.Claims.Count);
+            AssertSplitUserDetailsQueries(capture, expectedRolesRows: roleCount, expectedClaimsRows: claimCount);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            ConfigurationDbCommandCounter capture = _factory.IdentityCommands.BeginCapture();
+
+            UserDetailsModel? model =
+                await service.GetUserDetailsAsync(new UserActionContext(UserId.Create(user.Id), null));
+
+            Assert.NotNull(model);
+            Assert.Equal(expectedRoles, model!.AssignedRoles);
+            Assert.Equal(
+                expectedSortedClaims,
+                model.Claims.Select(c => (c.Type, c.Value)).ToArray());
+            AssertSplitUserDetailsQueries(capture, expectedRolesRows: roleCount, expectedClaimsRows: claimCount);
+        });
+    }
+
+    private static void AssertSplitUserDetailsQueries(
+        ConfigurationDbCommandCounter counter,
+        int expectedRolesRows,
+        int expectedClaimsRows)
+    {
+        string[] selectCommands = counter.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        IReadOnlyList<int> rowCounts = counter.SelectRowCounts;
+
+        Assert.True(
+            counter.ReadCount == 4 && selectCommands.Length == 4 && rowCounts.Count == 4,
+            $"Expected 4 SELECT commands (3 split projection queries + 1 AllRoles query), got {selectCommands.Length} with row counts [{string.Join(", ", rowCounts)}].\nSQL:\n{string.Join("\n---\n", selectCommands)}");
+
+        foreach (string sql in selectCommands)
+        {
+            Assert.False(
+                sql.Contains("AspNetUserRoles", StringComparison.Ordinal) &&
+                sql.Contains("AspNetUserClaims", StringComparison.Ordinal),
+                $"Expected no SELECT command to join both AspNetUserRoles and AspNetUserClaims.\nSQL:\n{sql}");
+        }
+
+        string rootSql = selectCommands[0];
+        Assert.Contains("AspNetUsers", rootSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("AspNetUserRoles", rootSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("AspNetUserClaims", rootSql, StringComparison.Ordinal);
+        Assert.Equal(1, rowCounts[0]);
+
+        string[] projectionCommands = selectCommands[..3];
+        int rolesIndex = Array.FindIndex(projectionCommands,
+            sql => sql.Contains("AspNetUserRoles", StringComparison.Ordinal));
+        Assert.True(rolesIndex > 0, "Expected a dedicated projection SELECT for AspNetUserRoles.");
+        Assert.DoesNotContain("AspNetUserClaims", projectionCommands[rolesIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedRolesRows, rowCounts[rolesIndex]);
+
+        int claimsIndex = Array.FindIndex(projectionCommands,
+            sql => sql.Contains("AspNetUserClaims", StringComparison.Ordinal));
+        Assert.True(claimsIndex > 0, "Expected a dedicated projection SELECT for AspNetUserClaims.");
+        Assert.NotEqual(rolesIndex, claimsIndex);
+        Assert.DoesNotContain("AspNetUserRoles", projectionCommands[claimsIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedClaimsRows, rowCounts[claimsIndex]);
+
+        int projectionRows = rowCounts[0] + rowCounts[rolesIndex] + rowCounts[claimsIndex];
+        Assert.Equal(1 + expectedRolesRows + expectedClaimsRows, projectionRows);
+
+        string allRolesSql = selectCommands[3];
+        Assert.Contains("AspNetRoles", allRolesSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("AspNetUserRoles", allRolesSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("AspNetUserClaims", allRolesSql, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1206,6 +1413,7 @@ public class EfIdentityUserAdministrationStoreTests : IClassFixture<AdminWebFact
 
             Assert.Null(details);
             Assert.Equal(1, capture.ReadCount);
+            Assert.Equal([0], capture.SelectRowCounts);
         });
     }
 

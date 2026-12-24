@@ -3,9 +3,6 @@
 @using Microsoft.Extensions.Options
 @model LoginModel
 @inject IOptions<AccountOptions> Accounts
-@{
-    ViewData["Title"] = "Sign In";
-}
 
 @if (Model.UnconfirmedEmail is not null)
 {
@@ -26,7 +23,7 @@
     return;
 }
 
-<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Welcome back", "Sign in to your account to continue")'/>
+<partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Welcome back", "Sign in to your account to continue", pageTitle: "Sign in")'/>
 
 @if (Model.SignInNotice is not null)
 {

@@ -64,7 +64,9 @@ public sealed class CoopMarketWebIntegrationTests
         using var api = new StubApi(status, "");
         string html = await GetHomePageAsync(api, Alice);
 
+        Assert.Contains("<title>Home - coop-market</title>", html);
         Assert.Contains("<h1>Welcome, alice</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
         Assert.Contains("role=\"alert\"", html);
         Assert.Contains("Sign out", html);
     }
@@ -76,22 +78,28 @@ public sealed class CoopMarketWebIntegrationTests
         (HttpStatusCode status, string html) = await GetAsync(api, ProfilePath, "bob|api||Bob");
 
         Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Ally - coop-market</title>", html);
         Assert.Contains("<h1>Ally</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
         Assert.Contains("Joined 23 December 2026", html);
         Assert.Contains("Not yet verified", html);
         Assert.DoesNotContain("alice", html);
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Member not found")]
-    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
-    [InlineData(null, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
-    public async Task Should_Explain_When_ProfileCannotBeShown(HttpStatusCode? answer, HttpStatusCode expected, string message)
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Member not found", "Member not found")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "Member profile unavailable", "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "Member profile unavailable", "role=\"alert\"")]
+    public async Task Should_Explain_When_ProfileCannotBeShown(
+        HttpStatusCode? answer, HttpStatusCode expected, string expectedHeading, string message)
     {
         using var api = new StubApi(answer, "");
         (HttpStatusCode status, string html) = await GetAsync(api, ProfilePath, Alice);
 
         Assert.Equal(expected, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
         Assert.Contains(message, html);
     }
 

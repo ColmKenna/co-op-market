@@ -119,10 +119,15 @@ public sealed class TokenSettingsModel(IClientTokenSettingsService clientTokenSe
         Input.IdentityTokenLifetime = settings.IdentityTokenLifetime.Seconds;
         Input.RequireConsent = settings.RequireConsent;
         Input.AllowOfflineAccess = settings.AllowOfflineAccess;
-        Input.RefreshTokenUsage = (int)settings.RefreshToken.Usage;
-        Input.RefreshTokenExpiration = (int)settings.RefreshToken.Expiration;
-        Input.AbsoluteRefreshTokenLifetime = settings.RefreshToken.AbsoluteLifetime.Seconds;
-        Input.SlidingRefreshTokenLifetime = settings.RefreshToken.SlidingLifetime.Seconds;
+        LoadRefreshTokenSettings(settings.RefreshToken);
+    }
+
+    private void LoadRefreshTokenSettings(RefreshTokenSettings refreshToken)
+    {
+        Input.RefreshTokenUsage = (int)refreshToken.Usage;
+        Input.RefreshTokenExpiration = (int)refreshToken.Expiration;
+        Input.AbsoluteRefreshTokenLifetime = refreshToken.AbsoluteLifetime.Seconds;
+        Input.SlidingRefreshTokenLifetime = refreshToken.SlidingLifetime.Seconds;
     }
 
     private async Task<IActionResult> ReloadPageAsync(CancellationToken cancellationToken)
@@ -133,6 +138,9 @@ public sealed class TokenSettingsModel(IClientTokenSettingsService clientTokenSe
             return NotFound();
 
         ClientNameDisplay = settings.ClientName;
+        if (!Input.AllowOfflineAccess)
+            LoadRefreshTokenSettings(settings.RefreshToken);
+
         return Page();
     }
 }
