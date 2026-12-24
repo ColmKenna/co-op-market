@@ -309,4 +309,44 @@ public class ClientsTokenSettingsIntegrationTests(AdminPageFactory<IClientTokenS
             It.IsAny<ClientTokenSettingsInputModel>(), It.IsAny<CancellationToken>()),
             reachesService ? Times.Once() : Times.Never());
     }
+
+    [Fact]
+    public async Task Should_RenderNovalidateAndRestorePersistedRefreshTokenDefaults_When_InvalidPostWithOfflineAccessUnchecked()
+    {
+        ClientTokenSettingsModel persisted = SampleSettings();
+        persisted.RefreshToken = new RefreshTokenSettings
+        {
+            Usage = TokenUsage.OneTimeOnly,
+            Expiration = TokenExpiration.Absolute,
+            AbsoluteLifetime = TokenLifetime.FromSeconds(2592000),
+            SlidingLifetime = TokenLifetime.FromSeconds(1296000)
+        };
+
+        using HttpClient httpClient = CreateClient(MockService(persisted), false);
+        const string url = "/Admin/Clients/TokenSettings/test-client";
+        (string token, string cookie) = await ExtractAntiForgeryTokenAndCookieAsync(httpClient, url);
+
+        // Disabled refresh token inputs are omitted from POST when AllowOfflineAccess is unchecked.
+        using HttpRequestMessage request = CreatePostWithAntiforgery(url, cookie, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["Input.AccessTokenLifetime"] = "10",
+            ["Input.IdentityTokenLifetime"] = "300",
+            ["Input.AllowOfflineAccess"] = "false"
+        }));
+
+        using HttpResponseMessage response = await httpClient.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument document = await GetDocumentAsync(response);
+        IElement? form = document.QuerySelector("form#edit-client-token-settings-form");
+        Assert.NotNull(form);
+        Assert.True(form!.HasAttribute("novalidate"));
+        IElement? accessInput = document.QuerySelector("input[name='Input.AccessTokenLifetime']");
+        Assert.Equal("true", accessInput?.GetAttribute("aria-invalid"));
+        Assert.Contains("access-token-lifetime-error", accessInput?.GetAttribute("aria-describedby") ?? string.Empty);
+
+        Assert.Equal("2592000", document.QuerySelector("input[name='Input.AbsoluteRefreshTokenLifetime']")?.GetAttribute("value"));
+        Assert.Equal("1296000", document.QuerySelector("input[name='Input.SlidingRefreshTokenLifetime']")?.GetAttribute("value"));
+    }
 }

@@ -13,6 +13,7 @@ function initializeAdminPage() {
     initializeDialogCloseButtons();
     initializeDialogFocusReturn();
     initializeCopyButtons();
+    initializeValidationErrorFocus();
 }
 
 function initializeSidebar() {
@@ -537,6 +538,38 @@ function initializeDialogFocusReturn() {
             }
         });
     });
+}
+
+function setConditionalSectionVisible(container, isVisible) {
+    if (!container) {
+        return;
+    }
+
+    const visible = Boolean(isVisible);
+    container.style.display = visible ? 'block' : 'none';
+    container.querySelectorAll('input, select, textarea, button').forEach(control => {
+        control.disabled = !visible;
+    });
+}
+
+function initializeValidationErrorFocus() {
+    const summary = document.querySelector('.validation-summary:not(.validation-summary-valid)');
+    if (!summary) {
+        return;
+    }
+
+    const listItems = summary.querySelectorAll('li');
+    const hasErrorText = listItems.length > 0
+        ? Array.from(listItems).some(item => item.style.display !== 'none' && item.textContent.trim().length > 0)
+        : summary.textContent.trim().length > 0;
+    if (!hasErrorText) {
+        return;
+    }
+
+    if (!summary.hasAttribute('tabindex')) {
+        summary.setAttribute('tabindex', '-1');
+    }
+    summary.focus();
 }
 
 let liveStatusFrame = null;

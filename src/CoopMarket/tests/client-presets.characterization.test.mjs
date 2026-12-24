@@ -362,4 +362,106 @@ test('client-token-settings stays silent on load, announces user toggles, and To
     ]);
 });
 
+test('client-token-settings disables hidden refresh token controls on load and re-enables them when offline access is checked', async () => {
+    const [adminScript, tokenScript] = await Promise.all([
+        readFile(new URL('../wwwroot/js/admin.js', import.meta.url), 'utf8'),
+        readFile(new URL('../wwwroot/js/client-token-settings.js', import.meta.url), 'utf8')
+    ]);
+
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <input type="checkbox" id="allow-offline-access" aria-controls="refresh-token-settings" />
+        <div id="refresh-token-settings">
+            <select id="usage"><option value="0">ReUse</option></select>
+            <select id="expiration"><option value="0">Sliding</option></select>
+            <input id="absolute-lifetime" type="number" min="60" value="1" />
+            <input id="sliding-lifetime" type="number" min="60" value="1" />
+        </div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    dom.window.eval(adminScript);
+    dom.window.eval(tokenScript);
+    dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+
+    const {document} = dom.window;
+    const checkbox = document.getElementById('allow-offline-access');
+    const panel = document.getElementById('refresh-token-settings');
+    const controls = [...panel.querySelectorAll('input, select')];
+
+    assert.equal(panel.style.display, 'none');
+    assert.ok(controls.every(control => control.disabled === true));
+
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
+    assert.equal(panel.style.display, 'block');
+    assert.ok(controls.every(control => control.disabled === false));
+
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
+    assert.equal(panel.style.display, 'none');
+    assert.ok(controls.every(control => control.disabled === true));
+});
+
+test('client-presets disables hidden URI controls on preset switch and DOMContentLoaded, and re-enables them for interactive presets', async () => {
+    const [adminScript, presetScript] = await Promise.all([
+        readFile(new URL('../wwwroot/js/admin.js', import.meta.url), 'utf8'),
+        readFile(new URL('../wwwroot/js/client-presets.js', import.meta.url), 'utf8')
+    ]);
+
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <script id="available-presets-data" type="application/json">
+            [
+                {"id":"web","name":"Web Application","requirePkce":true,"requireClientSecret":true,"grantTypes":["authorization_code"]},
+                {"id":"m2m","name":"Machine-to-Machine","requirePkce":false,"requireClientSecret":true,"grantTypes":["client_credentials"]}
+            ]
+        </script>
+        <input id="selected-preset-input" value="m2m" />
+        <button id="preset-web" class="preset-card" data-preset="web" aria-pressed="false"></button>
+        <button id="preset-m2m" class="preset-card active" data-preset="m2m" aria-pressed="true"></button>
+        <input id="input-require-pkce" type="checkbox" />
+        <input id="input-require-secret" type="checkbox" checked />
+        <input id="grant-auth-code" type="checkbox" />
+        <input id="grant-client-creds" type="checkbox" checked />
+        <div id="uri-configuration-section">
+            <input id="redirect-uri" type="url" name="Input.RedirectUris" value="not-a-url" />
+            <button id="remove-uri" type="button">&times;</button>
+            <button id="add-uri" type="button">+ Add Redirect URI</button>
+        </div>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    dom.window.eval(adminScript);
+    dom.window.eval(presetScript);
+    dom.window.document.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+
+    const {document} = dom.window;
+    const uriSection = document.getElementById('uri-configuration-section');
+    const controls = [...uriSection.querySelectorAll('input, button')];
+
+    // Initial load with m2m hides and disables URI controls
+    assert.equal(uriSection.style.display, 'none');
+    assert.ok(controls.every(control => control.disabled === true));
+
+    // Switching to web shows and re-enables URI controls
+    dom.window.selectPreset('web');
+    assert.equal(uriSection.style.display, 'block');
+    assert.ok(controls.every(control => control.disabled === false));
+
+    // Switching back to m2m hides and disables URI controls again
+    dom.window.selectPreset('m2m');
+    assert.equal(uriSection.style.display, 'none');
+    assert.ok(controls.every(control => control.disabled === true));
+});
+
+test('admin client forms declare novalidate to route validation through server validation', async () => {
+    const [authMarkup, tokenMarkup, createMarkup] = await Promise.all([
+        readFile(new URL('../Pages/Admin/Clients/Authentication.cshtml', import.meta.url), 'utf8'),
+        readFile(new URL('../Pages/Admin/Clients/TokenSettings.cshtml', import.meta.url), 'utf8'),
+        readFile(new URL('../Pages/Admin/Clients/Create.cshtml', import.meta.url), 'utf8')
+    ]);
+
+    assert.match(authMarkup, /<form[^>]*id="edit-client-authentication-form"[^>]*\bnovalidate\b/);
+    assert.match(tokenMarkup, /<form[^>]*id="edit-client-token-settings-form"[^>]*\bnovalidate\b/);
+    assert.match(createMarkup, /<form[^>]*id="create-client-form"[^>]*\bnovalidate\b/);
+});
+
+
 

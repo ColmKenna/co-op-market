@@ -204,9 +204,15 @@ public class ClientsCreateIntegrationTests : IClassFixture<AdminWebFactory>, IDi
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         IDocument doc = await GetDocumentAsync(response);
+        IElement? form = doc.QuerySelector("form#create-client-form");
+        Assert.NotNull(form);
+        Assert.True(form!.HasAttribute("novalidate"));
         IElement? validationSummary = doc.QuerySelector(".validation-summary");
         Assert.NotNull(validationSummary);
         Assert.Contains("Client ID is required", validationSummary.TextContent);
+        IElement? clientIdInput = doc.QuerySelector("input[name='Input.ClientId']");
+        Assert.Equal("true", clientIdInput?.GetAttribute("aria-invalid"));
+        Assert.Contains("client-id-error", clientIdInput?.GetAttribute("aria-describedby") ?? string.Empty);
     }
 
     [Fact]
