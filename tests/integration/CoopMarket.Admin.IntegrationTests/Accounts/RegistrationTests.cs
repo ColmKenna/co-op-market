@@ -392,6 +392,44 @@ public sealed class RegistrationTests : IDisposable
         Assert.Equal("/Account/Login", browser.Page.QuerySelector("a.btn-primary")!.GetAttribute("href"));
     }
 
+    [Theory]
+    [InlineData("", "Email field is required")]
+    [InlineData("not-an-email", "Enter a valid email address")]
+    public async Task Should_MarkEmailInputInvalidWithErrorDescription_When_ResendConfirmationEmailIsInvalid(
+        string email, string expectedError)
+    {
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/Account/ResendConfirmation");
+
+        IElement validInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+
+        await browser.PressAsync("Send a new link", ("Email", email));
+
+        IElement invalidInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Equal("true", invalidInput.GetAttribute("aria-invalid"));
+        Assert.Equal("email-error", invalidInput.GetAttribute("aria-describedby"));
+        Assert.Contains(expectedError, browser.Page.QuerySelector("#email-error")!.TextContent);
+    }
+
+    [Fact]
+    public async Task Should_MarkEmailInputInvalidWithErrorDescription_When_ResendFromRejectedConfirmationLinkIsInvalid()
+    {
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/Account/ConfirmEmail?userId=missing&code=abc");
+        await browser.PressAsync("Confirm email address");
+
+        IElement validInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+
+        await browser.PressAsync("Send a new link", ("Email", "not-an-email"));
+
+        IElement invalidInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Equal("true", invalidInput.GetAttribute("aria-invalid"));
+        Assert.Equal("email-error", invalidInput.GetAttribute("aria-describedby"));
+        Assert.Contains("Enter a valid email address", browser.Page.QuerySelector("#email-error")!.TextContent);
+    }
+
     private static string LinkTo(Browser browser, string text) => browser.Page.QuerySelectorAll<IHtmlAnchorElement>("a")
         .Single(link => link.TextContent.Trim() == text).GetAttribute("href")!;
 
