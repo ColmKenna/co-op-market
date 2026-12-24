@@ -20,7 +20,8 @@
     <section class="card">
         <h1>@listing.Title</h1>
         <p>
-            @(!listing.IsAvailable ? "Not available at the moment"
+            @(listing.IsPromised ? "Promised to someone"
+                : !listing.IsAvailable ? "Not available at the moment"
                 : listing.HasExpired ? "Past its date"
                 : isProduce ? "Available to collect" : "Available to borrow").
             Pickup near @listing.Area.
@@ -82,7 +83,15 @@
             </details>
         }
     </section>
-    @if (listing.IsYours)
+    @if (listing.IsYours && listing.IsPromised)
+    {
+        <section class="card">
+            <h2>Your listing</h2>
+            <p>You agreed terms with someone, so nobody else can find it. To offer it again or delete it, cancel that in <a asp-page="/Activity">your activity</a>.</p>
+            <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
+        </section>
+    }
+    else if (listing.IsYours)
     {
         <section class="card">
             <h2>Your listing</h2>

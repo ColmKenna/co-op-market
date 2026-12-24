@@ -8,9 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CoopMarket.Api.Modules.Sharing;
 
 /// <summary>A listing without its photos' content.</summary>
+/// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
+/// <param name="IsPromised">Whether two members agreed on it.</param>
 internal sealed record ListingDetails(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
-    string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
+    string Area, bool IsAvailable, bool IsPromised, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
@@ -27,8 +29,6 @@ internal sealed record NearbyListing(
 
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
-    private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
-
     public const int NearbyPageSize = 20;
 
     private const int DuplicatePrimaryKey = 2627;
@@ -36,7 +36,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     private const double Radian = Math.PI / 180;
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
-    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Ireland).DateTime);
+    public DateOnly Today => Ireland.Today(clock);
 
     public Task<ListingDetails?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         Details(db.Listings.Where(listing => listing.Id == id)).SingleOrDefaultAsync(cancellationToken);
@@ -46,6 +46,15 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             ? new ListingOffer(
                 listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.IsAvailable && !(listing.UseBy < Today))
             : null;
+
+    async Task<bool> IListingDirectory.ReserveAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
+        await db.Listings
+            .Where(listing => listing.Id == id && (listing.PromisedTo == null || listing.PromisedTo == exchangeId))
+            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.PromisedTo, exchangeId), cancellationToken) == 1;
+
+    Task IListingDirectory.ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
+            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.PromisedTo, (Guid?)null), cancellationToken);
 
     /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
     public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
@@ -70,7 +79,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
 
         // The haversine formula, which SQL Server works out.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable && (listing.UseBy == null || listing.UseBy >= today) &&
+            .Where(listing => listing.IsAvailable && listing.PromisedTo == null && (listing.UseBy == null || listing.UseBy >= today) &&
                               (kind == null || listing.Kind == kind))
             .Select(listing => new
             {
@@ -181,12 +190,13 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsAvailable, isAvailable), cancellationToken);
 
     /// <summary>Deletes the listing and its photos.</summary>
-    public Task DeleteAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Listings.Where(listing => listing.Id == id).ExecuteDeleteAsync(cancellationToken);
+    /// <returns>Whether it is gone. It stays while it is promised to someone.</returns>
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken) =>
+        await db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == null).ExecuteDeleteAsync(cancellationToken) == 1;
 
     private static IQueryable<ListingDetails> Details(IQueryable<Listing> listings) =>
         listings.Select(listing => new ListingDetails(
             listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
-            listing.Area.Name, listing.IsAvailable, listing.PublishedAtUtc,
+            listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.PublishedAtUtc,
             listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList()));
 }

@@ -42,7 +42,7 @@ public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Lis
 public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
-    int? DistanceKm = null);
+    int? DistanceKm = null, bool IsPromised = false);
 
 /// <summary>How a request stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
@@ -58,7 +58,39 @@ public enum RequestStatus
 /// <param name="IsYours">Whether the member made the request. Otherwise they received it.</param>
 /// <param name="MemberName">The other member, or null when they left.</param>
 public sealed record RequestSummaryDto(
-    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName);
+    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName,
+    ExchangeStatus? ExchangeStatus = null);
+
+/// <summary>How an exchange stands, once the owner said yes.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ExchangeStatus>))]
+public enum ExchangeStatus
+{
+    Arranging,
+    Agreed,
+    Abandoned,
+    Cancelled
+}
+
+/// <param name="Id">The proposal, to accept it by.</param>
+/// <param name="IsYours">Whether the member proposed them.</param>
+/// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
+public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy);
+
+/// <param name="Text">Empty when the message only proposes terms.</param>
+/// <param name="InReturn">Part of the terms it proposes, or null when it proposes none.</param>
+public sealed record MessageDto(
+    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+
+/// <param name="Agreed">The terms that apply, or null.</param>
+/// <param name="Proposed">Terms that wait for an answer, or null.</param>
+/// <param name="ClosedByYou">Whether the member ended it, or null when it is open.</param>
+/// <param name="Messages">Oldest first.</param>
+public sealed record ExchangeDto(
+    ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
+    DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages)
+{
+    public bool IsOpen => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
+}
 
 /// <param name="CanExtend">Whether it is about to expire, so that the member who made it may keep it open.</param>
 public sealed record RequestDto(
@@ -76,7 +108,12 @@ public enum AlertKind
     RequestExpiring,
     RequestExpired,
     ListingChanged,
-    ListingRemoved
+    ListingRemoved,
+    MessageReceived,
+    TermsProposed,
+    TermsAgreed,
+    ExchangeAbandoned,
+    ExchangeCancelled
 }
 
 /// <param name="SubjectId">The listing when it changed, and otherwise the request.</param>
@@ -191,6 +228,37 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<Done>> ExtendRequestAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PostAsync($"/api/v1/requests/{id}/extension", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>What the two members of an accepted request said and agreed.</summary>
+    public Task<ApiResult<ExchangeDto>> GetExchangeAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync<ExchangeDto>(token => httpClient.GetAsync($"/api/v1/exchanges/{requestId}", token), cancellationToken);
+
+    /// <summary>Sends a message. Sending the same ID again changes nothing, so it is safe to repeat.</summary>
+    public Task<ApiResult<Done>> SendMessageAsync(
+        Guid requestId, Guid messageId, string? text, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/messages/{messageId}", new { text }, token),
+            Nothing, cancellationToken);
+
+    /// <summary>Proposes terms, in place of any that wait for an answer. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> ProposeTermsAsync(
+        Guid requestId, Guid messageId, string? inReturn, string? returnBy, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync(
+                $"/api/v1/exchanges/{requestId}/proposals/{messageId}", new { inReturn, returnBy }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> AcceptTermsAsync(Guid requestId, Guid proposalId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync(
+                $"/api/v1/exchanges/{requestId}/proposals/{proposalId}/acceptance", content: null, token),
+            Nothing, cancellationToken);
+
+    /// <summary>Ends an exchange before anything changes hands.</summary>
+    public Task<ApiResult<Done>> CloseExchangeAsync(Guid requestId, string? reason, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/exchanges/{requestId}/closing", new { reason }, token), Nothing,
+            cancellationToken);
 
     public Task<ApiResult<AlertsDto>> GetAlertsAsync(int page, CancellationToken cancellationToken) =>
         SendAsync<AlertsDto>(token => httpClient.GetAsync($"/api/v1/alerts?page={page}", token), cancellationToken);

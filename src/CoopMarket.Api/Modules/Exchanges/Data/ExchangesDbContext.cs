@@ -9,6 +9,8 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public const string Schema = "exchanges";
 
     public DbSet<ListingRequest> Requests => Set<ListingRequest>();
+    public DbSet<Exchange> Exchanges => Set<Exchange>();
+    public DbSet<ExchangeMessage> Messages => Set<ExchangeMessage>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -28,6 +30,24 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             request.HasIndex(x => x.ExpiresAtUtc).HasFilter($"[Status] = {(int)RequestStatus.Open}");
             request.HasIndex(x => x.SeekerId);
             request.HasIndex(x => x.SharerId);
+            request.HasOne(x => x.Exchange).WithOne(x => x.Request).HasForeignKey<Exchange>(x => x.Id);
+        });
+
+        modelBuilder.Entity<Exchange>(exchange =>
+        {
+            exchange.Property(x => x.Id).ValueGeneratedNever();
+            exchange.Property(x => x.CloseReason).HasMaxLength(Exchange.ReasonMaxLength);
+            exchange.Property(x => x.Version).IsRowVersion();
+            exchange.HasIndex(x => x.MustReleaseListing).HasFilter("[MustReleaseListing] = 1");
+        });
+
+        modelBuilder.Entity<ExchangeMessage>(message =>
+        {
+            message.Property(x => x.Id).ValueGeneratedNever();
+            message.Property(x => x.Text).HasMaxLength(ExchangeMessage.TextMaxLength);
+            message.Property(x => x.InReturn).HasMaxLength(ExchangeMessage.InReturnMaxLength);
+            message.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
+            message.HasIndex(x => new { x.ExchangeId, x.SentAtUtc });
         });
     }
 }

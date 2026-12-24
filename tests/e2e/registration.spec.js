@@ -166,6 +166,33 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await other.getByRole('link', { name: `said yes to your request: ${title}` }).click();
   await expect(other.getByText('said yes.')).toBeVisible();
 
+  // They agree terms, and nobody else can find the item. Cancelling offers it again.
+  await other.getByLabel(/^Write to /).fill('Is six o’clock on Friday all right?');
+  await other.getByRole('button', { name: 'Send message' }).click();
+  await expect(other.getByRole('listitem').filter({ hasText: 'six o’clock' })).toBeVisible();
+  await other.getByLabel('What do you give in return?').fill('A jar of honey');
+  await other.getByLabel('Back by').fill(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  await other.getByRole('button', { name: 'Send proposal' }).click();
+  await expect(other.getByRole('heading', { name: /to accept$/ })).toBeVisible();
+
+  await lending.reload();
+  await expect(lending.getByText('Is six o’clock on Friday all right?')).toBeVisible();
+  await lending.getByRole('button', { name: 'Accept these terms' }).click();
+  await expect(lending.getByText('You and Bríd agreed terms.')).toBeVisible();
+  await page.goto('/listings?place=Westport, Co. Mayo&radius=10');
+  await expect(page.getByLabel('Distance')).toHaveValue('10');
+  await expect(page.getByRole('link', { name: title })).toHaveCount(0);
+
+  await other.reload();
+  await other.getByText('Cancel what you agreed').click();
+  await other.getByLabel('Why?').fill('It will rain all weekend.');
+  await other.getByRole('button', { name: 'Cancel for good' }).click();
+  await expect(other.getByText('You ended this.')).toBeVisible();
+  await lending.reload();
+  await expect(lending.getByText('It will rain all weekend.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('link', { name: title })).toBeVisible();
+
   await lending.getByRole('link', { name: 'See the listing' }).click();
   await lending.getByText('Delete this listing').click();
   await lending.getByRole('button', { name: 'Delete for good' }).click();

@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224174733_AddRequests";
+    public override string LastMigrationId => "20261224180831_AddExchanges";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -62,6 +62,83 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("OutgoingAlerts", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("AgreedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("AgreedId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CloseReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset?>("ClosedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("ClosedById")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("MustReleaseListing")
+                    .HasColumnType("bit");
+
+                b.Property<Guid?>("ProposalId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MustReleaseListing")
+                    .HasFilter("[MustReleaseListing] = 1");
+
+                b.ToTable("Exchanges", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ExchangeMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ExchangeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("InReturn")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateOnly?>("ReturnBy")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExchangeId", "SentAtUtc");
+
+                b.ToTable("Messages", "exchanges");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", b =>
@@ -128,6 +205,31 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[Status] = 0");
 
                 b.ToTable("Requests", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", "Request")
+                    .WithOne("Exchange")
+                    .HasForeignKey("CoopMarket.Api.Modules.Exchanges.Data.Exchange", "Id")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Request");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ExchangeMessage", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", null)
+                    .WithMany()
+                    .HasForeignKey("ExchangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", b =>
+            {
+                b.Navigation("Exchange");
             });
 #pragma warning restore 612, 618
     }

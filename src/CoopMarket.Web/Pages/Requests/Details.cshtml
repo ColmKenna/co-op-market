@@ -13,6 +13,10 @@
 {
     <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
 }
+@if (Model.CannotAgree)
+{
+    <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
+}
 @if (Model.Current is { } request)
 {
     string who = request.MemberName ?? "A former member";
@@ -23,6 +27,8 @@
         <p>
             <strong>@(request.Status switch
                     {
+                        RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Agreed } => $"You and {who} agreed terms.",
+                        RequestStatus.Accepted when Model.Exchange is { IsOpen: false } ended => ended.ClosedByYou == true ? "You ended this." : $"{who} ended this.",
                         RequestStatus.Accepted => request.IsYours ? $"{who} said yes." : "You said yes.",
                         RequestStatus.Declined => request.IsYours ? $"{who} said no this time." : "You said no.",
                         RequestStatus.Expired => "Closed without an answer.",
@@ -44,7 +50,14 @@
         </dl>
         @if (request.Status == RequestStatus.Accepted)
         {
-            <p>The next step is to agree the details with each other. That part of coop-market isn't ready yet.</p>
+            @if (Model.Exchange is { Status: ExchangeStatus.Arranging })
+            {
+                <p>Next, agree terms with each other below.</p>
+            }
+            else if (Model.Exchange is { IsOpen: false, CloseReason: { } reason })
+            {
+                <p>The reason given: <span class="multiline">@reason</span></p>
+            }
         }
         @if (request is { IsYours: true, CanExtend: true })
         {
@@ -77,6 +90,10 @@
             </form>
         }
     </section>
+    @if (Model.Exchange is not null)
+    {
+        <partial name="_Exchange" model="Model" />
+    }
 }
 else if (!Model.ApiFailed)
 {

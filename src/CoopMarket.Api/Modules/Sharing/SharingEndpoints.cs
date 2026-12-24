@@ -85,7 +85,8 @@ internal static class SharingEndpoints
         MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
         return Results.Ok(new ListingResponse(
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
-            listing.IsAvailable, listing.UseBy < listings.Today, listing.PublishedAtUtc, listing.PhotoIds, member.Id, member.DisplayName,
+            listing.IsAvailable, listing.IsPromised, listing.UseBy < listings.Today, listing.PublishedAtUtc,
+            listing.PhotoIds, member.Id, member.DisplayName,
             viewer?.Id == member.Id, member.DistanceKmFrom(viewer)));
     }
 
@@ -217,23 +218,32 @@ internal static class SharingEndpoints
         Guid id, SetAvailabilityRequest request, ClaimsPrincipal user, Listings listings, IMemberDirectory members,
         CancellationToken cancellationToken) =>
         ChangeOwnAsync(
-            id, user, listings, members, () => listings.SetAvailabilityAsync(id, request.IsAvailable, cancellationToken),
+            id, user, listings, members,
+            async _ =>
+            {
+                await listings.SetAvailabilityAsync(id, request.IsAvailable, cancellationToken);
+                return true;
+            },
             cancellationToken);
 
+    /// <summary>Deletes a listing, unless its owner has promised it to someone. They have to cancel that first.</summary>
     private static Task<IResult> DeleteAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IOpenRequests requests, IMemberDirectory members,
         CancellationToken cancellationToken) =>
         ChangeOwnAsync(
             id, user, listings, members,
-            async () =>
+            async listing =>
             {
+                if (listing.IsPromised)
+                    return false;
+
                 await requests.CloseForListingAsync(id, cancellationToken);
-                await listings.DeleteAsync(id, cancellationToken);
+                return await listings.DeleteAsync(id, cancellationToken);
             },
             cancellationToken);
 
     private static async Task<IResult> ChangeOwnAsync(
-        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, Func<Task> change,
+        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, Func<ListingDetails, Task<bool>> change,
         CancellationToken cancellationToken)
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing)
@@ -241,8 +251,7 @@ internal static class SharingEndpoints
         if ((await members.FindAsync(user, cancellationToken))?.Id != listing.MemberId)
             return Results.Forbid();
 
-        await change();
-        return Results.NoContent();
+        return await change(listing) ? Results.NoContent() : Results.Conflict();
     }
 }
 
@@ -265,8 +274,9 @@ internal sealed record NearbyListingResponse(
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
+/// <param name="IsPromised">Whether two members agreed on it, so that nobody else can ask for it.</param>
 /// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
-    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
-    int? DistanceKm);
+    bool IsAvailable, bool IsPromised, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
+    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm);

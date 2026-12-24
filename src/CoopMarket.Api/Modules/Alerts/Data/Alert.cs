@@ -15,11 +15,19 @@ public enum AlertKind
 
     RequestExpired = 4,
 
-    /// <summary>The only kind whose subject is a listing. The others are about a request.</summary>
+    /// <summary>The only kind whose subject is a listing. The others are about a request or its exchange, which share an ID.</summary>
     ListingChanged = 5,
 
     /// <summary>A request closed because its listing was deleted.</summary>
-    ListingRemoved = 6
+    ListingRemoved = 6,
+
+    /// <summary>Stands for every message since the member last looked.</summary>
+    MessageReceived = 7,
+
+    TermsProposed = 8,
+    TermsAgreed = 9,
+    ExchangeAbandoned = 10,
+    ExchangeCancelled = 11
 }
 
 /// <summary>Something a member should know about.</summary>

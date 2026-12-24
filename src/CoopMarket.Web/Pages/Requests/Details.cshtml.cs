@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -14,6 +15,24 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     public bool ApiFailed { get; private set; }
     public bool AskForLocation { get; private set; }
 
+    /// <summary>What the members arrange, once the request is accepted.</summary>
+    public ExchangeDto? Exchange { get; private set; }
+
+    /// <summary>Whether to offer the forms for messages, terms and ending the exchange.</summary>
+    public bool CanTalk => Exchange is { IsOpen: true };
+
+    /// <summary>Made with each form, so that sending it twice sends one message.</summary>
+    public Guid NextMessageId { get; } = Guid.NewGuid();
+
+    // What the member typed. Kept when something needs correcting.
+    [BindProperty] public string? Text { get; set; }
+    [BindProperty] public string? InReturn { get; set; }
+    [BindProperty] public string? ReturnBy { get; set; }
+    [BindProperty] public string? Reason { get; set; }
+
+    /// <summary>Whether the terms are still there but can't be accepted.</summary>
+    public bool CannotAgree { get; private set; }
+
     /// <summary>Whether something else happened to the request before the member's click.</summary>
     public bool WasTooLate { get; private set; }
 
@@ -26,6 +45,15 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
         Current = result.Value;
         if (Current is not null)
         {
+            if (Current.Status == RequestStatus.Accepted)
+            {
+                Exchange = (await apiClient.GetExchangeAsync(id, cancellationToken)).Value;
+                ApiFailed = Exchange is null;
+                TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
+                InReturn ??= terms?.InReturn;
+                ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            }
+
             AskForLocation = await apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
             return Page();
         }
@@ -41,6 +69,25 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnPostExtendAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.ExtendRequestAsync(id, cancellationToken), cancellationToken);
 
+    public async Task<IActionResult> OnPostMessageAsync(Guid id, Guid messageId, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.SendMessageAsync(id, messageId, Text, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostProposeAsync(Guid id, Guid messageId, CancellationToken cancellationToken) =>
+        await FinishAsync(
+            id, await apiClient.ProposeTermsAsync(id, messageId, InReturn, ReturnBy, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostAgreeAsync(Guid id, Guid proposalId, CancellationToken cancellationToken)
+    {
+        IActionResult page = await FinishAsync(
+            id, await apiClient.AcceptTermsAsync(id, proposalId, cancellationToken), cancellationToken);
+        CannotAgree = WasTooLate && Exchange?.Proposed?.Id == proposalId;
+        WasTooLate &= !CannotAgree;
+        return page;
+    }
+
+    public async Task<IActionResult> OnPostCloseAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.CloseExchangeAsync(id, Reason, cancellationToken), cancellationToken);
+
     private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
     {
         if (result.Value is not null)
@@ -51,7 +98,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 
         IActionResult page = await OnGetAsync(id, cancellationToken);
         WasTooLate = result.Status == HttpStatusCode.Conflict;
-        ApiFailed |= result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
+        ApiFailed |= !ModelState.AddErrors(result) && result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
         return page;
     }
 }

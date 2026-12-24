@@ -77,7 +77,8 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
             return RedirectToPage("/Account/AccessDenied");
 
         await OnGetAsync(id, cancellationToken);
-        ApiFailed |= result.Status != HttpStatusCode.NotFound;
+        // After a conflict, the page shows that the listing is promised to someone.
+        ApiFailed |= result.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Conflict);
         return Page();
     }
 }

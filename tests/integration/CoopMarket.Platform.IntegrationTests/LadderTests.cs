@@ -1,0 +1,168 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CoopMarket.Api;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Modules;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using SkiaSharp;
+
+namespace CoopMarket.Platform.IntegrationTests;
+
+/// <summary>Alice lends a ladder. Bob and Carol would like it.</summary>
+public abstract class LadderTests : IAsyncLifetime
+{
+    protected FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero))
+    {
+        AutoAdvanceAmount = TimeSpan.FromMilliseconds(1) // so that later alerts are newer
+    };
+
+    private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
+    protected Guid ListingId { get; } = Guid.NewGuid();
+    protected Guid RequestId { get; } = Guid.NewGuid();
+    protected HttpClient Alice { get; private set; } = null!;
+    protected HttpClient Bob { get; private set; } = null!;
+    protected HttpClient Carol { get; private set; } = null!;
+
+    protected LadderTests(SqlServerFixture sqlServer) =>
+        _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting(
+                $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
+                sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
+            builder.UseTestAuthentication();
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
+        });
+
+    public virtual async Task InitializeAsync()
+    {
+        Alice = await SignInAsync("alice", "Ally");
+        Bob = await SignInAsync("bob", "Bobby");
+        Carol = await SignInAsync("carol", "Caz");
+        using HttpResponseMessage response = await SaveListingAsync("");
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await WithAsync<ExchangesDbContext, bool>(db => db.Database.EnsureDeletedAsync());
+        await _factory.DisposeAsync();
+    }
+
+    protected static (string?, Guid, string?, string?) Read(JsonElement alert) => (
+        alert.GetProperty("kind").GetString(), alert.GetProperty("subjectId").GetGuid(),
+        alert.GetProperty("title").GetString(), alert.GetProperty("actorName").GetString());
+
+    protected async Task<HttpStatusCode> AskAsync(HttpClient client, Guid? id = null, int? daysOpen = null)
+    {
+        using HttpResponseMessage response = await client.PutAsJsonAsync(
+            $"/api/v1/requests/{id ?? RequestId}", new { listingId = ListingId, purpose = " Painting ", timing = "Saturday", daysOpen });
+        return response.StatusCode;
+    }
+
+    protected async Task<HttpStatusCode> AnswerAsync(HttpClient client, bool accept, Guid? id = null)
+    {
+        using HttpResponseMessage response =
+            await client.PutAsJsonAsync($"/api/v1/requests/{id ?? RequestId}/answer", new { accept });
+        return response.StatusCode;
+    }
+
+    protected async Task<HttpStatusCode> ExtendAsync(HttpClient client)
+    {
+        using HttpResponseMessage response = await client.PostAsync($"/api/v1/requests/{RequestId}/extension", null);
+        return response.StatusCode;
+    }
+
+    protected Task<JsonElement> RequestAsync(HttpClient client) =>
+        client.GetFromJsonAsync<JsonElement>($"/api/v1/requests/{RequestId}");
+
+    protected async Task<string?> StatusAsync() => (await RequestAsync(Bob)).GetProperty("status").GetString();
+
+    protected static async Task<JsonElement[]> RequestsAsync(HttpClient client) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>("/api/v1/requests")).EnumerateArray()];
+
+    protected static async Task<JsonElement[]> AlertsAsync(HttpClient client, string list = "alerts") =>
+        [.. (await client.GetFromJsonAsync<JsonElement>("/api/v1/alerts")).GetProperty(list).EnumerateArray()];
+
+    protected static async Task<int> CountUnseenAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/alerts/unseen")).GetProperty("count").GetInt32();
+
+    protected static async Task MarkSeenAsync(HttpClient client, params JsonElement[] alerts)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            "/api/v1/alerts/seen", new { ids = alerts.Select(alert => alert.GetProperty("id").GetGuid()) });
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    protected static async Task SetAreaAsync(HttpClient client, string place)
+    {
+        using HttpResponseMessage response = await client.PutAsJsonAsync("/api/v1/members/me/area", new { place });
+        response.EnsureSuccessStatusCode();
+    }
+
+    protected async Task<JsonElement[]> WaitForAlertsAsync(HttpClient client, string list)
+    {
+        await WaitForAsync(async () => (await AlertsAsync(client, list)).Length > 0);
+        return await AlertsAsync(client, list);
+    }
+
+    /// <summary>Lets the job that runs every minute do its work.</summary>
+    protected async Task WaitForAsync(Func<Task<bool>> condition)
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            if (await condition())
+                return;
+            Clock.Advance(TimeSpan.FromMinutes(1));
+            await Task.Delay(250);
+        }
+
+        Assert.Fail("The job didn't do its work.");
+    }
+
+    protected async Task<HttpResponseMessage> SaveListingAsync(string address, string title = "Ladder", bool keepPhoto = false)
+    {
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent(title), "title" },
+            { new StringContent("Six metres"), "description" },
+            { new StringContent("Cork"), "place" }
+        };
+        if (keepPhoto)
+        {
+            JsonElement listing = await Alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ListingId}");
+            form.Add(new StringContent(listing.GetProperty("photoIds")[0].GetGuid().ToString()), "keepPhotos");
+        }
+        else
+        {
+            using var bitmap = new SKBitmap(20, 10);
+            using SKData photo = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            form.Add(new ByteArrayContent(photo.ToArray()), "photos", "photo.png");
+        }
+
+        return await Alice.PutAsync($"/api/v1/listings/{ListingId}{address}", form);
+    }
+
+    protected HttpClient OpenVisitor() => _factory.CreateClient();
+
+    protected async Task<HttpClient> SignInAsync(string account, string displayName)
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, account + "|api");
+        using HttpResponseMessage response = await client.PutAsJsonAsync("/api/v1/members/me", new { displayName });
+        response.EnsureSuccessStatusCode();
+        return client;
+    }
+
+    protected async Task<TResult> WithAsync<TService, TResult>(Func<TService, Task<TResult>> action) where TService : notnull
+    {
+        await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<TService>());
+    }
+}
