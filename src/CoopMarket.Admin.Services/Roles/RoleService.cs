@@ -87,7 +87,7 @@ public sealed class RoleService(
             // External I/O is deliberately outside both database transactions. A failed client
             // notification cannot roll back the committed role deletion, security-stamp rotations,
             // or grant deletions, and must not prevent notifying remaining affected users.
-            await SendBackChannelLogoutNotificationsAsync(affectedSubjectIds, clientIdsBySubject, cancellationToken);
+            await SendBackChannelLogoutNotificationsAsync(clientIdsBySubject, cancellationToken);
             return AdminMutationResult.Success();
         }, cancellationToken);
 
@@ -178,11 +178,17 @@ public sealed class RoleService(
     private sealed record SubjectClientPair(string SubjectId, string ClientId);
 
     private Task SendBackChannelLogoutNotificationsAsync(
-        IReadOnlyList<string> subjectIds,
         IReadOnlyDictionary<string, List<string>> clientIdsBySubject,
         CancellationToken cancellationToken)
     {
-        if (subjectIds.Count == 0)
+        if (clientIdsBySubject.Count == 0)
+            return Task.CompletedTask;
+
+        List<KeyValuePair<string, List<string>>> logoutTargets = clientIdsBySubject
+            .Where(entry => entry.Value.Count > 0)
+            .ToList();
+
+        if (logoutTargets.Count == 0)
             return Task.CompletedTask;
 
         var parallelOptions = new ParallelOptions
@@ -191,11 +197,10 @@ public sealed class RoleService(
             CancellationToken = cancellationToken
         };
 
-        return Parallel.ForEachAsync(subjectIds, parallelOptions, async (subjectId, ct) =>
+        return Parallel.ForEachAsync(logoutTargets, parallelOptions, async (entry, ct) =>
         {
-            IReadOnlyCollection<string> clientIds = clientIdsBySubject.TryGetValue(subjectId, out List<string>? ids)
-                ? ids
-                : [];
+            string subjectId = entry.Key;
+            IReadOnlyCollection<string> clientIds = entry.Value;
 
             try
             {
