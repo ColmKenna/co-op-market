@@ -1,11 +1,13 @@
 using Duende.AccessTokenManagement.OpenIdConnect;
 using CoopMarket.Web.Services;
+using CoopMarket.Web.Sessions;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 builder.AddStaticAssetCompression();
-builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth");
+builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth", WebsiteSessions.ConfigureCookie);
+builder.AddWebsiteSessions();
 
 builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 {
@@ -30,9 +32,11 @@ app.UseCompressedStaticAssets();
 
 app.UseRouting();
 app.UseAuthentication();
+app.UseSessionRenewal();
 app.UseAuthorization();
 
 app.MapRazorPages();
+app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync);
 app.MapDefaultEndpoints();
 
 app.Run();

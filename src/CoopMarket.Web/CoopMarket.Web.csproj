@@ -10,6 +10,11 @@
         <PackageReference Include="Duende.AccessTokenManagement.OpenIdConnect" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
         <PackageReference Include="Microsoft.Bcl.Cryptography" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     </ItemGroup>
 
     <ItemGroup>
@@ -17,11 +22,13 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\CoopMarket.Modules\CoopMarket.Modules.csproj" />
         <ProjectReference Include="..\ServiceDefaults\ServiceDefaults.csproj" />
     </ItemGroup>
 
     <ItemGroup>
         <InternalsVisibleTo Include="CoopMarket.Api.UnitTests" />
+        <InternalsVisibleTo Include="CoopMarket.Platform.IntegrationTests" />
     </ItemGroup>
 
 </Project>

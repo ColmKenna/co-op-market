@@ -1,4 +1,5 @@
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Members;
 

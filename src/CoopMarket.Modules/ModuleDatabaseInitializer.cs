@@ -1,12 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
-namespace CoopMarket.Api.Modules;
+namespace CoopMarket.Modules;
 
 /// <summary>
-///     Prepares a module's tables before the API accepts requests. Development applies migrations. Other
+///     Prepares a module's tables before the application accepts requests. Development applies migrations. Other
 ///     environments only check that the deployment applied every migration.
 /// </summary>
-internal sealed class ModuleDatabaseInitializer<TContext>(
+public sealed class ModuleDatabaseInitializer<TContext>(
     IServiceScopeFactory scopeFactory,
     IHostEnvironment environment,
     string bundleName)

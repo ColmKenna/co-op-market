@@ -1,0 +1,84 @@
+using System.Security.Claims;
+using CoopMarket.Modules;
+using CoopMarket.Web.Sessions.Data;
+using Duende.AccessTokenManagement;
+using Duende.AccessTokenManagement.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+
+namespace CoopMarket.Web.Sessions;
+
+/// <summary>Keeps the website's sessions in step with the sign-in server's.</summary>
+internal static class WebsiteSessions
+{
+    /// <summary>The sign-in server adds this claim when the member ticked "Remember me".</summary>
+    public const string RememberMeClaim = "remember_me";
+
+    public static WebApplicationBuilder AddWebsiteSessions(this WebApplicationBuilder builder)
+    {
+        builder.AddModuleDatabase<SessionsDbContext>(SessionsDbContext.Schema, bundleName: "website");
+        builder.Services.AddScoped<EndedSessions>();
+        builder.Services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
+            .Configure(options =>
+            {
+                // Access token management may have added a step of its own.
+                Func<TokenValidatedContext, Task> next = options.Events.OnTokenValidated;
+                options.Events.OnTokenValidated = context =>
+                {
+                    // Otherwise the cookie goes when the browser closes, as the sign-in server's does.
+                    context.Properties!.IsPersistent = context.Principal!.HasClaim(claim => claim.Type == RememberMeClaim);
+                    return next(context);
+                };
+            });
+        return builder;
+    }
+
+    public static void ConfigureCookie(CookieAuthenticationOptions options)
+    {
+        options.ExpireTimeSpan = EndedSessions.SessionLifetime;
+        options.SlidingExpiration = true;
+
+        // The default renews only after half the time, so 30 idle days could end after 15.
+        options.Events.OnCheckSlidingExpiration = context =>
+        {
+            context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
+            return Task.CompletedTask;
+        };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var endedSessions = context.HttpContext.RequestServices.GetRequiredService<EndedSessions>();
+            if (await endedSessions.HasEndedAsync(context.Principal!, context.HttpContext.RequestAborted))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
+    }
+
+    /// <summary>
+    ///     Ends the session when the sign-in server refuses to renew its access, in case the notice sent to
+    ///     <see cref="BackChannelLogoutEndpoint" /> was lost. Place it after authentication.
+    /// </summary>
+    public static IApplicationBuilder UseSessionRenewal(this IApplicationBuilder app) => app.Use(async (context, next) =>
+    {
+        if (context.User.Identity?.IsAuthenticated == true && await IsRefusedAsync(context))
+        {
+            if (context.User.FindFirstValue("sid") is { } sessionId)
+                await context.RequestServices.GetRequiredService<EndedSessions>()
+                    .EndAsync(sessionId, context.RequestAborted);
+            await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            context.User = new ClaimsPrincipal(new ClaimsIdentity());
+        }
+
+        await next(context);
+    });
+
+    /// <summary>Renews the access if it is about to expire. A server that can't be reached hasn't refused.</summary>
+    private static async Task<bool> IsRefusedAsync(HttpContext context)
+    {
+        TokenResult<UserToken> renewal = await context.RequestServices.GetRequiredService<IUserTokenManager>()
+            .GetAccessTokenAsync(context.User, ct: context.RequestAborted);
+        return !renewal.Succeeded && renewal.FailedResult.Error == "invalid_grant";
+    }
+}

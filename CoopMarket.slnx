@@ -4,6 +4,7 @@
         <Project Path="src/CoopMarket.Admin.Services/CoopMarket.Admin.Services.csproj"/>
         <Project Path="src/CoopMarket/CoopMarket.csproj"/>
         <Project Path="src/CoopMarket.Api/CoopMarket.Api.csproj"/>
+        <Project Path="src/CoopMarket.Modules/CoopMarket.Modules.csproj"/>
         <Project Path="src/CoopMarket.Web/CoopMarket.Web.csproj"/>
         <Project Path="src/ServiceDefaults/ServiceDefaults.csproj"/>
     </Folder>

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api;
-using CoopMarket.Api.Modules;
+using CoopMarket.Modules;
 using CoopMarket.Api.Modules.Members.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;

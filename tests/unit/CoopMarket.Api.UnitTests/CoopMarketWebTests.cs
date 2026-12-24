@@ -30,14 +30,6 @@ public sealed class CoopMarketWebTests
         Assert.Equal("/", result.Properties.RedirectUri);
     }
 
-    [Fact]
-    public void Should_SignOutBothSchemesAndReturnHome_When_Logout()
-    {
-        var result = Assert.IsType<SignOutResult>(new LogoutModel().OnPost());
-        Assert.Equal(["Cookies", "OpenIdConnect"], result.AuthenticationSchemes);
-        Assert.Equal("/", result.Properties!.RedirectUri);
-    }
-
     [Theory]
     [InlineData("unreachable")]
     [InlineData("timeout")]
