@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -86,11 +87,28 @@ public sealed class ValidationAriaTagHelper : TagHelper
 
         bool hasRequiredAttribute = output.Attributes.ContainsName("required");
         bool isCheckbox = string.Equals(inputType, "checkbox", StringComparison.OrdinalIgnoreCase);
-        bool isMetadataRequired = !isCheckbox && For is not null && For.Metadata.IsRequired;
+        bool isMetadataRequired = For is not null &&
+            (isCheckbox ? HasRequiredTrueBooleanRange(For.Metadata) : For.Metadata.IsRequired);
 
         if (hasRequiredAttribute || isMetadataRequired)
             output.Attributes.SetAttribute("aria-required", "true");
     }
+
+    private static bool HasRequiredTrueBooleanRange(ModelMetadata metadata) =>
+        metadata.ValidatorMetadata.OfType<RangeAttribute>().Any(IsRequiredTrueBooleanRange);
+
+    private static bool IsRequiredTrueBooleanRange(RangeAttribute range) =>
+        range.OperandType == typeof(bool) &&
+        IsTrueValue(range.Minimum) &&
+        IsTrueValue(range.Maximum);
+
+    private static bool IsTrueValue(object? value) =>
+        value switch
+        {
+            bool booleanValue => booleanValue,
+            string stringValue => bool.TryParse(stringValue, out bool parsed) && parsed,
+            _ => false
+        };
 
     private bool MergeHelpIds(List<string> tokens)
     {

@@ -1,10 +1,14 @@
+using System.Data.Common;
 using System.Net;
 using CoopMarket.Modules;
 using CoopMarket.Web;
+using CoopMarket.Web.Sessions;
 using CoopMarket.Web.Sessions.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -197,8 +201,164 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         _site.Clock.Advance(TimeSpan.FromDays(2));
         await browser.SignInAsync("alice", "s3");
         await browser.SignOutAsync();
+
+        // Advance past the periodic cleanup interval so the background service purges expired rows.
+        _site.Clock.Advance(EndedSessionsCleanupService.Interval);
+        await WaitUntilAsync(async () =>
+            (await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync())
+            .SequenceEqual(["session:s2", "session:s3"]));
+
         Assert.Equal(["session:s2", "session:s3"],
             await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Should_DeleteExpiredEndedSessionsInBoundedBatches_When_CleanupRuns()
+    {
+        // Ensure the database is created and migrated via the test host.
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "seed");
+
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        DateTimeOffset start = clock.GetUtcNow();
+        await using SessionsDbContext db = CreateContext();
+        var endedSessions = new EndedSessions(db, clock);
+
+        await endedSessions.EndAsync("e1", start.AddMinutes(1), CancellationToken.None);
+        await endedSessions.EndAsync("e2", start.AddMinutes(2), CancellationToken.None);
+        await endedSessions.EndAsync("e3", start.AddMinutes(3), CancellationToken.None);
+        await endedSessions.EndAsync("e4", start.AddMinutes(4), CancellationToken.None);
+        await endedSessions.EndAsync("e5", start.AddMinutes(5), CancellationToken.None);
+
+        clock.Advance(TimeSpan.FromDays(32));
+        await endedSessions.EndAsync("active", clock.GetUtcNow(), CancellationToken.None);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => endedSessions.CleanupExpiredAsync(batchSize: 0));
+
+        Assert.Equal(2, await endedSessions.CleanupExpiredAsync(batchSize: 2));
+        Assert.Equal(["session:active", "session:e3", "session:e4", "session:e5"],
+            await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync());
+
+        Assert.Equal(2, await endedSessions.CleanupExpiredAsync(batchSize: 2));
+        Assert.Equal(["session:active", "session:e5"],
+            await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync());
+
+        Assert.Equal(1, await endedSessions.CleanupExpiredAsync(batchSize: 2));
+        Assert.Equal(["session:active"],
+            await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync());
+
+        Assert.Equal(0, await endedSessions.CleanupExpiredAsync(batchSize: 2));
+    }
+
+    [Fact]
+    public async Task Should_KeepLatestEndedAtUtc_When_ReplayingOutOfOrderNotices()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "seed");
+
+        DateTimeOffset t1 = _site.Clock.GetUtcNow();
+        DateTimeOffset t2 = t1.AddMinutes(5);
+        DateTimeOffset t3 = t1.AddMinutes(10);
+
+        await using (AsyncServiceScope scope = _site.Services.CreateAsyncScope())
+        {
+            EndedSessions endedSessions = scope.ServiceProvider.GetRequiredService<EndedSessions>();
+            await endedSessions.EndAsync("s1", t2, CancellationToken.None);
+            await endedSessions.EndAsync("s1", t1, CancellationToken.None);
+            await endedSessions.EndAllAsync("alice", t2, CancellationToken.None);
+            await endedSessions.EndAllAsync("alice", t1, CancellationToken.None);
+        }
+
+        await using (SessionsDbContext db = CreateContext())
+        {
+            EndedSession sessionRow = await db.EndedSessions.SingleAsync(ended => ended.Key == "session:s1");
+            EndedSession accountRow = await db.EndedSessions.SingleAsync(ended => ended.Key == "account:alice");
+            Assert.Equal(t2, sessionRow.EndedAtUtc);
+            Assert.Equal(t2, accountRow.EndedAtUtc);
+        }
+
+        await using (AsyncServiceScope scope = _site.Services.CreateAsyncScope())
+        {
+            EndedSessions endedSessions = scope.ServiceProvider.GetRequiredService<EndedSessions>();
+            await endedSessions.EndAsync("s1", t3, CancellationToken.None);
+            await endedSessions.EndAllAsync("alice", t3, CancellationToken.None);
+        }
+
+        await using (SessionsDbContext db = CreateContext())
+        {
+            EndedSession sessionRow = await db.EndedSessions.SingleAsync(ended => ended.Key == "session:s1");
+            EndedSession accountRow = await db.EndedSessions.SingleAsync(ended => ended.Key == "account:alice");
+            Assert.Equal(t3, sessionRow.EndedAtUtc);
+            Assert.Equal(t3, accountRow.EndedAtUtc);
+        }
+    }
+
+    [Fact]
+    public async Task Should_HandleConcurrentBackChannelBursts_WithoutDuplicateKeyErrors()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "seed");
+
+        DateTimeOffset baseTime = _site.Clock.GetUtcNow();
+        DateTimeOffset[] lowerTimestamps = Enumerable.Range(0, 20)
+            .Select(offset => baseTime.AddSeconds(offset))
+            .ToArray();
+        DateTimeOffset[] upperTimestamps = Enumerable.Range(0, 10)
+            .Select(offset => baseTime.AddSeconds(100 + offset))
+            .ToArray();
+
+        Task[] tasks = lowerTimestamps
+            .Select(timestamp => RunInScopeAsync(ended => ended.EndAsync("burst", timestamp, CancellationToken.None)))
+            .Concat(upperTimestamps
+                .Select(timestamp => RunInScopeAsync(ended => ended.EndAsync("BURST", timestamp, CancellationToken.None))))
+            .ToArray();
+
+        await Task.WhenAll(tasks);
+
+        await using SessionsDbContext db = CreateContext();
+        EndedSession lowerRow = await db.EndedSessions.AsNoTracking().SingleAsync(ended => ended.Key == "session:burst");
+        EndedSession upperRow = await db.EndedSessions.AsNoTracking().SingleAsync(ended => ended.Key == "session:BURST");
+        Assert.Equal(lowerTimestamps.Max(), lowerRow.EndedAtUtc);
+        Assert.Equal(upperTimestamps.Max(), upperRow.EndedAtUtc);
+    }
+
+    [Fact]
+    public async Task Should_ExecuteSingleSqlCommandPerWrite_WithoutInlineDelete()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "seed");
+
+        DateTimeOffset baseTime = _site.Clock.GetUtcNow();
+        var counter = new CommandCountInterceptor();
+        await using SessionsDbContext db = CreateContext(counter);
+        var endedSessions = new EndedSessions(db, _site.Clock);
+
+        // Seed an expired row directly so we can verify writes do not delete it inline.
+        db.EndedSessions.Add(new EndedSession
+        {
+            Key = "session:already-expired",
+            EndedAtUtc = baseTime - EndedSessions.SessionLifetime - TimeSpan.FromDays(5)
+        });
+        await db.SaveChangesAsync();
+
+        counter.Reset();
+        await endedSessions.EndAsync("single-query", baseTime.AddMinutes(5), CancellationToken.None);
+        Assert.Equal(1, counter.Count);
+
+        counter.Reset();
+        await endedSessions.EndAsync("single-query", baseTime.AddMinutes(1), CancellationToken.None);
+        Assert.Equal(1, counter.Count);
+
+        counter.Reset();
+        await endedSessions.EndAsync("single-query", baseTime.AddMinutes(10), CancellationToken.None);
+        Assert.Equal(1, counter.Count);
+
+        counter.Reset();
+        await endedSessions.EndAllAsync("alice", baseTime.AddMinutes(10), CancellationToken.None);
+        Assert.Equal(1, counter.Count);
+
+        Assert.True(await db.EndedSessions.AnyAsync(ended => ended.Key == "session:already-expired"));
     }
 
     [Fact]
@@ -224,10 +384,84 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
-    private SessionsDbContext CreateContext()
+    private async Task RunInScopeAsync(Func<EndedSessions, Task> action)
+    {
+        await using AsyncServiceScope scope = _site.Services.CreateAsyncScope();
+        await action(scope.ServiceProvider.GetRequiredService<EndedSessions>());
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            if (await condition())
+                return;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+    }
+
+    private SessionsDbContext CreateContext(params IInterceptor[] interceptors)
     {
         var options = new DbContextOptionsBuilder<SessionsDbContext>();
         options.UseSqlServer(_connectionString).UseModuleMigrationsHistory(SessionsDbContext.Schema);
+        if (interceptors.Length > 0)
+            options.AddInterceptors(interceptors);
         return new SessionsDbContext(options.Options);
+    }
+
+    private sealed class CommandCountInterceptor : DbCommandInterceptor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public void Reset() => Interlocked.Exchange(ref _count, 0);
+
+        public override InterceptionResult<int> NonQueryExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        {
+            Interlocked.Increment(ref _count);
+            return base.NonQueryExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Interlocked.Increment(ref _count);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            Interlocked.Increment(ref _count);
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }

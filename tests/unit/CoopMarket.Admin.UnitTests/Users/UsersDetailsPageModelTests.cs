@@ -40,7 +40,9 @@ public class UsersDetailsPageModelTests
     public async Task Should_RedirectWithDefaultErrorMessage_When_OnPostUnlockWithFailureWithoutServiceErrors()
     {
         var service = new Mock<IUserDetailsService>();
-        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UnlockUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserUnlockResult(UserUnlockStatus.Failed, []));
         DetailsModel model = CreateModel(service);
         model.Id = "user-1";
@@ -223,7 +225,9 @@ public class UsersDetailsPageModelTests
     public async Task Should_RedirectWithFormattedError_When_OnPostUnlockFailsWithServiceErrors()
     {
         var service = new Mock<IUserDetailsService>();
-        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UnlockUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UserUnlockResult(UserUnlockStatus.Failed, ["Lockout error."]));
         DetailsModel model = CreateModel(service);
         model.Id = "user-1";
@@ -236,10 +240,31 @@ public class UsersDetailsPageModelTests
     }
 
     [Fact]
+    public async Task Should_RedirectWithErrorMessage_When_OnPostUnlockSelfActionBlocked()
+    {
+        var service = new Mock<IUserDetailsService>();
+        service.Setup(s => s.UnlockUserAsync(
+                new UserActionContext(UserId.Create("admin"), UserId.Create("admin")),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(UserUnlockResult.SelfActionBlocked);
+        DetailsModel model = CreateModel(service, currentUserId: "admin");
+        model.Id = "admin";
+
+        IActionResult result = await model.OnPostUnlockAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("overview", redirect.RouteValues!["tab"]);
+        Assert.Equal("You cannot unlock your own account.", model.ErrorMessage);
+        Assert.Null(model.StatusMessage);
+    }
+
+    [Fact]
     public async Task Should_RedirectWithSuccessStatus_When_OnPostUnlockSucceeds()
     {
         var service = new Mock<IUserDetailsService>();
-        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UnlockUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.Succeeded);
         DetailsModel model = CreateModel(service);
         model.Id = "user-1";
@@ -256,7 +281,9 @@ public class UsersDetailsPageModelTests
     public async Task Should_ReturnNotFound_When_OnPostUnlockReturnsNotFound()
     {
         var service = new Mock<IUserDetailsService>();
-        service.Setup(s => s.UnlockUserAsync(UserId.Create("user-1"), It.IsAny<CancellationToken>()))
+        service.Setup(s => s.UnlockUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.NotFound);
         DetailsModel model = CreateModel(service);
         model.Id = "user-1";
@@ -264,6 +291,61 @@ public class UsersDetailsPageModelTests
         IActionResult result = await model.OnPostUnlockAsync(CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task Should_SurfaceWarningMessage_When_OnPostResetTwoFactorSucceedsWithWarning()
+    {
+        const string warning = "Two-factor sign-in was turned off and access was revoked locally, but one or more clients could not be notified.";
+        var service = new Mock<IUserDetailsService>(MockBehavior.Strict);
+        service.Setup(s => s.ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")), default))
+            .ReturnsAsync(TwoFactorResetResult.Succeeded(warning));
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostResetTwoFactorAsync(default));
+
+        Assert.Equal("overview", redirect.RouteValues!["tab"]);
+        Assert.Equal("Two-factor sign-in was turned off and the user was signed out.", model.StatusMessage);
+        Assert.Equal(warning, model.WarningMessage);
+    }
+
+    [Fact]
+    public async Task Should_SurfaceWarningMessage_When_OnPostSuspendSucceedsWithWarning()
+    {
+        const string warning = "User was suspended and access was revoked locally, but one or more clients could not be notified.";
+        var service = new Mock<IUserDetailsService>(MockBehavior.Strict);
+        service.Setup(s => s.SuspendUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")), default))
+            .ReturnsAsync(UserSuspendResult.Succeeded(warning));
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostSuspendAsync(default));
+
+        Assert.Equal("danger", redirect.RouteValues!["tab"]);
+        Assert.Equal("User account has been suspended indefinitely.", model.StatusMessage);
+        Assert.Equal(warning, model.WarningMessage);
+    }
+
+    [Fact]
+    public async Task Should_SurfaceWarningMessage_When_OnPostDeleteSucceedsWithWarning()
+    {
+        const string warning = "User was deleted and access was revoked locally, but one or more clients could not be notified.";
+        var service = new Mock<IUserDetailsService>(MockBehavior.Strict);
+        service.Setup(s => s.DeleteUserAsync(
+                new UserActionContext(UserId.Create("user-1"), UserId.Create("admin")), default))
+            .ReturnsAsync(UserDeleteResult.Succeeded(warning));
+        DetailsModel model = CreateModel(service);
+        model.Id = "user-1";
+        model.DeleteConfirmation = "DELETE";
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostDeleteAsync(default));
+
+        Assert.Equal("./Index", redirect.PageName);
+        Assert.Equal("User account was successfully deleted.", model.StatusMessage);
+        Assert.Equal(warning, model.WarningMessage);
     }
 
     [Theory]

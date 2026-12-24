@@ -20,11 +20,12 @@ public interface IUserListService
 
     /// <summary>
     ///     Unlocks a locked-out user account by clearing their lockout end date and resetting access failed count.
+    ///     Blocked when the target is the current administrator.
     /// </summary>
-    /// <param name="userId">The unique ID of the user to unlock.</param>
+    /// <param name="context">The target user and acting administrator context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>A result that distinguishes a missing user from an Identity operation failure.</returns>
+    /// <returns>A result that distinguishes a missing user, a blocked self-action, and an Identity operation failure.</returns>
     Task<UserUnlockResult> UnlockUserAsync(
-        UserId userId,
+        UserActionContext context,
         CancellationToken cancellationToken = default);
 }

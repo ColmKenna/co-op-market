@@ -72,6 +72,82 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task Should_ProjectNarrowColumnsWithoutSecretValue_When_GetClientSecretsWithExistingClient()
+    {
+        string clientId = "projected-secrets-" + Guid.NewGuid().ToString("N");
+        DateTime expiration1 = new(2027, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        DateTime expiration2 = new(2028, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Projected Secrets Client",
+            Description = "Unused client description",
+            RequireClientSecret = true,
+            AccessTokenLifetime = 1800,
+            ClientSecrets = new List<Secret>
+            {
+                new("hashed-secret-value-1") { Description = "First secret", Expiration = expiration1 },
+                new("hashed-secret-value-2") { Description = "Second secret", Expiration = expiration2 }
+            }
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        ClientSecretsModel? result = null;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientSecretsService service = sp.GetRequiredService<IClientSecretsService>();
+            result = await service.GetClientSecretsAsync(ClientId.Create(clientId));
+        });
+
+        Assert.NotNull(result);
+        Assert.Equal(clientId, result!.ClientId);
+        Assert.Equal("Projected Secrets Client", result.ClientName);
+        Assert.True(result.RequireClientSecret);
+        Assert.Equal(2, result.Secrets.Count);
+        Assert.True(result.Secrets[0].Id < result.Secrets[1].Id);
+        Assert.Equal("First secret", result.Secrets[0].Description);
+        Assert.Equal(expiration1, result.Secrets[0].Expiration);
+        Assert.Equal("Second secret", result.Secrets[1].Description);
+        Assert.Equal(expiration2, result.Secrets[1].Expiration);
+
+        string[] selectCommands = capture.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.NotEmpty(selectCommands);
+
+        string combinedSql = string.Join("\n", selectCommands);
+        Assert.DoesNotContain(".\"Value\"", combinedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"Type\"", combinedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"AccessTokenLifetime\"", combinedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".\"ProtocolType\"", combinedSql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_FallBackToClientId_When_GetClientSecretsWithBlankClientName()
+    {
+        string clientId = "secrets-blank-name-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "   ",
+            RequireClientSecret = false
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientSecretsService service = sp.GetRequiredService<IClientSecretsService>();
+            ClientSecretsModel? result = await service.GetClientSecretsAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(result);
+            Assert.Equal(clientId, result!.ClientName);
+            Assert.False(result.RequireClientSecret);
+            Assert.Empty(result.Secrets);
+        });
+    }
+
+    [Fact]
     public async Task Should_AddHashedSecretAndReturnPlaintextOnce_When_GenerateClientSecretWithExistingClient()
     {
         string clientId = "generate-secret-" + Guid.NewGuid().ToString("N");

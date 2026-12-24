@@ -244,6 +244,7 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("shared: .brand-icon text on --accent", "SC 1.4.3", 4.5, prop("shared", ".brand-icon", "color"), prop("shared", ".brand-icon", "background")),
         ContrastCheck("shared: .btn-secondary border", "SC 1.4.11", 3.0, prop("shared", ".btn-secondary", "border"), prop("shared", ".btn-secondary", "background")),
         ContrastCheck("shared: .form-control border", "SC 1.4.11", 3.0, prop("shared", ".form-control", "border"), prop("shared", ".form-control", "background-color")),
+        ContrastCheck("shared: .form-control::placeholder text", "SC 1.4.3", 4.5, prop("shared", ".form-control::placeholder", "color"), prop("shared", ".form-control", "background-color")),
         ContrastCheck("shared: .form-control:focus-visible outline", "SC 1.4.11", 3.0, prop("shared", ".form-control:focus-visible", "outline"), tok("shared", "--bg")),
         ContrastCheck("shared: --focus-color on --bg", "SC 1.4.11", 3.0, tok("shared", "--focus-color"), tok("shared", "--bg")),
         ContrastCheck("shared: white text on --accent-dark", "SC 1.4.3", 4.5, lit("#ffffff"), tok("shared", "--accent-dark")),
@@ -295,6 +296,8 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("coopmarket_web: --border-control on --surface", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--surface")),
         ContrastCheck("coopmarket_web: --border-control on --bg", "SC 1.4.11", 3.0, tok("coopmarket_web", "--border-control"), tok("coopmarket_web", "--bg")),
         ContrastCheck("coopmarket_web: .field input border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".field input", "border"), tok("coopmarket_web", "--surface")),
+        ContrastCheck("coopmarket_web: .field input::placeholder on --surface", "SC 1.4.3", 4.5, prop("coopmarket_web", ".field input::placeholder", "color"), prop("coopmarket_web", ".field input", "background-color")),
+        ContrastCheck("coopmarket_web: .field input::placeholder on --danger-bg", "SC 1.4.3", 4.5, prop("coopmarket_web", ".field input::placeholder", "color"), prop("coopmarket_web", ".field .input-validation-error", "background")),
         ContrastCheck("coopmarket_web: .field select border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".field select", "border"), tok("coopmarket_web", "--surface")),
         ContrastCheck("coopmarket_web: .btn-secondary border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn-secondary", "border-color"), prop("coopmarket_web", ".btn-secondary", "background")),
         ContrastCheck("coopmarket_web: global :focus-visible outline on --surface", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--surface")),
@@ -362,6 +365,21 @@ def main() -> int:
     border_hex = extract_hex(web_tokens["--border"], web_tokens)
     if border_hex != "#e6e8eb":
         failures.append(f"FAIL  shared.css --border changed from #e6e8eb to {border_hex}")
+
+    # Guard: ::placeholder rules must declare opacity: 1 (Firefox defaults to 0.54)
+    placeholder_opacity_guards = [
+        ("shared", ".form-control::placeholder"),
+        ("coopmarket_web", ".field input::placeholder"),
+    ]
+    for sheet_name, sel in placeholder_opacity_guards:
+        decls = sheets[sheet_name].get(sel, {})
+        opacity = decls.get("opacity")
+        if opacity != "1":
+            msg = f"FAIL  [SC 1.4.3 ] {sheet_name}: {sel} must set opacity: 1 (got {opacity!r})"
+            print(msg)
+            failures.append(msg)
+        else:
+            print(f"PASS  [SC 1.4.3 ] opacity: {opacity}  {sheet_name}: {sel}")
 
     checks = build_checks()
     for check in checks:

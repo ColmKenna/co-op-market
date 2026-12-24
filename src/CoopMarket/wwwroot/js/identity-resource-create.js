@@ -47,7 +47,7 @@ function updateClaimsDisplay(claims, templateDisplayName) {
 
     if (claims && claims.length > 0) {
         claimsList.innerHTML = claims.map(claim =>
-            `<code style="background: #e8ebee; padding: 4px 8px; border-radius: 3px; font-size: 12px;">${claim}</code>`
+            `<code class="claim-tag">${claim}</code>`
         ).join('');
         claimsList.style.display = 'block';
         noClaimsMessage.style.display = 'none';
