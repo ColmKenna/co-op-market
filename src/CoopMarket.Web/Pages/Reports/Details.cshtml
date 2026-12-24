@@ -1,0 +1,46 @@
+@page "/reports/{id:guid}"
+@using CoopMarket.Web.Services
+@model DetailsModel
+@{
+    ViewData["Title"] = Model.Heading;
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+<section class="card">
+    <h1>@Model.Heading</h1>
+    @if (Model.Case is { IsAboutYou: true } decision)
+    {
+        <p>@(decision.Progress == ReportProgress.ListingRemoved ? "A moderator looked at it after a report and removed it." : $"A moderator looked into a report about {(decision.Title.Length > 0 ? decision.Title : "you")}.")</p>
+        <p>The reason given: <span class="multiline">@decision.Note</span></p>
+        @if (decision.ClosedAtUtc is { } decided)
+        {
+            <p class="hint">Decided on @IrishTime.Describe(decided)</p>
+        }
+    }
+    else if (Model.Case is { } report)
+    {
+        <p>
+            <strong>@(report.Progress switch
+                    {
+                        ReportProgress.Waiting => "We received your report. A moderator will look at it, and you'll see the outcome in your activity.",
+                        ReportProgress.Dismissed => "A moderator looked into this and found no reason to act.",
+                        ReportProgress.ListingRemoved => "A moderator agreed with you and removed the listing.",
+                        _ => "A moderator agreed with you and acted on it."
+                    })</strong>
+        </p>
+        <h2>What you wrote</h2>
+        <ul class="activity">
+            @foreach (OwnReportDto sent in report.Reports)
+            {
+                <li>
+                    <p class="multiline">@sent.Details</p>
+                    <div class="hint">@IrishTime.Describe(sent.ReportedAtUtc)</div>
+                </li>
+            }
+        </ul>
+    }
+    <p><a asp-page="/Activity">Your activity</a></p>
+</section>

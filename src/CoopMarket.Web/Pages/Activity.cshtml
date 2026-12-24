@@ -12,6 +12,10 @@
 
 <h1>Activity</h1>
 <p><a asp-page="/Borrowed">What you have borrowed</a></p>
+@if (Model.CanModerate)
+{
+    <p><a asp-page="/Moderation/Index">Reports to review</a></p>
+}
 @if (Model.Activity is { Urgent.Count: > 0 } activity)
 {
     <section class="card urgent">

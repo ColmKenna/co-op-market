@@ -10,6 +10,7 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>What the two members of an exchange say and agree.</summary>
 internal sealed class Conversations(
     ExchangesDbContext db, IListingDirectory listings, ExchangeWriter exchanges, ListingUpdates listingUpdates, TimeProvider clock)
+    : IConversationDirectory
 {
     /// <summary>The newest messages that one answer holds.</summary>
     public const int MaxMessages = 500;
@@ -30,6 +31,17 @@ internal sealed class Conversations(
         messages.Reverse();
         return messages;
     }
+
+    async Task<ConversationParties?> IConversationDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
+        await FindAsync(id, cancellationToken) is { Request: var request }
+            ? new ConversationParties(id, request.SeekerId, request.SharerId, request.ListingTitle)
+            : null;
+
+    async Task<IReadOnlyList<ConversationMessage>> IConversationDirectory.ReadAsync(Guid id, CancellationToken cancellationToken) =>
+    [
+        .. (await FindMessagesAsync(id, cancellationToken)).Select(message => new ConversationMessage(
+            message.AuthorId, message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc))
+    ];
 
     public Task<ExchangeMessage?> FindMessageAsync(Guid? id, CancellationToken cancellationToken) =>
         db.Messages.AsNoTracking().SingleOrDefaultAsync(message => message.Id == id, cancellationToken);

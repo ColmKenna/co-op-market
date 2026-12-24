@@ -1,0 +1,58 @@
+@page "/moderation"
+@using CoopMarket.Web.Services
+@model IndexModel
+@{
+    ViewData["Title"] = Model.Closed ? "Closed reports" : "Reports to review";
+}
+
+<h1>@ViewData["Title"]</h1>
+<p><a asp-page="/Moderation/Index" asp-route-closed="@(Model.Closed ? null : "true")">@(Model.Closed ? "Reports to review" : "Closed reports")</a></p>
+@if (Model.Queue is not { } queue)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        @if (queue.Cases.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing more." : Model.Closed ? "Nothing has been closed yet." : "Nothing is waiting for a decision.")</p>
+        }
+        <ul class="activity">
+            @foreach (CaseSummaryDto reported in queue.Cases)
+            {
+                <li>
+                    <a asp-page="/Moderation/Case" asp-route-id="@reported.Id">@IndexModel.Describe(reported)</a>
+                    <div>
+                        @if (reported.Outcome is { } outcome)
+                        {
+                            @IndexModel.Describe(outcome)
+                        }
+                        else
+                        {
+                            <strong class="@(reported.Severity >= Severity.High ? "overdue" : null)">@reported.Severity</strong>
+                        }
+                    </div>
+                    @foreach (var group in reported.Reports.GroupBy(report => report.Reason))
+                    {
+                        <div>@group.Key: @string.Join(", ", group.Select(report => report.ReporterName ?? "a former member").Distinct())</div>
+                    }
+                    <div class="hint">@(reported.ClosedAtUtc is { } closed ? $"Closed on {IrishTime.Describe(closed)}" : Model.DescribeAge(reported.OpenedAtUtc))</div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || queue.HasMore)
+        {
+            <nav class="pages" aria-label="Report pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Moderation/Index" asp-route-closed="@(Model.Closed ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (queue.HasMore)
+                {
+                    <a asp-page="/Moderation/Index" asp-route-closed="@(Model.Closed ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

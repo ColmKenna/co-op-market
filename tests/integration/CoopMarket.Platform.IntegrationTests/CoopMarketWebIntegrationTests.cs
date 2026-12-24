@@ -676,7 +676,8 @@ public sealed class CoopMarketWebIntegrationTests
             {
                 ["/api/v1/alerts"] = $$"""{"urgent":[{{Alert("RequestExpiring", 9, isSeen: true)}}],"alerts":[{{alerts}}],"hasMore":true}""",
                 ["/api/v1/alerts/unseen"] = """{"count":3}""",
-                ["/api/v1/requests"] = "[]"
+                ["/api/v1/requests"] = "[]",
+                ["/api/v1/me"] = """{"roles":[]}"""
             }
         };
         (_, string html) = await GetAsync(api, "/Activity", Alice);
@@ -704,6 +705,144 @@ public sealed class CoopMarketWebIntegrationTests
 
         static string Alert(string kind, int i, bool isSeen) =>
             $$"""{"id":"44444444-4444-4444-4444-44444444444{{i}}","kind":"{{kind}}","subjectId":"{{(kind == "ListingChanged" ? ListingPath : RequestPath).Split('/')[2]}}","title":"Ladder","actorName":{{(kind.StartsWith("RequestExpir") ? "null" : "\"Bobby\"")}},"createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":{{(isSeen ? "true" : "false")}}}""";
+    }
+
+    private const string CaseId = "55555555-5555-5555-5555-555555555555";
+
+    private const string Case =
+        $$"""{"id":"{{CaseId}}","subjectType":"Listing","subjectId":"11111111-1111-1111-1111-111111111111","title":"Ladder <b>","memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","memberName":"Ally","severity":"High","openedAtUtc":"2020-07-01T10:00:00+00:00","outcome":null,"closedAtUtc":null,"reports":[{"reporterName":"Bobby","reason":"Unsafe","details":"It wobbles <i>","reportedAtUtc":"2020-07-01T10:00:00+00:00"},{"reporterName":null,"reason":"Unsafe","details":"It broke","reportedAtUtc":"2020-07-02T10:00:00+00:00"}]}""";
+
+    [Theory]
+    [InlineData("Moderator", true)]
+    [InlineData("SysAdmin", true)]
+    [InlineData("Editor", false)]
+    public async Task Should_LinkToTheReportsOnlyForModerators(string role, bool isLinked)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "[]")
+        {
+            Others =
+            {
+                ["/api/v1/me"] = $$"""{"sub":"alice","roles":["{{role}}"]}""",
+                ["/api/v1/alerts"] = """{"urgent":[],"alerts":[],"hasMore":false}""",
+                ["/api/v1/alerts/unseen"] = """{"count":0}"""
+            }
+        };
+        (_, string html) = await GetAsync(api, "/Activity", Alice);
+
+        Assert.Equal(isLinked, html.Contains("href=\"/moderation\""));
+    }
+
+    [Theory]
+    [InlineData("ReportUpheld", "Ladder", "We acted on your report about Ladder")]
+    [InlineData("ReportDismissed", "", "We looked into your report about Bobby")]
+    [InlineData("OwnListingTakenDown", "Ladder", "We removed your listing: Ladder")]
+    [InlineData("WarningReceived", "", "You received a formal warning")]
+    public async Task Should_LinkAnAlertAboutAReportToWhatWasDecided(string kind, string title, string text)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "[]")
+        {
+            Others =
+            {
+                ["/api/v1/me"] = """{"roles":[]}""",
+                ["/api/v1/alerts"] = $$"""{"urgent":[],"alerts":[{"id":"{{CaseId}}","kind":"{{kind}}","subjectId":"{{CaseId}}","title":"{{title}}","actorName":"Bobby","createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":true}],"hasMore":false}""",
+                ["/api/v1/alerts/unseen"] = """{"count":0}"""
+            }
+        };
+        (_, string html) = await GetAsync(api, "/Activity", Alice);
+
+        Assert.Matches($"href=\"/reports/{CaseId}\"[^>]*>{text}</a>", html);
+    }
+
+    [Fact]
+    public async Task Should_OfferToReportOnlyWhatIsNotYourOwn()
+    {
+        const string link = "href=\"/reports/new?type=Listing&amp;about=11111111-1111-1111-1111-111111111111\"";
+        using var own = new StubApi(HttpStatusCode.OK, Listing);
+        using var other = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"));
+
+        Assert.DoesNotContain(link, (await GetAsync(own, ListingPath, Alice)).Html);
+        Assert.Contains(link, (await GetAsync(other, ListingPath, Alice)).Html);
+        Assert.DoesNotContain(link, (await GetAsync(other, ListingPath, user: null)).Html);
+    }
+
+    [Theory]
+    [InlineData("type=Conversation", HttpStatusCode.OK)]
+    [InlineData("type=Listing", HttpStatusCode.OK)]
+    [InlineData("type=Weather", HttpStatusCode.NotFound)]
+    public async Task Should_ShowTheReportForm(string type, HttpStatusCode expected)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}");
+        (HttpStatusCode status, string html) = await GetAsync(api, $"/reports/new?about={CaseId}&{type}", Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Equal(expected == HttpStatusCode.OK, html.Contains(">Send report</button>"));
+        Assert.Equal(type.EndsWith("Conversation"), html.Contains("The moderator can then read this conversation."));
+    }
+
+    [Theory]
+    [InlineData("Waiting", false, "We received your report.")]
+    [InlineData("Dismissed", false, "found no reason to act")]
+    [InlineData("ListingRemoved", false, "removed the listing")]
+    [InlineData("ListingRemoved", true, "We removed your listing: Ladder")]
+    [InlineData("Warned", true, "You received a formal warning")]
+    public async Task Should_ShowHowAReportStands(string progress, bool isAboutYou, string text)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"subjectType":"Listing","title":"Ladder","memberName":null,"isAboutYou":{{Json(isAboutYou)}},"reports":[],"progress":"{{progress}}","note":{{(isAboutYou ? "\"Unsafe <b>\"" : "null")}},"closedAtUtc":null}""");
+        (_, string html) = await GetAsync(api, $"/reports/{CaseId}", Alice);
+
+        Assert.Contains(text, html);
+        Assert.Equal(isAboutYou, html.Contains("Unsafe &lt;b&gt;"));
+    }
+
+    [Theory]
+    [InlineData("/moderation")]
+    [InlineData("/moderation/" + CaseId)]
+    [InlineData("/reports/" + CaseId)]
+    public async Task Should_RefuseReports_When_TheApiDoes(string path)
+    {
+        using var api = new StubApi(HttpStatusCode.Forbidden, "");
+        (HttpStatusCode status, _) = await GetAsync(api, path, Alice);
+
+        Assert.Equal(HttpStatusCode.Redirect, status);
+    }
+
+    [Fact]
+    public async Task Should_ShowModeratorsWhatIsReported()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, $$"""{"cases":[{{Case}}],"hasMore":true}""");
+        (_, string html) = await GetAsync(api, "/moderation", Alice);
+
+        Assert.Contains("Listing by Ally: Ladder &lt;b&gt;</a>", html);
+        Assert.Contains(">High</strong>", html);
+        Assert.Contains("Unsafe: Bobby, a former member", html);
+        Assert.Matches("Waiting for [0-9]+ days", html);
+        Assert.Contains("href=\"/moderation?pageNumber=2\"", html);
+    }
+
+    [Theory]
+    [InlineData("Listing", null)]
+    [InlineData("Conversation", null)]
+    [InlineData("Listing", "ListingRemoved")]
+    public async Task Should_ShowModeratorsOneCase(string type, string? outcome)
+    {
+        string reported = Case.Replace("\"subjectType\":\"Listing\"", $"\"subjectType\":\"{type}\"");
+        if (outcome is not null)
+            reported = reported.Replace("\"outcome\":null", $"\"outcome\":\"{outcome}\"");
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"case":{{reported}},"description":"Six metres","note":null,"earlierCases":2,"events":[{"kind":"Ranked","detail":"High","accountId":"mod","atUtc":"2020-07-01T10:00:00+00:00"}]}""");
+        (_, string html) = await GetAsync(api, $"/moderation/{CaseId}", Alice);
+
+        Assert.Contains("It wobbles &lt;i&gt;", html);
+        Assert.Contains("2 reports about Ally have led to action.", html);
+        Assert.Contains("Severity set to high", html);
+        Assert.Equal(outcome is null, html.Contains(">Close the case</button>"));
+        Assert.Equal(outcome is null && type == "Listing", html.Contains("Remove the listing for good"));
+        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</button>"));
+        Assert.Equal(outcome is null && type == "Listing", html.Contains("See the listing now"));
+        Assert.DoesNotContain(api.Requests, request => request.Contains("/conversation"));
     }
 
     [Fact]

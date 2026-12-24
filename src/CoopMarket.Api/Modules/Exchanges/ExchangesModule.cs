@@ -15,6 +15,7 @@ internal static class ExchangesModule
         builder.Services.AddScoped<ExchangeWriter>();
         builder.Services.AddScoped<ListingUpdates>();
         builder.Services.AddScoped<Conversations>();
+        builder.Services.AddScoped<IConversationDirectory>(services => services.GetRequiredService<Conversations>());
         builder.Services.AddScoped<Loans>();
         builder.Services.AddScoped<Reviews>();
         builder.Services.AddScoped<IReputation>(services => services.GetRequiredService<Reviews>());

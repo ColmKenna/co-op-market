@@ -1,0 +1,158 @@
+@page "/moderation/{id:guid}"
+@using CoopMarket.Web.Services
+@model CaseModel
+@{
+    ViewData["Title"] = Model.Current is { } shown ? IndexModel.Describe(shown.Case) : "Report";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.HasChanged)
+{
+    <div class="alert alert-error" role="alert">Someone reported this again or decided on it before your click, so nothing was done. This is how it stands now.</div>
+}
+<p><a asp-page="/Moderation/Index">Reports to review</a></p>
+@if (Model.Current is { } current)
+{
+    CaseSummaryDto reported = current.Case;
+    string who = reported.MemberName ?? "A former member";
+    <section class="card">
+        <h1>@ViewData["Title"]</h1>
+        @if (reported.Outcome is { } outcome)
+        {
+            <p><strong>@IndexModel.Describe(outcome).</strong></p>
+            @if (current.Note is not null)
+            {
+                <p>The reason given: <span class="multiline">@current.Note</span></p>
+            }
+        }
+        @if (current.Description is not null)
+        {
+            <h2>The listing when it was first reported</h2>
+            <p class="multiline">@current.Description</p>
+        }
+        <p>
+            @if (reported.SubjectType == ReportSubject.Listing && reported.Outcome != CaseOutcome.ListingRemoved)
+            {
+                <a asp-page="/Listings/Details" asp-route-id="@reported.SubjectId">See the listing now</a>
+            }
+            <a asp-page="/Members/Profile" asp-route-id="@reported.MemberId">See @(reported.MemberName ?? "the member")'s profile</a>
+        </p>
+        <p>@(current.EarlierCases == 0 ? $"No other report about {who} has led to action." : current.EarlierCases == 1 ? $"1 report about {who} has led to action." : $"{current.EarlierCases} reports about {who} have led to action.")</p>
+    </section>
+    <section class="card">
+        <h2>@(reported.Reports.Count == 1 ? "1 report" : $"{reported.Reports.Count} reports")</h2>
+        <ul class="activity">
+            @foreach (CaseReportDto report in reported.Reports)
+            {
+                <li>
+                    <strong>@report.Reason</strong>
+                    <p class="multiline">@report.Details</p>
+                    <div class="hint">@(report.ReporterName ?? "A former member"), @IrishTime.Describe(report.ReportedAtUtc)</div>
+                </li>
+            }
+        </ul>
+    </section>
+    @if (Model.Messages is { } messages)
+    {
+        <section class="card">
+            <h2>The conversation</h2>
+            @if (messages.Count == 0)
+            {
+                <p>Nobody has written anything.</p>
+            }
+            <ol class="messages">
+                @foreach (ReadMessageDto message in messages)
+                {
+                    <li>
+                        <div class="hint">@(message.AuthorName ?? "A former member"), @IrishTime.Describe(message.SentAtUtc)</div>
+                        <p class="multiline">@(message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
+                    </li>
+                }
+            </ol>
+        </section>
+    }
+    @if (reported.Outcome is null)
+    {
+        @if (reported.SubjectType == ReportSubject.Conversation && Model.Messages is null)
+        {
+            <section class="card">
+                <h2>The conversation</h2>
+                <p>This is private. Open it only if you need it to decide. That you did is recorded for good.</p>
+                <form method="post" asp-page-handler="Conversation" asp-route-id="@reported.Id">
+                    <button type="submit" class="btn btn-secondary">Read the conversation</button>
+                </form>
+            </section>
+        }
+        <section class="card">
+            <h2>How urgent is it?</h2>
+            <form method="post" asp-page-handler="Rank" asp-route-id="@reported.Id" class="form-stack">
+                <div class="field">
+                    <label for="severity">Severity</label>
+                    <select id="severity" name="severity" aria-describedby="severity-hint">
+                        @foreach ((Severity severity, string name) in CaseModel.Severities)
+                        {
+                            <option value="@severity" selected="@(severity == reported.Severity)">@name</option>
+                        }
+                    </select>
+                    <span id="severity-hint" class="hint">The most severe reports come first in the list.</span>
+                </div>
+                <div><button type="submit" class="btn btn-secondary">Save severity</button></div>
+            </form>
+        </section>
+        <section class="card">
+            <h2>Decide</h2>
+            <p>This closes the case for every report above, and tells each reporter whether we acted.</p>
+            <form method="post" asp-page-handler="Close" asp-route-id="@reported.Id" class="form-stack">
+                <input type="hidden" name="reportCount" value="@reported.Reports.Count" />
+                <div class="field">
+                    <label for="outcome">What should happen?</label>
+                    <select id="outcome" name="outcome" required aria-describedby="outcome-error">
+                        <option value="">Choose what to do</option>
+                        @foreach ((CaseOutcome choice, string name) in Model.Outcomes)
+                        {
+                            <option value="@choice" selected="@(choice == Model.Outcome)">@name</option>
+                        }
+                    </select>
+                    <span id="outcome-error" asp-validation-for="Outcome"></span>
+                </div>
+                <div class="field">
+                    <label for="note">Why?</label>
+                    <textarea id="note" name="note" rows="4" maxlength="1000" aria-describedby="note-hint note-error">@Model.Note</textarea>
+                    <span id="note-hint" class="hint">@who reads this after a warning or a removal, so don't say who reported it. You can leave it empty when you dismiss.</span>
+                    <span id="note-error" asp-validation-for="Note"></span>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Close the case</button></div>
+            </form>
+        </section>
+    }
+    @if (current.Events.Count > 0)
+    {
+        <section class="card">
+            <h2>History</h2>
+            <ul class="activity">
+                @foreach (CaseEventDto step in current.Events)
+                {
+                    <li>
+                        @(step.Kind switch
+                        {
+                            CaseEventKind.Ranked => $"Severity set to {step.Detail?.ToLowerInvariant()}",
+                            CaseEventKind.ConversationRead => "Conversation read",
+                            _ => "Closed"
+                        })
+                        <div class="hint">@IrishTime.Describe(step.AtUtc), by account @step.AccountId</div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Report not found</h1>
+        <p>It may have been deleted because it was old.</p>
+    </section>
+}

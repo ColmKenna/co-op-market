@@ -46,7 +46,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     async Task<ListingOffer?> IListingDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
         await FindAsync(id, cancellationToken) is { } listing
             ? new ListingOffer(
-                listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.IsAvailable && !(listing.UseBy < Today))
+                listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.IsAvailable && !(listing.UseBy < Today))
             : null;
 
     async Task<bool> IListingDirectory.ReserveAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
@@ -67,6 +67,9 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             .ExecuteUpdateAsync(
                 update => update.SetProperty(listing => listing.PromisedTo, (Guid?)null).SetProperty(listing => listing.IsOnLoan, false),
                 cancellationToken);
+
+    Task IListingDirectory.TakeDownAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.Id == id).ExecuteDeleteAsync(cancellationToken);
 
     /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
     public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>

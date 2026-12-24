@@ -85,6 +85,10 @@
             </details>
         }
     </section>
+    @if (User.Identity?.IsAuthenticated == true && !listing.IsYours)
+    {
+        <p><a asp-page="/Reports/New" asp-route-type="Listing" asp-route-about="@listing.Id">Report this listing</a></p>
+    }
     @if (listing.IsYours && listing.IsOnLoan)
     {
         <section class="card">
