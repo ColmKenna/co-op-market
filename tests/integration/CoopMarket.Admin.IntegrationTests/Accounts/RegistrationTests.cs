@@ -38,6 +38,33 @@ public sealed class RegistrationTests : IDisposable
         Assert.Contains("What we keep", browser.Page.QuerySelector("details.privacy-notice")!.TextContent);
     }
 
+    [Fact]
+    public async Task Should_ExposeAriaRequiredOnMandatoryCheckboxes_When_FormOpens()
+    {
+        using Browser browser = _site.OpenBrowser();
+
+        await browser.OpenAsync("/Account/Register");
+
+        Assert.NotNull(browser.Page.QuerySelector("form[novalidate]"));
+        Assert.NotNull(browser.Page.QuerySelector(".required-fields-legend"));
+
+        IHtmlInputElement? isAdult = browser.Page.QuerySelector<IHtmlInputElement>("input[type='checkbox'][name='Input.IsAdult']");
+        IHtmlInputElement? acceptsPrivacy = browser.Page.QuerySelector<IHtmlInputElement>("input[type='checkbox'][name='Input.AcceptsPrivacyNotice']");
+
+        Assert.NotNull(isAdult);
+        Assert.NotNull(acceptsPrivacy);
+        Assert.Equal("true", isAdult.GetAttribute("aria-required"));
+        Assert.Equal("true", acceptsPrivacy.GetAttribute("aria-required"));
+        Assert.False(isAdult.HasAttribute("required"));
+        Assert.False(acceptsPrivacy.HasAttribute("required"));
+        Assert.Equal("adult-error", isAdult.GetAttribute("aria-describedby"));
+        Assert.Equal("privacy-error", acceptsPrivacy.GetAttribute("aria-describedby"));
+
+        IHtmlCollection<IElement> requiredMarkers = browser.Page.QuerySelectorAll("span.required");
+        Assert.NotEmpty(requiredMarkers);
+        Assert.All(requiredMarkers, marker => Assert.Equal("true", marker.GetAttribute("aria-hidden")));
+    }
+
     [Theory]
     [InlineData("FullName", " ", "Enter your full name")]
     [InlineData("DisplayName", "", "Enter the name that others will see")]
