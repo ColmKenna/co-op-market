@@ -45,13 +45,6 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
     /// </remarks>
     public IReadOnlyList<ScopeChipItem> ClaimChips => BuildClaimChips(Editor);
 
-    /// <summary>
-    ///     "openid" is a scope, never a user claim, so it can never be removed from any resource.
-    ///     The authoritative copy is <c>IdentityResourceEditorService.OpenIdClaimType</c>, which is
-    ///     private; this mirrors it for display only and the service still decides.
-    /// </summary>
-    private const string OpenIdClaimType = "openid";
-
     private static IReadOnlyList<ScopeChipItem> BuildClaimChips(IdentityResourceEditorModel editor) =>
         editor.UserClaims
             .Select(claim => new ScopeChipItem(claim, IsLocked(editor, claim), LockReason(editor, claim)))
@@ -59,7 +52,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
 
     private static bool IsLocked(IdentityResourceEditorModel editor, string claim) =>
         editor.IsProtected
-        || string.Equals(claim, OpenIdClaimType, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(claim, BuiltInIdentityResourcePolicy.OpenIdClaimType, StringComparison.OrdinalIgnoreCase)
         || BuiltInIdentityResourcePolicy.IsInvariantClaim(editor.Name, claim);
 
     private static string LockReason(IdentityResourceEditorModel editor, string claim)
@@ -69,27 +62,14 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         if (BuiltInIdentityResourcePolicy.IsInvariantClaim(editor.Name, claim))
             return BuiltInIdentityResourcePolicy.InvariantClaimMessage(editor.Name, claim);
 
-        if (string.Equals(claim, OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
-            return $"The '{OpenIdClaimType}' claim is a scope rather than a user claim and cannot be removed.";
+        if (string.Equals(claim, BuiltInIdentityResourcePolicy.OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
+            return $"The '{BuiltInIdentityResourcePolicy.OpenIdClaimType}' claim is a scope rather than a user claim and cannot be removed.";
 
         return BuiltInIdentityResourcePolicy.ProtectedMessage(editor.Name);
     }
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(Name))
-            return NotFound();
-
-        IdentityResourceEditorModel? editor =
-            await _editorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-        if (editor is null)
-            return NotFound();
-
-        Editor = editor;
-        Input = CreateInputModel(editor);
-
-        return Page();
-    }
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken) =>
+        await TryLoadEditorAsync(Name, populateInput: true, cancellationToken) ? Page() : NotFound();
 
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken cancellationToken)
     {
@@ -97,14 +77,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
             return NotFound();
 
         if (!ModelState.IsValid)
-        {
-            IdentityResourceEditorModel? editor =
-                await _editorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-            if (editor is null)
-                return NotFound();
-            Editor = editor;
-            return Page();
-        }
+            return await TryLoadEditorAsync(Name, populateInput: false, cancellationToken) ? Page() : NotFound();
 
         IdentityResourceEditResult result = await _editorService.UpdateBasicsAsync(
             new UpdateIdentityResourceBasicsCommand(
@@ -126,16 +99,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
             return NotFound();
 
         if (!ModelState.TryValidateClaimType(Claim.ClaimType, out ClaimType claimType))
-        {
-            IdentityResourceEditorModel? editor =
-                await _editorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-            if (editor is null)
-                return NotFound();
-
-            Editor = editor;
-            Input = CreateInputModel(editor);
-            return Page();
-        }
+            return await TryLoadEditorAsync(Name, populateInput: true, cancellationToken) ? Page() : NotFound();
 
         IdentityResourceEditResult result = await _editorService.AddClaimAsync(ScopeName.Create(Name),
             claimType, cancellationToken);
@@ -164,19 +128,35 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
                 return RedirectToPage(new { name });
 
             case IdentityResourceEditOutcome.Protected:
-                IdentityResourceEditorModel? editor =
-                    await _editorService.GetForEditAsync(ScopeName.Create(name), cancellationToken);
-                if (editor is null)
+                if (!await TryLoadEditorAsync(name, populateInput: true, cancellationToken))
                     return NotFound();
 
-                Editor = editor;
-                Input = CreateInputModel(editor);
                 ModelState.AddModelError(string.Empty, result.ErrorMessage ?? "This change is not permitted.");
                 return Page();
 
             default:
                 return NotFound();
         }
+    }
+
+    private async Task<bool> TryLoadEditorAsync(
+        string? name,
+        bool populateInput,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        IdentityResourceEditorModel? editor =
+            await _editorService.GetForEditAsync(ScopeName.Create(name), cancellationToken);
+        if (editor is null)
+            return false;
+
+        Editor = editor;
+        if (populateInput)
+            Input = CreateInputModel(editor);
+
+        return true;
     }
 
     private static ResourceEditInputModel CreateInputModel(IdentityResourceEditorModel editor) => new()

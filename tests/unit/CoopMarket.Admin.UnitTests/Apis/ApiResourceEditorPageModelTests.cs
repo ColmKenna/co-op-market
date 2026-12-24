@@ -615,4 +615,20 @@ public class ApiResourceEditorPageModelTests
         Assert.Equal("Claim type is required.",
             Assert.Single(model.ModelState["Claim.ClaimType"]!.Errors).ErrorMessage);
     }
+
+    [Fact]
+    public async Task Should_TrimAndAcceptConfirmation_When_OnPostDeleteWithWhitespacePaddedWord()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.DeleteAsync(ScopeName.Create("sales.api"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.Success());
+
+        EditorModel model = CreateModel(mock.Object);
+        model.Name = "sales.api";
+
+        IActionResult result = await model.OnPostDeleteAsync("  DELETE  ", CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("./Index", redirect.PageName);
+    }
 }
