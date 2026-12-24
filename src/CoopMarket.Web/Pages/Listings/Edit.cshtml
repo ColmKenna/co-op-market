@@ -1,0 +1,29 @@
+@page "/listings/{id:guid}/edit"
+@model EditModel
+@{
+    ViewData["Title"] = "Edit your listing";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Existing is { } listing)
+{
+    <section class="card">
+        <h1>Edit your listing</h1>
+        @if (!ModelState.IsValid)
+        {
+            <div class="alert alert-error" role="alert">Your changes aren't saved yet. Correct the fields below, and choose any new photos again.</div>
+        }
+        <form method="post" enctype="multipart/form-data" class="form-stack">
+            <partial name="_ListingFields" model="Model" />
+            <div class="actions">
+                <button type="submit" class="btn btn-primary">Save changes</button>
+                <a class="btn btn-secondary" asp-page="/Listings/Details" asp-route-id="@listing.Id">Cancel</a>
+            </div>
+        </form>
+        <partial name="_PlaceOptions" model="Model.Places" />
+        <partial name="_PlaceCredit" />
+    </section>
+}

@@ -1,0 +1,62 @@
+@using CoopMarket.Web.Services
+@model ListingFormModel
+@{
+    bool isProduce = Model.OfferedKind == ListingKind.Produce;
+}
+<div class="field">
+    <label for="title">What is it?</label>
+    <input id="title" name="title" value="@Model.Title" maxlength="100" required aria-describedby="title-hint title-error" />
+    <span id="title-hint" class="hint">For example, "@(isProduce ? "Cooking apples" : "Extending ladder, 6 metres")".</span>
+    <span id="title-error" asp-validation-for="Title"></span>
+</div>
+<div class="field">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="6" maxlength="2000" required
+              aria-describedby="description-hint description-error">@Model.Description</textarea>
+    <span id="description-hint" class="hint">@(isProduce ? "The variety, when you picked it" : "Its condition"), and anything else people should know. Leave out your address and phone number.</span>
+    <span id="description-error" asp-validation-for="Description"></span>
+</div>
+@if (isProduce)
+{
+    <div class="field">
+        <label for="quantity">How much is there?</label>
+        <input id="quantity" name="quantity" value="@Model.Quantity" maxlength="50" required aria-describedby="quantity-hint quantity-error" />
+        <span id="quantity-hint" class="hint">For example, "3 kg" or "2 bags".</span>
+        <span id="quantity-error" asp-validation-for="Quantity"></span>
+    </div>
+    <div class="field">
+        <label for="useBy">Use by</label>
+        <input id="useBy" name="useBy" type="date" value="@Model.UseBy" required aria-describedby="useBy-hint useBy-error" />
+        <span id="useBy-hint" class="hint">The last day it will be good. People can't find it after that.</span>
+        <span id="useBy-error" asp-validation-for="UseBy"></span>
+    </div>
+}
+@if (Model.Existing is { } existing)
+{
+    <fieldset class="field">
+        <legend>Your photos</legend>
+        <div class="photo-choices">
+            @for (int i = 0; i < existing.PhotoIds.Count; i++)
+            {
+                <label>
+                    <img src="/listings/@existing.Id/photos/@existing.PhotoIds[i]" alt="Photo @(i + 1)" />
+                    <span><input type="checkbox" name="keepPhotos" value="@existing.PhotoIds[i]" checked="@Model.KeepPhotos.Contains(existing.PhotoIds[i])" /> Keep</span>
+                </label>
+            }
+        </div>
+    </fieldset>
+}
+<div class="field">
+    <label for="photos">@(Model.Existing is null ? "Photos" : "Add photos")</label>
+    <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required="@(Model.Existing is null)"
+           aria-describedby="photos-hint photos-error" />
+    <span id="photos-hint" class="hint">1 to 5 photos@(Model.Existing is null ? "" : " in all"), up to 10 MB each. The first one stands for your listing. We remove hidden details, such as where a photo was taken.</span>
+    <span id="photos-error" asp-validation-for="Photos"></span>
+</div>
+<div class="field">
+    <label for="place">Pickup area</label>
+    <input id="place" name="place" value="@Model.Place" list="places" autocomplete="off" required
+           aria-describedby="place-hint place-error" />
+    <span id="place-hint" class="hint">The nearest town or village. Start typing, then choose from the list.</span>
+    <span id="place-error" asp-validation-for="Place"></span>
+</div>

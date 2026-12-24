@@ -1,23 +1,43 @@
+using System.Text.Json.Serialization;
 using CoopMarket.Api.Places;
 
 namespace CoopMarket.Api.Modules.Sharing.Data;
 
-/// <summary>An item a member offers to lend.</summary>
+/// <summary>What a listing offers. The numbers are stored, so don't change them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ListingKind>))]
+public enum ListingKind
+{
+    /// <summary>Something to lend, which comes back.</summary>
+    Item = 0,
+
+    /// <summary>Surplus food to give away.</summary>
+    Produce = 1
+}
+
+/// <summary>Something a member offers to others.</summary>
 internal sealed class Listing
 {
     public const int TitleMaxLength = 100;
     public const int DescriptionMaxLength = 2000;
+    public const int QuantityMaxLength = 50;
     public const int MaxPhotos = 5;
 
     /// <summary>Chosen by the caller, so that sending the same listing twice makes one.</summary>
     public required Guid Id { get; init; }
 
     public required Guid MemberId { get; init; }
-    public required string Title { get; init; }
-    public required string Description { get; init; }
+    public ListingKind Kind { get; init; }
+    public required string Title { get; set; }
+    public required string Description { get; set; }
+
+    /// <summary>How much produce there is, in the member's words, such as "2 kg". Null for an item.</summary>
+    public string? Quantity { get; set; }
+
+    /// <summary>The last day the produce is good, in Ireland. Null for an item.</summary>
+    public DateOnly? UseBy { get; set; }
 
     /// <summary>Roughly where to collect it.</summary>
-    public required Area Area { get; init; }
+    public required Area Area { get; set; }
 
     public bool IsAvailable { get; set; } = true;
     public required DateTimeOffset PublishedAtUtc { get; init; }

@@ -18,6 +18,9 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
     [BindProperty(SupportsGet = true)] public string? Place { get; set; }
     [BindProperty(SupportsGet = true)] public int Radius { get; set; } = DefaultRadius;
 
+    /// <summary>What to look for, or null for everything.</summary>
+    [BindProperty(SupportsGet = true)] public ListingKind? Kind { get; set; }
+
     // "page" is taken: Razor Pages uses it for the page's own name.
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -34,6 +37,8 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
     {
         if (!Radii.Contains(Radius))
             Radius = DefaultRadius;
+        if (Kind is { } kind && !Enum.IsDefined(kind))
+            Kind = null;
         PageNumber = Math.Max(PageNumber, 1);
 
         // Members start from their own area. An account without a public name has no profile, so it has no area.
@@ -43,11 +48,11 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 
         if (asked || Place is not null)
         {
-            ApiResult<NearbyDto> result = await apiClient.GetNearbyAsync(Place ?? "", Radius, PageNumber, cancellationToken);
+            ApiResult<NearbyDto> result = await apiClient.GetNearbyAsync(Place ?? "", Radius, Kind, PageNumber, cancellationToken);
             Found = result.Value;
             Place = Found?.Place ?? Place;
             if (Found is { Listings.Count: 0 } && PageNumber > 1)
-                return RedirectToPage(new { Place, Radius, PageNumber = 1 });
+                return RedirectToPage(new { Place, Radius, Kind, PageNumber = 1 });
             ApiFailed = Found is null && !ModelState.AddErrors(result);
         }
 

@@ -27,7 +27,7 @@
     @if (Model.Listings.Count > 0)
     {
         <section class="card">
-            <h2>Items to lend</h2>
+            <h2>Lending and sharing</h2>
             <ul class="listings">
                 @foreach (var listing in Model.Listings)
                 {
@@ -35,7 +35,7 @@
                         <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
                         <div>
                             <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
-                            <div class="hint">@listing.Area@(listing.IsAvailable ? "" : ". Not available at the moment")</div>
+                            <div class="hint">@listing.Area@(!listing.IsAvailable ? ". Not available at the moment" : listing.HasExpired ? ". Past its date" : "")</div>
                         </div>
                     </li>
                 }

@@ -14,8 +14,8 @@
     @if (!signedIn)
     {
         <h1>Welcome to coop-market</h1>
-        <p>See what people near you are lending. You don't need an account to look.</p>
-        <p><a class="btn btn-primary" asp-page="/Listings/Index">Browse items near you</a></p>
+        <p>See what people near you are lending and sharing. You don't need an account to look.</p>
+        <p><a class="btn btn-primary" asp-page="/Listings/Index">Browse near you</a></p>
         @if (Model.AllowRegistration)
         {
             <p>Create an account, or sign in if you already have one.</p>
@@ -23,7 +23,7 @@
         }
         else
         {
-            <p>Sign in to lend an item.</p>
+            <p>Sign in to lend or share something.</p>
         }
     }
     else
@@ -37,7 +37,10 @@
             {
                 <p>Set <a asp-page="/Members/Location">your location</a> so that people nearby can find you.</p>
             }
-            <p><a class="btn btn-primary" asp-page="/Listings/New">Lend an item</a></p>
+            <p class="actions">
+                <a class="btn btn-primary" asp-page="/Listings/New">Lend an item</a>
+                <a class="btn btn-secondary" asp-page="/Listings/New" asp-route-kind="Produce">Share produce</a>
+            </p>
         }
     }
 </section>

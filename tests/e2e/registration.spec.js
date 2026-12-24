@@ -120,7 +120,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await page.getByRole('link', { name: 'Create an account' }).click();
   await page.getByRole('link', { name: 'Back to coop-market' }).click();
   await expect(page).toHaveURL(item);
-  await page.getByRole('link', { name: 'Back to items near Westport, Co. Mayo' }).click();
+  await page.getByRole('link', { name: 'Back to what\'s near Westport, Co. Mayo' }).click();
   await expect(page.getByLabel('Distance')).toHaveValue('10');
   await expect(page.getByLabel('Town or village')).toHaveValue('Westport, Co. Mayo');
 

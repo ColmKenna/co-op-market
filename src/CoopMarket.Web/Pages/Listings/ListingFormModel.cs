@@ -1,0 +1,38 @@
+using CoopMarket.Web.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace CoopMarket.Web.Pages.Listings;
+
+/// <summary>What the forms for a new listing and an existing one have in common.</summary>
+public abstract class ListingFormModel(CoopMarketApiClient apiClient) : PageModel
+{
+    // Five photos of 10 MB, and the text.
+    protected const long MaxRequestBytes = 51 * 1024 * 1024;
+
+    [BindProperty] public string? Title { get; set; }
+    [BindProperty] public string? Description { get; set; }
+    [BindProperty] public string? Quantity { get; set; }
+    [BindProperty] public string? UseBy { get; set; }
+    [BindProperty] public string? Place { get; set; }
+    [BindProperty] public List<IFormFile> Photos { get; set; } = [];
+
+    /// <summary>The photos to keep, of those that the listing already has.</summary>
+    [BindProperty] public List<Guid> KeepPhotos { get; set; } = [];
+
+    /// <summary>The listing's photos, or none when it is new.</summary>
+    public ListingDto? Existing { get; protected set; }
+
+    public abstract ListingKind OfferedKind { get; }
+    public IReadOnlyList<string> Places { get; private set; } = [];
+    public bool ApiFailed { get; protected set; }
+
+    protected ListingInput Input => new(Title, Description, Quantity, UseBy, Place, Photos, KeepPhotos);
+
+    protected async Task LoadPlacesAsync(CancellationToken cancellationToken)
+    {
+        string[]? places = (await apiClient.GetPlacesAsync(cancellationToken)).Value;
+        ApiFailed |= places is null;
+        Places = places ?? [];
+    }
+}
