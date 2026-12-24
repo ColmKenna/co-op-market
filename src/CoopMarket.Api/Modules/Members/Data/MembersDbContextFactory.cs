@@ -1,3 +1,4 @@
+using CoopMarket.Modules;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 

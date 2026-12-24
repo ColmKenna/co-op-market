@@ -1,3 +1,4 @@
+using CoopMarket.Web.Sessions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -8,11 +9,16 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Account;
 
 [Authorize]
-public sealed class LogoutModel : PageModel
+internal sealed class LogoutModel(EndedSessions endedSessions) : PageModel
 {
-    public IActionResult OnPost() =>
-        SignOut(
-            new AuthenticationProperties { RedirectUri = "/" },
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
+    {
+        // Clearing the cookie doesn't stop a copy of it.
+        await endedSessions.EndAsync(User, cancellationToken);
+
+        return SignOut(
+            new AuthenticationProperties { RedirectUri = "/Account/Login" },
             CookieAuthenticationDefaults.AuthenticationScheme,
             OpenIdConnectDefaults.AuthenticationScheme);
+    }
 }

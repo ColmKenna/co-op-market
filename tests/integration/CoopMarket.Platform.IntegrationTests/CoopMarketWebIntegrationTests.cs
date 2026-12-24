@@ -138,6 +138,7 @@ public sealed class CoopMarketWebIntegrationTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
+                builder.WithoutModuleDatabases();
                 builder.UseTestAuthentication();
                 builder.ConfigureTestServices(services => services
                     .AddHttpClient<CoopMarketApiClient>()

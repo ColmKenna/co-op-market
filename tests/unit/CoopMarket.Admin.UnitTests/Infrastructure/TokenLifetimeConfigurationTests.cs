@@ -33,6 +33,13 @@ public class TokenLifetimeConfigurationTests
             Assert.Equal(1200, client.AccessTokenLifetime);
             Assert.Equal(60, client.IdentityTokenLifetime);
             Assert.Equal(90, client.AuthorizationCodeLifetime);
+
+            // Access has to last as long as a remembered session: 30 days from the last use.
+            Assert.Equal(TokenExpiration.Sliding, client.RefreshTokenExpiration);
+            Assert.Equal(TimeSpan.FromDays(30), TimeSpan.FromSeconds(client.SlidingRefreshTokenLifetime));
+
+            // IdentityServer refuses to send a notice for a whole account if a session is required.
+            Assert.False(client.BackChannelLogoutSessionRequired);
         });
     }
 

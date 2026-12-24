@@ -56,6 +56,7 @@ identityServer
     .WithEnvironment("Seed__Clients__coopmarket-web__DisplayName", "coop-market")
     .WithEnvironment("Seed__Clients__coopmarket-web__Uri", "https://localhost:7203")
     .WithEnvironment("Seed__Clients__coopmarket-web__Secret", razorClientSecret)
+    .WithEnvironment("IdentityServer__BackChannelLogout__AllowedHosts__0", "localhost")
     .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
 var coopMarketDb = sqlServer.AddDatabase("CoopMarketDb");
@@ -70,6 +71,7 @@ var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Ap
 builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
     .WithHttpsEndpoint(7203, name: "https")
     .WithReference(coopMarketApi)
+    .WithReference(coopMarketDb)
     .WithReference(identityServer)
     .WaitFor(identityServer)
     .WaitFor(coopMarketApi)

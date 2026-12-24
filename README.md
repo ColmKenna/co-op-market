@@ -199,6 +199,8 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles |
 
+The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
+
 > [!NOTE]
 > **The database has to be SQL Server.** The registrations, the migrations and the local container are all specific to it. To use another database, you would change all three registrations and recreate every migration. Decide this before you build on the project.
 
@@ -240,7 +242,7 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-For the API, also run `./artifacts/migrations/members` with the `CoopMarketDb` connection string.
+For the API and the website, also run `./artifacts/migrations/members` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
 
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.
@@ -269,7 +271,9 @@ Start the server the usual way for your platform, sign in at `/Admin`, then:
 
 1. Under **Identity Resources**, create `profile`, `email` and any others your applications ask for. `openid`, which every application needs, is already there.
 2. Under **API Scopes** and **API Resources**, create the ones your APIs need.
-3. Under **Clients**, register your applications.
+3. Under **Clients**, register your applications. The website (`CoopMarket.Web`) needs these settings to keep its sessions in step with the server:
+   - back-channel logout address: `https://<website>/signout-backchannel`, with **Back-channel Logout Session Required** off and no front-channel address;
+   - refresh token expiration: sliding, 2592000 seconds (30 days), and an absolute limit of 31536000 (a year).
 
 ### Behind a proxy or load balancer
 
@@ -412,7 +416,8 @@ The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixe
 | `src/AppHost` | Starts everything locally with .NET Aspire |
 | `src/ServiceDefaults` | Shared telemetry, health checks and security headers |
 | `src/CoopMarket.Api` | The API. Each business area is a [module](#add-a-module-to-the-api) with its own folder |
-| `src/CoopMarket.Web` | The website, in Razor Pages. It keeps the access tokens, so the browser never sees them |
+| `src/CoopMarket.Web` | The website, in Razor Pages. It keeps the access tokens, so the browser never sees them, and ends its sessions when the server says so |
+| `src/CoopMarket.Modules` | Database setup shared by the API's modules and the website |
 | `src/Shared` | The website's sign-in setup |
 | `tests/unit` | Tests that need no web server or database server |
 | `tests/integration` | Tests that start the server or use SQL Server |
@@ -442,7 +447,7 @@ A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
 - **Email confirmation**: a new user must open the link sent to them and press a button before they can sign in. The link works for 24 hours. Asking for another (`/Account/ResendConfirmation`) stops the earlier ones working.
 - **Sign-in** (`/Account/Login`): five wrong passwords or two-factor codes in a row pause sign-in for 15 minutes, and the owner gets an email. The page shows one message for every failure, so it doesn't reveal which addresses have an account.
 - **Remember me**: a session ends when the browser closes, or after 30 days without a visit if the box is ticked. It has no effect for administrators, or after signing in with a recovery code.
-- **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 1 hour. Using it ends a pause and all of the user's sessions on this server.
+- **Forgotten password** (`/Account/ForgotPassword`): a reset link works once, for up to 1 hour. Using it ends a pause and every session of theirs, on the website too.
 - **Two-factor sign-in** (`/Account/Manage`): any authenticator app, plus 10 single-use recovery codes. An administrator can turn it off for someone who has lost both, from **Users → Details**.
 - **Consent** (`/consent`): users choose what an application may use. To ask them, open the client, choose **Configure token lifetimes**, and select **Require Consent**. The **Required** and **Emphasize** settings of each scope apply here.
 - **Device sign-in** (`/device`): a user approves a TV or command-line tool by entering the code it shows. See [Sign in on a device without a browser](#sign-in-on-a-device-without-a-browser).

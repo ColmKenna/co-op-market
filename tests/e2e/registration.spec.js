@@ -52,7 +52,7 @@ async function register(page, address, fullName, displayName) {
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
 
-test('a visitor registers, confirms in another browser and gets a member profile', async ({ page, request, browser, baseURL }) => {
+test('a visitor registers, confirms in another browser, gets a member profile and resets the password', async ({ page, request, browser, baseURL }) => {
   const address = `member-${randomUUID()}@example.com`;
   await page.goto('/');
   await page.getByRole('link', { name: 'Create an account' }).click();
@@ -73,6 +73,26 @@ test('a visitor registers, confirms in another browser and gets a member profile
   await expect(other.getByText('Not yet verified')).toBeVisible();
   await expect(other.locator('main')).not.toContainText('Mary Member');
   await expect(other.locator('main')).not.toContainText(address);
+
+  // Someone who resets their password here is signed out of the website there.
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await page.getByLabel('Email').fill(address);
+  await page.getByRole('button', { name: 'Send link' }).click();
+  await page.goto(await linkFromEmail(request, address, 'Reset'));
+  await page.getByLabel('New password', { exact: true }).fill(password + '2');
+  await page.getByLabel('Confirm new password').fill(password + '2');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page.getByText('Your password was changed')).toBeVisible();
+  await other.goto('/');
+  await expect(other.getByRole('link', { name: 'Sign in' })).toBeVisible();
+
+  // Signing in with the new password still works, and goes back to the website.
+  await page.getByLabel('Email address').fill(address);
+  await page.getByLabel('Password').fill(password + '2');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
   await phone.close();
 });
 

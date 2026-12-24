@@ -1,5 +1,5 @@
 using CoopMarket.Api;
-using CoopMarket.Api.Modules;
+using CoopMarket.Modules;
 using CoopMarket.Api.Modules.Members.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;

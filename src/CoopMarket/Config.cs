@@ -97,7 +97,10 @@ public static class Config
             PostLogoutRedirectUris = { $"{spec.Uri}/signout-callback-oidc" },
             // Where someone goes to sign in after confirming their email address.
             InitiateLoginUri = $"{spec.Uri}/Account/Login",
-            FrontChannelLogoutUri = $"{spec.Uri}/signout-oidc",
+            // Tells the application's server directly, so it also works when no browser is open.
+            BackChannelLogoutUri = $"{spec.Uri}/signout-backchannel",
+            // A password reset ends every session, so its notice names none.
+            BackChannelLogoutSessionRequired = false,
             AllowedScopes =
             {
                 IdentityServerConstants.StandardScopes.OpenId,
@@ -107,6 +110,10 @@ public static class Config
                 ApiScopeName
             },
             AllowOfflineAccess = true,
+            // Lasts as long as a session: 30 days from the last use. A year is the most the console allows.
+            RefreshTokenExpiration = TokenExpiration.Sliding,
+            SlidingRefreshTokenLifetime = (int)TimeSpan.FromDays(30).TotalSeconds,
+            AbsoluteRefreshTokenLifetime = (int)TimeSpan.FromDays(365).TotalSeconds,
             RequireConsent = false,
             AccessTokenLifetime = tokenLifetimes.AccessTokenLifetimeSeconds,
             IdentityTokenLifetime = tokenLifetimes.IdentityTokenLifetimeSeconds,

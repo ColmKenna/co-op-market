@@ -29,6 +29,7 @@ $bundles = @(
     @{ Context = "ConfigurationDbContext"; Name = "configuration"; Project = $identityProject }
     @{ Context = "PersistedGrantDbContext"; Name = "operational"; Project = $identityProject }
     @{ Context = "MembersDbContext"; Name = "members"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
+    @{ Context = "SessionsDbContext"; Name = "website"; Project = Join-Path $repositoryRoot "src/CoopMarket.Web/CoopMarket.Web.csproj" }
 )
 
 foreach ($project in $bundles.Project | Select-Object -Unique) {

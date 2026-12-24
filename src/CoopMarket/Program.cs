@@ -1,3 +1,4 @@
+using Duende.IdentityServer.Services;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
@@ -127,6 +128,7 @@ builder.Services
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     })
     .AddUserManager<AccountUserManager>()
+    .AddSignInManager<AccountSignInManager>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders()
     .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
@@ -255,6 +257,8 @@ IIdentityServerBuilder isBuilder = builder.Services
         // used, which also discards the evidence reuse detection relies on. That is a
         // consumer's call, not a default worth propagating.
     });
+
+builder.Services.Replace(ServiceDescriptor.Transient<IClaimsService, AccountClaimsService>());
 
 isBuilder
     .AddBackChannelLogoutHttpClient(client =>
