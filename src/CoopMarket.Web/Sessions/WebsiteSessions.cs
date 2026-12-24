@@ -18,6 +18,7 @@ internal static class WebsiteSessions
     public static WebApplicationBuilder AddWebsiteSessions(this WebApplicationBuilder builder)
     {
         builder.AddModuleDatabase<SessionsDbContext>(SessionsDbContext.Schema, bundleName: "website");
+        builder.Services.AddMemoryCache();
         builder.Services.AddScoped<EndedSessions>();
         builder.Services.AddHostedService<EndedSessionsCleanupService>();
         builder.Services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
