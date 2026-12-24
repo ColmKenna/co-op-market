@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Testcontainers.MsSql;
@@ -95,6 +96,12 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
                     .Options));
             services.RemoveAll<IBackChannelLogoutService>();
             services.AddSingleton<IBackChannelLogoutService>(BackChannelLogout);
+
+            // As in AdminWebFactory: it throws "Not started" when a host is disposed that never fully started.
+            foreach (ServiceDescriptor cleanup in services
+                         .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "TokenCleanupHost")
+                         .ToList())
+                services.Remove(cleanup);
         });
     }
 
