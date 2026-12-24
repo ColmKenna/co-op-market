@@ -19,52 +19,9 @@ internal static class WebsiteSessions
     {
         builder.AddModuleDatabase<SessionsDbContext>(SessionsDbContext.Schema, bundleName: "website");
         builder.Services.AddScoped<EndedSessions>();
+        builder.Services.AddHostedService<EndedSessionsCleanupService>();
         builder.Services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
-            .Configure(options =>
-            {
-                // Lets the sign-in server lead back to this page from a confirmation email, which may be opened
-                // on another device, and for someone who changes their mind.
-                Func<RedirectContext, Task> redirect = options.Events.OnRedirectToIdentityProvider;
-                options.Events.OnRedirectToIdentityProvider = context =>
-                {
-                    // Browsers fetch pictures and icons by themselves. A sign-in started for one would run beside
-                    // the visitor's own and replace its cookies, so their password form would be refused.
-                    if (context.Request.Headers["Sec-Fetch-Dest"].ToString() is not ("" or "document"))
-                    {
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        context.HandleResponse();
-                        return Task.CompletedTask;
-                    }
-
-                    if (context.Properties.RedirectUri is { Length: > 1 } page)
-                        context.ProtocolMessage.SetParameter("return_page", page);
-                    return redirect(context);
-                };
-
-                // Access token management may have added a step of its own.
-                Func<TokenValidatedContext, Task> next = options.Events.OnTokenValidated;
-                options.Events.OnTokenValidated = async context =>
-                {
-                    // The sign-in server may still have a session that ended here, for example when signing out
-                    // was interrupted. Ask for the password, or every sign-in would lead back to that session.
-                    var endedSessions = context.HttpContext.RequestServices.GetRequiredService<EndedSessions>();
-                    if (await endedSessions.HasEndedAsync(context.Principal!, context.HttpContext.RequestAborted))
-                    {
-                        context.HandleResponse();
-                        await context.HttpContext.ChallengeAsync(
-                            OpenIdConnectDefaults.AuthenticationScheme,
-                            new OpenIdConnectChallengeProperties
-                            {
-                                RedirectUri = context.Properties!.RedirectUri, Prompt = "login"
-                            });
-                        return;
-                    }
-
-                    // Otherwise the cookie goes when the browser closes, as the sign-in server's does.
-                    context.Properties!.IsPersistent = context.Principal!.HasClaim(claim => claim.Type == RememberMeClaim);
-                    await next(context);
-                };
-            });
+            .Configure(ConfigureOpenIdConnectOptions);
         return builder;
     }
 
@@ -106,6 +63,60 @@ internal static class WebsiteSessions
 
         await next(context);
     });
+
+    private static void ConfigureOpenIdConnectOptions(OpenIdConnectOptions options)
+    {
+        // Lets the sign-in server lead back to this page from a confirmation email, which may be opened
+        // on another device, and for someone who changes their mind.
+        Func<RedirectContext, Task> redirect = options.Events.OnRedirectToIdentityProvider;
+        options.Events.OnRedirectToIdentityProvider = context => HandleRedirectToIdentityProviderAsync(context, redirect);
+
+        // Access token management may have added a step of its own.
+        Func<TokenValidatedContext, Task> next = options.Events.OnTokenValidated;
+        options.Events.OnTokenValidated = context => HandleTokenValidatedAsync(context, next);
+    }
+
+    private static Task HandleRedirectToIdentityProviderAsync(
+        RedirectContext context,
+        Func<RedirectContext, Task> redirect)
+    {
+        // Browsers fetch pictures and icons by themselves. A sign-in started for one would run beside
+        // the visitor's own and replace its cookies, so their password form would be refused.
+        if (context.Request.Headers["Sec-Fetch-Dest"].ToString() is not ("" or "document"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.HandleResponse();
+            return Task.CompletedTask;
+        }
+
+        if (context.Properties.RedirectUri is { Length: > 1 } page)
+            context.ProtocolMessage.SetParameter("return_page", page);
+        return redirect(context);
+    }
+
+    private static async Task HandleTokenValidatedAsync(
+        TokenValidatedContext context,
+        Func<TokenValidatedContext, Task> next)
+    {
+        // The sign-in server may still have a session that ended here, for example when signing out
+        // was interrupted. Ask for the password, or every sign-in would lead back to that session.
+        var endedSessions = context.HttpContext.RequestServices.GetRequiredService<EndedSessions>();
+        if (await endedSessions.HasEndedAsync(context.Principal!, context.HttpContext.RequestAborted))
+        {
+            context.HandleResponse();
+            await context.HttpContext.ChallengeAsync(
+                OpenIdConnectDefaults.AuthenticationScheme,
+                new OpenIdConnectChallengeProperties
+                {
+                    RedirectUri = context.Properties!.RedirectUri, Prompt = "login"
+                });
+            return;
+        }
+
+        // Otherwise the cookie goes when the browser closes, as the sign-in server's does.
+        context.Properties!.IsPersistent = context.Principal!.HasClaim(claim => claim.Type == RememberMeClaim);
+        await next(context);
+    }
 
     /// <summary>Renews the access if it is about to expire. A server that can't be reached hasn't refused.</summary>
     private static async Task<bool> IsRefusedAsync(HttpContext context)

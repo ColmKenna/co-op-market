@@ -13,8 +13,8 @@ public sealed partial class ApiResourceEditorService
         if (name.IsEmpty)
             return null;
 
-        ApiResource? entity = await LoadResourceAsync(name.Value.Trim(), cancellationToken);
-        return entity is null ? null : MapToEditorModel(entity);
+        ApiResourceRow? resource = await LoadResourceRowAsync(name.Value.Trim(), cancellationToken);
+        return resource is null ? null : MapToEditorModel(resource);
     }
 
     public Task<SaveApiResourceBasicsResult> SaveBasicsAsync(

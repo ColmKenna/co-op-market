@@ -27,8 +27,6 @@ public sealed class TwoFactorModel(
     /// <summary>The choice made on the sign-in page.</summary>
     [BindProperty(SupportsGet = true)] public bool RememberMe { get; set; }
 
-    public string? ErrorMessage { get; private set; }
-
     public async Task<IActionResult> OnGetAsync(string? returnUrl)
     {
         ReturnUrl = returnUrl;
@@ -59,9 +57,11 @@ public sealed class TwoFactorModel(
 
         await events.RaiseAsync(
             new UserLoginFailureEvent(user.UserName, "invalid two-factor code"), HttpContext.RequestAborted);
-        ErrorMessage = result.IsLockedOut
-            ? "Too many attempts. Wait 15 minutes, then start again."
-            : "That code did not work. Check it and try again.";
+        ModelState.AddModelError(
+            nameof(Code),
+            result.IsLockedOut
+                ? "Too many attempts. Wait 15 minutes, then start again."
+                : "That code did not work. Check it and try again.");
         return Page();
     }
 

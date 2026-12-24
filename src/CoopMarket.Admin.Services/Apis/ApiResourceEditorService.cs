@@ -34,14 +34,35 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
             .Select(s => s.Name)
             .ToListAsync(cancellationToken);
 
-    private Task<ApiResource?> LoadResourceAsync(string name, CancellationToken cancellationToken) =>
+    private Task<ApiResourceRow?> LoadResourceRowAsync(string name, CancellationToken cancellationToken) =>
         _configurationDbContext.ApiResources
             .AsNoTracking()
             .AsSplitQuery()
-            .Include(r => r.Secrets)
-            .Include(r => r.Scopes)
-            .Include(r => r.UserClaims)
-            .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
+            .Where(r => r.Name == name)
+            .Select(r => new ApiResourceRow
+            {
+                Name = r.Name,
+                DisplayName = r.DisplayName,
+                Description = r.Description,
+                Enabled = r.Enabled,
+                Secrets = r.Secrets
+                    .Select(s => new ApiResourceSecretRow
+                    {
+                        Id = s.Id,
+                        Description = s.Description,
+                        Type = s.Type,
+                        Expiration = s.Expiration,
+                        Created = s.Created
+                    })
+                    .ToList(),
+                Scopes = r.Scopes
+                    .Select(s => s.Scope)
+                    .ToList(),
+                Claims = r.UserClaims
+                    .Select(c => c.Type)
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
     private Task<ApiResource?> LoadTrackedResourceAsync(string name, CancellationToken cancellationToken) =>
         _configurationDbContext.ApiResources
@@ -65,16 +86,16 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
             .Include(r => r.UserClaims.Where(c => c.Type == claimType))
             .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
 
-    private static ApiResourceEditorModel MapToEditorModel(ApiResource entity)
+    private static ApiResourceEditorModel MapToEditorModel(ApiResourceRow resource)
     {
         return new ApiResourceEditorModel
         {
             IsNew = false,
-            Name = entity.Name,
-            DisplayName = entity.DisplayName,
-            Description = entity.Description,
-            Enabled = entity.Enabled,
-            Secrets = entity.Secrets
+            Name = resource.Name,
+            DisplayName = resource.DisplayName,
+            Description = resource.Description,
+            Enabled = resource.Enabled,
+            Secrets = resource.Secrets
                 .OrderByDescending(s => s.Created)
                 .Select(s => new ApiResourceSecretItem
                 {
@@ -85,8 +106,28 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
                     Created = s.Created
                 })
                 .ToList(),
-            Scopes = entity.Scopes.Select(s => s.Scope).Order().ToList(),
-            Claims = entity.UserClaims.Select(c => c.Type).Order().ToList()
+            Scopes = resource.Scopes.Order().ToList(),
+            Claims = resource.Claims.Order().ToList()
         };
+    }
+
+    private sealed class ApiResourceRow
+    {
+        public required string Name { get; init; }
+        public string? DisplayName { get; init; }
+        public string? Description { get; init; }
+        public bool Enabled { get; init; }
+        public List<ApiResourceSecretRow> Secrets { get; init; } = [];
+        public List<string> Scopes { get; init; } = [];
+        public List<string> Claims { get; init; } = [];
+    }
+
+    private sealed class ApiResourceSecretRow
+    {
+        public int Id { get; init; }
+        public string? Description { get; init; }
+        public required string Type { get; init; }
+        public DateTime? Expiration { get; init; }
+        public DateTime Created { get; init; }
     }
 }

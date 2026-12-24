@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CoopMarket.Configuration;
 using CoopMarket.Services;
 using CoopMarket.Services.Users;
@@ -25,6 +26,13 @@ public sealed class IndexModel : PageModel
     public ListResult<UserListItem> Users { get; private set; } = default!;
 
     [TempData] public string? StatusMessage { get; set; }
+    [TempData] public string? ErrorMessage { get; set; }
+    [TempData] public string? WarningMessage { get; set; }
+
+    private string? CurrentUserId =>
+        HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? HttpContext?.User.FindFirstValue("sub");
+
+    private UserId? CurrentUser => CurrentUserId is { } id ? UserId.Create(id) : null;
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
@@ -39,13 +47,19 @@ public sealed class IndexModel : PageModel
         if (string.IsNullOrWhiteSpace(id))
             return NotFound();
 
-        UserUnlockResult result = await _userListService.UnlockUserAsync(UserId.Create(id), cancellationToken);
+        UserUnlockResult result = await _userListService.UnlockUserAsync(
+            new UserActionContext(UserId.Create(id), CurrentUser),
+            cancellationToken);
         if (result.Status == UserUnlockStatus.NotFound)
             return NotFound();
 
-        StatusMessage = result.Status == UserUnlockStatus.Failed
-            ? UserUnlockMessages.FormatFailure(result)
-            : UserUnlockMessages.Success;
+        if (result.Status == UserUnlockStatus.SelfActionBlocked)
+            ErrorMessage = result.Errors.Count > 0 ? string.Join(" ", result.Errors) : UserUnlockMessages.SelfActionBlocked;
+        else if (result.Status == UserUnlockStatus.Failed)
+            StatusMessage = UserUnlockMessages.FormatFailure(result);
+        else
+            StatusMessage = UserUnlockMessages.Success;
+
         return RedirectToPage(new { Filter, PageNumber });
     }
 }
