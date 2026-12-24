@@ -56,6 +56,11 @@ public sealed class PermanentAuditLogSqlServerTests(Task02SqlServerFactory sqlSe
 {
     [Theory]
     [InlineData("UPDATE [AuditLogEntries] SET [ActorName] = 'bob' WHERE [CorrelationId] = {0}")]
+    [InlineData("UPDATE [AuditLogEntries] SET [ActorName] = 'Deleted account', [Outcome] = 'Denied' WHERE [CorrelationId] = {0}")]
+    [InlineData("UPDATE [AuditLogEntries] SET [TargetName] = 'bob' WHERE [CorrelationId] = {0}")]
+    [InlineData("UPDATE [AuditLogEntries] SET [Details] = 'Deleted account' WHERE [CorrelationId] = {0}")]
+    [InlineData("UPDATE [AuditLogEntries] SET [TargetId] = 'Deleted account' WHERE [CorrelationId] = {0}")]
+    [InlineData("UPDATE [AuditLogEntries] SET [IpAddress] = '10.0.0.1' WHERE [CorrelationId] = {0}")]
     [InlineData("DELETE FROM [AuditLogEntries] WHERE [CorrelationId] = {0}")]
     public async Task Should_KeepTheEntry_When_SomethingTriesToChangeIt(string command)
     {
@@ -63,7 +68,10 @@ public sealed class PermanentAuditLogSqlServerTests(Task02SqlServerFactory sqlSe
         await sqlServer.RunInScopeAsync(async services =>
         {
             var db = services.GetRequiredService<ApplicationDbContext>();
-            db.AuditLogEntries.Add(new AuditLogEntry { CorrelationId = id, ActorName = "alice" });
+            db.AuditLogEntries.Add(new AuditLogEntry
+            {
+                CorrelationId = id, ActorName = "alice", IpAddress = "10.0.0.2", TargetId = "7", TargetName = "carol", Details = "Unlocked user 'carol'"
+            });
             await db.SaveChangesAsync();
 
             SqlException error = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlRawAsync(command, id));

@@ -183,7 +183,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket --context ApplicationDb
 
 | Context | Database | Folder | Holds |
 |---|---|---|---|
-| `ApplicationDbContext` | `IdentityDb` | `Migrations/Application` | Users, roles, audit log, Data Protection keys |
+| `ApplicationDbContext` | `IdentityDb` | `Migrations/Application` | Users, roles, audit log, Data Protection keys, addresses that still get an email about a deleted account |
 | `ConfigurationDbContext` | `IdentityConfigDb` | `Migrations/Configuration` | Clients, API resources, scopes |
 | `PersistedGrantDbContext` | `IdentityOperationalDb` | `Migrations/Operational` | Authorization codes, refresh tokens, consent, signing keys |
 
@@ -207,7 +207,7 @@ A module sends an alert by saving an `OutgoingAlert` in its own schema, together
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
-`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, in `moderation.ConversationAccesses`, in `members.EvidenceViews` and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
+`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, in `moderation.ConversationAccesses`, in `members.EvidenceViews` and in the sign-in server's `AuditLogEntries`. The last one makes one exception: when someone deletes their account, their name is replaced with "Deleted account". To change this context, name both projects:
 
 ```pwsh
 dotnet ef migrations add <Name> --project src/CoopMarket.Modules --startup-project src/CoopMarket.Api --context RefusalsDbContext --output-dir Refusals/Migrations
@@ -297,6 +297,8 @@ Start the server the usual way for your platform, sign in at `/Admin`, then:
    - refresh token expiration: sliding, 2592000 seconds (30 days), and an absolute limit of 31536000 (a year).
 
 4. Under **Roles**, create `Moderator`, and give it to the people who handle what members report. They find the reports from their activity page on the website. Administrators can handle them too.
+
+5. Let the API delete accounts, when members ask for it on the website. Create the API scope `accounts.delete`, and a machine-to-machine client that may use only that scope. A token with it can delete any account except those of administrators and moderators, so keep the client's secret in the API's secret store.
 
 To stop a member from taking part, suspend them on the website: open **Members to review** from your activity page, or the member's profile. That hides their listings, closes what hasn't changed hands and tells the people affected, while anything on loan can still be returned. **Suspend User** in the admin console is different. It only stops the account from signing in, so a borrower couldn't arrange a return. Use it for a stolen account.
 

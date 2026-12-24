@@ -217,7 +217,9 @@
             <div>
                 <h3 class="danger-action-heading">Delete User</h3>
                 <p class="text-muted user-detail-description" id="delete-user-desc">Once you delete a user, there is
-                    no going back. Please be certain.</p>
+                    no going back. Please be certain. This deletes only the sign-in account. What the person keeps in your
+                    applications, such as a profile or listings, stays there. If they want everything deleted, ask them to
+                    delete the account themselves on the website.</p>
                 <form method="post" asp-page-handler="Delete" asp-route-id="@Model.Id"
                       onsubmit="return confirmDelete(this);" novalidate>
                     <div class="delete-confirmation-row">

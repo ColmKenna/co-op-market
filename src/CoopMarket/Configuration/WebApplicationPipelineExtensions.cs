@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CoopMarket.Accounts;
 using CoopMarket.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 
@@ -62,6 +63,7 @@ internal static class WebApplicationPipelineExtensions
             .AllowAnonymous();
 
         app.MapRazorPages();
+        app.MapAccountDeletion();
         app.MapDefaultEndpoints();
 
         return app;

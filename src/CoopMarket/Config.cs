@@ -1,5 +1,6 @@
 using Duende.IdentityServer;
 using Duende.IdentityServer.Models;
+using CoopMarket.Accounts;
 using CoopMarket.Configuration;
 using CoopMarket.Services.Users;
 using CoopMarket.Services.Validation;
@@ -22,6 +23,30 @@ public sealed record SeedClientSpec(string ClientId, string ClientName, Absolute
             AbsoluteHttpUri.Create(configuration.Required($"{client.Path}:Uri")),
             configuration.Required($"{client.Path}:Secret")))
     ];
+}
+
+/// <summary>
+///     A development registration of a server that calls this one as itself, to delete accounts. Read from
+///     <c>Seed:AccountDeletionClients:{clientId}</c>.
+/// </summary>
+public sealed record SeedServiceSpec(string ClientId, string Secret)
+{
+    public const string SectionName = "Seed:AccountDeletionClients";
+
+    public static IReadOnlyList<SeedServiceSpec> FromConfiguration(IConfiguration configuration) =>
+    [
+        .. configuration.GetSection(SectionName).GetChildren()
+            .Select(client => new SeedServiceSpec(client.Key, configuration.Required($"{client.Path}:Secret")))
+    ];
+
+    public Client ToClient() => new()
+    {
+        ClientId = ClientId,
+        ClientName = ClientId,
+        AllowedGrantTypes = GrantTypes.ClientCredentials,
+        ClientSecrets = { new Secret(Secret.Sha256()) },
+        AllowedScopes = { AccountDeletionEndpoint.Scope }
+    };
 }
 
 /// <summary>
@@ -60,6 +85,9 @@ public static class Config
     // library's self-demotion/last-administrator guards can never drift onto different role names.
     public const string SysAdminRole = ProtectedAdminRoles.SysAdmin;
 
+    /// <summary>Handles what members report. An administrator creates the role in the console.</summary>
+    public const string ModeratorRole = "Moderator";
+
     public static IEnumerable<IdentityResource> IdentityResources =>
     [
         new IdentityResources.OpenId(),
@@ -73,7 +101,8 @@ public static class Config
 
     public static IEnumerable<ApiScope> ApiScopes =>
     [
-        new ApiScope(ApiScopeName, "Default API Scope")
+        new ApiScope(ApiScopeName, "Default API Scope"),
+        new ApiScope(AccountDeletionEndpoint.Scope, "Delete an account at its owner's request")
     ];
 
     public static IEnumerable<ApiResource> ApiResources =>
