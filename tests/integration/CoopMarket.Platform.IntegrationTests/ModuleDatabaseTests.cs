@@ -2,6 +2,7 @@ using CoopMarket.Api;
 using CoopMarket.Modules;
 using CoopMarket.Modules.Refusals;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -36,7 +37,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         List<string> schemas = await db.Database
             .SqlQuery<string>($"SELECT TABLE_SCHEMA AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = '__EFMigrationsHistory' ORDER BY TABLE_SCHEMA")
             .ToListAsync();
-        Assert.Equal(["members", "security"], schemas);
+        Assert.Equal(["members", "security", "sharing"], schemas);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -56,7 +57,15 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         await using (WebApplicationFactory<CoopMarketApiEntryPoint> halfMigrated = CreateFactory("Production"))
         {
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => halfMigrated.CreateClient());
-            Assert.Contains("'security' migration bundle", error.Message);
+            Assert.Contains("'sharing' migration bundle", error.Message);
+        }
+
+        var options = new DbContextOptionsBuilder<SharingDbContext>();
+        options.UseSqlServer(_connectionString).UseModuleMigrationsHistory(SharingDbContext.Schema);
+        await using (var db = new SharingDbContext(options.Options))
+        {
+            Assert.False(db.Database.HasPendingModelChanges());
+            await db.Database.MigrateAsync();
         }
 
         await using (RefusalsDbContext db = RefusalRecords.OpenDatabase(_connectionString))

@@ -94,6 +94,53 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains(message, html);
     }
 
+    private const string Listing =
+        """{"id":"11111111-1111-1111-1111-111111111111","title":"Ladder","description":"Six metres <b>","area":"Cork","isAvailable":true,"publishedAtUtc":"2026-12-24T10:00:00+00:00","photoIds":["22222222-2222-2222-2222-222222222222"],"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","memberName":"Ally","isYours":true}""";
+
+    private const string ListingPath = "/listings/11111111-1111-1111-1111-111111111111";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_OfferChangesOnlyToTheOwner_When_AListingIsOpened(bool isYours)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, isYours ? Listing : Listing.Replace("\"isYours\":true", "\"isYours\":false"));
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<h1>Ladder</h1>", html);
+        Assert.Contains("Six metres &lt;b&gt;", html);
+        Assert.Contains($"src=\"{ListingPath}/photos/22222222-2222-2222-2222-222222222222\"", html);
+        Assert.Equal(isYours, html.Contains("Mark unavailable"));
+        Assert.Equal(isYours, html.Contains("Delete for good"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Listing not found")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
+    public async Task Should_Explain_When_AListingCannotBeShown(HttpStatusCode? answer, HttpStatusCode expected, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains(message, html);
+    }
+
+    [Theory]
+    [InlineData("/listings/new")]
+    [InlineData("/Members/Location")]
+    [InlineData(ListingPath)]
+    [InlineData(ListingPath + "/photos/22222222-2222-2222-2222-222222222222")]
+    public async Task Should_NeedSignIn(string path)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}");
+        (HttpStatusCode status, _) = await GetAsync(api, path, user: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Empty(api.Requests);
+    }
+
     [Fact]
     public async Task Should_NotShowAProfile_When_VisitorIsNotSignedIn()
     {

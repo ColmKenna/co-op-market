@@ -31,6 +31,11 @@
         {
             <p>Other members know you as <strong>@member.DisplayName</strong>.</p>
             <a asp-page="/Members/Profile" asp-route-id="@member.Id">See your profile</a>
+            @if (member.Area is null)
+            {
+                <p>Set <a asp-page="/Members/Location">your location</a> so that people nearby can find you.</p>
+            }
+            <p><a class="btn btn-primary" asp-page="/Listings/New">Lend an item</a></p>
         }
     }
 </section>

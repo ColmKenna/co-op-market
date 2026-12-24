@@ -9,14 +9,21 @@ namespace CoopMarket.Web.Pages.Members;
 public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 {
     public MemberDto? Member { get; private set; }
+    public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
     public bool ApiFailed { get; private set; }
+    public bool ListingsFailed { get; private set; }
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
         ApiResult<MemberDto> result = await apiClient.GetMemberAsync(id, cancellationToken);
         Member = result.Value;
         if (Member is not null)
+        {
+            ListingSummaryDto[]? listings = (await apiClient.GetListingsAsync(id, cancellationToken)).Value;
+            ListingsFailed = listings is null;
+            Listings = listings ?? [];
             return;
+        }
 
         ApiFailed = result.Status != HttpStatusCode.NotFound;
         Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;

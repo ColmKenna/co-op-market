@@ -11,7 +11,37 @@
         <h1>@member.DisplayName</h1>
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
         <p>Not yet verified</p>
+        @if (member.Area is not null)
+        {
+            <p>Near @member.Area</p>
+        }
+        @if (member.IsYou)
+        {
+            <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
+        }
     </section>
+    @if (Model.ListingsFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
+    @if (Model.Listings.Count > 0)
+    {
+        <section class="card">
+            <h2>Items to lend</h2>
+            <ul class="listings">
+                @foreach (var listing in Model.Listings)
+                {
+                    <li>
+                        <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
+                        <div>
+                            <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
+                            <div class="hint">@listing.Area@(listing.IsAvailable ? "" : ". Not available at the moment")</div>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
 }
 else if (Model.ApiFailed)
 {

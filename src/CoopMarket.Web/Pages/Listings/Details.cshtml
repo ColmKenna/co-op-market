@@ -1,0 +1,59 @@
+@page "/listings/{id:guid}"
+@using System.Globalization
+@model DetailsModel
+@{
+    ViewData["Title"] = Model.Listing?.Title ?? "Listing";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Listing is { } listing)
+{
+    <section class="card">
+        <h1>@listing.Title</h1>
+        <p>
+            @(listing.IsAvailable ? "Available to borrow" : "Not available at the moment").
+            Pickup near @listing.Area.
+        </p>
+        <div class="photos">
+            @for (int i = 0; i < listing.PhotoIds.Count; i++)
+            {
+                <img src="/listings/@listing.Id/photos/@listing.PhotoIds[i]" alt="Photo @(i + 1) of @listing.PhotoIds.Count: @listing.Title" />
+            }
+        </div>
+        <p class="multiline">@listing.Description</p>
+        <p>
+            Lent by <a asp-page="/Members/Profile" asp-route-id="@listing.MemberId">@listing.MemberName</a>.
+            Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
+        </p>
+    </section>
+    @if (listing.IsYours)
+    {
+        <section class="card">
+            <h2>Your listing</h2>
+            <p>@(listing.IsAvailable
+                   ? "If you can't lend it for a while, mark it unavailable. It stays on your profile."
+                   : "Only your profile shows it. Mark it available when you can lend it again.")</p>
+            <form method="post" asp-page-handler="Availability" asp-route-id="@listing.Id">
+                <input type="hidden" name="isAvailable" value="@(listing.IsAvailable ? "false" : "true")" />
+                <button type="submit" class="btn btn-secondary">@(listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>
+            </form>
+            <details>
+                <summary>Delete this listing</summary>
+                <p>This removes the listing and its photos for good.</p>
+                <form method="post" asp-page-handler="Delete" asp-route-id="@listing.Id">
+                    <button type="submit" class="btn btn-secondary">Delete for good</button>
+                </form>
+            </details>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Listing not found</h1>
+        <p>It may have been deleted. Return to the <a asp-page="/Index">home page</a>.</p>
+    </section>
+}

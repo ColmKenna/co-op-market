@@ -70,8 +70,45 @@ public sealed class MembersTests(SqlServerFixture sqlServer) : IAsyncLifetime
         JsonElement seen = await bob.GetFromJsonAsync<JsonElement>($"/api/v1/members/{created.GetProperty("id").GetGuid()}");
 
         // The account ID stays private as well.
-        Assert.Equal(["id", "displayName", "joinedAtUtc"], seen.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["id", "displayName", "joinedAtUtc", "area", "isYou"], seen.EnumerateObject().Select(property => property.Name));
         Assert.Equal("Ally", seen.GetProperty("displayName").GetString());
+    }
+
+    [Fact]
+    public async Task Should_ShowTheChosenPlace_When_TheMemberSetsTheirLocation()
+    {
+        JsonElement created = await CreateProfileAsync("alice", "Ally");
+        Assert.Equal(JsonValueKind.Null, created.GetProperty("area").ValueKind);
+        using HttpClient alice = ClientFor("alice|api");
+        using HttpClient bob = ClientFor("bob|api");
+
+        foreach ((string place, HttpStatusCode expected) in new[]
+                 {
+                     ("mullingar, co. westmeath", HttpStatusCode.OK),
+                     ("1 Main Street, Mullingar", HttpStatusCode.BadRequest)
+                 })
+        {
+            using HttpResponseMessage response = await alice.PutAsJsonAsync("/api/v1/members/me/area", new { place });
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        string profile = $"/api/v1/members/{created.GetProperty("id").GetGuid()}";
+        JsonElement own = await alice.GetFromJsonAsync<JsonElement>(profile);
+        JsonElement seen = await bob.GetFromJsonAsync<JsonElement>(profile);
+        Assert.Equal("Mullingar, Co. Westmeath", seen.GetProperty("area").GetString());
+        Assert.True(own.GetProperty("isYou").GetBoolean());
+        Assert.False(seen.GetProperty("isYou").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("alice|api", HttpStatusCode.NotFound)] // no profile
+    [InlineData("|api", HttpStatusCode.Forbidden)]
+    [InlineData(null, HttpStatusCode.Unauthorized)]
+    public async Task Should_NotSetALocation_When_ThereIsNoProfile(string? user, HttpStatusCode expected)
+    {
+        using HttpClient client = ClientFor(user);
+        using HttpResponseMessage response = await client.PutAsJsonAsync("/api/v1/members/me/area", new { place = "Cork" });
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Theory]

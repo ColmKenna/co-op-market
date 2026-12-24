@@ -11,6 +11,7 @@ internal static class MembersModule
     public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder)
     {
         builder.Services.AddScoped<MemberProfiles>();
+        builder.Services.AddScoped<IMemberDirectory>(services => services.GetRequiredService<MemberProfiles>());
         return builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
     }
 }

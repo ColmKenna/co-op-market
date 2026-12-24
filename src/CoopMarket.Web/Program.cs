@@ -43,6 +43,18 @@ app.UseSessionRenewal();
 app.UseAuthorization();
 
 app.MapRazorPages();
+
+// The browser never holds an access token, so the website fetches photos for it. A photo never changes.
+app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
+    Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
+{
+    if ((await api.GetPhotoAsync(id, photoId, cancellationToken)).Value is not { } photo)
+        return Results.NotFound();
+
+    context.Response.Headers.CacheControl = "private, max-age=86400";
+    return Results.Bytes(photo, "image/jpeg");
+});
+
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();
 app.MapDefaultEndpoints();
 
