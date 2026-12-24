@@ -43,7 +43,7 @@ public class CookieHardeningTests : IClassFixture<AdminWebFactory>
     [Fact]
     public void TheLifetimeIsStatedRatherThanInherited()
     {
-        Assert.Equal(TimeSpan.FromDays(14), _options.ExpireTimeSpan);
+        Assert.Equal(TimeSpan.FromDays(30), _options.ExpireTimeSpan);
         Assert.True(_options.SlidingExpiration);
     }
 

@@ -7,21 +7,43 @@
     ViewData["Title"] = "Sign In";
 }
 
+@if (Model.UnconfirmedEmail is not null)
+{
+    <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Confirm your email address first")'/>
+    <p role="alert" class="auth-form-intro">Use the link we emailed to <strong>@Model.UnconfirmedEmail</strong>, then sign in.</p>
+    @if (Model.AllowPasswordReset)
+    {
+        <form method="post" asp-page="./ResendConfirmation" class="auth-form">
+            <input type="hidden" name="Email" value="@Model.UnconfirmedEmail"/>
+            <input type="hidden" name="Client" value="@Model.Client"/>
+            <button type="submit" class="btn-primary auth-submit-btn">Send it again</button>
+        </form>
+    }
+    <div class="auth-links">
+        <a asp-page="./Login" asp-route-returnUrl="@Model.ReturnUrl">Back to sign in</a>
+    </div>
+    return;
+}
+
 <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Welcome back", "Sign in to your account to continue")'/>
 
+@if (Model.SignInNotice is not null)
+{
+    <p role="status" class="auth-form-intro">@Model.SignInNotice</p>
+}
 <partial name="_AuthError" model="Model.ErrorMessage"/>
 
 <form method="post" asp-route-returnUrl="@Model.ReturnUrl" class="auth-form" novalidate>
     <partial name="_RequiredFieldsLegend" />
 
     <div class="form-field">
-        <label asp-for="Input.Username" class="form-label">Username <span class="required" aria-hidden="true">*</span></label>
+        <label asp-for="Input.Username" class="form-label">Email address <span class="required" aria-hidden="true">*</span></label>
         <div class="input-with-icon">
             <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                 <circle cx="12" cy="7" r="4"/>
             </svg>
-            <input asp-for="Input.Username" class="form-control input-has-icon" placeholder="Enter your username" autocomplete="username" autofocus aria-required="true" aria-describedby="username-error"/>
+            <input asp-for="Input.Username" class="form-control input-has-icon" autocomplete="username" autofocus aria-required="true" aria-describedby="username-error"/>
         </div>
         <span asp-validation-for="Input.Username" id="username-error" class="field-validation-error"></span>
     </div>
@@ -33,9 +55,16 @@
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
-            <input asp-for="Input.Password" type="password" class="form-control input-has-icon" placeholder="Enter your password" autocomplete="current-password" aria-required="true" aria-describedby="password-error"/>
+            <input asp-for="Input.Password" type="password" class="form-control input-has-icon" autocomplete="current-password" aria-required="true" aria-describedby="password-error"/>
         </div>
         <span asp-validation-for="Input.Password" id="password-error" class="field-validation-error"></span>
+    </div>
+
+    <div class="form-field">
+        <label class="auth-check">
+            <input asp-for="Input.RememberMe"/>
+            <span>Remember me for 30 days</span>
+        </label>
     </div>
 
     <button type="submit" class="btn-primary auth-submit-btn">
@@ -59,7 +88,7 @@
     <div class="auth-links">
         @if (Model.AllowPasswordReset)
         {
-            <a asp-page="./ForgotPassword">Forgot your password?</a>
+            <a asp-page="./ForgotPassword" asp-route-client="@Model.Client">Forgot your password?</a>
         }
         @if (Model.AllowRegistration)
         {

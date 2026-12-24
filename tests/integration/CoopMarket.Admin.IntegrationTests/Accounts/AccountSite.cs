@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
@@ -7,11 +8,11 @@ using AngleSharp.Html.Dom;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
-using CoopMarket.Accounts;
 using CoopMarket.Admin.IntegrationTests.Infrastructure;
 using CoopMarket.Data;
 using CoopMarket.Email;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -50,8 +51,6 @@ public sealed class AccountSite : IDisposable
                 services.AddSingleton<IEmailTransport>(Mailbox);
                 services.AddSingleton(this);
                 services.AddSingleton(Clock);
-                services.PostConfigure<EmailConfirmationTokenOptions>(options =>
-                    options.TokenLifespan = ConfirmationLinkLifespan ?? options.TokenLifespan);
                 services.AddAuthentication(options =>
                     {
                         options.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
@@ -65,9 +64,6 @@ public sealed class AccountSite : IDisposable
     public Mailbox Mailbox { get; } = new();
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
-
-    /// <summary>Replaces how long confirmation links work. Identity measures it with the real clock.</summary>
-    public TimeSpan? ConfirmationLinkLifespan { get; set; }
 
     /// <summary>The claims the provider returns, or null when the user cancels there.</summary>
     public Claim[]? ExternalUser { get; set; }
@@ -106,6 +102,46 @@ public sealed class AccountSite : IDisposable
     public void EndEmailCooldown() =>
         ((Microsoft.Extensions.Caching.Memory.MemoryCache)_factory.Services
             .GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>()).Clear();
+
+    /// <summary>Makes the token in an emailed link look older, because Identity measures its age with the real clock.</summary>
+    /// <param name="link">The link from the email.</param>
+    /// <param name="purpose">The name of the token provider that made it.</param>
+    /// <param name="age">How long ago the link should seem to have been sent.</param>
+    public Task<string> AgeLinkAsync(string link, string purpose, TimeSpan age) =>
+        WithServiceAsync<IDataProtectionProvider, string>(protection =>
+        {
+            IDataProtector protector = protection.CreateProtector(purpose);
+            string code = QueryHelpers.ParseQuery(link[link.IndexOf('?')..])["code"]!;
+            string token = System.Text.Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
+
+            // A token starts with the time it was made.
+            byte[] content = protector.Unprotect(Convert.FromBase64String(token));
+            BinaryPrimitives.WriteInt64LittleEndian(content, (DateTimeOffset.UtcNow - age).UtcTicks);
+
+            string aged = Convert.ToBase64String(protector.Protect(content));
+            return Task.FromResult(link.Replace(
+                code, WebEncoders.Base64UrlEncode(System.Text.Encoding.UTF8.GetBytes(aged)), StringComparison.Ordinal));
+        });
+
+    /// <summary>When the browser will drop the sign-in cookie, or null for when it closes.</summary>
+    public async Task<DateTimeOffset?> CookieExpiryAfterSignInAsync(string email, bool rememberMe)
+    {
+        using HttpClient client = CreateClient();
+        using HttpResponseMessage page = await client.GetAsync("/Account/Login");
+        IDocument document = await HtmlTestHelpers.GetDocumentAsync(page);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Input.Username"] = email,
+            ["Input.Password"] = Password,
+            ["Input.RememberMe"] = rememberMe.ToString(),
+            ["__RequestVerificationToken"] =
+                document.QuerySelector<IHtmlInputElement>("input[name=__RequestVerificationToken]")!.Value
+        });
+        using HttpResponseMessage response = await client.PostAsync("/Account/Login", form);
+        string cookie = response.Headers.GetValues("Set-Cookie")
+            .Single(value => value.StartsWith(".AspNetCore.Identity.Application=", StringComparison.Ordinal));
+        return Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(cookie).Expires;
+    }
 
     public Task<ApplicationUser?> FindAsync(string email) => WithUsersAsync(users => users.FindByEmailAsync(email));
 

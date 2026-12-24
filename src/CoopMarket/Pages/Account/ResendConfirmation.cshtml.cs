@@ -19,7 +19,7 @@ namespace CoopMarket.Pages.Account;
 public sealed class ResendConfirmationModel(
     UserManager<ApplicationUser> userManager,
     AccountEmailSender emails,
-    IOptions<AccountOptions> options) : PageModel
+    IOptions<EmailOptions> options) : PageModel
 {
     [BindProperty]
     [Required]
@@ -34,7 +34,8 @@ public sealed class ResendConfirmationModel(
 
     public override void OnPageHandlerExecuting(PageHandlerExecutingContext context)
     {
-        if (!options.Value.AllowRegistration)
+        // Works while registration is off, because people may still be waiting to confirm.
+        if (!options.Value.IsConfigured)
             context.Result = NotFound();
     }
 

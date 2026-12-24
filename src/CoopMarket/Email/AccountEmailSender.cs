@@ -62,6 +62,17 @@ public sealed class AccountEmailSender(
          If it was not you, ignore this email. Your password has not changed.
          """);
 
+    public void SendSignInPaused(string email, string forgotPasswordLink) => Send(
+        email,
+        $"Sign-in to your {_application} account is paused",
+        $"""
+         Someone entered a wrong password or code for your {_application} account 5 times, so nobody can sign in to it for 15 minutes.
+
+         If it was you, wait, or choose a new password now: {forgotPasswordLink}
+
+         If it was not you, your password still protects the account. Choose a new one if you use it anywhere else.
+         """);
+
     private void Send(string email, string subject, string body)
     {
         if (TryStartCooldown(email, subject))

@@ -121,16 +121,22 @@ builder.Services
         options.Password.RequireLowercase = false;
         options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
         options.User.RequireUniqueEmail = true;
+
+        // The sign-in page and the email to the owner state both numbers.
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     })
+    .AddUserManager<AccountUserManager>()
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders()
     .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
 
 builder.Services.AddScoped<AccountRegistration>();
+builder.Services.AddScoped<SignInPauseNotifier>();
 
 // How long the links in password reset emails work. EmailConfirmationTokenOptions covers the others.
 builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
-    options.TokenLifespan = TimeSpan.FromHours(3));
+    options.TokenLifespan = TimeSpan.FromHours(1));
 
 builder.Services.AddExternalProviders(builder.Configuration);
 
@@ -171,8 +177,16 @@ builder.Services.ConfigureApplicationCookie(options =>
     // The framework defaults, made visible. A template cannot know a consumer's risk
     // appetite; it can make sure they are looking at a knob rather than an absence.
     // Revocation does not wait for these — SecurityStampValidator above runs every request.
-    options.ExpireTimeSpan = TimeSpan.FromDays(14);
+    options.ExpireTimeSpan = TimeSpan.FromDays(30);
     options.SlidingExpiration = true;
+
+    // The default renews only after half the time, so 30 idle days could end after 15. "Remember me"
+    // decides whether the browser keeps the cookie when it closes.
+    options.Events.OnCheckSlidingExpiration = context =>
+    {
+        context.ShouldRenew = context.ElapsedTime >= TimeSpan.FromDays(1);
+        return Task.CompletedTask;
+    };
 });
 
 // The short-lived cookies that carry a sign-in between its steps.

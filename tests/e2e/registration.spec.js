@@ -33,7 +33,7 @@ function totp(key) {
 
 async function signIn(page, address, secret) {
   await page.goto(identity + '/Account/Login');
-  await page.getByLabel('Username').fill(address);
+  await page.getByLabel('Email address').fill(address);
   await page.getByLabel('Password').fill(secret);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
@@ -63,7 +63,7 @@ test('a visitor registers, confirms in another browser and gets a member profile
   await other.goto(await linkFromEmail(request, address, 'Confirm'));
   await other.getByRole('button', { name: 'Confirm email address' }).click();
   await other.getByRole('link', { name: 'Sign in to coop-market' }).click();
-  await other.getByLabel('Username').fill(address);
+  await other.getByLabel('Email address').fill(address);
   await other.getByLabel('Password').fill(password);
   await other.getByRole('button', { name: 'Sign in' }).click();
 
@@ -95,7 +95,7 @@ test('a visitor can register, reset the password and turn on two-factor sign-in'
   await page.getByLabel('New password', { exact: true }).fill(newPassword);
   await page.getByLabel('Confirm new password').fill(newPassword);
   await page.getByRole('button', { name: 'Change password' }).click();
-  await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible();
+  await expect(page.getByText('Your password was changed')).toBeVisible();
 
   await signIn(page, address, newPassword);
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();

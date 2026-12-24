@@ -23,6 +23,9 @@ public sealed class ForgotPasswordModel(
     [StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
+    /// <summary>The application to go to afterwards.</summary>
+    [BindProperty(SupportsGet = true)] public string? Client { get; set; }
+
     public bool EmailSent { get; private set; }
 
     public override void OnPageHandlerExecuting(PageHandlerExecutingContext context)
@@ -45,7 +48,7 @@ public sealed class ForgotPasswordModel(
         if (user?.Email is not null)
         {
             string code = AccountPageExtensions.EncodeToken(await userManager.GeneratePasswordResetTokenAsync(user));
-            emails.SendPasswordReset(user.Email, this.AbsolutePageUrl("./ResetPassword", new { userId = user.Id, code }));
+            emails.SendPasswordReset(user.Email, this.AbsolutePageUrl("./ResetPassword", new { userId = user.Id, code, client = Client }));
         }
 
         EmailSent = true;

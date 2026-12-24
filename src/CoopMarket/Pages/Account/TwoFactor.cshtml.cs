@@ -23,6 +23,10 @@ public sealed class TwoFactorModel(
     public string Code { get; set; } = string.Empty;
 
     public string? ReturnUrl { get; private set; }
+
+    /// <summary>The choice made on the sign-in page.</summary>
+    [BindProperty(SupportsGet = true)] public bool RememberMe { get; set; }
+
     public string? ErrorMessage { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(string? returnUrl)
@@ -44,7 +48,8 @@ public sealed class TwoFactorModel(
         if (!ModelState.IsValid)
             return Page();
 
-        SignInResult result = await SignInAsync(user);
+        SignInResult result = await SignInAsync(
+            user, RememberMe && await signInManager.UserManager.CanRememberAsync(user));
         if (result.Succeeded)
         {
             await events.RaiseAsync(
@@ -55,12 +60,12 @@ public sealed class TwoFactorModel(
         await events.RaiseAsync(
             new UserLoginFailureEvent(user.UserName, "invalid two-factor code"), HttpContext.RequestAborted);
         ErrorMessage = result.IsLockedOut
-            ? "Too many attempts. Wait a few minutes, then start again."
+            ? "Too many attempts. Wait 15 minutes, then start again."
             : "That code did not work. Check it and try again.";
         return Page();
     }
 
-    private async Task<SignInResult> SignInAsync(ApplicationUser user)
+    private async Task<SignInResult> SignInAsync(ApplicationUser user, bool rememberMe)
     {
         // Identity checks this for authenticator codes but not for recovery codes.
         if (await signInManager.UserManager.IsLockedOutAsync(user))
@@ -68,7 +73,8 @@ public sealed class TwoFactorModel(
 
         return TwoFactorCode.TryParseAuthenticatorCode(Code, out string authenticatorCode)
             ? await signInManager.TwoFactorAuthenticatorSignInAsync(
-                authenticatorCode, isPersistent: false, rememberClient: false)
+                authenticatorCode, isPersistent: rememberMe, rememberClient: false)
+            // Identity never remembers someone who signs in with a recovery code.
             : await signInManager.TwoFactorRecoveryCodeSignInAsync(TwoFactorCode.NormalizeRecoveryCode(Code));
     }
 }

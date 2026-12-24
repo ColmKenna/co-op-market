@@ -1,7 +1,10 @@
 using System.Text;
+using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
+using Duende.IdentityServer.Stores;
 using CoopMarket.Data;
 using CoopMarket.Security;
+using CoopMarket.Services.Users;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -24,6 +27,36 @@ internal static class AccountPageExtensions
             returnUrl is not null && (interaction.IsValidReturnUrl(returnUrl) || page.Url.IsLocalUrl(returnUrl))
                 ? returnUrl
                 : "~/");
+
+    /// <summary>The application whose sign-in request led to this page, if there is one.</summary>
+    public static async Task<string?> GetClientIdAsync(
+        this IIdentityServerInteractionService interaction, string? returnUrl, CancellationToken cancellationToken) =>
+        (await interaction.GetAuthorizationContextAsync(returnUrl, cancellationToken))?.Client.ClientId;
+
+    /// <summary>
+    ///     Finds where to start a new sign-in at an application. A link in an email can't resume the original
+    ///     request, because the application forgets it after 15 minutes and it belongs to one browser.
+    /// </summary>
+    /// <param name="page">The page that offers to sign in.</param>
+    /// <param name="clients">The registered applications.</param>
+    /// <param name="client">
+    ///     The application's ID. Only a registered application is used, so changing it in a link can't send
+    ///     anyone to another site.
+    /// </param>
+    /// <returns>The application's address and name, or this site's own sign-in page and no name.</returns>
+    public static async Task<(string Url, string? ClientName)> FindSignInAddressAsync(
+        this PageModel page, IClientStore clients, string? client) =>
+        !string.IsNullOrEmpty(client) &&
+        await clients.FindEnabledClientByIdAsync(client, page.HttpContext.RequestAborted) is
+            { InitiateLoginUri: { Length: > 0 } uri } found
+            ? (uri, found.ClientName)
+            : (page.Url.Page("./Login")!, null);
+
+    /// <summary>
+    ///     Administrators are never remembered, because the same sign-in opens the admin console.
+    /// </summary>
+    public static async Task<bool> CanRememberAsync(this UserManager<ApplicationUser> userManager, ApplicationUser user) =>
+        !await userManager.IsInRoleAsync(user, ProtectedAdminRoles.SysAdmin);
 
     /// <summary>Builds a full address for use in an email.</summary>
     public static string AbsolutePageUrl(this PageModel page, string pageName, object? values = null) =>

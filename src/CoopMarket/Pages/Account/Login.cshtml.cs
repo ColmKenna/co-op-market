@@ -30,6 +30,15 @@ public sealed class LoginModel(
 
     public string? ReturnUrl { get; set; }
     public string? ErrorMessage { get; set; }
+
+    /// <summary>Set by a page that sends the user here to sign in.</summary>
+    [TempData] public string? SignInNotice { get; set; }
+
+    /// <summary>The application that asked for this sign-in.</summary>
+    public string? Client { get; private set; }
+
+    /// <summary>The address to confirm, after the right password for an account that is waiting for it.</summary>
+    public string? UnconfirmedEmail { get; private set; }
     public IReadOnlyList<AuthenticationScheme> ExternalProviders { get; private set; } = [];
     public bool AllowRegistration { get; } = accountOptions.Value.AllowRegistration;
     public bool AllowPasswordReset { get; } = emailOptions.Value.IsConfigured;
@@ -38,21 +47,25 @@ public sealed class LoginModel(
     {
         ReturnUrl = returnUrl;
         ExternalProviders = await _signInManager.GetExternalProvidersAsync();
+        Client = await _interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
     }
 
     public async Task<IActionResult> OnPostAsync(string? returnUrl)
     {
         ReturnUrl = returnUrl;
         ExternalProviders = await _signInManager.GetExternalProvidersAsync();
+        Client = await _interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
 
         if (!ModelState.IsValid) return Page();
 
-        ApplicationUser? user = await _signInManager.UserManager.FindByNameAsync(Input.Username);
+        UserManager<ApplicationUser> users = _signInManager.UserManager;
+        ApplicationUser? user = await users.FindByEmailAsync(Input.Username) ?? await users.FindByNameAsync(Input.Username);
 
         if (user is not null)
         {
+            bool rememberMe = Input.RememberMe && await users.CanRememberAsync(user);
             SignInResult result = await _signInManager.PasswordSignInAsync(
-                user, Input.Password, false, true);
+                user, Input.Password, rememberMe, true);
 
             if (result.Succeeded)
             {
@@ -62,25 +75,49 @@ public sealed class LoginModel(
             }
 
             if (result.RequiresTwoFactor)
-                return RedirectToPage("./TwoFactor", new { returnUrl });
+                return RedirectToPage("./TwoFactor", new { returnUrl, rememberMe });
+
+            // Identity refuses an unconfirmed account without looking at the password.
+            if (result.IsNotAllowed && !await users.IsLockedOutAsync(user))
+            {
+                if (await users.CheckPasswordAsync(user, Input.Password))
+                {
+                    await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "email address not confirmed"),
+                        HttpContext.RequestAborted);
+                    UnconfirmedEmail = user.Email;
+                    return Page();
+                }
+
+                await users.AccessFailedAsync(user);
+            }
+            else if (result.IsLockedOut)
+                TakeAsLongAsAPasswordCheck();
         }
+        else
+            TakeAsLongAsAPasswordCheck();
 
         await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "invalid credentials"),
             HttpContext.RequestAborted);
 
         // The same words whatever went wrong, so they don't show whether an account exists.
-        ErrorMessage = AllowRegistration
-            ? "Invalid username or password. If you have just registered, confirm your email address first."
-            : "Invalid username or password.";
+        ErrorMessage = "Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.";
         return Page();
     }
 
+    /// <summary>Stops a quick refusal from showing that an address has no account, or that it is paused.</summary>
+    private void TakeAsLongAsAPasswordCheck() =>
+        _signInManager.UserManager.PasswordHasher.HashPassword(new ApplicationUser(), Input.Password);
+
     public sealed class InputModel
     {
-        [Required] public string Username { get; set; } = string.Empty;
+        /// <summary>An email address, or the user name of an account that an administrator created.</summary>
+        [Required(ErrorMessage = "Enter your email address.")]
+        public string Username { get; set; } = string.Empty;
 
         [Required]
         [DataType(DataType.Password)]
         public string Password { get; set; } = string.Empty;
+
+        public bool RememberMe { get; set; }
     }
 }

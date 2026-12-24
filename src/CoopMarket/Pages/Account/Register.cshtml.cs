@@ -64,7 +64,7 @@ public sealed class RegisterModel(
 
         IdentityResult result = await registration.CreateAsync(
             user, Input.DisplayName.Trim(), Input.Password, HttpContext.RequestAborted);
-        Client = (await interaction.GetAuthorizationContextAsync(returnUrl, HttpContext.RequestAborted))?.Client.ClientId;
+        Client = await interaction.GetClientIdAsync(returnUrl, HttpContext.RequestAborted);
         if (result.Succeeded)
         {
             await emails.SendConfirmationAsync(email, () => this.CreateConfirmationLinkAsync(userManager, user, Client));
