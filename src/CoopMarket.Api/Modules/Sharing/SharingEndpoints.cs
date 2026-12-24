@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
@@ -81,10 +82,11 @@ internal static class SharingEndpoints
             await members.FindAsync(listing.MemberId, cancellationToken) is not { } member)
             return Results.NotFound();
 
+        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
         return Results.Ok(new ListingResponse(
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
             listing.IsAvailable, listing.UseBy < listings.Today, listing.PublishedAtUtc, listing.PhotoIds, member.Id, member.DisplayName,
-            await FindMemberIdAsync(user, members, cancellationToken) == member.Id));
+            viewer?.Id == member.Id, member.DistanceKmFrom(viewer)));
     }
 
     private static async Task<IResult> GetPhotoAsync(
@@ -98,7 +100,7 @@ internal static class SharingEndpoints
         IMemberDirectory members, PlaceDirectory places, PhotoCleaner cleaner, TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        if (await FindMemberIdAsync(user, members, cancellationToken) is not { } memberId)
+        if (await members.FindAsync(user, cancellationToken) is not { Id: var memberId })
             return Results.Forbid();
         if (!Enum.TryParse(kind ?? nameof(ListingKind.Item), ignoreCase: true, out ListingKind parsed) || !Enum.IsDefined(parsed))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = ["Choose Item or Produce."] });
@@ -131,11 +133,12 @@ internal static class SharingEndpoints
     /// <summary>Replaces the details, removes the photos that aren't in <paramref name="keepPhotos" /> and adds the new ones.</summary>
     private static async Task<IResult> EditAsync(
         Guid id, [AsParameters] ListingForm form, [FromForm] Guid[]? keepPhotos, ClaimsPrincipal user, Listings listings,
-        IMemberDirectory members, PlaceDirectory places, PhotoCleaner cleaner, CancellationToken cancellationToken)
+        IOpenRequests requests, IMemberDirectory members, PlaceDirectory places, PhotoCleaner cleaner,
+        CancellationToken cancellationToken)
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing)
             return Results.NotFound();
-        if (await FindMemberIdAsync(user, members, cancellationToken) != listing.MemberId)
+        if ((await members.FindAsync(user, cancellationToken))?.Id != listing.MemberId)
             return Results.Forbid();
 
         List<Guid> removed = [.. listing.PhotoIds.Except(keepPhotos ?? [])];
@@ -154,7 +157,7 @@ internal static class SharingEndpoints
                 edited.UseBy = details.UseBy;
                 edited.Area = details.Area;
             },
-            removed, details.Photos, cancellationToken);
+            removed, details.Photos, await requests.FindSeekersAsync(id, cancellationToken), cancellationToken);
         return saved ? Results.NoContent() : Results.Conflict();
     }
 
@@ -218,8 +221,16 @@ internal static class SharingEndpoints
             cancellationToken);
 
     private static Task<IResult> DeleteAsync(
-        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken) =>
-        ChangeOwnAsync(id, user, listings, members, () => listings.DeleteAsync(id, cancellationToken), cancellationToken);
+        Guid id, ClaimsPrincipal user, Listings listings, IOpenRequests requests, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        ChangeOwnAsync(
+            id, user, listings, members,
+            async () =>
+            {
+                await requests.CloseForListingAsync(id, cancellationToken);
+                await listings.DeleteAsync(id, cancellationToken);
+            },
+            cancellationToken);
 
     private static async Task<IResult> ChangeOwnAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, Func<Task> change,
@@ -227,18 +238,12 @@ internal static class SharingEndpoints
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing)
             return Results.NotFound();
-        if (await FindMemberIdAsync(user, members, cancellationToken) != listing.MemberId)
+        if ((await members.FindAsync(user, cancellationToken))?.Id != listing.MemberId)
             return Results.Forbid();
 
         await change();
         return Results.NoContent();
     }
-
-    private static async Task<Guid?> FindMemberIdAsync(
-        ClaimsPrincipal user, IMemberDirectory members, CancellationToken cancellationToken) =>
-        user.FindFirstValue("sub") is { Length: > 0 } accountId
-            ? await members.FindIdAsync(accountId, cancellationToken)
-            : null;
 }
 
 internal sealed record SetAvailabilityRequest(bool IsAvailable);
@@ -260,6 +265,8 @@ internal sealed record NearbyListingResponse(
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
+/// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
-    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours);
+    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
+    int? DistanceKm);

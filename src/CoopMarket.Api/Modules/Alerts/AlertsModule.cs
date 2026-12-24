@@ -1,0 +1,17 @@
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Modules;
+
+namespace CoopMarket.Api.Modules.Alerts;
+
+/// <summary>Tells members what happened. Other modules send alerts with <see cref="OutgoingAlert" />.</summary>
+internal static class AlertsModule
+{
+    public const string Name = "Alerts";
+
+    public static IHostApplicationBuilder AddAlertsModule(this IHostApplicationBuilder builder)
+    {
+        builder.Services.AddScoped<AlertInbox>();
+        builder.Services.AddScoped(typeof(AlertSender<>));
+        return builder.AddModuleDatabase<AlertsDbContext>(AlertsDbContext.Schema, bundleName: "alerts");
+    }
+}

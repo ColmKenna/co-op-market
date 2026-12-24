@@ -37,11 +37,12 @@ public sealed class CoopMarketWebIntegrationTests
         using var api = new StubApi(HttpStatusCode.OK, Profile);
         string html = await GetHomePageAsync(api, Alice);
 
-        Assert.Equal(["PUT /api/v1/members/me {\"displayName\":\"Ally\"}"], api.Requests);
+        Assert.Equal(["PUT /api/v1/members/me {\"displayName\":\"Ally\"}", "GET /api/v1/alerts/unseen"], api.Requests);
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
         Assert.DoesNotContain("role=\"alert\"", html);
+        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*</a>", html); // no count, because there is nothing new
     }
 
     [Fact]
@@ -266,6 +267,9 @@ public sealed class CoopMarketWebIntegrationTests
     [InlineData("/listings/new")]
     [InlineData(ListingPath + "/edit")]
     [InlineData("/Members/Location")]
+    [InlineData("/Activity")]
+    [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111")]
+    [InlineData(RequestPath)]
     public async Task Should_NeedSignIn(string path)
     {
         using var api = new StubApi(HttpStatusCode.OK, "{}");
@@ -273,6 +277,151 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, status);
         Assert.Empty(api.Requests);
+    }
+
+    private const string RequestPath = "/requests/33333333-3333-3333-3333-333333333333";
+
+    private const string Request =
+        """{"id":"33333333-3333-3333-3333-333333333333","listingId":"11111111-1111-1111-1111-111111111111","listingKind":"Item","listingTitle":"Ladder","purpose":"Painting <b>","timing":"Saturday","status":"Open","createdAtUtc":"2026-07-01T23:30:00+00:00","expiresAtUtc":"2026-07-08T23:30:00+00:00","isYours":false,"canExtend":false,"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","memberName":"Ally","distanceKm":14}""";
+
+    [Theory]
+    [InlineData("[]", true, true, null)]
+    [InlineData("[]", false, false, null)]
+    [InlineData("Open", true, false, "You have asked for this.")]
+    [InlineData("Accepted", true, true, "Ally said yes to your request.")]
+    public async Task Should_LetAMemberAskOnce_When_TheListingIsAvailable(string requests, bool isAvailable, bool canAsk, string? message)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            Listing.Replace("\"isYours\":true", "\"isYours\":false,\"distanceKm\":14")
+                .Replace("\"isAvailable\":true", $"\"isAvailable\":{(isAvailable ? "true" : "false")}"))
+        {
+            Others =
+            {
+                ["/api/v1/requests"] = requests == "[]"
+                    ? "[]"
+                    : $$"""[{"id":"33333333-3333-3333-3333-333333333333","listingId":"11111111-1111-1111-1111-111111111111","listingTitle":"Ladder","status":"{{requests}}","isYours":true,"memberName":"Ally"}]"""
+            }
+        };
+        (_, string html) = await GetAsync(api, ListingPath, "bob|api||Bobby");
+
+        Assert.Equal(canAsk, html.Contains("href=\"/requests/new?listing=11111111-1111-1111-1111-111111111111\">Ask to borrow</a>"));
+        Assert.Equal(message is not null, html.Contains($"href=\"{RequestPath}\""));
+        if (message is not null)
+            Assert.Contains(message, html);
+        Assert.Contains("Not yet verified. No reviews or vouches yet.", html);
+        Assert.Contains("About 14 km from you.", html);
+        Assert.DoesNotContain("role=\"alert\"", html);
+        Assert.DoesNotContain(api.Requests, request => request.Contains("area-prompt"));
+    }
+
+    [Theory]
+    [InlineData("""{"show":true}""", true)]
+    [InlineData("""{"show":false}""", false)]
+    public async Task Should_AskForALocation_When_TheApiSaysItIsTheFirstTime(string answer, bool expected)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"distanceKm\":14", "\"distanceKm\":null"))
+        {
+            Others = { ["/api/v1/members/me/area-prompt"] = answer }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Equal(expected, html.Contains(">Set your location</a> to see roughly how far away people are."));
+        Assert.DoesNotContain("km from you", html);
+    }
+
+    [Theory]
+    [InlineData(false, "Open", false, "Waiting for your answer.", "Say yes")]
+    [InlineData(false, "Accepted", false, "You said yes.", null)]
+    [InlineData(false, "Expired", false, "Closed without an answer.", null)]
+    [InlineData(true, "Open", false, "Waiting for Ally to answer.", null)]
+    [InlineData(true, "Open", true, "Waiting for Ally to answer.", "Keep it open for another week")]
+    [InlineData(true, "Accepted", false, "Ally said yes.", null)]
+    [InlineData(true, "Declined", false, "Ally said no this time.", null)]
+    [InlineData(true, "ListingRemoved", false, "Closed, because the listing was deleted.", null)]
+    public async Task Should_ShowHowTheRequestStandsAndWhatCanBeDone(
+        bool isYours, string status, bool canExtend, string message, string? button)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", $"\"status\":\"{status}\"")
+            .Replace("\"isYours\":false", isYours ? "\"isYours\":true" : "\"isYours\":false")
+            .Replace("\"canExtend\":false", canExtend ? "\"canExtend\":true" : "\"canExtend\":false"));
+        (HttpStatusCode answer, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, answer);
+        Assert.Contains($"<strong>{message}</strong>", html);
+        Assert.Contains("Painting &lt;b&gt;", html);
+        Assert.Contains("2 July at 00:30", html); // Irish time
+        Assert.Equal(status == "Open", html.Contains("It closes on 9 July at 00:30."));
+        Assert.Contains("About 14 km from you.", html);
+        Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>") && html.Contains(">Say no</button>"));
+        Assert.Equal(button?.StartsWith("Keep") == true, html.Contains(">Keep it open for another week</button>"));
+        Assert.Equal(status != "ListingRemoved", html.Contains(">See the listing</a>"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Request not found")]
+    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Redirect, "")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
+    public async Task Should_Explain_When_ARequestCannotBeShown(HttpStatusCode? answer, HttpStatusCode expected, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains(message, html);
+    }
+
+    [Fact]
+    public async Task Should_SaySoInsteadOfTheForm_When_TheListingIsNoLongerAvailable()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false")
+            .Replace("\"isAvailable\":true", "\"isAvailable\":false"));
+        (_, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+
+        Assert.Contains("Ladder is no longer available", html);
+        Assert.DoesNotContain("Send request", html);
+    }
+
+    [Fact]
+    public async Task Should_ListEveryAlertAndMarkTheNewOnesSeen()
+    {
+        string[] kinds =
+            ["RequestReceived", "RequestAccepted", "RequestDeclined", "RequestExpired", "ListingChanged", "ListingRemoved"];
+        string alerts = string.Join(",", kinds.Select((kind, i) => Alert(kind, i, isSeen: i > 0)));
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/alerts"] = $$"""{"urgent":[{{Alert("RequestExpiring", 9, isSeen: true)}}],"alerts":[{{alerts}}],"hasMore":true}""",
+                ["/api/v1/alerts/unseen"] = """{"count":3}""",
+                ["/api/v1/requests"] = "[]"
+            }
+        };
+        (_, string html) = await GetAsync(api, "/Activity", Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.True(html.IndexOf("Needs your attention soon", StringComparison.Ordinal) is > 0 and var top &&
+                    top < html.IndexOf("What happened", StringComparison.Ordinal));
+        foreach (string text in new[]
+                 {
+                     "Your request is about to close without an answer: Ladder", "Bobby asked for your listing: Ladder",
+                     "Bobby said yes to your request: Ladder", "Bobby said no to your request: Ladder",
+                     "Your request closed without an answer: Ladder", "Bobby changed a listing you asked for: Ladder",
+                     "Bobby deleted a listing you asked for: Ladder"
+                 })
+            Assert.Contains($">{text}</a>", html);
+        Assert.Contains($"href=\"{ListingPath}\"", html);
+        Assert.Equal(6, System.Text.RegularExpressions.Regex.Count(html, $"href=\"{RequestPath}\""));
+        Assert.Contains(">Older</a>", html);
+        Assert.Matches("aria-current=\"page\" href=\"/Activity\">\\s*Activity\\s*<span class=\"count\">3<span class=\"sr-only\"> new</span></span>\\s*</a>", html);
+
+        // The count comes last, so it no longer includes what this page shows.
+        Assert.Equal("GET /api/v1/alerts/unseen", api.Requests[^1]);
+        Assert.Contains("POST /api/v1/alerts/seen {\"ids\":[\"44444444-4444-4444-4444-444444444440\"]}", api.Requests);
+        Assert.DoesNotContain("role=\"alert\"", html);
+
+        static string Alert(string kind, int i, bool isSeen) =>
+            $$"""{"id":"44444444-4444-4444-4444-44444444444{{i}}","kind":"{{kind}}","subjectId":"{{(kind == "ListingChanged" ? ListingPath : RequestPath).Split('/')[2]}}","title":"Ladder","actorName":{{(kind.StartsWith("RequestExpir") ? "null" : "\"Bobby\"")}},"createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":{{(isSeen ? "true" : "false")}}}""";
     }
 
     [Fact]
@@ -338,10 +487,16 @@ public sealed class CoopMarketWebIntegrationTests
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    /// <summary>Gives every call the same answer, or fails to connect when there is no status.</summary>
+    /// <summary>
+    ///     Gives every call the same answer, except those in <see cref="Others" />, or fails to connect when there is no
+    ///     status.
+    /// </summary>
     private sealed class StubApi(HttpStatusCode? status, string json) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
+
+        /// <summary>Answers to particular addresses, without their queries.</summary>
+        public Dictionary<string, string> Others { get; init; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -351,7 +506,8 @@ public sealed class CoopMarketWebIntegrationTests
                 ? throw new HttpRequestException()
                 : new HttpResponseMessage(status.Value)
                 {
-                    Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+                    Content = new StringContent(
+                        Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json), System.Text.Encoding.UTF8, "application/json")
                 };
         }
     }

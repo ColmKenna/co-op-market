@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224173606_AddProduce";
+    public override string LastMigrationId => "20261224174731_AddOutgoingAlerts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,42 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.OutgoingAlert", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AlertId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.ToTable("OutgoingAlerts", "sharing");
+            });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.Listing", b =>
             {

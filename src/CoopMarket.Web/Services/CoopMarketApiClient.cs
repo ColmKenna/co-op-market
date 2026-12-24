@@ -6,7 +6,12 @@ using Polly;
 
 namespace CoopMarket.Web.Services;
 
-public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou);
+/// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
+public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
+    int? DistanceKm = null);
+
+/// <param name="Show">Whether to ask the member for their location. The API says yes only once.</param>
+public sealed record AreaPromptDto(bool Show);
 
 /// <summary>What a listing offers: something to lend, or food to give away.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ListingKind>))]
@@ -36,7 +41,53 @@ public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Lis
 
 public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
-    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours);
+    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
+    int? DistanceKm = null);
+
+/// <summary>How a request stands.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
+public enum RequestStatus
+{
+    Open,
+    Accepted,
+    Declined,
+    Expired,
+    ListingRemoved
+}
+
+/// <param name="IsYours">Whether the member made the request. Otherwise they received it.</param>
+/// <param name="MemberName">The other member, or null when they left.</param>
+public sealed record RequestSummaryDto(
+    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName);
+
+/// <param name="CanExtend">Whether it is about to expire, so that the member who made it may keep it open.</param>
+public sealed record RequestDto(
+    Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
+    int? DistanceKm);
+
+/// <summary>What an alert is about.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AlertKind>))]
+public enum AlertKind
+{
+    RequestReceived,
+    RequestAccepted,
+    RequestDeclined,
+    RequestExpiring,
+    RequestExpired,
+    ListingChanged,
+    ListingRemoved
+}
+
+/// <param name="SubjectId">The listing when it changed, and otherwise the request.</param>
+/// <param name="ActorName">Who did it, or null when nobody did or they left.</param>
+public sealed record AlertDto(
+    Guid Id, AlertKind Kind, Guid SubjectId, string Title, string? ActorName, DateTimeOffset CreatedAtUtc, bool IsSeen);
+
+/// <param name="Urgent">Every alert that still needs something done, whatever the page.</param>
+public sealed record AlertsDto(IReadOnlyList<AlertDto> Urgent, IReadOnlyList<AlertDto> Alerts, bool HasMore);
+
+public sealed record UnseenDto(int Count);
 
 /// <summary>An answer that carries nothing but its status.</summary>
 public sealed record Done
@@ -64,6 +115,10 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<MemberDto>> SetAreaAsync(string? place, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/members/me/area", new { place }, token), cancellationToken);
+
+    public Task<ApiResult<AreaPromptDto>> TakeAreaPromptAsync(CancellationToken cancellationToken) =>
+        SendAsync<AreaPromptDto>(
+            token => httpClient.PostAsync("/api/v1/members/me/area-prompt", content: null, token), cancellationToken);
 
     /// <summary>The names of the places people can choose from.</summary>
     public Task<ApiResult<string[]>> GetPlacesAsync(CancellationToken cancellationToken) =>
@@ -108,6 +163,44 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
 
     public Task<ApiResult<Done>> DeleteListingAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.DeleteAsync($"/api/v1/listings/{id}", token), Nothing, cancellationToken);
+
+    /// <summary>The member's open and accepted requests, whether they made or received them, newest first.</summary>
+    /// <param name="listingId">Only for this listing, or null for all.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    public Task<ApiResult<RequestSummaryDto[]>> GetRequestsAsync(Guid? listingId, CancellationToken cancellationToken) =>
+        SendAsync<RequestSummaryDto[]>(
+            token => httpClient.GetAsync("/api/v1/requests" + (listingId is null ? "" : $"?listingId={listingId}"), token),
+            cancellationToken);
+
+    public Task<ApiResult<RequestDto>> GetRequestAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<RequestDto>(token => httpClient.GetAsync($"/api/v1/requests/{id}", token), cancellationToken);
+
+    /// <summary>Asks for a listing. Sending the same ID again changes nothing, so it is safe to repeat.</summary>
+    public Task<ApiResult<Done>> SendRequestAsync(
+        Guid id, Guid listingId, string? purpose, string? timing, int daysOpen, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/requests/{id}", new { listingId, purpose, timing, daysOpen }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> AnswerRequestAsync(Guid id, bool accept, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/requests/{id}/answer", new { accept }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Keeps a request open for another week.</summary>
+    public Task<ApiResult<Done>> ExtendRequestAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/requests/{id}/extension", content: null, token), Nothing, cancellationToken);
+
+    public Task<ApiResult<AlertsDto>> GetAlertsAsync(int page, CancellationToken cancellationToken) =>
+        SendAsync<AlertsDto>(token => httpClient.GetAsync($"/api/v1/alerts?page={page}", token), cancellationToken);
+
+    public Task<ApiResult<UnseenDto>> CountUnseenAlertsAsync(CancellationToken cancellationToken) =>
+        SendAsync<UnseenDto>(token => httpClient.GetAsync("/api/v1/alerts/unseen", token), cancellationToken);
+
+    public Task<ApiResult<Done>> MarkAlertsSeenAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync("/api/v1/alerts/seen", new { ids }, token), Nothing, cancellationToken);
 
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,

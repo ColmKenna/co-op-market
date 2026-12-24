@@ -1,0 +1,54 @@
+@page "/requests/new"
+@using CoopMarket.Web.Services
+@model NewModel
+@{
+    bool isProduce = Model.Listing?.Kind == ListingKind.Produce;
+    ViewData["Title"] = isProduce ? "Ask for some" : "Ask to borrow";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Listing is { } listing && Model.IsAvailable)
+{
+    <section class="card">
+        <h1>@ViewData["Title"]: @listing.Title</h1>
+        <p>@listing.MemberName gets your request and answers yes or no. <a asp-page="/Listings/Details" asp-route-id="@listing.Id">Back to the listing</a></p>
+        <form method="post" class="form-stack">
+            <input type="hidden" name="id" value="@Model.Id" />
+            <input type="hidden" name="listing" value="@listing.Id" />
+            <div class="field">
+                <label for="purpose">@(isProduce ? "How much would you like, and what for?" : "What do you need it for?")</label>
+                <textarea id="purpose" name="purpose" rows="4" maxlength="1000" required aria-describedby="purpose-hint purpose-error">@Model.Purpose</textarea>
+                <span id="purpose-hint" class="hint">For example, "@(isProduce ? "A kilo or so, for a crumble" : "Painting the front of the house")". Leave out your address and phone number.</span>
+                <span id="purpose-error" asp-validation-for="Purpose"></span>
+            </div>
+            <div class="field">
+                <label for="timing">When would suit you?</label>
+                <input id="timing" name="timing" value="@Model.Timing" maxlength="200" required aria-describedby="timing-hint timing-error" />
+                <span id="timing-hint" class="hint">For example, "@(isProduce ? "Any evening this week" : "Collect on Saturday morning, back on Sunday night")".</span>
+                <span id="timing-error" asp-validation-for="Timing"></span>
+            </div>
+            <div class="field">
+                <label for="daysOpen">How long can you wait for an answer?</label>
+                <select id="daysOpen" name="daysOpen" aria-describedby="daysOpen-hint daysOpen-error">
+                    @foreach ((int days, string name) in NewModel.Waits)
+                    {
+                        <option value="@days" selected="@(days == Model.DaysOpen)">@name</option>
+                    }
+                </select>
+                <span id="daysOpen-hint" class="hint">After that, the request closes. We remind you before it does.</span>
+                <span id="daysOpen-error" asp-validation-for="DaysOpen"></span>
+            </div>
+            <div><button type="submit" class="btn btn-primary">Send request</button></div>
+        </form>
+    </section>
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>No longer available</h1>
+        <p>@(Model.Listing is { } gone ? $"{gone.Title} is no longer available" : "This listing is no longer available"), so your request wasn't sent. <a asp-page="/Listings/Index">See what else is near you</a>.</p>
+    </section>
+}

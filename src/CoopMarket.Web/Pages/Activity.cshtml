@@ -1,0 +1,80 @@
+@page
+@using CoopMarket.Web.Services
+@model ActivityModel
+@{
+    ViewData["Title"] = "Activity";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<h1>Activity</h1>
+@if (Model.Activity is { Urgent.Count: > 0 } activity)
+{
+    <section class="card urgent">
+        <h2>Needs your attention soon</h2>
+        <ul class="activity">
+            @foreach (AlertDto alert in activity.Urgent)
+            {
+                <li>
+                    <a asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
+                    <div class="hint">@IrishTime.Describe(alert.CreatedAtUtc)</div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+@if (Model.Requests.Count > 0)
+{
+    <section class="card">
+        <h2>Current requests</h2>
+        <ul class="activity">
+            @foreach (RequestSummaryDto request in Model.Requests)
+            {
+                string who = request.MemberName ?? "A former member";
+                <li>
+                    <a asp-page="/Requests/Details" asp-route-id="@request.Id">@request.ListingTitle</a>
+                    <div class="hint">
+                        @(request.Status == RequestStatus.Accepted
+                            ? request.IsYours ? $"{who} said yes" : $"You said yes to {who}"
+                            : request.IsYours ? $"Waiting for {who} to answer" : $"{who} is waiting for your answer")
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+@if (Model.Activity is { } all)
+{
+    <section class="card">
+        <h2>What happened</h2>
+        @if (all.Alerts.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing older." : "Nothing yet. When someone asks for something you offer, or answers a request of yours, you'll see it here.")</p>
+        }
+        <ul class="activity">
+            @foreach (AlertDto alert in all.Alerts)
+            {
+                <li>
+                    <a class="@(alert.IsSeen ? null : "new")" asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
+                    <div class="hint">@(alert.IsSeen ? "" : "New. ")@IrishTime.Describe(alert.CreatedAtUtc)</div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || all.HasMore)
+        {
+            <nav class="pages" aria-label="Activity pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Activity" asp-route-pageNumber="@(Model.PageNumber - 1)">Newer</a>
+                }
+                @if (all.HasMore)
+                {
+                    <a asp-page="/Activity" asp-route-pageNumber="@(Model.PageNumber + 1)">Older</a>
+                }
+            </nav>
+        }
+    </section>
+}

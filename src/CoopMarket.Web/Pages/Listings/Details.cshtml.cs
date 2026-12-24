@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,12 +26,32 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
     public ListingDto? Listing { get; private set; }
     public bool ApiFailed { get; private set; }
 
+    /// <summary>The member's latest request for this listing that is open or accepted.</summary>
+    public RequestSummaryDto? OwnRequest { get; private set; }
+
+    /// <summary>Whether to offer a signed-in member the form. Visitors are asked to join first.</summary>
+    public bool CanAsk { get; private set; }
+
+    public bool AskForLocation { get; private set; }
+
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
         ApiResult<ListingDto> result = await apiClient.GetListingAsync(id, cancellationToken);
         Listing = result.Value;
         if (Listing is not null)
+        {
+            // An account without a public name has no profile to ask from.
+            if (User.FindFirstValue("nickname") is { Length: > 0 } && !Listing.IsYours)
+            {
+                RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(id, cancellationToken)).Value;
+                ApiFailed = requests is null;
+                OwnRequest = requests?.FirstOrDefault(request => request.IsYours);
+                CanAsk = requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
+                AskForLocation = await apiClient.ShouldAskForLocationAsync(Listing.DistanceKm, cancellationToken);
+            }
+
             return;
+        }
 
         ApiFailed = result.Status != HttpStatusCode.NotFound;
         Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
