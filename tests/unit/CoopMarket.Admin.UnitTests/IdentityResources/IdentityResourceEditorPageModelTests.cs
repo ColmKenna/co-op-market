@@ -243,4 +243,47 @@ public class IdentityResourceEditorPageModelTests
         Assert.True(chip.IsLocked);
         Assert.Equal("openid", chip.Text);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Should_ReturnNotFoundWithoutCallingService_When_NameIsBlank(string name)
+    {
+        var service = new Mock<IIdentityResourceEditorService>(MockBehavior.Strict);
+        var model = new EditModel(service.Object) { Name = name };
+
+        Assert.IsType<NotFoundResult>(await model.OnGetAsync(CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await model.OnPostSaveAsync(CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await model.OnPostAddClaimAsync(CancellationToken.None));
+        service.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_OnGetWithMissingResource()
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        service.Setup(s => s.GetForEditAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(IdentityResourceEditorModel));
+        var model = new EditModel(service.Object) { Name = "missing" };
+
+        IActionResult result = await model.OnGetAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_ProtectedOutcomeReloadReturnsNull()
+    {
+        var service = new Mock<IIdentityResourceEditorService>();
+        service.Setup(s =>
+                s.RemoveClaimAsync(ScopeName.Create("openid"), ClaimType.Create("sub"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdentityResourceEditResult.Protected("Refused."));
+        service.Setup(s => s.GetForEditAsync(ScopeName.Create("openid"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(IdentityResourceEditorModel));
+        var model = new EditModel(service.Object);
+
+        IActionResult result = await model.OnPostRemoveClaimAsync("openid", "sub", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
 }

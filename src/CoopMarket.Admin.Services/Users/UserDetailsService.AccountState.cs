@@ -1,6 +1,4 @@
 using CoopMarket.Services.AuditLogs;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CoopMarket.Services.Users;
 
@@ -89,7 +87,19 @@ public sealed partial class UserDetailsService
         await _audit.AuditSucceededAsync(
             AuditAction.ResetTwoFactor, userId, outcome.TargetName,
             "Two-factor sign-in was turned off by administrator", cancellationToken);
-        return TwoFactorResetResult.Succeeded();
+
+        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+
+        // External I/O is deliberately outside both database transactions. A failed client
+        // notification cannot roll back the committed two-factor reset or grant deletion.
+        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+            userId,
+            outcome.TargetName,
+            clientIds,
+            "Two-factor sign-in was turned off and access was revoked locally, but one or more clients could not be notified.",
+            cancellationToken);
+
+        return TwoFactorResetResult.Succeeded(warningMessage);
     }
 
     public Task<UserSuspendResult> SuspendUserAsync(UserActionContext context,
@@ -129,11 +139,23 @@ public sealed partial class UserDetailsService
             AuditAction.SuspendUser, userId, outcome.TargetName,
             "User suspended manually by administrator", cancellationToken);
 
-        return UserSuspendResult.Succeeded();
+        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+
+        // External I/O is deliberately outside both database transactions. A failed client
+        // notification cannot roll back the committed suspension or grant deletion.
+        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+            userId,
+            outcome.TargetName,
+            clientIds,
+            "User was suspended and access was revoked locally, but one or more clients could not be notified.",
+            cancellationToken);
+
+        return UserSuspendResult.Succeeded(warningMessage);
     }
 
-    public Task<UserUnlockResult> UnlockUserAsync(UserId userId, CancellationToken cancellationToken = default) =>
-        UserUnlockWorkflow.UnlockAsync(_store, _audit, userId, cancellationToken);
+    public Task<UserUnlockResult> UnlockUserAsync(UserActionContext context,
+        CancellationToken cancellationToken = default) =>
+        UserUnlockWorkflow.UnlockAsync(_store, _audit, context, cancellationToken);
 
     public Task<UserDeleteResult> DeleteUserAsync(UserActionContext context,
         CancellationToken cancellationToken = default) =>
@@ -168,17 +190,14 @@ public sealed partial class UserDetailsService
                 return UserDeleteResult.Failed("Failed to delete user.");
         }
 
+        List<string> clientIds = [];
+        bool grantsDeleted = false;
+
         // Delete grants for the user as well.
         try
         {
-            await _persistedGrantDbContext.ExecuteInTransactionAsync(async (transaction, ct) =>
-            {
-                await _persistedGrantDbContext.PersistedGrants
-                    .Where(g => g.SubjectId == userId)
-                    .ExecuteDeleteAsync(ct);
-
-                await transaction.CommitAsync(ct);
-            }, cancellationToken: cancellationToken);
+            (_, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+            grantsDeleted = true;
         }
         catch (Exception ex)
         {
@@ -190,6 +209,17 @@ public sealed partial class UserDetailsService
             AuditAction.DeleteUser, userId, outcome.TargetName,
             "User deleted manually by administrator", cancellationToken);
 
-        return UserDeleteResult.Succeeded();
+        // External I/O is deliberately outside both database transactions. A failed client
+        // notification cannot roll back the committed user deletion or grant deletion.
+        string? warningMessage = grantsDeleted
+            ? await SendBackChannelLogoutNotificationsAsync(
+                userId,
+                outcome.TargetName,
+                clientIds,
+                "User was deleted and access was revoked locally, but one or more clients could not be notified.",
+                cancellationToken)
+            : null;
+
+        return UserDeleteResult.Succeeded(warningMessage);
     }
 }

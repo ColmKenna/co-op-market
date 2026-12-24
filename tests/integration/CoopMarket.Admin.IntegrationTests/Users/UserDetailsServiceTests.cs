@@ -4,6 +4,7 @@ using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.Models;
 using CoopMarket.Admin.IntegrationTests.Infrastructure;
 using CoopMarket.Data;
+using CoopMarket.Security;
 using CoopMarket.Services.AuditLogs;
 using CoopMarket.Services.Users;
 using CoopMarket.Services.Validation;
@@ -573,7 +574,8 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddHours(2));
 
             IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
-            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create(user.Id));
+            UserUnlockResult result = await service.UnlockUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("another-administrator")));
 
             Assert.Equal(UserUnlockStatus.Succeeded, result.Status);
 
@@ -588,9 +590,49 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
-            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create("non-existent-user-id"));
+            UserUnlockResult result = await service.UnlockUserAsync(
+                new UserActionContext(UserId.Create("non-existent-user-id"), UserId.Create("another-administrator")));
 
             Assert.Equal(UserUnlockStatus.NotFound, result.Status);
+        });
+    }
+
+    [Fact]
+    public async Task Should_BlockSelfUnlockAndAllowAnotherAdmin_When_UnlockUserWithLockedUser()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string targetUserId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser target = await CreateUserAsync(userManager, tag, "self-unlock-target");
+            await userManager.SetLockoutEndDateAsync(target, DateTimeOffset.MaxValue);
+            targetUserId = target.Id;
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            UserUnlockResult selfResult = await service.UnlockUserAsync(
+                new UserActionContext(UserId.Create(target.Id), UserId.Create(target.Id)));
+
+            Assert.Equal(UserUnlockStatus.SelfActionBlocked, selfResult.Status);
+
+            ApplicationUser? stillLocked = await userManager.FindByIdAsync(target.Id);
+            Assert.True(stillLocked!.LockoutEnd.HasValue && stillLocked.LockoutEnd.Value > DateTimeOffset.UtcNow);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser otherAdmin = await CreateUserAsync(userManager, tag, "other-sysadmin");
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+
+            UserUnlockResult otherAdminResult = await service.UnlockUserAsync(
+                new UserActionContext(UserId.Create(targetUserId), UserId.Create(otherAdmin.Id)));
+
+            Assert.Equal(UserUnlockStatus.Succeeded, otherAdminResult.Status);
+
+            ApplicationUser? unlocked = await userManager.FindByIdAsync(targetUserId);
+            Assert.False(unlocked!.LockoutEnd.HasValue && unlocked.LockoutEnd.Value > DateTimeOffset.UtcNow);
         });
     }
 
@@ -895,6 +937,315 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task Should_RotateAndInvalidateSecurityStampDeleteGrantsAndSendBackChannelLogout_When_SuspendUserWithExistingUser()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string targetUserId = string.Empty;
+        string otherUserId = string.Empty;
+        string? initialStamp = null;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser targetUser = await CreateUserAsync(userManager, tag, "suspend-revoke-target");
+            ApplicationUser otherUser = await CreateUserAsync(userManager, tag, "suspend-revoke-other");
+            targetUserId = targetUser.Id;
+            otherUserId = otherUser.Id;
+            initialStamp = targetUser.SecurityStamp;
+
+            ISecurityStampCache stampCache = sp.GetRequiredService<ISecurityStampCache>();
+            string? cachedBefore = await stampCache.GetOrFetchAsync(
+                targetUser.Id,
+                _ => Task.FromResult(initialStamp));
+            Assert.Equal(initialStamp, cachedBefore);
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"{tag}-suspend-refresh-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-suspend-refresh-2",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-mobile-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-suspend-other-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = otherUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                });
+            await grantDb.SaveChangesAsync();
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            UserSuspendResult result = await service.SuspendUserAsync(
+                new UserActionContext(UserId.Create(targetUser.Id), UserId.Create("another-administrator")));
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Null(result.WarningMessage);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser? user = await userManager.FindByIdAsync(targetUserId);
+            Assert.NotNull(user);
+            Assert.True(user!.LockoutEnd > DateTimeOffset.UtcNow);
+            Assert.NotEqual(initialStamp, user.SecurityStamp);
+
+            ISecurityStampCache stampCache = sp.GetRequiredService<ISecurityStampCache>();
+            bool cacheMissObserved = false;
+            string? cachedAfter = await stampCache.GetOrFetchAsync(
+                targetUserId,
+                _ =>
+                {
+                    cacheMissObserved = true;
+                    return Task.FromResult<string?>(user.SecurityStamp);
+                });
+            Assert.True(cacheMissObserved);
+            Assert.Equal(user.SecurityStamp, cachedAfter);
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == targetUserId));
+            Assert.Single(grantDb.PersistedGrants.Where(g => g.SubjectId == otherUserId));
+        });
+
+        LogoutNotificationContext notification = Assert.Single(
+            _factory.BackChannelLogout.Calls, c => c.SubjectId == targetUserId);
+        Assert.Equal(
+            [$"{tag}-mobile-client", $"{tag}-web-client"],
+            notification.ClientIds.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Should_PreserveSuspensionAndSurfaceWarning_When_SuspendUserWithBackChannelLogoutThrows()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "suspend-logout-throws");
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-suspend-throws-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(30),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.BackChannelLogout.OnSendAsync = (ctx, _) =>
+        {
+            if (ctx.SubjectId == userId)
+                throw new InvalidOperationException("Simulated back-channel logout failure.");
+            return Task.CompletedTask;
+        };
+
+        try
+        {
+            await _factory.RunInScopeAsync(async sp =>
+            {
+                IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+                UserSuspendResult result = await service.SuspendUserAsync(
+                    new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
+
+                Assert.True(result.Success, result.ErrorMessage);
+                Assert.False(string.IsNullOrWhiteSpace(result.WarningMessage));
+            });
+        }
+        finally
+        {
+            _factory.BackChannelLogout.OnSendAsync = null;
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser? user = await userManager.FindByIdAsync(userId);
+            Assert.NotNull(user);
+            Assert.True(user!.LockoutEnd > DateTimeOffset.UtcNow);
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == userId));
+
+            ApplicationDbContext appDb = sp.GetRequiredService<ApplicationDbContext>();
+            Assert.Single(await appDb.AuditLogEntries.AsNoTracking()
+                .Where(a => a.TargetId == userId
+                            && a.Action == AuditAction.SendBackChannelLogout
+                            && a.Outcome == AuditOutcome.Failed
+                            && a.ReasonCode == AuditReasonCode.NotificationFailure)
+                .ToListAsync());
+        });
+    }
+
+    [Fact]
+    public async Task Should_DeletePersistedGrantsAndSendBackChannelLogout_When_ResetTwoFactorWithExistingUser()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string targetUserId = string.Empty;
+        string otherUserId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser targetUser = await CreateUserAsync(userManager, tag, "2fa-revoke-target");
+            ApplicationUser otherUser = await CreateUserAsync(userManager, tag, "2fa-revoke-other");
+            await userManager.ResetAuthenticatorKeyAsync(targetUser);
+            await userManager.SetTwoFactorEnabledAsync(targetUser, true);
+            targetUserId = targetUser.Id;
+            otherUserId = otherUser.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.AddRange(
+                new PersistedGrant
+                {
+                    Key = $"{tag}-2fa-refresh-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-2fa-refresh-2",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-mobile-client",
+                    SubjectId = targetUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                },
+                new PersistedGrant
+                {
+                    Key = $"{tag}-2fa-other-1",
+                    Type = "refresh_token",
+                    ClientId = $"{tag}-web-client",
+                    SubjectId = otherUser.Id,
+                    CreationTime = DateTime.UtcNow,
+                    Expiration = DateTime.UtcNow.AddDays(30),
+                    Data = "{}"
+                });
+            await grantDb.SaveChangesAsync();
+
+            IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+            TwoFactorResetResult result = await service.ResetTwoFactorAsync(
+                new UserActionContext(UserId.Create(targetUser.Id), UserId.Create("another-administrator")));
+
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Null(result.WarningMessage);
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser? user = await userManager.FindByIdAsync(targetUserId);
+            Assert.NotNull(user);
+            Assert.False(user!.TwoFactorEnabled);
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == targetUserId));
+            Assert.Single(grantDb.PersistedGrants.Where(g => g.SubjectId == otherUserId));
+        });
+
+        LogoutNotificationContext notification = Assert.Single(
+            _factory.BackChannelLogout.Calls, c => c.SubjectId == targetUserId);
+        Assert.Equal(
+            [$"{tag}-mobile-client", $"{tag}-web-client"],
+            notification.ClientIds.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Should_PreserveTwoFactorResetAndSurfaceWarning_When_ResetTwoFactorWithBackChannelLogoutThrows()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "2fa-logout-throws");
+            await userManager.ResetAuthenticatorKeyAsync(user);
+            await userManager.SetTwoFactorEnabledAsync(user, true);
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-2fa-throws-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(30),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.BackChannelLogout.OnSendAsync = (ctx, _) =>
+        {
+            if (ctx.SubjectId == userId)
+                throw new InvalidOperationException("Simulated back-channel logout failure.");
+            return Task.CompletedTask;
+        };
+
+        try
+        {
+            await _factory.RunInScopeAsync(async sp =>
+            {
+                IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+                TwoFactorResetResult result = await service.ResetTwoFactorAsync(
+                    new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
+
+                Assert.True(result.Success, result.ErrorMessage);
+                Assert.False(string.IsNullOrWhiteSpace(result.WarningMessage));
+            });
+        }
+        finally
+        {
+            _factory.BackChannelLogout.OnSendAsync = null;
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser? user = await userManager.FindByIdAsync(userId);
+            Assert.NotNull(user);
+            Assert.False(user!.TwoFactorEnabled);
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == userId));
+        });
+    }
+
+    [Fact]
     public async Task Should_ReturnTheCurrentNotFoundResult_When_SuspendUserWithMissingUser()
     {
         await _factory.RunInScopeAsync(async sp =>
@@ -1025,12 +1376,28 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.True(result.Success, result.ErrorMessage);
         });
 
-        Assert.Equal(0, _factory.PersistedGrantCommands.ReadCount);
+        Assert.Equal(1, _factory.PersistedGrantCommands.ReadCount);
+        var persistedGrantReads = _factory.PersistedGrantCommands.Commands
+            .Where(command => command.Contains("SELECT", StringComparison.OrdinalIgnoreCase)
+                              && command.Contains("PersistedGrants", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.Single(persistedGrantReads);
+        Assert.Contains("DISTINCT", persistedGrantReads[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"ClientId\"", persistedGrantReads[0], StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"Data\"", persistedGrantReads[0], StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"Key\"", persistedGrantReads[0], StringComparison.OrdinalIgnoreCase);
+
         var persistedGrantDeletes = _factory.PersistedGrantCommands.Commands
             .Where(command => command.Contains("DELETE FROM \"PersistedGrants\"", StringComparison.OrdinalIgnoreCase))
             .ToList();
         Assert.Single(persistedGrantDeletes);
         Assert.Contains("WHERE", persistedGrantDeletes[0], StringComparison.OrdinalIgnoreCase);
+
+        LogoutNotificationContext notification = Assert.Single(
+            _factory.BackChannelLogout.Calls, c => c.SubjectId == targetUserId);
+        Assert.Equal(
+            [$"{tag}-client-1", $"{tag}-client-2", $"{tag}-client-3"],
+            notification.ClientIds.Order(StringComparer.Ordinal).ToArray());
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -1041,6 +1408,74 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.NotNull(await userManager.FindByIdAsync(otherUserId));
             Assert.Empty(grantDb.PersistedGrants.Where(grant => grant.SubjectId == targetUserId));
             Assert.Single(grantDb.PersistedGrants.Where(grant => grant.SubjectId == otherUserId));
+        });
+    }
+
+    [Fact]
+    public async Task Should_PreserveUserDeletionAndSurfaceWarning_When_DeleteUserWithBackChannelLogoutThrows()
+    {
+        string tag = Guid.NewGuid().ToString("N");
+        string userId = string.Empty;
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = await CreateUserAsync(userManager, tag, "delete-logout-throws");
+            userId = user.Id;
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            grantDb.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"{tag}-delete-throws-grant",
+                Type = "refresh_token",
+                ClientId = $"{tag}-client",
+                SubjectId = user.Id,
+                CreationTime = DateTime.UtcNow,
+                Expiration = DateTime.UtcNow.AddDays(30),
+                Data = "{}"
+            });
+            await grantDb.SaveChangesAsync();
+        });
+
+        _factory.BackChannelLogout.OnSendAsync = (ctx, _) =>
+        {
+            if (ctx.SubjectId == userId)
+                throw new InvalidOperationException("Simulated back-channel logout failure.");
+            return Task.CompletedTask;
+        };
+
+        try
+        {
+            await _factory.RunInScopeAsync(async sp =>
+            {
+                IUserDetailsService service = sp.GetRequiredService<IUserDetailsService>();
+                UserDeleteResult result = await service.DeleteUserAsync(
+                    new UserActionContext(UserId.Create(userId), UserId.Create("another-administrator")));
+
+                Assert.True(result.Success, result.ErrorMessage);
+                Assert.False(string.IsNullOrWhiteSpace(result.WarningMessage));
+            });
+        }
+        finally
+        {
+            _factory.BackChannelLogout.OnSendAsync = null;
+        }
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.Null(await userManager.FindByIdAsync(userId));
+
+            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            Assert.Empty(grantDb.PersistedGrants.Where(g => g.SubjectId == userId));
+
+            ApplicationDbContext appDb = sp.GetRequiredService<ApplicationDbContext>();
+            Assert.Single(await appDb.AuditLogEntries.AsNoTracking()
+                .Where(a => a.TargetId == userId
+                            && a.Action == AuditAction.SendBackChannelLogout
+                            && a.Outcome == AuditOutcome.Failed
+                            && a.ReasonCode == AuditReasonCode.NotificationFailure)
+                .ToListAsync());
         });
     }
 
@@ -1087,6 +1522,8 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Null(await userManager.FindByIdAsync(userId));
             Assert.Single(grantDb.PersistedGrants.Where(grant => grant.SubjectId == userId));
         });
+
+        Assert.DoesNotContain(_factory.BackChannelLogout.Calls, c => c.SubjectId == userId);
     }
 
     [Fact]

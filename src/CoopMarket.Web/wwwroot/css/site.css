@@ -167,6 +167,14 @@ body {
     border: 1px solid var(--border-control);
     border-radius: 6px;
     font: inherit;
+    background-color: var(--surface);
+    color: var(--text);
+}
+
+.field input::placeholder,
+.field textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
 }
 
 .btn {

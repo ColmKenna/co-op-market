@@ -15,7 +15,7 @@ public sealed class UserListService(
         _store.GetUsersAsync(query, cancellationToken);
 
     public Task<UserUnlockResult> UnlockUserAsync(
-        UserId userId,
+        UserActionContext context,
         CancellationToken cancellationToken = default) =>
-        UserUnlockWorkflow.UnlockAsync(_store, _audit, userId, cancellationToken);
+        UserUnlockWorkflow.UnlockAsync(_store, _audit, context, cancellationToken);
 }

@@ -263,4 +263,55 @@ public class ApiScopeEditorPageModelTests
 
         Assert.IsType<NotFoundResult>(result);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Should_ReturnNotFoundWithoutCallingService_When_OnPostSaveOrAddClaimWithBlankName(string name)
+    {
+        var mock = new Mock<IApiScopeEditorService>(MockBehavior.Strict);
+        var model = new EditModel(mock.Object) { Name = name };
+
+        Assert.IsType<NotFoundResult>(await model.OnPostSaveAsync(CancellationToken.None));
+        Assert.IsType<NotFoundResult>(await model.OnPostAddClaimAsync(CancellationToken.None));
+        mock.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Should_PreserveSubmittedInputAndReturnNotFoundIfMissing_When_OnPostSaveInvalidModelState()
+    {
+        var mock = new Mock<IApiScopeEditorService>();
+        mock.Setup(s => s.GetForEditAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(ApiScopeEditorModel));
+
+        var model = new EditModel(mock.Object)
+        {
+            Name = "missing",
+            Input = new ResourceEditInputModel { DisplayName = "Submitted Value" }
+        };
+        model.ModelState.AddModelError("Input.DisplayName", "Too long");
+
+        IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        Assert.Equal("Submitted Value", model.Input.DisplayName);
+    }
+
+    [Fact]
+    public async Task Should_ReturnNotFound_When_OnPostAddClaimInvalidAndScopeMissingOnReload()
+    {
+        var mock = new Mock<IApiScopeEditorService>();
+        mock.Setup(s => s.GetForEditAsync(ScopeName.Create("missing"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(default(ApiScopeEditorModel));
+
+        var model = new EditModel(mock.Object)
+        {
+            Name = "missing",
+            Claim = new ClaimInputModel { ClaimType = string.Empty }
+        };
+
+        IActionResult result = await model.OnPostAddClaimAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
 }

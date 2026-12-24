@@ -38,6 +38,33 @@ public sealed class RegistrationTests : IDisposable
         Assert.Contains("What we keep", browser.Page.QuerySelector("details.privacy-notice")!.TextContent);
     }
 
+    [Fact]
+    public async Task Should_ExposeAriaRequiredOnMandatoryCheckboxes_When_FormOpens()
+    {
+        using Browser browser = _site.OpenBrowser();
+
+        await browser.OpenAsync("/Account/Register");
+
+        Assert.NotNull(browser.Page.QuerySelector("form[novalidate]"));
+        Assert.NotNull(browser.Page.QuerySelector(".required-fields-legend"));
+
+        IHtmlInputElement? isAdult = browser.Page.QuerySelector<IHtmlInputElement>("input[type='checkbox'][name='Input.IsAdult']");
+        IHtmlInputElement? acceptsPrivacy = browser.Page.QuerySelector<IHtmlInputElement>("input[type='checkbox'][name='Input.AcceptsPrivacyNotice']");
+
+        Assert.NotNull(isAdult);
+        Assert.NotNull(acceptsPrivacy);
+        Assert.Equal("true", isAdult.GetAttribute("aria-required"));
+        Assert.Equal("true", acceptsPrivacy.GetAttribute("aria-required"));
+        Assert.False(isAdult.HasAttribute("required"));
+        Assert.False(acceptsPrivacy.HasAttribute("required"));
+        Assert.Equal("adult-error", isAdult.GetAttribute("aria-describedby"));
+        Assert.Equal("privacy-error", acceptsPrivacy.GetAttribute("aria-describedby"));
+
+        IHtmlCollection<IElement> requiredMarkers = browser.Page.QuerySelectorAll("span.required");
+        Assert.NotEmpty(requiredMarkers);
+        Assert.All(requiredMarkers, marker => Assert.Equal("true", marker.GetAttribute("aria-hidden")));
+    }
+
     [Theory]
     [InlineData("FullName", " ", "Enter your full name")]
     [InlineData("DisplayName", "", "Enter the name that others will see")]
@@ -390,6 +417,44 @@ public sealed class RegistrationTests : IDisposable
         await browser.PressAsync("Confirm email address");
 
         Assert.Equal("/Account/Login", browser.Page.QuerySelector("a.btn-primary")!.GetAttribute("href"));
+    }
+
+    [Theory]
+    [InlineData("", "Email field is required")]
+    [InlineData("not-an-email", "Enter a valid email address")]
+    public async Task Should_MarkEmailInputInvalidWithErrorDescription_When_ResendConfirmationEmailIsInvalid(
+        string email, string expectedError)
+    {
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/Account/ResendConfirmation");
+
+        IElement validInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+
+        await browser.PressAsync("Send a new link", ("Email", email));
+
+        IElement invalidInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Equal("true", invalidInput.GetAttribute("aria-invalid"));
+        Assert.Equal("email-error", invalidInput.GetAttribute("aria-describedby"));
+        Assert.Contains(expectedError, browser.Page.QuerySelector("#email-error")!.TextContent);
+    }
+
+    [Fact]
+    public async Task Should_MarkEmailInputInvalidWithErrorDescription_When_ResendFromRejectedConfirmationLinkIsInvalid()
+    {
+        using Browser browser = _site.OpenBrowser();
+        await browser.OpenAsync("/Account/ConfirmEmail?userId=missing&code=abc");
+        await browser.PressAsync("Confirm email address");
+
+        IElement validInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+
+        await browser.PressAsync("Send a new link", ("Email", "not-an-email"));
+
+        IElement invalidInput = browser.Page.QuerySelector("#Email")!;
+        Assert.Equal("true", invalidInput.GetAttribute("aria-invalid"));
+        Assert.Equal("email-error", invalidInput.GetAttribute("aria-describedby"));
+        Assert.Contains("Enter a valid email address", browser.Page.QuerySelector("#email-error")!.TextContent);
     }
 
     private static string LinkTo(Browser browser, string text) => browser.Page.QuerySelectorAll<IHtmlAnchorElement>("a")

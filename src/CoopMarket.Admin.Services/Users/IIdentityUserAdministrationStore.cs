@@ -132,7 +132,7 @@ public interface IIdentityUserAdministrationStore
         CancellationToken cancellationToken = default);
 
     Task<UserUnlockOutcome> UnlockUserAsync(
-        UserId userId, CancellationToken cancellationToken = default);
+        UserActionContext context, CancellationToken cancellationToken = default);
 
     Task<UserCreateOutcome> CreateUserAsync(
         UserCreateInputModel input, CancellationToken cancellationToken = default);
