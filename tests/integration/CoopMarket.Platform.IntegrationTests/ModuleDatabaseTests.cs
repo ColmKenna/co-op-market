@@ -3,46 +3,13 @@ using CoopMarket.Api.Modules;
 using CoopMarket.Api.Modules.Members.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.MsSql;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-/// <summary>
-///     Starts one SQL Server container for the class. Set <c>TASK_SQLSERVER_CONNECTION_STRING_TEMPLATE</c>,
-///     with a <c>{database}</c> placeholder, to use an existing server instead.
-/// </summary>
-public sealed class SqlServerFixture : IAsyncLifetime
-{
-    private MsSqlContainer? _container;
-    private string? _template = Environment.GetEnvironmentVariable("TASK_SQLSERVER_CONNECTION_STRING_TEMPLATE");
-
-    public async Task InitializeAsync()
-    {
-        if (!string.IsNullOrWhiteSpace(_template))
-            return;
-
-        _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
-        await _container.StartAsync();
-        _template = new SqlConnectionStringBuilder(_container.GetConnectionString())
-        {
-            InitialCatalog = "{database}",
-            TrustServerCertificate = true
-        }.ConnectionString;
-    }
-
-    public async Task DisposeAsync()
-    {
-        if (_container is not null)
-            await _container.DisposeAsync();
-    }
-
-    public string ConnectionStringFor(string database) => _template!.Replace("{database}", database, StringComparison.Ordinal);
-}
-
 /// <summary>Covers the modules' committed migrations and startup checks against SQL Server.</summary>
-public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IClassFixture<SqlServerFixture>, IAsyncLifetime
+[Collection(SqlServerCollection.Name)]
+public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLifetime
 {
     private readonly string _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
 

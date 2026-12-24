@@ -1,4 +1,5 @@
 using Duende.AccessTokenManagement.OpenIdConnect;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
@@ -58,6 +59,9 @@ internal static class OidcClientAuthenticationExtensions
                 options.GetClaimsFromUserInfoEndpoint = true;
                 options.MapInboundClaims = false;
                 options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+
+                // The name other members see. The handler copies only the best-known claims by itself.
+                options.ClaimActions.MapJsonKey("nickname", "nickname");
 
                 options.Scope.Clear();
                 options.Scope.Add("openid");

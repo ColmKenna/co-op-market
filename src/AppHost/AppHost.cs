@@ -74,6 +74,7 @@ builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csp
     .WaitFor(identityServer)
     .WaitFor(coopMarketApi)
     .WithEnvironment("Auth__Authority", "https://localhost:7201")
+    .WithEnvironment("Accounts__AllowRegistration", "true")
     .WithEnvironment("Auth__ClientId", "coopmarket-web")
     .WithEnvironment("Auth__ClientSecret", razorClientSecret);
 

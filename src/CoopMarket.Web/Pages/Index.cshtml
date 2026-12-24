@@ -5,20 +5,32 @@
     bool signedIn = User.Identity?.IsAuthenticated == true;
 }
 
-@if (signedIn && Model.CurrentUser is null)
+@if (Model.ApiFailed)
 {
-    <div class="alert alert-error" role="alert">Part of coop-market isn't responding. Please try again in a few minutes.</div>
+    <partial name="_ApiFailed" />
 }
 
 <section class="card">
     @if (!signedIn)
     {
         <h1>Welcome to coop-market</h1>
-        <p>Sign in to continue.</p>
+        @if (Model.AllowRegistration)
+        {
+            <p>Create an account, or sign in if you already have one.</p>
+            <a class="btn btn-primary" asp-page="/Account/Register">Create an account</a>
+        }
+        else
+        {
+            <p>Sign in to continue.</p>
+        }
     }
     else
     {
         <h1>@(User.Identity?.Name is { Length: > 0 } name ? $"Welcome, {name}" : "Welcome")</h1>
-        <p>There is nothing here yet.</p>
+        @if (Model.Member is { } member)
+        {
+            <p>Other members know you as <strong>@member.DisplayName</strong>.</p>
+            <a asp-page="/Members/Profile" asp-route-id="@member.Id">See your profile</a>
+        }
     }
 </section>

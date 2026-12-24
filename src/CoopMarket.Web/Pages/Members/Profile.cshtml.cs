@@ -1,0 +1,24 @@
+using System.Net;
+using CoopMarket.Web.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace CoopMarket.Web.Pages.Members;
+
+[Authorize]
+public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
+{
+    public MemberDto? Member { get; private set; }
+    public bool ApiFailed { get; private set; }
+
+    public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        ApiResult<MemberDto> result = await apiClient.GetMemberAsync(id, cancellationToken);
+        Member = result.Value;
+        if (Member is not null)
+            return;
+
+        ApiFailed = result.Status != HttpStatusCode.NotFound;
+        Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+    }
+}

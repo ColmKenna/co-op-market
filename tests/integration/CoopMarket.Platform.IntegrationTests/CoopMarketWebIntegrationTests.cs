@@ -10,28 +10,49 @@ namespace CoopMarket.Platform.IntegrationTests;
 
 public sealed class CoopMarketWebIntegrationTests
 {
-    [Fact]
-    public async Task Should_OfferSignInWithoutCallingTheApi_When_HomePageIsAnonymous()
+    private const string Profile =
+        """{"id":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","displayName":"Ally","joinedAtUtc":"2026-12-23T10:00:00+00:00"}""";
+
+    private const string ProfilePath = "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_OfferSignInWithoutCallingTheApi_When_HomePageIsAnonymous(bool allowRegistration)
     {
         using var api = new StubApi(HttpStatusCode.OK, "{}");
-        string html = await GetHomePageAsync(api, signedIn: false);
+        string html = await GetHomePageAsync(api, user: null, allowRegistration);
 
         Assert.Contains("<title>Home - coop-market</title>", html);
         Assert.Contains("<h1>Welcome to coop-market</h1>", html);
         Assert.Contains(">Sign in</a>", html);
+        Assert.Equal(allowRegistration, html.Contains("href=\"/Account/Register\">Create an account</a>"));
         Assert.DoesNotContain("Sign out", html);
-        Assert.Equal(0, api.Requests);
+        Assert.Empty(api.Requests);
     }
 
     [Fact]
-    public async Task Should_GreetTheUserByName_When_SignedIn()
+    public async Task Should_CreateAndLinkTheProfile_When_SignedIn()
     {
-        using var api = new StubApi(HttpStatusCode.OK, """{"sub":"alice"}""");
-        string html = await GetHomePageAsync(api, signedIn: true);
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        string html = await GetHomePageAsync(api, Alice);
 
+        Assert.Equal(["PUT /api/v1/members/me {\"displayName\":\"Ally\"}"], api.Requests);
         Assert.Contains("<h1>Welcome, alice</h1>", html);
+        Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
         Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_GreetWithoutCreatingAProfile_When_AccountHasNoPublicName()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        string html = await GetHomePageAsync(api, "alice|api");
+
+        Assert.Contains("<h1>Welcome, alice</h1>", html);
+        Assert.DoesNotContain("role=\"alert\"", html);
+        Assert.Empty(api.Requests);
     }
 
     [Theory]
@@ -40,7 +61,7 @@ public sealed class CoopMarketWebIntegrationTests
     public async Task Should_StillRenderAndSaySo_When_TheApiFails(HttpStatusCode? status)
     {
         using var api = new StubApi(status, "");
-        string html = await GetHomePageAsync(api, signedIn: true);
+        string html = await GetHomePageAsync(api, Alice);
 
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains("role=\"alert\"", html);
@@ -48,10 +69,47 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_ShowThePublicDetails_When_AnotherMemberOpensAProfile()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        (HttpStatusCode status, string html) = await GetAsync(api, ProfilePath, "bob|api||Bob");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<h1>Ally</h1>", html);
+        Assert.Contains("Joined 23 December 2026", html);
+        Assert.Contains("Not yet verified", html);
+        Assert.DoesNotContain("alice", html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Member not found")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
+    public async Task Should_Explain_When_ProfileCannotBeShown(HttpStatusCode? answer, HttpStatusCode expected, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ProfilePath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains(message, html);
+    }
+
+    [Fact]
+    public async Task Should_NotShowAProfile_When_VisitorIsNotSignedIn()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        (HttpStatusCode status, string html) = await GetAsync(api, ProfilePath, user: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.DoesNotContain("Ally", html);
+        Assert.Empty(api.Requests);
+    }
+
+    [Fact]
     public async Task Should_RenderAccessibilityPrimitives_When_HomePage()
     {
         using var api = new StubApi(HttpStatusCode.OK, "{}");
-        string html = await GetHomePageAsync(api, signedIn: false);
+        string html = await GetHomePageAsync(api, user: null);
 
         Assert.Contains("<a class=\"skip-link\" href=\"#main-content\">Skip to main content</a>", html);
         Assert.Contains("<main id=\"main-content\" class=\"container main-content\" tabindex=\"-1\">", html);
@@ -59,12 +117,27 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
     }
 
-    private static async Task<string> GetHomePageAsync(StubApi api, bool signedIn)
+    private const string Alice = "alice|api||Ally";
+
+    private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
+    {
+        (HttpStatusCode status, string html) = await GetAsync(api, "/", user, allowRegistration);
+        Assert.Equal(HttpStatusCode.OK, status);
+        return html;
+    }
+
+    /// <param name="api">Answers the website's calls.</param>
+    /// <param name="path">The page to open.</param>
+    /// <param name="user">See <see cref="TestAuthHandler" />, or null for a visitor.</param>
+    /// <param name="allowRegistration">The website's setting.</param>
+    private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
+        StubApi api, string path, string? user, bool allowRegistration = true)
     {
         await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
             new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Development");
+                builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
                 builder.UseTestAuthentication();
                 builder.ConfigureTestServices(services => services
                     .AddHttpClient<CoopMarketApiClient>()
@@ -76,29 +149,28 @@ public sealed class CoopMarketWebIntegrationTests
             BaseAddress = new Uri("https://localhost:7203"),
             AllowAutoRedirect = false
         });
-        if (signedIn)
-            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, "alice|api");
+        if (user is not null)
+            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
 
-        using HttpResponseMessage response = await client.GetAsync("/");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await response.Content.ReadAsStringAsync();
+        using HttpResponseMessage response = await client.GetAsync(path);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    /// <summary>Answers <c>/api/v1/me</c>, or fails to connect when there is no status.</summary>
+    /// <summary>Gives every call the same answer, or fails to connect when there is no status.</summary>
     private sealed class StubApi(HttpStatusCode? status, string json) : HttpMessageHandler
     {
-        public int Requests { get; private set; }
+        public List<string> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests++;
-            Assert.Equal("/api/v1/me", request.RequestUri?.AbsolutePath);
+            string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
+            Requests.Add($"{request.Method} {request.RequestUri?.AbsolutePath}{body}");
             return status is null
                 ? throw new HttpRequestException()
-                : Task.FromResult(new HttpResponseMessage(status.Value)
+                : new HttpResponseMessage(status.Value)
                 {
                     Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
-                });
+                };
         }
     }
 }

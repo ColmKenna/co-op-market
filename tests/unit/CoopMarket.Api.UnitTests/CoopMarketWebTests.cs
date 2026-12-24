@@ -22,6 +22,15 @@ public sealed class CoopMarketWebTests
     }
 
     [Fact]
+    public void Should_AskTheSignInServerForItsForm_When_Register()
+    {
+        var result = Assert.IsType<ChallengeResult>(new RegisterModel().OnGet());
+        Assert.Equal("OpenIdConnect", Assert.Single(result.AuthenticationSchemes));
+        Assert.Equal("create", result.Properties!.GetParameter<string>("prompt"));
+        Assert.Equal("/", result.Properties.RedirectUri);
+    }
+
+    [Fact]
     public void Should_SignOutBothSchemesAndReturnHome_When_Logout()
     {
         var result = Assert.IsType<SignOutResult>(new LogoutModel().OnPost());
@@ -34,7 +43,7 @@ public sealed class CoopMarketWebTests
     [InlineData("timeout")]
     [InlineData("status")]
     [InlineData("null")]
-    public async Task Should_ReturnNull_When_TheApiGivesNoUser(string failure)
+    public async Task Should_ReturnNoProfile_When_TheApiGivesNone(string failure)
     {
         using var http = Client(_ => failure switch
         {
@@ -44,7 +53,7 @@ public sealed class CoopMarketWebTests
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null") }
         });
 
-        Assert.Null(await new CoopMarketApiClient(http).GetCurrentUserAsync(CancellationToken.None));
+        Assert.Null((await new CoopMarketApiClient(http).EnsureOwnProfileAsync("Ally", CancellationToken.None)).Value);
     }
 
     [Fact]
@@ -55,7 +64,7 @@ public sealed class CoopMarketWebTests
         using var http = Client(_ => throw new OperationCanceledException(cts.Token));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => new CoopMarketApiClient(http).GetCurrentUserAsync(cts.Token));
+            () => new CoopMarketApiClient(http).EnsureOwnProfileAsync("Ally", cts.Token));
     }
 
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) =>
