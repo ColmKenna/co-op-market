@@ -231,11 +231,8 @@ public class RoleServiceTests : IDisposable
             It.IsAny<CancellationToken>()), Times.Once);
 
         _backChannelLogoutMock.Verify(b => b.SendLogoutNotificationsAsync(
-            It.Is<LogoutNotificationContext>(ctx =>
-                ctx.SubjectId == user2.Value &&
-                ctx.ClientIds != null &&
-                !ctx.ClientIds.Any()),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<LogoutNotificationContext>(ctx => ctx.SubjectId == user2.Value),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -243,6 +240,7 @@ public class RoleServiceTests : IDisposable
     {
         UserId user1 = UserId.Create("user-fail");
         UserId user2 = UserId.Create("user-ok");
+        await SeedPersistedGrantsAsync([user1, user2]);
 
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-1"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.Succeeded, "Auditor", new[] { user1, user2 }));
@@ -363,6 +361,7 @@ public class RoleServiceTests : IDisposable
         UserId[] affectedUsers = Enumerable.Range(1, userCount)
             .Select(i => UserId.Create($"user-{i}"))
             .ToArray();
+        await SeedPersistedGrantsAsync(affectedUsers);
 
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-parallel"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.Succeeded, "ParallelRole", affectedUsers));
@@ -428,6 +427,7 @@ public class RoleServiceTests : IDisposable
         UserId[] affectedUsers = Enumerable.Range(1, userCount)
             .Select(i => UserId.Create($"user-{i}"))
             .ToArray();
+        await SeedPersistedGrantsAsync(affectedUsers);
         var roleId = RoleId.Create("role-bounded");
         _storeMock.Setup(s => s.DeleteRoleAsync(roleId, "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.Succeeded, "BoundedRole", affectedUsers));
@@ -487,6 +487,7 @@ public class RoleServiceTests : IDisposable
         UserId[] affectedUsers = Enumerable.Range(1, 6)
             .Select(i => UserId.Create($"failing-user-{i}"))
             .ToArray();
+        await SeedPersistedGrantsAsync(affectedUsers);
 
         _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-audit"), "SysAdmin", It.IsAny<CancellationToken>()))
             .ReturnsAsync((RoleDeleteOutcome.Succeeded, "AuditRole", affectedUsers));
@@ -630,16 +631,79 @@ public class RoleServiceTests : IDisposable
                 notified[ctx.SubjectId!] = ctx.ClientIds?.ToList() ?? [])
             .Returns(Task.CompletedTask);
 
-        AdminMutationResult result = await _sut.DeleteRoleAsync(RoleId.Create("role-large"));
+        var scopeFactory = new CountingServiceScopeFactory(_serviceProvider.GetRequiredService<IServiceScopeFactory>());
+        var sut = new RoleService(
+            _storeMock.Object,
+            _persistedGrantDbContext,
+            scopeFactory,
+            _auditWriterMock.Object);
+
+        AdminMutationResult result = await sut.DeleteRoleAsync(RoleId.Create("role-large"));
 
         Assert.True(result.Succeeded);
         Assert.False(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == batch1User.Value));
         Assert.False(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == batch2User.Value));
         Assert.True(await _persistedGrantDbContext.PersistedGrants.AsNoTracking().AnyAsync(g => g.SubjectId == unaffectedUser.Value));
 
-        Assert.Equal(totalAffected, notified.Count);
+        Assert.Equal(2, notified.Count);
+        Assert.Equal(2, scopeFactory.ScopeCreations);
         Assert.Equal(["client-a", "client-b"], notified[batch1User.Value].Order().ToArray());
         Assert.Equal(["client-c"], notified[batch2User.Value].ToArray());
+    }
+
+    [Fact]
+    public async Task Should_CreateNoScopesAndSkipBackChannelLogout_When_NoAffectedUsersHoldPersistedGrants()
+    {
+        UserId[] affectedUsers = Enumerable.Range(1, 505)
+            .Select(i => UserId.Create($"no-grant-user-{i:D4}"))
+            .ToArray();
+
+        _storeMock.Setup(s => s.DeleteRoleAsync(RoleId.Create("role-no-grants"), "SysAdmin", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((RoleDeleteOutcome.Succeeded, "NoGrantRole", affectedUsers));
+
+        var scopeFactory = new CountingServiceScopeFactory(_serviceProvider.GetRequiredService<IServiceScopeFactory>());
+        var sut = new RoleService(
+            _storeMock.Object,
+            _persistedGrantDbContext,
+            scopeFactory,
+            _auditWriterMock.Object);
+
+        AdminMutationResult result = await sut.DeleteRoleAsync(RoleId.Create("role-no-grants"));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, scopeFactory.ScopeCreations);
+        _backChannelLogoutMock.Verify(
+            b => b.SendLogoutNotificationsAsync(It.IsAny<LogoutNotificationContext>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    private async Task SeedPersistedGrantsAsync(IEnumerable<UserId> users, string clientId = "client-a")
+    {
+        foreach (UserId user in users)
+            _persistedGrantDbContext.PersistedGrants.Add(new PersistedGrant
+            {
+                Key = $"grant-{user.Value}-{Guid.NewGuid():N}",
+                Type = "refresh_token",
+                SubjectId = user.Value,
+                ClientId = clientId,
+                CreationTime = DateTime.UtcNow,
+                Data = "{}"
+            });
+
+        await _persistedGrantDbContext.SaveChangesAsync();
+    }
+
+    private sealed class CountingServiceScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
+    {
+        private int _scopeCreations;
+
+        public int ScopeCreations => Volatile.Read(ref _scopeCreations);
+
+        public IServiceScope CreateScope()
+        {
+            Interlocked.Increment(ref _scopeCreations);
+            return inner.CreateScope();
+        }
     }
 
     private static void UpdateMax(ref int target, int value)

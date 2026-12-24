@@ -431,8 +431,8 @@ public class EfRoleAdministrationStoreTests(AdminWebFactory factory) : IClassFix
             Assert.Equal(memberCount, deleted.AffectedUserIds.Count);
             Assert.Empty(dbContext.ChangeTracker.Entries<ApplicationUser>());
 
-            // 1 FindByIdAsync + 1 SELECT distinct UserIds + 1 DELETE role + 2 chunked UPDATE AspNetUsers (500 + 50).
-            Assert.Equal(5, capture.Commands.Count);
+            // 1 FindByIdAsync + 2 keyset SELECT UserIds (500 + 50) + 2 chunked UPDATE AspNetUsers (500 + 50) + 1 DELETE role.
+            Assert.Equal(6, capture.Commands.Count);
             int userUpdates = capture.Commands.Count(sql =>
                 sql.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase) &&
                 sql.Contains("AspNetUsers", StringComparison.OrdinalIgnoreCase));

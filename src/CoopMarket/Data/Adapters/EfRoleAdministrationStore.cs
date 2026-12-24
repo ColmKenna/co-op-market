@@ -99,11 +99,7 @@ public sealed class EfRoleAdministrationStore(
                 await using IDbContextTransaction transaction =
                     await _dbContext.Database.BeginTransactionAsync(ct);
 
-                List<string> affectedUserIdStrings = await _dbContext.UserRoles
-                    .Where(ur => ur.RoleId == role.Id)
-                    .Select(ur => ur.UserId)
-                    .Distinct()
-                    .ToListAsync(ct);
+                List<string> affectedUserIdStrings = await RotateRoleMembersSecurityStampsAsync(role.Id, ct);
 
                 IdentityResult result = await _roleManager.DeleteAsync(role);
                 if (!result.Succeeded)
@@ -112,7 +108,6 @@ public sealed class EfRoleAdministrationStore(
                     return (RoleDeleteOutcome.ValidationFailed, targetName, []);
                 }
 
-                await RotateAffectedUsersSecurityStampsAsync(affectedUserIdStrings, ct);
                 await transaction.CommitAsync(ct);
 
                 foreach (string affectedUserId in affectedUserIdStrings)
@@ -124,27 +119,61 @@ public sealed class EfRoleAdministrationStore(
             cancellationToken);
     }
 
-    private async Task RotateAffectedUsersSecurityStampsAsync(
-        List<string> affectedUserIdStrings,
+    private async Task<List<string>> RotateRoleMembersSecurityStampsAsync(
+        string roleId,
         CancellationToken cancellationToken)
     {
-        foreach (string[] batch in affectedUserIdStrings.Chunk(UserQueryBatchSize))
-        {
-            // A fresh CSPRNG security stamp and concurrency stamp are generated per chunk so the
-            // same pure-LINQ ExecuteUpdateAsync translates identically on SQL Server and SQLite
-            // without provider-specific raw SQL. Every affected user's stamps rotate away from
-            // their prior values, and SecurityStamp is never exposed outside encrypted cookies.
-            string newSecurityStamp = GenerateSecurityStamp();
-            string newConcurrencyStamp = Guid.NewGuid().ToString();
+        var affectedUserIdStrings = new List<string>();
+        string? lastUserId = null;
 
-            await _dbContext.Users
-                .Where(u => batch.Contains(u.Id))
-                .ExecuteUpdateAsync(
-                    setters => setters
-                        .SetProperty(u => u.SecurityStamp, newSecurityStamp)
-                        .SetProperty(u => u.ConcurrencyStamp, newConcurrencyStamp),
-                    cancellationToken);
+        while (true)
+        {
+            IQueryable<IdentityUserRole<string>> query = _dbContext.UserRoles
+                .AsNoTracking()
+                .Where(ur => ur.RoleId == roleId);
+
+            if (lastUserId is not null)
+                query = query.Where(ur => string.Compare(ur.UserId, lastUserId) > 0);
+
+            List<string> batch = await query
+                .OrderBy(ur => ur.UserId)
+                .Select(ur => ur.UserId)
+                .Take(UserQueryBatchSize)
+                .ToListAsync(cancellationToken);
+
+            if (batch.Count == 0)
+                break;
+
+            affectedUserIdStrings.AddRange(batch);
+            await RotateUsersSecurityStampsBatchAsync(batch, cancellationToken);
+
+            if (batch.Count < UserQueryBatchSize)
+                break;
+
+            lastUserId = batch[^1];
         }
+
+        return affectedUserIdStrings;
+    }
+
+    private Task RotateUsersSecurityStampsBatchAsync(
+        List<string> batch,
+        CancellationToken cancellationToken)
+    {
+        // A fresh CSPRNG security stamp and concurrency stamp are generated per chunk so the
+        // same pure-LINQ ExecuteUpdateAsync translates identically on SQL Server and SQLite
+        // without provider-specific raw SQL. Every affected user's stamps rotate away from
+        // their prior values, and SecurityStamp is never exposed outside encrypted cookies.
+        string newSecurityStamp = GenerateSecurityStamp();
+        string newConcurrencyStamp = Guid.NewGuid().ToString();
+
+        return _dbContext.Users
+            .Where(u => batch.Contains(u.Id))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(u => u.SecurityStamp, newSecurityStamp)
+                    .SetProperty(u => u.ConcurrencyStamp, newConcurrencyStamp),
+                cancellationToken);
     }
 
     private static string GenerateSecurityStamp() =>
