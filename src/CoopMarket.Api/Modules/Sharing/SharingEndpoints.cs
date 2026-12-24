@@ -9,6 +9,10 @@ namespace CoopMarket.Api.Modules.Sharing;
 
 internal static class SharingEndpoints
 {
+    /// <summary>Reaches from any place on the island to any other.</summary>
+    internal const int MaxRadiusKm = 500;
+
+    private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
 
     public static void MapSharingEndpoints(this IEndpointRouteBuilder app)
@@ -18,8 +22,9 @@ internal static class SharingEndpoints
             .WithTags(SharingModule.Name);
 
         listings.MapGet("/", GetByMemberAsync);
-        listings.MapGet("/{id:guid}", GetAsync);
-        listings.MapGet("/{id:guid}/photos/{photoId:guid}", GetPhotoAsync);
+        listings.MapGet("/nearby", GetNearbyAsync).AllowAnonymous();
+        listings.MapGet("/{id:guid}", GetAsync).AllowAnonymous();
+        listings.MapGet("/{id:guid}/photos/{photoId:guid}", GetPhotoAsync).AllowAnonymous();
         listings.MapPut("/{id:guid}", PublishAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .DisableAntiforgery(); // callers send a token, not a cookie
@@ -31,6 +36,35 @@ internal static class SharingEndpoints
         Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
             .Select(listing => new ListingSummaryResponse(
                 listing.Id, listing.Title, listing.Area, listing.IsAvailable, listing.PhotoIds[0])));
+
+    private static async Task<IResult> GetNearbyAsync(
+        string? place, int radiusKm, int? page, Listings listings, IMemberDirectory members, PlaceDirectory places,
+        CancellationToken cancellationToken)
+    {
+        Area? centre = places.Find(place);
+        var errors = new Dictionary<string, string[]>();
+        if (centre is null)
+            errors["place"] = [PlacesEndpoints.Unknown];
+        if (radiusKm is < 1 or > MaxRadiusKm)
+            errors["radiusKm"] = [$"Choose a distance of 1 to {MaxRadiusKm} km."];
+        if (page is < 1 or > MaxPage)
+            errors["page"] = [$"Choose a page from 1 to {MaxPage}."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        (IReadOnlyList<NearbyListing> found, bool hasMore) =
+            await listings.FindNearbyAsync(centre!, radiusKm, page ?? 1, cancellationToken);
+        Dictionary<Guid, string> names =
+            await members.FindNamesAsync([.. found.Select(listing => listing.MemberId).Distinct()], cancellationToken);
+
+        return Results.Ok(new NearbyResponse(
+            centre!.Name,
+            [
+                .. found.Where(listing => names.ContainsKey(listing.MemberId)).Select(listing => new NearbyListingResponse(
+                    listing.Id, listing.Title, listing.Area, listing.DistanceKm, listing.PhotoId, names[listing.MemberId]))
+            ],
+            hasMore));
+    }
 
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
@@ -142,6 +176,11 @@ internal static class SharingEndpoints
 internal sealed record SetAvailabilityRequest(bool IsAvailable);
 
 internal sealed record ListingSummaryResponse(Guid Id, string Title, string Area, bool IsAvailable, Guid PhotoId);
+
+internal sealed record NearbyListingResponse(
+    Guid Id, string Title, string Area, int DistanceKm, Guid PhotoId, string MemberName);
+
+internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
 internal sealed record ListingResponse(
     Guid Id, string Title, string Description, string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc,

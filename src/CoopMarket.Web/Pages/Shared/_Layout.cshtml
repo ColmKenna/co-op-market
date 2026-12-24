@@ -18,6 +18,7 @@
             <a class="brand" asp-page="/Index">coop-market</a>
             <nav class="nav-links" aria-label="Primary">
                 <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Home</a>
+                <a asp-page="/Listings/Index" aria-current="@AriaCurrent("/Listings/Index")">Browse</a>
             </nav>
             <div class="auth-controls">
                 @if (User.Identity?.IsAuthenticated == true)
@@ -29,7 +30,7 @@
                 }
                 else
                 {
-                    <a class="btn btn-primary" asp-page="/Account/Login" asp-route-returnUrl="@Context.Request.Path">Sign in</a>
+                    <a class="btn btn-primary" asp-page="/Account/Login" asp-route-returnUrl="@(Context.Request.Path + Context.Request.QueryString)">Sign in</a>
                 }
             </div>
         </div>

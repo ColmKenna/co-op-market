@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace CoopMarket.Web.Pages.Listings;
 
-[Authorize]
+[AllowAnonymous]
 public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 {
     public ListingDto? Listing { get; private set; }

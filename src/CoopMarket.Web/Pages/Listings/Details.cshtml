@@ -25,7 +25,14 @@
         </div>
         <p class="multiline">@listing.Description</p>
         <p>
-            Lent by <a asp-page="/Members/Profile" asp-route-id="@listing.MemberId">@listing.MemberName</a>.
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <text>Lent by <a asp-page="/Members/Profile" asp-route-id="@listing.MemberId">@listing.MemberName</a>.</text>
+            }
+            else
+            {
+                <text>Lent by @listing.MemberName.</text>
+            }
             Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
         </p>
     </section>
@@ -35,7 +42,7 @@
             <h2>Your listing</h2>
             <p>@(listing.IsAvailable
                    ? "If you can't lend it for a while, mark it unavailable. It stays on your profile."
-                   : "Only your profile shows it. Mark it available when you can lend it again.")</p>
+                   : "People browsing don't see it, but it stays on your profile. Mark it available when you can lend it again.")</p>
             <form method="post" asp-page-handler="Availability" asp-route-id="@listing.Id">
                 <input type="hidden" name="isAvailable" value="@(listing.IsAvailable ? "false" : "true")" />
                 <button type="submit" class="btn btn-secondary">@(listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>

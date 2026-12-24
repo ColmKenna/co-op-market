@@ -86,7 +86,8 @@ public sealed class WebsiteAccessTests : IAsyncLifetime
             .Distinct()
             .Order(StringComparer.Ordinal);
 
-        Assert.Equal(["/Account/AccessDenied", "/Account/Login", "/Account/Register", "/Error", "/Index"], publicPages);
+        Assert.Equal(["/Account/AccessDenied", "/Account/Login", "/Account/Register", "/Error", "/Index", "/Listings/Details",
+            "/Listings/Index"], publicPages);
     }
 
     [Theory]

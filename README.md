@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend, with photos.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend, with photos. Anyone can browse those items by distance, without an account.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).

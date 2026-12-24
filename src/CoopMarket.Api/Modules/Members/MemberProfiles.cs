@@ -12,6 +12,11 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
     async Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
         await FindAsync(id, cancellationToken) is { } member ? new MemberSummary(member.Id, member.DisplayName) : null;
 
+    Task<Dictionary<Guid, string>> IMemberDirectory.FindNamesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+        db.Members.Where(member => ids.Contains(member.Id))
+            .ToDictionaryAsync(member => member.Id, member => member.DisplayName, cancellationToken);
+
     async Task<Guid?> IMemberDirectory.FindIdAsync(string accountId, CancellationToken cancellationToken) =>
         (await FindByAccountAsync(accountId, cancellationToken))?.Id;
 
