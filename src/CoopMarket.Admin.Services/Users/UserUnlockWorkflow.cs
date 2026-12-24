@@ -7,12 +7,13 @@ internal static class UserUnlockWorkflow
     public static async Task<UserUnlockResult> UnlockAsync(
         IIdentityUserAdministrationStore store,
         CategoryAuditHelper audit,
-        UserId userId,
+        UserActionContext context,
         CancellationToken cancellationToken)
     {
+        UserId userId = context.Target;
         try
         {
-            (UserUnlockResult result, string targetName) = await store.UnlockUserAsync(userId, cancellationToken);
+            (UserUnlockResult result, string targetName) = await store.UnlockUserAsync(context, cancellationToken);
 
             switch (result.Status)
             {
@@ -20,6 +21,11 @@ internal static class UserUnlockWorkflow
                     return await audit.AuditDeniedAsync(
                         AuditAction.Unlock, AuditReasonCode.NotFound, userId.Value, targetName,
                         "User not found.", result, cancellationToken);
+
+                case UserUnlockStatus.SelfActionBlocked:
+                    return await audit.AuditDeniedAsync(
+                        AuditAction.Unlock, AuditReasonCode.SelfAction, userId.Value, targetName,
+                        "Cannot unlock your own account.", result, cancellationToken);
 
                 case UserUnlockStatus.Failed:
                     return await audit.AuditDeniedAsync(

@@ -67,10 +67,10 @@ public sealed partial class ClientDetailsService(
         string clientId,
         CancellationToken cancellationToken) =>
         _configurationDbContext.Clients
+            .AsSplitQuery()
             .Include(client => client.AllowedGrantTypes)
             .Include(client => client.RedirectUris)
             .Include(client => client.ClientSecrets)
-            .AsSingleQuery()
             .FirstOrDefaultAsync(client => client.ClientId == clientId, cancellationToken);
 
     private async Task<string?> ValidateClientAsync(

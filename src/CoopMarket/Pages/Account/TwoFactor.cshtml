@@ -5,7 +5,6 @@
 }
 
 <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Enter your code", "Use the 6-digit code from your authenticator app, or one of your recovery codes")'/>
-<partial name="_AuthError" model="Model.ErrorMessage"/>
 
 <form method="post" asp-route-returnUrl="@Model.ReturnUrl" asp-route-rememberMe="@Model.RememberMe" class="auth-form" novalidate>
     <div class="form-field">

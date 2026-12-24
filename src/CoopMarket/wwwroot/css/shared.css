@@ -55,7 +55,7 @@
        say what actually renders. Adding a webfont is a product decision, not a cleanup. */
     --font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 15px;
+    font-size: 93.75%;
 
     /* ck-tabs web component theming (WI-07) — custom properties pierce the
        shadow DOM by inheritance, so setting them here themes every <ck-tabs>
@@ -239,6 +239,11 @@ ck-responsive-table {
     color: var(--ink);
     background-color: var(--bg);
     transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.form-control::placeholder {
+    color: var(--text-muted-light);
+    opacity: 1;
 }
 
 .form-control:focus-visible {

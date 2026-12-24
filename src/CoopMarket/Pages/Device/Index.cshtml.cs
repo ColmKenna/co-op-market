@@ -104,6 +104,6 @@ public sealed class IndexModel(
     private void RejectCode()
     {
         ClientName = null;
-        ErrorMessage = "That code did not work. Check it, or get a new one from the device.";
+        ModelState.AddModelError("userCode", "That code did not work. Check it, or get a new one from the device.");
     }
 }

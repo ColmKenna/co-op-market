@@ -266,6 +266,63 @@ public sealed class TwoFactorAndExternalLoginTests : IAsyncLifetime
         Assert.Contains("nothing was linked", browser.Text);
     }
 
+    [Fact]
+    public async Task Should_MarkCodeInputInvalidWithErrorDescription_When_TwoFactorSignInCodeIsWrongOrLockedOut()
+    {
+        using Browser browser = _site.OpenBrowser();
+        (string key, string[] recoveryCodes) = await TurnOnTwoFactorAsync(browser);
+
+        using Browser other = _site.OpenBrowser();
+        await other.SignInAsync(Email);
+        Assert.StartsWith("/Account/TwoFactor", other.Location);
+        Assert.Null(other.Page.QuerySelector("#Code")!.GetAttribute("aria-invalid"));
+
+        await other.PressAsync("Sign in", ("Code", Totp.WrongCodeFor(key)));
+        AssertInvalidCodeInput(other, "That code did not work");
+
+        await _site.WithUsersAsync(async users =>
+            await users.SetLockoutEndDateAsync((await users.FindByEmailAsync(Email))!, DateTimeOffset.MaxValue));
+
+        await other.PressAsync("Sign in", ("Code", recoveryCodes[0]));
+        AssertInvalidCodeInput(other, "Too many attempts");
+    }
+
+    [Fact]
+    public async Task Should_MarkCodeInputInvalidWithErrorDescription_When_ManageTwoFactorCodeIsWrongOrLockedOut()
+    {
+        using Browser browser = _site.OpenBrowser();
+        (string key, _) = await TurnOnTwoFactorAsync(browser);
+
+        await browser.OpenAsync("/Account/Manage");
+        AngleSharp.Dom.IElement validInput = browser.Page.QuerySelector("#Code")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+        Assert.Null(validInput.GetAttribute("aria-describedby"));
+
+        await browser.PressAsync("Get new recovery codes", ("Code", Totp.WrongCodeFor(key)));
+        AssertInvalidCodeInput(browser, "That code did not work, so nothing was changed.");
+
+        await browser.PressAsync("Turn off", ("Code", Totp.WrongCodeFor(key)));
+        AssertInvalidCodeInput(browser, "That code did not work, so nothing was changed.");
+
+        await _site.WithUsersAsync(async users =>
+            await users.SetLockoutEndDateAsync((await users.FindByEmailAsync(Email))!, DateTimeOffset.MaxValue));
+
+        await browser.PressAsync("Get new recovery codes", ("Code", Totp.CodeFor(key)));
+        AssertInvalidCodeInput(browser, "Too many attempts");
+
+        await browser.PressAsync("Turn off", ("Code", Totp.CodeFor(key)));
+        AssertInvalidCodeInput(browser, "Too many attempts");
+    }
+
+    private static void AssertInvalidCodeInput(Browser browser, string expectedError)
+    {
+        AngleSharp.Dom.IElement input = browser.Page.QuerySelector("#Code")!;
+        Assert.Equal("true", input.GetAttribute("aria-invalid"));
+        string? describedBy = input.GetAttribute("aria-describedby");
+        Assert.Equal("code-error", describedBy);
+        Assert.Contains(expectedError, browser.Page.QuerySelector($"#{describedBy}")!.TextContent);
+    }
+
     /// <summary>Adds Bob, who has no password and can only sign in through the provider.</summary>
     private async Task CreateBobAsync()
     {

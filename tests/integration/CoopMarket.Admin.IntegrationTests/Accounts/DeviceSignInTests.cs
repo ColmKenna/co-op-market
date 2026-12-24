@@ -137,6 +137,38 @@ public sealed class DeviceSignInTests : IAsyncLifetime
         AssertCodeWasNotAccepted(browser);
     }
 
+    [Fact]
+    public async Task Should_MarkUserCodeInvalidWithAlertDescription_When_CodeIsRejected()
+    {
+        using HttpClient device = _site.CreateClient();
+        DeviceCode code = await RequestCodeAsync(device);
+        using Browser browser = await OpenSignedInBrowserAsync();
+
+        await browser.OpenAsync("/device");
+        AngleSharp.Dom.IElement validInput = browser.Page.QuerySelector("#user-code")!;
+        Assert.Null(validInput.GetAttribute("aria-invalid"));
+        Assert.Null(validInput.GetAttribute("aria-describedby"));
+        Assert.Null(browser.Page.QuerySelector("#user-code-error"));
+
+        await browser.OpenAsync("/device?userCode=invalid");
+        AssertInvalidDeviceCodeInput(browser);
+
+        await browser.OpenAsync(code.LinkWithCode);
+        _clock.Advance(TimeSpan.FromSeconds(code.ExpiresIn + 1));
+        await browser.PressAsync("Allow");
+        AssertInvalidDeviceCodeInput(browser);
+    }
+
+    private static void AssertInvalidDeviceCodeInput(Browser browser)
+    {
+        AngleSharp.Dom.IElement input = browser.Page.QuerySelector("#user-code")!;
+        Assert.Equal("true", input.GetAttribute("aria-invalid"));
+        Assert.Equal("user-code-error", input.GetAttribute("aria-describedby"));
+        AngleSharp.Dom.IElement error = browser.Page.QuerySelector("#user-code-error")!;
+        Assert.Equal("alert", error.GetAttribute("role"));
+        Assert.Contains("That code did not work", error.TextContent);
+    }
+
     private static Client DeviceClient() => new()
     {
         ClientId = ClientId,

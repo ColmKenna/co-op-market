@@ -30,12 +30,21 @@ else if (Model.ClientName is not null)
 }
 else
 {
+    string? userCodeError = ViewData.ModelState.TryGetValue("userCode", out var userCodeEntry)
+        ? userCodeEntry.Errors
+            .Select(error => error.ErrorMessage)
+            .FirstOrDefault(message => !string.IsNullOrWhiteSpace(message))
+        : null;
+
     <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Connect a device", "Enter the code that the device shows")'/>
-    <partial name="_AuthError" model="Model.ErrorMessage"/>
     <form method="get" asp-page="/Device/Index" class="auth-form">
         <div class="form-field">
             <label for="user-code" class="form-label">Code</label>
-            <input id="user-code" name="userCode" value="@Model.UserCode" class="form-control" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus required/>
+            <input id="user-code" name="userCode" value="@Model.UserCode" class="form-control" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus required asp-validation-error-id="user-code-error"/>
+            @if (!string.IsNullOrEmpty(userCodeError))
+            {
+                <span id="user-code-error" class="field-validation-error" role="alert">@userCodeError</span>
+            }
         </div>
         <button type="submit" class="btn-primary auth-submit-btn">Continue</button>
     </form>

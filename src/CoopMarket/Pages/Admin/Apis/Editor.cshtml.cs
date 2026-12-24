@@ -125,9 +125,10 @@ public sealed class EditorModel(
             () => _apiResourceEditorService.RevokeSecretAsync(ResourceScopeName, secretId, cancellationToken),
             EditorTab.Secrets,
             cancellationToken,
-            confirmation,
-            ConfirmationWord.Revoke,
-            "Type REVOKE to confirm secret revocation.");
+            new EditorMutationConfirmation(
+                confirmation,
+                ConfirmationWord.Revoke,
+                "Type REVOKE to confirm secret revocation."));
 
     public Task<IActionResult> OnPostAttachScopeAsync(CancellationToken cancellationToken = default) =>
         ExecuteEditorMutationAsync(
@@ -181,9 +182,10 @@ public sealed class EditorModel(
             () => _apiResourceEditorService.SetEnabledAsync(ResourceScopeName, false, cancellationToken),
             EditorTab.Basics,
             cancellationToken,
-            confirmation,
-            ConfirmationWord.Disable,
-            "Type DISABLE to confirm disabling this API resource.");
+            new EditorMutationConfirmation(
+                confirmation,
+                ConfirmationWord.Disable,
+                "Type DISABLE to confirm disabling this API resource."));
 
     public Task<IActionResult> OnPostDeleteAsync(string? confirmation = null,
         CancellationToken cancellationToken = default) =>
@@ -191,9 +193,10 @@ public sealed class EditorModel(
             () => _apiResourceEditorService.DeleteAsync(ResourceScopeName, cancellationToken),
             EditorTab.Basics,
             cancellationToken,
-            confirmation,
-            ConfirmationWord.Delete,
-            "Type DELETE to confirm deleting this API resource.",
+            new EditorMutationConfirmation(
+                confirmation,
+                ConfirmationWord.Delete,
+                "Type DELETE to confirm deleting this API resource."),
             () => RedirectToPage("./Index"));
 
     private IActionResult InitializeApiResourceEditor()
@@ -268,16 +271,14 @@ public sealed class EditorModel(
         Func<Task<AdminMutationResult>> mutation,
         string tab,
         CancellationToken cancellationToken,
-        string? confirmation = null,
-        string? expectedConfirmation = null,
-        string? confirmationError = null,
+        EditorMutationConfirmation? confirmation = null,
         Func<IActionResult>? onSuccess = null)
     {
         if (!HasResourceName)
             return NotFound();
 
-        if (expectedConfirmation is not null && !HasConfirmation(confirmation, expectedConfirmation))
-            return RedirectToTabWithError(tab, confirmationError!);
+        if (confirmation is { IsValid: false } invalidConfirmation)
+            return RedirectToTabWithError(tab, invalidConfirmation.ErrorMessage);
 
         AdminMutationResult result = await mutation();
 
@@ -302,8 +303,14 @@ public sealed class EditorModel(
             _ => EditorTab.Basics
         };
 
-    private static bool HasConfirmation(string? confirmation, string expected) =>
-        string.Equals(confirmation?.Trim(), expected, StringComparison.Ordinal);
+    private readonly record struct EditorMutationConfirmation(
+        string? Provided,
+        string Expected,
+        string ErrorMessage)
+    {
+        public bool IsValid =>
+            string.Equals(Provided?.Trim(), Expected, StringComparison.Ordinal);
+    }
 
     private static class EditorTab
     {
