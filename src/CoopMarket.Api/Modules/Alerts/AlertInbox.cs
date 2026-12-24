@@ -11,13 +11,15 @@ internal sealed class AlertInbox(AlertsDbContext db)
 
     private const int DuplicatePrimaryKey = 2627;
 
-    /// <summary>Stores an alert, and settles earlier urgent ones about the same thing. Safe to repeat.</summary>
+    /// <summary>Stores an alert. Unless it is only a message, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
     public async Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken)
     {
-        await db.Alerts
-            .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
-                            alert.CreatedAtUtc < message.CreatedAtUtc)
-            .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.IsUrgent, false), cancellationToken);
+        // A message about an overdue item doesn't bring it back.
+        if (message.Kind != AlertKind.MessageReceived)
+            await db.Alerts
+                .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
+                                alert.CreatedAtUtc < message.CreatedAtUtc)
+                .ExecuteUpdateAsync(update => update.SetProperty(alert => alert.IsUrgent, false), cancellationToken);
         if (message.Kind is not { } kind)
             return;
 
@@ -37,7 +39,8 @@ internal sealed class AlertInbox(AlertsDbContext db)
             Title = message.Title,
             ActorId = message.ActorId,
             CreatedAtUtc = message.CreatedAtUtc,
-            IsUrgent = kind == AlertKind.RequestExpiring
+            IsUrgent = kind is AlertKind.RequestExpiring or AlertKind.LoanDueSoon or AlertKind.BorrowedOverdue
+                or AlertKind.LentOverdue
         };
         db.Alerts.Add(alert);
         try

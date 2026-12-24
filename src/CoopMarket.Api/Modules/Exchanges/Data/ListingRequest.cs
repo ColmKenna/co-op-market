@@ -17,7 +17,10 @@ public enum RequestStatus
     Expired = 3,
 
     /// <summary>The listing was deleted before the owner answered.</summary>
-    ListingRemoved = 4
+    ListingRemoved = 4,
+
+    /// <summary>Someone else collected the produce before the owner answered.</summary>
+    ListingClosed = 5
 }
 
 /// <summary>A member asks for something that another member offers.</summary>

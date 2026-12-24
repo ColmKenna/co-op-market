@@ -18,8 +18,11 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What the members arrange, once the request is accepted.</summary>
     public ExchangeDto? Exchange { get; private set; }
 
-    /// <summary>Whether to offer the forms for messages, terms and ending the exchange.</summary>
+    /// <summary>Whether to offer the form for messages.</summary>
     public bool CanTalk => Exchange is { IsOpen: true };
+
+    /// <summary>Whether to offer the forms for terms and for ending the exchange.</summary>
+    public bool CanChange => Exchange is { IsBeforeHandover: true };
 
     /// <summary>Made with each form, so that sending it twice sends one message.</summary>
     public Guid NextMessageId { get; } = Guid.NewGuid();
@@ -87,6 +90,12 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnPostCloseAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.CloseExchangeAsync(id, Reason, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostConfirmAsync(Guid id, Guid termsId, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.ConfirmHandoverAsync(id, termsId, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostTakeBackAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.TakeBackHandoverAsync(id, cancellationToken), cancellationToken);
 
     private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
     {

@@ -357,6 +357,13 @@ legend {
     border-radius: 6px;
 }
 
+.field.check {
+    flex: 1 0 100%;
+    flex-direction: row;
+    align-items: center;
+}
+
+.field.check input,
 .photo-choices input {
     width: auto;
 }
@@ -390,6 +397,7 @@ legend {
     border: 2px solid var(--danger-text);
 }
 
+.overdue,
 .urgent h2 {
     color: var(--danger-text);
 }

@@ -193,9 +193,38 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await page.reload();
   await expect(page.getByRole('link', { name: title })).toBeVisible();
 
-  await lending.getByRole('link', { name: 'See the listing' }).click();
-  await lending.getByText('Delete this listing').click();
-  await lending.getByRole('button', { name: 'Delete for good' }).click();
+  // They try again. Once both confirm the handover, the item is on loan.
+  await other.goto(item);
+  await other.getByRole('link', { name: 'Ask to borrow' }).click();
+  await other.getByLabel('What do you need it for?').fill('The sun is back.');
+  await other.getByLabel('When would suit you?').fill('Today');
+  await other.getByRole('button', { name: 'Send request' }).click();
+  await expect(other.getByText('to answer. It closes on')).toBeVisible();
+  await lending.goto(other.url());
+  await lending.getByRole('button', { name: 'Say yes' }).click();
+  await lending.getByLabel(/give in return\?$/).fill('Nothing');
+  await lending.getByLabel('Back by').fill(new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  await lending.getByRole('button', { name: 'Send proposal' }).click();
+  await expect(lending.getByRole('heading', { name: 'Waiting for Bríd to accept' })).toBeVisible();
+  await other.reload();
+  await other.getByRole('button', { name: 'Accept these terms' }).click();
+  await other.getByRole('button', { name: 'It changed hands' }).click();
+  await expect(other.getByText('You said that it changed hands.')).toBeVisible();
+  await lending.reload();
+  await expect(lending.getByText('Bríd says that it changed hands.')).toBeVisible();
+  await lending.getByRole('button', { name: 'It changed hands' }).click();
+  await expect(lending.getByText('You lent this to Bríd.')).toBeVisible();
+  await expect(lending.getByText('Cancel what you agreed')).toHaveCount(0);
+
+  await other.getByRole('link', { name: /^Activity/ }).click();
+  await other.getByRole('link', { name: 'What you have borrowed' }).click();
+  await expect(other.getByRole('listitem').filter({ hasText: title })).toContainText('Due back by');
+  await page.reload();
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('On loan');
+  await page.getByLabel('Available now').check();
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByLabel('Available now')).toBeChecked();
+  await expect(page.getByRole('link', { name: title })).toHaveCount(0);
   await phone.close();
   await lender.close();
 });

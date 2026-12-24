@@ -18,6 +18,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
 
     [BindProperty(SupportsGet = true)] public int? Radius { get; set; }
     [BindProperty(SupportsGet = true)] public ListingKind? Kind { get; set; }
+    [BindProperty(SupportsGet = true)] public bool AvailableOnly { get; set; }
     [BindProperty(SupportsGet = true)] public int? PageNumber { get; set; }
 
     /// <summary>This page, with the search that led here.</summary>
@@ -31,6 +32,9 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
 
     /// <summary>Whether to offer a signed-in member the form. Visitors are asked to join first.</summary>
     public bool CanAsk { get; private set; }
+
+    /// <summary>What the member has borrowed, when that matters because they would like to ask.</summary>
+    public IReadOnlyList<LoanDto> Loans { get; private set; } = [];
 
     public bool AskForLocation { get; private set; }
 
@@ -47,6 +51,14 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
                 ApiFailed = requests is null;
                 OwnRequest = requests?.FirstOrDefault(request => request.IsYours);
                 CanAsk = requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
+                if (CanAsk)
+                {
+                    LoanDto[]? loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;
+                    ApiFailed |= loans is null;
+                    Loans = loans ?? [];
+                    CanAsk = !Loans.Any(loan => loan.IsOverdue);
+                }
+
                 AskForLocation = await apiClient.ShouldAskForLocationAsync(Listing.DistanceKm, cancellationToken);
             }
 
@@ -77,7 +89,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
             return RedirectToPage("/Account/AccessDenied");
 
         await OnGetAsync(id, cancellationToken);
-        // After a conflict, the page shows that the listing is promised to someone.
+        // After a conflict, the page shows that the listing is promised to someone or on loan.
         ApiFailed |= result.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Conflict);
         return Page();
     }

@@ -1,0 +1,53 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Exchanges;
+
+/// <summary>Saves each change to an exchange together with its alerts.</summary>
+internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock)
+{
+    /// <summary>Changes an exchange that is still open.</summary>
+    /// <param name="id">The exchange.</param>
+    /// <param name="change">Makes the change, or returns false when it doesn't apply.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved.</returns>
+    public async Task<bool> ChangeAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    {
+        Exchange? exchange = await db.Exchanges.Include(exchange => exchange.Request)
+            .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
+        if (exchange is not { IsOpen: true } || !change(exchange))
+            return false;
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Someone else changed it first, so nothing was saved, not even the alert.
+            db.ChangeTracker.Clear();
+            return false;
+        }
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Tells the other member what this one did.</summary>
+    public void AlertOther(Exchange exchange, Guid actorId, AlertKind kind) =>
+        Alert(exchange, exchange.Request.OtherMember(actorId), kind, actorId);
+
+    /// <summary>Tells a member something. Call it while changing the exchange.</summary>
+    public void Alert(Exchange exchange, Guid memberId, AlertKind kind, Guid? actorId = null) =>
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = memberId,
+            Kind = kind,
+            SubjectId = exchange.Id,
+            Title = exchange.Request.ListingTitle,
+            ActorId = actorId,
+            CreatedAtUtc = clock.GetUtcNow()
+        });
+}

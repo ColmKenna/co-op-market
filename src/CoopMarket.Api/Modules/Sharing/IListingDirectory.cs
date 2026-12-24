@@ -11,6 +11,12 @@ internal interface IListingDirectory
     /// <returns>Whether it is promised to that exchange now. It isn't when it was deleted or promised to another one.</returns>
     Task<bool> ReserveAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
 
+    /// <summary>Marks a promised item as on loan. Safe to repeat.</summary>
+    Task LendAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
+
+    /// <summary>Stops offering produce, because someone collected it. Its owner can offer it again if some is left. Safe to repeat.</summary>
+    Task CloseAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>Offers a listing again, unless it is promised to another exchange. Safe to repeat.</summary>
     Task ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
 }

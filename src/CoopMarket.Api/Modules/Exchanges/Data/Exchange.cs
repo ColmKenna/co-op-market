@@ -16,7 +16,13 @@ public enum ExchangeStatus
     Abandoned = 2,
 
     /// <summary>One of them ended it after they agreed, and said why.</summary>
-    Cancelled = 3
+    Cancelled = 3,
+
+    /// <summary>Both confirmed that a lent item changed hands. It stays so until it is returned.</summary>
+    OnLoan = 4,
+
+    /// <summary>Both confirmed that produce was collected. Nothing comes back.</summary>
+    Completed = 5
 }
 
 /// <summary>What two members arrange after the owner said yes to a request.</summary>
@@ -41,13 +47,80 @@ internal sealed class Exchange
     public DateTimeOffset? ClosedAtUtc { get; set; }
     public string? CloseReason { get; set; }
 
-    /// <summary>Whether the listing still has to be offered to others again. Saved with the end of the exchange, so it can't be forgotten.</summary>
-    public bool MustReleaseListing { get; set; }
+    /// <summary>When each member confirmed that it changed hands. New terms clear both.</summary>
+    public DateTimeOffset? SharerConfirmedAtUtc { get; private set; }
+
+    /// <inheritdoc cref="SharerConfirmedAtUtc" />
+    public DateTimeOffset? SeekerConfirmedAtUtc { get; private set; }
+
+    /// <summary>The last day of the loan, in Ireland. Null until a lent item has changed hands.</summary>
+    public DateOnly? DueOn { get; private set; }
+
+    /// <summary>The day to remind the seeker, or null once that is done or when there is no need.</summary>
+    public DateOnly? RemindOn { get; set; }
+
+    /// <summary>Whether both members were told that the loan is overdue.</summary>
+    public bool IsOverdueAlertSent { get; set; }
+
+    /// <summary>Whether the listing still has to follow a change of <see cref="Status" />. Saved with that change, so it can't be forgotten.</summary>
+    public bool MustUpdateListing { get; set; }
 
     /// <summary>Changes with every save, so that accepting and cancelling at the same moment can't both count.</summary>
     public byte[] Version { get; init; } = [];
 
-    public bool IsOpen => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
+    /// <summary>Whether the members can still agree other terms, or end it.</summary>
+    public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
+
+    /// <summary>Whether the members still have something to arrange.</summary>
+    public bool IsOpen => IsBeforeHandover || Status == ExchangeStatus.OnLoan;
+
+    /// <summary>Whether a loan's last day has passed.</summary>
+    public bool IsOverdue(DateOnly today) => Status == ExchangeStatus.OnLoan && DueOn < today;
+
+    public DateTimeOffset? ConfirmedAtUtc(Guid memberId) =>
+        memberId == Request.SharerId ? SharerConfirmedAtUtc : SeekerConfirmedAtUtc;
+
+    /// <summary>Applies the terms that both members accepted now.</summary>
+    public void Agree(Guid proposalId, DateTimeOffset now)
+    {
+        Status = ExchangeStatus.Agreed;
+        ProposalId = null;
+        AgreedId = proposalId;
+        AgreedAtUtc = now;
+        SharerConfirmedAtUtc = SeekerConfirmedAtUtc = null;
+    }
+
+    /// <summary>Records whether a member says that it changed hands. Call <see cref="HandOver" /> once both do.</summary>
+    /// <returns>Whether both do now.</returns>
+    public bool Confirm(Guid memberId, DateTimeOffset? confirmedAt)
+    {
+        if (memberId == Request.SharerId)
+            SharerConfirmedAtUtc = confirmedAt;
+        else
+            SeekerConfirmedAtUtc = confirmedAt;
+        return SharerConfirmedAtUtc is not null && SeekerConfirmedAtUtc is not null;
+    }
+
+    /// <summary>Starts the loan, or completes the exchange when nothing comes back.</summary>
+    /// <param name="returnBy">The agreed return date, or null for produce.</param>
+    /// <param name="today">The date in Ireland.</param>
+    public void HandOver(DateOnly? returnBy, DateOnly today)
+    {
+        Status = returnBy is null ? ExchangeStatus.Completed : ExchangeStatus.OnLoan;
+        ProposalId = null;
+        DueOn = returnBy;
+        RemindOn = returnBy is { } due ? ReminderFor(today, due) : null;
+        MustUpdateListing = true;
+    }
+
+    /// <summary>Two days before the end, or on the last day of a loan of three days or less. None when it ends today.</summary>
+    public static DateOnly? ReminderFor(DateOnly today, DateOnly due) =>
+        (due.DayNumber - today.DayNumber) switch
+        {
+            <= 0 => null,
+            <= 3 => due,
+            _ => due.AddDays(-2)
+        };
 
     /// <summary>Ends the exchange.</summary>
     /// <param name="memberId">Who ends it.</param>
@@ -60,7 +133,7 @@ internal sealed class Exchange
         ClosedById = memberId;
         ClosedAtUtc = now;
         CloseReason = reason;
-        MustReleaseListing = true;
+        MustUpdateListing = true;
     }
 }
 

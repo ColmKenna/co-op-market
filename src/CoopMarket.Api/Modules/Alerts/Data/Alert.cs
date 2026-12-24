@@ -27,7 +27,27 @@ public enum AlertKind
     TermsProposed = 8,
     TermsAgreed = 9,
     ExchangeAbandoned = 10,
-    ExchangeCancelled = 11
+    ExchangeCancelled = 11,
+
+    /// <summary>The other member says that it changed hands, and waits for this one to say so.</summary>
+    HandoverConfirmed = 12,
+
+    LoanStarted = 13,
+
+    /// <summary>Both members confirmed that produce was collected.</summary>
+    ProduceCollected = 14,
+
+    /// <summary>For the borrower. Urgent, until the item is returned.</summary>
+    LoanDueSoon = 15,
+
+    /// <summary>For the borrower. Urgent, until the item is returned.</summary>
+    BorrowedOverdue = 16,
+
+    /// <summary>For the owner. Urgent, until the item is returned.</summary>
+    LentOverdue = 17,
+
+    /// <summary>A request closed because someone else collected the produce.</summary>
+    ListingClosed = 18
 }
 
 /// <summary>Something a member should know about.</summary>

@@ -11,6 +11,7 @@
 }
 
 <h1>Activity</h1>
+<p><a asp-page="/Borrowed">What you have borrowed</a></p>
 @if (Model.Activity is { Urgent.Count: > 0 } activity)
 {
     <section class="card urgent">
@@ -33,14 +34,9 @@
         <ul class="activity">
             @foreach (RequestSummaryDto request in Model.Requests)
             {
-                string who = request.MemberName ?? "A former member";
                 <li>
                     <a asp-page="/Requests/Details" asp-route-id="@request.Id">@request.ListingTitle</a>
-                    <div class="hint">
-                        @(request.Status == RequestStatus.Accepted
-                            ? request.ExchangeStatus == ExchangeStatus.Agreed ? $"You and {who} agreed terms" : $"You and {who} are agreeing terms"
-                            : request.IsYours ? $"Waiting for {who} to answer" : $"{who} is waiting for your answer")
-                    </div>
+                    <div class="hint">@ActivityModel.Describe(request)</div>
                 </li>
             }
         </ul>

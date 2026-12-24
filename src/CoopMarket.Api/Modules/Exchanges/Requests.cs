@@ -28,7 +28,8 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
                               (listingId == null || request.ListingId == listingId) &&
                               ((request.Status == RequestStatus.Accepted && (request.Exchange!.Status == ExchangeStatus.Arranging ||
-                                                                              request.Exchange.Status == ExchangeStatus.Agreed)) ||
+                                                                              request.Exchange.Status == ExchangeStatus.Agreed ||
+                                                                              request.Exchange.Status == ExchangeStatus.OnLoan)) ||
                                (request.Status == RequestStatus.Open && request.ExpiresAtUtc > now)))
             .OrderByDescending(request => request.CreatedAtUtc).Take(MaxListed).ToListAsync(cancellationToken);
     }
@@ -118,6 +119,27 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                         return false;
 
                     Alert(request, request.SeekerId, AlertKind.ListingRemoved, request.SharerId);
+                    return true;
+                },
+                cancellationToken);
+    }
+
+    /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>
+    public async Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken)
+    {
+        List<Guid> open = await db.Requests
+            .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open)
+            .Select(request => request.Id).ToListAsync(cancellationToken);
+        foreach (Guid id in open)
+            await ChangeAsync(
+                id,
+                request =>
+                {
+                    if (!IsOpen(request))
+                        return false;
+
+                    request.Status = RequestStatus.ListingClosed;
+                    Alert(request, request.SeekerId, AlertKind.ListingClosed, request.SharerId);
                     return true;
                 },
                 cancellationToken);

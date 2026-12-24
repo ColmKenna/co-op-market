@@ -1,0 +1,18 @@
+@using CoopMarket.Web.Services
+@model IReadOnlyList<LoanDto>
+@{
+    List<LoanDto> overdue = [.. Model.Where(loan => loan.IsOverdue)];
+}
+@if (overdue.Count > 0)
+{
+    <section class="card urgent">
+        <h2>@(overdue.Count == 1 ? "Return your overdue item" : "Return your overdue items")</h2>
+        <p>You can't ask for anything else until you do. What you have already arranged with other members still stands.</p>
+        <ul class="activity">
+            @foreach (LoanDto loan in overdue)
+            {
+                <li><a asp-page="/Requests/Details" asp-route-id="@loan.Id">@loan.ListingTitle</a>, due back by @IrishTime.Describe(loan.DueOn)</li>
+            }
+        </ul>
+    </section>
+}

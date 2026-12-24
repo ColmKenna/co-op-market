@@ -1,0 +1,38 @@
+@page
+@using CoopMarket.Web.Services
+@model BorrowedModel
+@{
+    ViewData["Title"] = "Borrowed";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Loans is { } loans)
+{
+    <h1>What you have borrowed</h1>
+    <partial name="_Overdue" model="loans" />
+    <section class="card">
+        @if (loans.Count == 0)
+        {
+            <p>You have nothing on loan. <a asp-page="/Listings/Index">See what's near you</a>.</p>
+        }
+        <ul class="activity">
+            @foreach (LoanDto loan in loans)
+            {
+                <li>
+                    <a asp-page="/Requests/Details" asp-route-id="@loan.Id">@loan.ListingTitle</a>
+                    <div class="hint">From @(loan.MemberName ?? "a former member")</div>
+                    <div>
+                        @if (loan.IsOverdue)
+                        {
+                            <strong class="overdue">Overdue.</strong>
+                        }
+                        Due back by @IrishTime.Describe(loan.DueOn)
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+}

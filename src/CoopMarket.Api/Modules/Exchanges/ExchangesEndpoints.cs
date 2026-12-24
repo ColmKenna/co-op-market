@@ -4,6 +4,7 @@ using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Places;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
@@ -23,7 +24,8 @@ internal static class ExchangesEndpoints
     }
 
     private static async Task<IResult> GetCurrentAsync(
-        Guid? listingId, ClaimsPrincipal user, Requests requests, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid? listingId, ClaimsPrincipal user, Requests requests, IMemberDirectory members, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         // Someone who has just joined may have no profile yet, and so no requests.
         if (await members.FindAsync(user, cancellationToken) is not { } member)
@@ -32,9 +34,11 @@ internal static class ExchangesEndpoints
         List<ListingRequest> found = await requests.FindCurrentAsync(member.Id, listingId, cancellationToken);
         Dictionary<Guid, string> names = await members.FindNamesAsync(
             [.. found.Select(request => request.OtherMember(member.Id)).Distinct()], cancellationToken);
+        DateOnly today = Ireland.Today(clock);
         return Results.Ok(found.Select(request => new RequestSummaryResponse(
             request.Id, request.ListingId, request.ListingTitle, request.Status, request.Exchange?.Status, request.SeekerId == member.Id,
-            names.GetValueOrDefault(request.OtherMember(member.Id)))));
+            names.GetValueOrDefault(request.OtherMember(member.Id)), request.Exchange?.DueOn,
+            request.Exchange?.IsOverdue(today) == true)));
     }
 
     private static async Task<IResult> GetAsync(
@@ -56,7 +60,7 @@ internal static class ExchangesEndpoints
     }
 
     private static async Task<IResult> SendAsync(
-        Guid id, SendRequest form, ClaimsPrincipal user, Requests requests, IListingDirectory listings, IMemberDirectory members,
+        Guid id, SendRequest form, ClaimsPrincipal user, Requests requests, Loans loans, IListingDirectory listings, IMemberDirectory members,
         TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
@@ -79,9 +83,9 @@ internal static class ExchangesEndpoints
         if (listing.MemberId == member.Id)
             return Results.Forbid();
 
-        // A repeat of a request that was already sent still succeeds when the listing has gone since.
+        // A repeat of a request that was already sent still succeeds when that is no longer possible.
         DateTimeOffset now = clock.GetUtcNow(), expires = now.AddDays(daysOpen);
-        if (!listing.CanBeAskedFor)
+        if (!listing.CanBeAskedFor || await loans.HasOverdueAsync(member.Id, cancellationToken))
             return (await requests.FindAsync(id, cancellationToken))?.SeekerId == member.Id ? Results.NoContent() : Results.Conflict();
 
         bool sent = await requests.SendAsync(
@@ -146,9 +150,11 @@ internal sealed record AnswerRequest(bool Accept);
 /// <param name="ExchangeStatus">How far the two members have come, once accepted.</param>
 /// <param name="IsYours">Whether whoever asks made the request. Otherwise they received it.</param>
 /// <param name="MemberName">The other member, or null when they left.</param>
+/// <param name="DueOn">The last day of the loan, once it changed hands.</param>
+/// <param name="IsOverdue">Whether that day has passed.</param>
 internal sealed record RequestSummaryResponse(
     Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, ExchangeStatus? ExchangeStatus, bool IsYours,
-    string? MemberName);
+    string? MemberName, DateOnly? DueOn, bool IsOverdue);
 
 /// <param name="Id">The request.</param>
 /// <param name="ListingId">What was asked for.</param>

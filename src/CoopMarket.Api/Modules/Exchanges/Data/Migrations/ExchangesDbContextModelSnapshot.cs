@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224180831_AddExchanges";
+    public override string LastMigrationId => "20261224192430_AddLoans";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -85,11 +85,26 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ClosedById")
                     .HasColumnType("uniqueidentifier");
 
-                b.Property<bool>("MustReleaseListing")
+                b.Property<DateOnly?>("DueOn")
+                    .HasColumnType("date");
+
+                b.Property<bool>("IsOverdueAlertSent")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("MustUpdateListing")
                     .HasColumnType("bit");
 
                 b.Property<Guid?>("ProposalId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly?>("RemindOn")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset?>("SeekerConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("SharerConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<int>("Status")
                     .HasColumnType("int");
@@ -102,8 +117,11 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("MustReleaseListing")
-                    .HasFilter("[MustReleaseListing] = 1");
+                b.HasIndex("DueOn")
+                    .HasFilter("[Status] = 4");
+
+                b.HasIndex("MustUpdateListing")
+                    .HasFilter("[MustUpdateListing] = 1");
 
                 b.ToTable("Exchanges", "exchanges");
             });
