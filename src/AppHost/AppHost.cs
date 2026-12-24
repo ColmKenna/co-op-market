@@ -60,13 +60,17 @@ identityServer
     .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
 var coopMarketDb = sqlServer.AddDatabase("CoopMarketDb");
+// Made on the first run and kept outside the repository, because it has to open what was encrypted before.
+var evidenceKey = builder.AddParameter(
+    "evidence-key", new GenerateParameterDefault { MinLength = 48, Special = false }, secret: true, persist: true);
 var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Api/CoopMarket.Api.csproj")
     .WithHttpsEndpoint(7202, name: "https")
     .WithReference(coopMarketDb)
     .WaitFor(sqlServer)
     .WithReference(identityServer)
     .WaitFor(identityServer)
-    .WithEnvironment("Auth__Authority", "https://localhost:7201");
+    .WithEnvironment("Auth__Authority", "https://localhost:7201")
+    .WithEnvironment("Verification__EvidenceKey", evidenceKey);
 
 builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
     .WithHttpsEndpoint(7203, name: "https")

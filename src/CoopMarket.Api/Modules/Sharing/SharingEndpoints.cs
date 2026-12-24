@@ -4,6 +4,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using Microsoft.AspNetCore.Mvc;
 
@@ -45,7 +46,7 @@ internal static class SharingEndpoints
 
     private static async Task<IResult> GetNearbyAsync(
         string? place, int radiusKm, ListingKind? kind, bool? availableOnly, int? page, Listings listings,
-        IMemberDirectory members, IReputation reputation, PlaceDirectory places,
+        IMemberDirectory members, IReputation reputation, IVerifications verifications, PlaceDirectory places,
         CancellationToken cancellationToken)
     {
         Area? centre = places.Find(place);
@@ -66,20 +67,22 @@ internal static class SharingEndpoints
         Guid[] owners = [.. found.Select(listing => listing.MemberId).Distinct()];
         Dictionary<Guid, string> names = await members.FindNamesAsync(owners, cancellationToken);
         Dictionary<Guid, ReviewSummary> reviews = await reputation.FindAsync(owners, cancellationToken);
+        Dictionary<Guid, VerificationSummary> verified = await verifications.FindAsync(owners, cancellationToken);
 
         return Results.Ok(new NearbyResponse(
             centre!.Name,
             [
                 .. found.Where(listing => names.ContainsKey(listing.MemberId)).Select(listing => new NearbyListingResponse(
                     listing.Id, listing.Kind, listing.Title, listing.Quantity, listing.UseBy, listing.Area, listing.DistanceKm,
-                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId], reviews.GetValueOrDefault(listing.MemberId)))
+                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId], reviews.GetValueOrDefault(listing.MemberId),
+                    verified.GetValueOrDefault(listing.MemberId)))
             ],
             hasMore));
     }
 
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, IReputation reputation,
-        CancellationToken cancellationToken)
+        IVerifications verifications, CancellationToken cancellationToken)
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing ||
             await members.FindAsync(listing.MemberId, cancellationToken) is not { } member)
@@ -91,7 +94,8 @@ internal static class SharingEndpoints
             listing.IsAvailable, listing.IsPromised, listing.IsOnLoan, listing.UseBy < listings.Today, listing.PublishedAtUtc,
             listing.PhotoIds, member.Id, member.DisplayName,
             viewer?.Id == member.Id, member.DistanceKmFrom(viewer),
-            (await reputation.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id)));
+            (await reputation.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id),
+            (await verifications.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id)));
     }
 
     private static async Task<IResult> GetPhotoAsync(
@@ -202,17 +206,10 @@ internal static class SharingEndpoints
         if (errors.Count > 0)
             return (null, errors);
 
-        var photos = new List<byte[]>();
-        foreach (IFormFile photo in form.Photos)
+        if (await cleaner.CleanAsync(form.Photos, cancellationToken) is not { } photos)
         {
-            await using Stream upload = photo.OpenReadStream();
-            if (await cleaner.CleanAsync(upload, cancellationToken) is not { } content)
-            {
-                errors["photos"] = ["One of the files isn't a photo we can use. Choose JPEG, PNG or WebP photos."];
-                return (null, errors);
-            }
-
-            photos.Add(content);
+            errors["photos"] = [PhotoCleaner.NotAPhoto];
+            return (null, errors);
         }
 
         return (new CheckedForm(title, description, quantity, useBy, area!, photos), errors);
@@ -270,7 +267,7 @@ internal sealed record ListingSummaryResponse(
 
 internal sealed record NearbyListingResponse(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    bool IsOnLoan, string MemberName, ReviewSummary? Reviews);
+    bool IsOnLoan, string MemberName, ReviewSummary? Reviews, VerificationSummary? Verification);
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
@@ -278,7 +275,9 @@ internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingR
 /// <param name="IsOnLoan">Whether it also changed hands.</param>
 /// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
 /// <param name="Reviews">How its owner was reviewed, or null when nobody has.</param>
+/// <param name="Verification">What was checked about its owner, or null.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
-    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm, ReviewSummary? Reviews);
+    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm, ReviewSummary? Reviews,
+    VerificationSummary? Verification);

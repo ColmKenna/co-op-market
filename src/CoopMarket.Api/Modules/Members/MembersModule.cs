@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Modules;
 
@@ -12,6 +13,17 @@ internal static class MembersModule
     {
         builder.Services.AddScoped<MemberProfiles>();
         builder.Services.AddScoped<IMemberDirectory>(services => services.GetRequiredService<MemberProfiles>());
-        return builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
+        builder.Services.AddOptions<VerificationOptions>().BindConfiguration("Verification")
+            .Validate(
+                options => options.EvidenceKey.Length >= VerificationOptions.KeyMinLength,
+                $"Verification:EvidenceKey must be a random secret of at least {VerificationOptions.KeyMinLength} characters.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<EvidenceVault>();
+        builder.Services.AddScoped<Verifications>();
+        builder.Services.AddScoped<IVerifications>(services => services.GetRequiredService<Verifications>());
+        builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
+        builder.Services.AddEveryMinute((services, cancellationToken) =>
+            services.GetRequiredService<Verifications>().KeepTimeAsync(cancellationToken));
+        return builder;
     }
 }

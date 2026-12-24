@@ -8,7 +8,55 @@ namespace CoopMarket.Web.Services;
 
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
-    int? DistanceKm = null);
+    int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false);
+
+/// <summary>What an administrator checked about a member.</summary>
+/// <param name="IdentityAtUtc">When their identity was approved, or null.</param>
+/// <param name="AddressAtUtc">When their address was approved, or null.</param>
+/// <param name="HasMoved">Whether they chose another town after the address was checked.</param>
+public sealed record VerificationSummaryDto(DateTimeOffset? IdentityAtUtc, DateTimeOffset? AddressAtUtc, bool HasMoved);
+
+[JsonConverter(typeof(JsonStringEnumConverter<VerificationKind>))]
+public enum VerificationKind
+{
+    Identity,
+    Address
+}
+
+/// <summary>How evidence that a member sent stands.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<VerificationStatus>))]
+public enum VerificationStatus
+{
+    Pending,
+    Approved,
+    Rejected,
+    Withdrawn,
+    Expired
+}
+
+/// <param name="Reason">Why it was rejected, or null.</param>
+/// <param name="HasMoved">Whether the member chose another town since, for an address.</param>
+public sealed record OwnSubmissionDto(
+    Guid Id, VerificationKind Kind, VerificationStatus Status, DateTimeOffset SentAtUtc, string? Reason, bool HasMoved);
+
+/// <param name="Summary">What other members see, or null when nothing was checked.</param>
+/// <param name="Latest">What the member sent last, unless they took it back, or null.</param>
+public sealed record OwnVerificationDto(VerificationSummaryDto? Summary, string? Area, OwnSubmissionDto? Latest);
+
+/// <param name="IsNewAddress">Whether an address of theirs was approved before.</param>
+/// <param name="IsLate">Whether it has waited too long.</param>
+public sealed record WaitingVerificationDto(
+    Guid Id, string MemberName, VerificationKind Kind, string? Place, bool IsNewAddress, DateTimeOffset SentAtUtc, bool IsLate);
+
+public sealed record VerificationQueueDto(IReadOnlyList<WaitingVerificationDto> Waiting, bool HasMore);
+
+/// <param name="FullName">The name on their account, or null once it is decided.</param>
+/// <param name="Place">The town they had chosen when they sent it, or null.</param>
+/// <param name="PictureIds">None once it is decided.</param>
+public sealed record VerificationDto(
+    Guid Id, Guid MemberId, string? MemberName, string? FullName, VerificationKind Kind, string? Place, bool HasMoved,
+    bool IsNewAddress, DateTimeOffset SentAtUtc, VerificationStatus Status, DateTimeOffset? DecidedAtUtc, string? Reason,
+    IReadOnlyList<Guid> PictureIds);
 
 /// <summary>How a member was reviewed.</summary>
 /// <param name="Average">Out of 5, to one decimal.</param>
@@ -47,7 +95,7 @@ public sealed record ListingInput(
 
 public sealed record NearbyListingDto(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    string MemberName, bool IsOnLoan = false, ReviewSummaryDto? Reviews = null);
+    string MemberName, bool IsOnLoan = false, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
 
 /// <param name="Place">The place's full name, however it was typed.</param>
 /// <param name="Listings">One page, nearest first.</param>
@@ -58,7 +106,7 @@ public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
     int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false,
-    ReviewSummaryDto? Reviews = null);
+    ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
 
 /// <summary>How a request stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
@@ -134,7 +182,7 @@ public sealed record ExchangeDto(
 public sealed record RequestDto(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm, ReviewSummaryDto? Reviews = null);
+    int? DistanceKm, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
 
 /// <summary>What an alert is about.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertKind>))]
@@ -166,10 +214,14 @@ public enum AlertKind
     ReportUpheld,
     ReportDismissed,
     OwnListingTakenDown,
-    WarningReceived
+    WarningReceived,
+    VerificationApproved,
+    VerificationRejected,
+    VerificationExpired
 }
 
-/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, and otherwise the request.</param>
+/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,
+/// and otherwise the request.</param>
 /// <param name="ActorName">Who did it, or null when nobody did or they left.</param>
 public sealed record AlertDto(
     Guid Id, AlertKind Kind, Guid SubjectId, string Title, string? ActorName, DateTimeOffset CreatedAtUtc, bool IsSeen);
@@ -273,7 +325,8 @@ public sealed record ReadMessageDto(
 
 public sealed record AccountDto(IReadOnlyList<string> Roles)
 {
-    public bool CanModerate => Roles.Contains("Moderator") || Roles.Contains("SysAdmin");
+    public bool IsAdministrator => Roles.Contains("SysAdmin");
+    public bool CanModerate => IsAdministrator || Roles.Contains("Moderator");
 }
 
 /// <summary>An answer that carries nothing but its status.</summary>
@@ -458,6 +511,48 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
         SendAsync(
             token => httpClient.PostAsJsonAsync("/api/v1/alerts/seen", new { ids }, token), Nothing, cancellationToken);
 
+    public Task<ApiResult<OwnVerificationDto>> GetOwnVerificationAsync(CancellationToken cancellationToken) =>
+        SendAsync<OwnVerificationDto>(
+            token => httpClient.GetAsync("/api/v1/members/me/verifications", token), cancellationToken);
+
+    /// <summary>Sends evidence of who the member is or where they live. Safe to repeat with the same ID.</summary>
+    /// <param name="fullName">The name on their account, for the administrator to compare.</param>
+    public Task<ApiResult<Done>> SendEvidenceAsync(
+        Guid id, VerificationKind? kind, string? fullName, IReadOnlyList<IFormFile> photos, CancellationToken cancellationToken) =>
+        SendAsync(
+            async token =>
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(kind?.ToString() ?? ""), "kind");
+                form.Add(new StringContent(fullName ?? ""), "fullName");
+                await AddPhotosAsync(form, photos, token);
+                return await httpClient.PutAsync($"/api/v1/members/me/verifications/{id}", form, token);
+            },
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> WithdrawEvidenceAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.DeleteAsync($"/api/v1/members/me/verifications/{id}", token), Nothing, cancellationToken);
+
+    public Task<ApiResult<VerificationQueueDto>> GetVerificationsAsync(int page, CancellationToken cancellationToken) =>
+        SendAsync<VerificationQueueDto>(
+            token => httpClient.GetAsync($"/api/v1/verifications?page={page}", token), cancellationToken);
+
+    public Task<ApiResult<VerificationDto>> GetVerificationAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<VerificationDto>(token => httpClient.GetAsync($"/api/v1/verifications/{id}", token), cancellationToken);
+
+    /// <summary>Reads a picture that a member sent as evidence. The API records each call for good.</summary>
+    public Task<ApiResult<byte[]>> GetEvidenceAsync(Guid id, Guid pictureId, CancellationToken cancellationToken) =>
+        SendAsync<byte[]>(
+            token => httpClient.GetAsync($"/api/v1/verifications/{id}/pictures/{pictureId}", token),
+            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+
+    public Task<ApiResult<Done>> DecideVerificationAsync(
+        Guid id, bool isApproved, string? reason, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/verifications/{id}/decision", new { isApproved, reason }, token),
+            Nothing, cancellationToken);
+
     /// <summary>The signed-in account, as the API sees it.</summary>
     public Task<ApiResult<AccountDto>> GetAccountAsync(CancellationToken cancellationToken) =>
         SendAsync<AccountDto>(token => httpClient.GetAsync("/api/v1/me", token), cancellationToken);
@@ -519,19 +614,24 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
                              ("useBy", input.UseBy), ("place", input.Place)
                          ]))
                     form.Add(new StringContent(value ?? ""), name);
-                foreach (IFormFile photo in input.Photos)
-                {
-                    // In memory, because the call may be repeated and a stream can be read only once.
-                    using var copy = new MemoryStream();
-                    await photo.CopyToAsync(copy, token);
-                    var file = new ByteArrayContent(copy.ToArray());
-                    file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-                    form.Add(file, "photos", "photo");
-                }
-
+                await AddPhotosAsync(form, input.Photos, token);
                 return await httpClient.PutAsync(address, form, token);
             },
             Nothing, cancellationToken);
+
+    private static async Task AddPhotosAsync(
+        MultipartFormDataContent form, IEnumerable<IFormFile> photos, CancellationToken cancellationToken)
+    {
+        foreach (IFormFile photo in photos)
+        {
+            // In memory, because the call may be repeated and a stream can be read only once.
+            using var copy = new MemoryStream();
+            await photo.CopyToAsync(copy, cancellationToken);
+            var file = new ByteArrayContent(copy.ToArray());
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            form.Add(file, "photos", "photo");
+        }
+    }
 
     private static Task<Done?> Nothing(HttpContent content, CancellationToken cancellationToken) =>
         Task.FromResult<Done?>(Done.Value);

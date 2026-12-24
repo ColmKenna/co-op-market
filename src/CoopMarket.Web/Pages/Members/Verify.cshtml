@@ -1,0 +1,69 @@
+@page "/members/verify"
+@using CoopMarket.Web.Services
+@model VerifyModel
+@{
+    ViewData["Title"] = "Get verified";
+    bool isPending = Model.Current?.Latest?.Status == VerificationStatus.Pending;
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+<section class="card">
+    <h1>@(isPending ? "Verification pending" : "Get verified")</h1>
+    @if (Model.Current is { } current)
+    {
+        @if (current.Summary is not null)
+        {
+            <p>@TrustSignals.Describe(current.Summary)</p>
+        }
+        @if (isPending || current.Latest is { Status: VerificationStatus.Rejected or VerificationStatus.Expired })
+        {
+            <partial name="_OwnVerification" model="current" />
+        }
+        else if (current.Summary is { HasMoved: true })
+        {
+            <p>You chose another town. Send evidence of your new address to be verified again.</p>
+        }
+    }
+    @if (!isPending)
+    {
+        <p>You don't have to do this. It shows other members that we checked who you are or where you live. They see what we checked and when, but never your evidence.</p>
+        @if (!ModelState.IsValid)
+        {
+            <div class="alert alert-error" role="alert">Nothing was sent yet. Correct the fields below, and choose your photos again.</div>
+        }
+        <form method="post" enctype="multipart/form-data" class="form-stack">
+            <input type="hidden" name="id" value="@Model.Id" />
+            <fieldset class="field" aria-describedby="kind-error">
+                <legend>What do you want to verify?</legend>
+                <label class="choice"><input type="radio" name="kind" value="Identity" required checked="@(Model.Kind == VerificationKind.Identity)" /> Who I am</label>
+                <label class="choice"><input type="radio" name="kind" value="Address" checked="@(Model.Kind == VerificationKind.Address)" /> Where I live@(Model.Current?.Area is { } area ? $", near {area}" : "")</label>
+                <span id="kind-error" asp-validation-for="Kind"></span>
+                @if (Model.Current is { Area: null })
+                {
+                    <span class="hint">To verify where you live, first <a asp-page="/Members/Location">set your location</a>.</span>
+                }
+            </fieldset>
+            <h2>What to photograph</h2>
+            <ul>
+                <li><strong>Who you are:</strong> a passport, passport card or driving licence. Show your name and photo.</li>
+                <li><strong>Where you live:</strong> a bill, bank letter or official letter from the last 3 months. Show your name, address and the date.</li>
+            </ul>
+            <p>Cover everything else, such as document numbers and amounts. Never send a Public Services Card.</p>
+            <div class="field">
+                <label for="photos">Photos</label>
+                <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required aria-describedby="photos-hint photos-error" />
+                <span id="photos-hint" class="hint">1 to 3 photos or screenshots, up to 10 MB each. For a PDF, take a screenshot.</span>
+                <span id="photos-error" asp-validation-for="Photos"></span>
+            </div>
+            <p>An administrator compares your photos with the name on your account, @Model.FullName. We delete them as soon as we decide, or after 30 days. You can withdraw them before then.</p>
+            @if (ViewData.ModelState["fullName"] is { Errors: [{ } error, ..] })
+            {
+                <p class="field-validation-error">@error.ErrorMessage</p>
+            }
+            <div><button type="submit" class="btn btn-primary">Send for checking</button></div>
+        </form>
+    }
+</section>

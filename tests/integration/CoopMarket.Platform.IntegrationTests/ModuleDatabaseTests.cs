@@ -105,6 +105,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment(environment);
+            builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting("AllowedHosts", "localhost");
             builder.UseSetting($"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}", _connectionString);
         });

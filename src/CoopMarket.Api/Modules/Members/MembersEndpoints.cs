@@ -58,7 +58,8 @@ internal static class MembersEndpoints
             await profiles.TakeAreaPromptAsync(accountId, cancellationToken)));
 
     private static async Task<IResult> GetProfileAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
+        CancellationToken cancellationToken)
     {
         if (await profiles.FindAsync(id, cancellationToken) is not { } member)
             return Results.NotFound();
@@ -66,7 +67,9 @@ internal static class MembersEndpoints
         MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
         return Results.Ok(MemberResponse.From(member, user) with
         {
-            DistanceKm = viewer?.DistanceKmFrom(new MemberSummary(member.Id, member.DisplayName, member.Area))
+            DistanceKm = viewer?.DistanceKmFrom(new MemberSummary(member.Id, member.DisplayName, member.Area)),
+            Verification = (await verifications.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
+            IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null
         });
     }
 }
@@ -87,6 +90,11 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
 {
     /// <summary>Roughly how far the member is from whoever asked, or null when that isn't known.</summary>
     public int? DistanceKm { get; init; }
+
+    /// <summary>What was checked, or null when nothing was.</summary>
+    public VerificationSummary? Verification { get; init; }
+
+    public bool IsVerificationPending { get; init; }
 
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,

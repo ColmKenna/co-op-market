@@ -20,6 +20,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What other members wrote about this one, or null when that couldn't be read.</summary>
     public ReviewsDto? Reviews { get; private set; }
 
+    /// <summary>What became of the evidence they sent, on their own profile. Null when that couldn't be read.</summary>
+    public OwnVerificationDto? OwnVerification { get; private set; }
+
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
@@ -33,6 +36,8 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             Listings = listings ?? [];
             PageNumber = Math.Clamp(PageNumber, 1, LastPage);
             Reviews = (await apiClient.GetReviewsAsync(id, PageNumber, cancellationToken)).Value;
+            if (Member.IsYou)
+                OwnVerification = (await apiClient.GetOwnVerificationAsync(cancellationToken)).Value;
             AskForLocation = !Member.IsYou && await apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
             return;
         }

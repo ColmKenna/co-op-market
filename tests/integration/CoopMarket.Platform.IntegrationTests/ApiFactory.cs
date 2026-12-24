@@ -9,6 +9,8 @@ namespace CoopMarket.Platform.IntegrationTests;
 
 internal static class ApiFactory
 {
+    public const string EvidenceKey = "only for tests, only for tests, only for tests";
+
     /// <summary>
     ///     Starts without the modules' databases, for tests of the API's own endpoints and security. The
     ///     databases are covered in <see cref="ModuleDatabaseTests" />.
@@ -28,6 +30,7 @@ internal static class ApiFactory
         new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.WithoutModuleDatabases();
             if (testAuthentication)
                 builder.UseTestAuthentication();

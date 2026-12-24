@@ -26,6 +26,7 @@ public sealed class ApiRefusalTests : IAsyncLifetime
         _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting($"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}", _connectionString);
             builder.UseTestAuthentication();
             builder.ConfigureLogging(logging => logging.AddProvider(_errors));

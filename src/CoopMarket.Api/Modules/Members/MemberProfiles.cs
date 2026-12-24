@@ -25,16 +25,33 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
         await db.Members.Where(member => member.AccountId == accountId && !member.WasAskedForArea && member.Area == null)
             .ExecuteUpdateAsync(update => update.SetProperty(member => member.WasAskedForArea, true), cancellationToken) == 1;
 
+    /// <summary>Moves a member. A check of their old address then says so.</summary>
     /// <returns>The changed profile, or null when the account has none.</returns>
     public async Task<Member?> SetAreaAsync(string accountId, Area area, CancellationToken cancellationToken)
     {
-        Member? member = await db.Members.SingleOrDefaultAsync(member => member.AccountId == accountId, cancellationToken);
-        if (member is null)
-            return null;
+        while (true)
+        {
+            Member? member = await db.Members.SingleOrDefaultAsync(member => member.AccountId == accountId, cancellationToken);
+            if (member is null)
+                return null;
 
-        member.Area = area;
-        await db.SaveChangesAsync(cancellationToken);
-        return member;
+            if (member.Area?.Name != area.Name)
+                foreach (Verification old in await db.Verifications
+                             .Where(old => old.MemberId == member.Id && old.Kind == VerificationKind.Address && !old.HasMoved)
+                             .ToListAsync(cancellationToken))
+                    old.HasMoved = true;
+            member.Area = area;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return member;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // An administrator decided on the address at the same moment.
+                db.ChangeTracker.Clear();
+            }
+        }
     }
 
     public Task<Member?> FindAsync(Guid id, CancellationToken cancellationToken) =>

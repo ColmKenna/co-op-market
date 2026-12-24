@@ -13,7 +13,6 @@ internal static class SharingModule
     {
         builder.Services.AddScoped<Listings>();
         builder.Services.AddScoped<IListingDirectory>(services => services.GetRequiredService<Listings>());
-        builder.Services.AddSingleton<PhotoCleaner>();
         builder.AddModuleDatabase<SharingDbContext>(SharingDbContext.Schema, bundleName: "sharing");
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<AlertSender<SharingDbContext>>().DeliverAsync(cancellationToken));

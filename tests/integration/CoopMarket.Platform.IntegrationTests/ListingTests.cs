@@ -27,6 +27,7 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
         new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));

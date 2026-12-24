@@ -7,11 +7,36 @@ namespace CoopMarket.Web.Pages;
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
 /// <param name="AskForLocation">Whether to ask the viewer for their own location.</param>
 /// <param name="Reviews">How they were reviewed, or null when nobody has.</param>
-public sealed record TrustSignals(int? DistanceKm, bool AskForLocation, ReviewSummaryDto? Reviews)
+/// <param name="Verification">What was checked about them, or null when nothing was.</param>
+/// <param name="IsVerificationPending">Whether evidence of theirs waits for a decision.</param>
+public sealed record TrustSignals(
+    int? DistanceKm, bool AskForLocation, ReviewSummaryDto? Reviews, VerificationSummaryDto? Verification,
+    bool IsVerificationPending = false)
 {
     /// <summary>Such as "Rated 4.5 out of 5 in 2 reviews".</summary>
     public static string Describe(ReviewSummaryDto reviews) =>
         string.Create(CultureInfo.InvariantCulture, $"Rated {reviews.Average:0.#} out of 5 in {reviews.Count} {(reviews.Count == 1 ? "review" : "reviews")}");
+
+    /// <summary>Such as "Identity verified on 3 March 2027."</summary>
+    public static string Describe(VerificationSummaryDto? verification)
+    {
+        if (verification is null)
+            return "Not yet verified.";
+
+        string identity = verification.IdentityAtUtc is { } identified ? $"Identity verified on {IrishTime.DescribeDay(identified)}." : "";
+        string address = verification.AddressAtUtc is not { } checkedAt ? ""
+            : verification.HasMoved ? $"Verified (previous address) on {IrishTime.DescribeDay(checkedAt)}."
+            : $"Address verified on {IrishTime.DescribeDay(checkedAt)}.";
+        return $"{identity} {address}".Trim();
+    }
+
+    /// <summary>The short form for a list, or null when nothing was checked.</summary>
+    public static string? DescribeBriefly(VerificationSummaryDto? verification) => verification switch
+    {
+        null => null,
+        { IdentityAtUtc: null, HasMoved: true } => "Verified (previous address)",
+        _ => "Verified"
+    };
 }
 
 internal static class TrustSignalsExtensions

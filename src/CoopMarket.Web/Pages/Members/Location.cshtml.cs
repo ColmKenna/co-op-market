@@ -29,7 +29,10 @@ public sealed class LocationModel(CoopMarketApiClient apiClient) : PageModel
     {
         ApiResult<MemberDto> result = await apiClient.SetAreaAsync(Place, cancellationToken);
         if (result.Value is { } member)
-            return RedirectToPage("/Members/Profile", new { id = member.Id });
+            // A check of the old address says little about the new one, so ask for new evidence straight away.
+            return member is { Verification.HasMoved: true, IsVerificationPending: false }
+                ? RedirectToPage("/Members/Verify")
+                : RedirectToPage("/Members/Profile", new { id = member.Id });
 
         ApiFailed = !ModelState.AddErrors(result);
         await LoadPlacesAsync(cancellationToken);

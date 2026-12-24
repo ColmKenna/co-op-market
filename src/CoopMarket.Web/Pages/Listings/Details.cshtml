@@ -45,13 +45,13 @@
             }
             else
             {
-                <text>@(isProduce ? "Shared" : "Lent") by @listing.MemberName. @(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) + "." : "No reviews yet.")</text>
+                <text>@(isProduce ? "Shared" : "Lent") by @listing.MemberName. @TrustSignals.Describe(listing.Verification) @(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) + "." : "No reviews yet.")</text>
             }
             Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
         </p>
         @if (User.Identity?.IsAuthenticated == true && !listing.IsYours)
         {
-            <partial name="_TrustSignals" model="new TrustSignals(listing.DistanceKm, Model.AskForLocation, listing.Reviews)" />
+            <partial name="_TrustSignals" model="new TrustSignals(listing.DistanceKm, Model.AskForLocation, listing.Reviews, listing.Verification)" />
         }
         @if (Model.OwnRequest is { } request)
         {

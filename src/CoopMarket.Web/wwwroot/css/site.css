@@ -446,3 +446,13 @@ legend {
 .messages p {
     margin: 0.25rem 0;
 }
+
+.field .choice {
+    display: flex;
+    gap: 0.5rem;
+    font-weight: 400;
+}
+
+.field .choice input {
+    width: auto;
+}

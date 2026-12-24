@@ -42,8 +42,8 @@ internal static class ExchangesEndpoints
     }
 
     private static async Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Requests requests, IReputation reputation, IMemberDirectory members, TimeProvider clock,
-        CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal user, Requests requests, IReputation reputation, IVerifications verifications,
+        IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await requests.FindAsync(id, cancellationToken) is not { } request)
             return Results.NotFound();
@@ -59,7 +59,8 @@ internal static class ExchangesEndpoints
             request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
             request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
             status == RequestStatus.Open && request.RemindAtUtc is null, other?.Id, other?.DisplayName, other?.DistanceKmFrom(viewer),
-            other is null ? null : reviews));
+            other is null ? null : reviews,
+            (await verifications.FindAsync([otherId], cancellationToken)).GetValueOrDefault(otherId)));
     }
 
     private static async Task<IResult> SendAsync(
@@ -174,7 +175,8 @@ internal sealed record RequestSummaryResponse(
 /// <param name="MemberName">The other member's name.</param>
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
 /// <param name="Reviews">How the other member was reviewed, or null when nobody has.</param>
+/// <param name="Verification">What was checked about the other member, or null.</param>
 internal sealed record RequestResponse(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm, ReviewSummary? Reviews);
+    int? DistanceKm, ReviewSummary? Reviews, VerificationSummary? Verification);

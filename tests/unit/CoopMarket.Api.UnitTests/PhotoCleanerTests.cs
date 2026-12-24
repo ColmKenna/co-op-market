@@ -1,5 +1,5 @@
 using System.Text;
-using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Photos;
 using SkiaSharp;
 
 namespace CoopMarket.Api.UnitTests;

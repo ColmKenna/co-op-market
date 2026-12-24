@@ -10,7 +10,7 @@
     <section class="card">
         <h1>@member.DisplayName</h1>
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
-        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary)" />
+        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending)" />
         @if (member.Area is not null)
         {
             <p>Near @member.Area</p>
@@ -18,13 +18,14 @@
         @if (member.IsYou)
         {
             <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
+            <partial name="_OwnVerification" model="Model.OwnVerification" />
         }
         else
         {
             <p><a asp-page="/Reports/New" asp-route-type="Member" asp-route-about="@member.Id">Report this member</a></p>
         }
     </section>
-    @if (Model.ListingsFailed || Model.Reviews is null)
+    @if (Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
     {
         <partial name="_ApiFailed" />
     }

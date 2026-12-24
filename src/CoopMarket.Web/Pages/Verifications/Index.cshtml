@@ -1,0 +1,48 @@
+@page "/verifications"
+@using CoopMarket.Web.Services
+@model IndexModel
+@{
+    ViewData["Title"] = "Verification";
+}
+
+<h1>Verification</h1>
+@if (Model.Queue is not { } queue)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        @if (queue.Waiting.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing more." : "Nothing is waiting for a decision.")</p>
+        }
+        <ul class="activity">
+            @foreach (WaitingVerificationDto waiting in queue.Waiting)
+            {
+                <li>
+                    <a asp-page="/Verifications/Details" asp-route-id="@waiting.Id">@waiting.MemberName</a>
+                    <div>@IndexModel.Describe(waiting.Kind, waiting.IsNewAddress)@(waiting.Place is null ? "" : $", {waiting.Place}")</div>
+                    @if (waiting.IsLate)
+                    {
+                        <div><strong class="overdue">Waiting for more than 3 days</strong></div>
+                    }
+                    <div class="hint">Sent on @IrishTime.Describe(waiting.SentAtUtc)</div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || queue.HasMore)
+        {
+            <nav class="pages" aria-label="Verification pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Verifications/Index" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (queue.HasMore)
+                {
+                    <a asp-page="/Verifications/Index" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}
