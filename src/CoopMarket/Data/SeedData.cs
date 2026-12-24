@@ -19,9 +19,11 @@ public static class SeedData
     public static async Task SeedClientsAndResourcesAsync(
         ConfigurationDbContext configDb,
         IReadOnlyList<SeedClientSpec> clients,
-        TokenLifetimes tokenLifetimes)
+        TokenLifetimes tokenLifetimes,
+        IReadOnlyList<SeedServiceSpec>? services = null)
     {
-        await SeedClientsAsync(configDb, clients, tokenLifetimes);
+        await SeedClientsAsync(
+            configDb, [.. Config.Clients(clients, tokenLifetimes), .. (services ?? []).Select(service => service.ToClient())]);
         await SeedResourcesAsync(configDb);
     }
 
@@ -77,14 +79,11 @@ public static class SeedData
         }
     }
 
-    private static async Task SeedClientsAsync(
-        ConfigurationDbContext configDb,
-        IReadOnlyList<SeedClientSpec> clients,
-        TokenLifetimes tokenLifetimes)
+    private static async Task SeedClientsAsync(ConfigurationDbContext configDb, IReadOnlyList<Client> clients)
     {
         List<string> existingClientIds = await configDb.Clients.Select(c => c.ClientId).ToListAsync();
 
-        foreach (Client client in Config.Clients(clients, tokenLifetimes))
+        foreach (Client client in clients)
             if (!existingClientIds.Contains(client.ClientId))
                 configDb.Clients.Add(client.ToEntity());
 

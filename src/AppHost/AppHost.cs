@@ -59,6 +59,11 @@ identityServer
     .WithEnvironment("IdentityServer__BackChannelLogout__AllowedHosts__0", "localhost")
     .WithEnvironment("Seed__TestUserPassword", testUserPassword);
 
+// Lets the API ask for an account to be deleted. Kept outside the repository, because the database keeps its hash.
+var accountDeletionSecret = builder.AddParameter(
+    "account-deletion-secret", new GenerateParameterDefault { MinLength = 48, Special = false }, secret: true, persist: true);
+identityServer.WithEnvironment("Seed__AccountDeletionClients__coopmarket-api__Secret", accountDeletionSecret);
+
 var coopMarketDb = sqlServer.AddDatabase("CoopMarketDb");
 // Made on the first run and kept outside the repository, because it has to open what was encrypted before.
 var evidenceKey = builder.AddParameter(

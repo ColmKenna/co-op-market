@@ -16,7 +16,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224141957_ProtectAuditLog";
+    public override string LastMigrationId => "20261224231854_DeleteAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -222,6 +222,29 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("ConsentRecords");
+            });
+
+        modelBuilder.Entity("CoopMarket.Data.DeletionNotice", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<DateTime>("DueAtUtc")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("Email")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DueAtUtc");
+
+                b.ToTable("DeletionNotices");
             });
 
         modelBuilder.Entity("CoopMarket.Data.SecretRevealRecord", b =>

@@ -4,6 +4,7 @@ using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
+using CoopMarket.Accounts;
 using CoopMarket.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -102,6 +103,10 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
                          .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "TokenCleanupHost")
                          .ToList())
                 services.Remove(cleanup);
+
+            // Tests send these emails themselves, so that nothing else uses the database meanwhile.
+            services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService)
+                                                 && d.ImplementationFactory?.Method.ReturnType == typeof(DeletionNoticeSender)));
         });
     }
 

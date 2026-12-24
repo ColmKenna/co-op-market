@@ -71,6 +71,7 @@ public static class DevelopmentSeeder
                 await SeedData.SeedClientsAndResourcesAsync(
                     scopedServices.GetRequiredService<ConfigurationDbContext>(),
                     seedClients,
-                    TokenLifetimes.FromConfiguration(configuration));
+                    TokenLifetimes.FromConfiguration(configuration),
+                    SeedServiceSpec.FromConfiguration(configuration));
         });
 }

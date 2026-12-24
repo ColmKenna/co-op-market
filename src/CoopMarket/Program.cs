@@ -1,3 +1,4 @@
+using CoopMarket.Accounts;
 using CoopMarket.Configuration;
 using CoopMarket.Data;
 
@@ -8,6 +9,7 @@ builder.AddStaticAssetCompression();
 builder.AddPlatformConfiguration();
 builder.Services.AddCoopMarketIdentity(builder.Configuration);
 builder.AddCoopMarketIdentityServer();
+builder.Services.AddAccountDeletion();
 builder.Services.AddAdminPagesAndServices();
 
 WebApplication app = builder.Build();

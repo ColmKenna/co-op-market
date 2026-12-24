@@ -4,6 +4,9 @@ namespace CoopMarket.Data;
 
 public class AuditLogEntry
 {
+    /// <summary>Replaces the name of someone who deleted their account. The table's trigger knows this text too.</summary>
+    public const string DeletedAccount = "Deleted account";
+
     public int Id { get; set; }
 
     public DateTime Timestamp { get; set; } // UTC

@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Options;
 using Duende.IdentityServer.Services;
+using CoopMarket.Accounts;
 using CoopMarket.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
@@ -76,6 +77,10 @@ public class AdminWebFactory : WebApplicationFactory<Program>
                             && d.ImplementationType?.Name == "TokenCleanupHost")
                 .ToList();
             foreach (ServiceDescriptor descriptor in tokenCleanupHosts) services.Remove(descriptor);
+
+            // Tests send these emails themselves, so that nothing else uses the database meanwhile.
+            services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService)
+                                                 && d.ImplementationFactory?.Method.ReturnType == typeof(DeletionNoticeSender)));
 
 
             // Override IdentityServer DbContexts directly on the singletons

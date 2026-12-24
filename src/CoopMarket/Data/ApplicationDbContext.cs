@@ -14,6 +14,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
 
     public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
     public DbSet<ConsentRecord> ConsentRecords => Set<ConsentRecord>();
+    public DbSet<DeletionNotice> DeletionNotices => Set<DeletionNotice>();
     public DbSet<SecretRevealRecord> SecretRevealRecords => Set<SecretRevealRecord>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -49,7 +50,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
 
         builder.Entity<AuditLogEntry>(entity =>
         {
-            // Rejects changes and deletions. The migration creates it.
+            // Rejects deletions, and changes other than replacing the name of a deleted account. A migration creates it.
             entity.ToTable(table => table.HasTrigger("TR_AuditLogEntries_Permanent"));
             entity.Property(x => x.ActorSubjectId).HasMaxLength(450).IsRequired();
             entity.Property(x => x.Category).HasMaxLength(450).IsRequired();
@@ -72,6 +73,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30);
             entity.Property(x => x.NoticeVersion).HasMaxLength(30);
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId);
+        });
+
+        builder.Entity<DeletionNotice>(entity =>
+        {
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Email).HasMaxLength(256);
+            entity.HasIndex(x => x.DueAtUtc);
         });
 
         builder.Entity<SecretRevealRecord>(entity =>
