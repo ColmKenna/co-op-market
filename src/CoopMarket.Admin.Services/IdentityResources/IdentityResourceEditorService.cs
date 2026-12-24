@@ -13,7 +13,6 @@ public sealed class IdentityResourceEditorService(
     IAuditWriter auditWriter,
     IConfigurationStoreCacheInvalidator cacheInvalidator) : IIdentityResourceEditorService
 {
-    private const string OpenIdClaimType = "openid";
     private readonly CategoryAuditHelper _audit = new(auditWriter, AuditCategory.IdentityResource);
     private readonly IConfigurationStoreCacheInvalidator _cacheInvalidator = cacheInvalidator;
     private readonly ConfigurationDbContext _configurationDbContext = configurationDbContext;
@@ -152,10 +151,10 @@ public sealed class IdentityResourceEditorService(
         // "openid" is a scope, never a user claim. Rejecting it on any resource predates the
         // resource-identity guard below and is kept because it is still correct — the two rules
         // are independent, and this one catches a nonsense edit the other has no opinion on.
-        if (string.Equals(claimType.Value, OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(claimType.Value, BuiltInIdentityResourcePolicy.OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
         {
             string message =
-                $"The '{OpenIdClaimType}' claim is protected and cannot be added. It is a scope, not a user claim.";
+                $"The '{BuiltInIdentityResourcePolicy.OpenIdClaimType}' claim is protected and cannot be added. It is a scope, not a user claim.";
             return await _audit.AuditDeniedAsync(AuditAction.AddClaim, AuditReasonCode.ProtectedResource, name, name, message,
                 IdentityResourceEditResult.Protected(message), cancellationToken);
         }
@@ -202,9 +201,9 @@ public sealed class IdentityResourceEditorService(
     private async Task<IdentityResourceEditResult> RemoveClaimCoreAsync(string name, ClaimType claimType,
         CancellationToken cancellationToken = default)
     {
-        if (string.Equals(claimType.Value, OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(claimType.Value, BuiltInIdentityResourcePolicy.OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
         {
-            string message = $"The '{OpenIdClaimType}' claim is protected and cannot be removed.";
+            string message = $"The '{BuiltInIdentityResourcePolicy.OpenIdClaimType}' claim is protected and cannot be removed.";
             return await _audit.AuditDeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name, message,
                 IdentityResourceEditResult.Protected(message), cancellationToken);
         }

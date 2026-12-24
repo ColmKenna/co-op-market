@@ -58,7 +58,7 @@
 
     <div class="form-field">
         <label class="auth-check">
-            <input asp-for="Input.IsAdult" aria-describedby="adult-error"/>
+            <input asp-for="Input.IsAdult" aria-required="true" aria-describedby="adult-error"/>
             <span>I am 18 or older <span class="required" aria-hidden="true">*</span></span>
         </label>
         <span asp-validation-for="Input.IsAdult" id="adult-error" class="field-validation-error"></span>
@@ -69,7 +69,7 @@
             <partial name="_PrivacyNotice"/>
         </details>
         <label class="auth-check">
-            <input asp-for="Input.AcceptsPrivacyNotice" aria-describedby="privacy-error"/>
+            <input asp-for="Input.AcceptsPrivacyNotice" aria-required="true" aria-describedby="privacy-error"/>
             <span>I agree to the privacy notice <span class="required" aria-hidden="true">*</span></span>
         </label>
         <span asp-validation-for="Input.AcceptsPrivacyNotice" id="privacy-error" class="field-validation-error"></span>

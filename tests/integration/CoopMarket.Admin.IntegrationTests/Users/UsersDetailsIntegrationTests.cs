@@ -524,7 +524,9 @@ public class UsersDetailsIntegrationTests(AdminPageFactory<IUserDetailsService> 
         var mock = new Mock<IUserDetailsService>();
         mock.Setup(s => s.GetUserDetailsAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((UserActionContext context, CancellationToken __) => SampleUser(context.Target.Value));
-        mock.Setup(s => s.UnlockUserAsync(UserId.Create("target-user"), It.IsAny<CancellationToken>()))
+        mock.Setup(s => s.UnlockUserAsync(
+                It.Is<UserActionContext>(c => c.Target == UserId.Create("target-user")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.Succeeded);
 
         using HttpClient httpClient = CreateClient(mock.Object, false);

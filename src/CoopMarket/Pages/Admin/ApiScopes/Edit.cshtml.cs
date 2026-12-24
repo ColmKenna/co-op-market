@@ -26,21 +26,8 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
         Claims = []
     };
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(Name))
-            return NotFound();
-
-        ApiScopeEditorModel? editor =
-            await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-        if (editor is null)
-            return NotFound();
-
-        Editor = editor;
-        Input = CreateInputModel(editor);
-
-        return Page();
-    }
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken) =>
+        await TryLoadEditorAsync(populateInput: true, cancellationToken) ? Page() : NotFound();
 
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken cancellationToken)
     {
@@ -48,14 +35,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
             return NotFound();
 
         if (!ModelState.IsValid)
-        {
-            ApiScopeEditorModel? editor =
-                await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-            if (editor is null)
-                return NotFound();
-            Editor = editor;
-            return Page();
-        }
+            return await TryLoadEditorAsync(populateInput: false, cancellationToken) ? Page() : NotFound();
 
         bool success = await _apiScopeEditorService.UpdateBasicsAsync(
             new UpdateApiScopeBasicsCommand(
@@ -79,16 +59,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
             return NotFound();
 
         if (!ModelState.TryValidateClaimType(Claim.ClaimType, out ClaimType claimType))
-        {
-            ApiScopeEditorModel? editor =
-                await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
-            if (editor is null)
-                return NotFound();
-
-            Editor = editor;
-            Input = CreateInputModel(editor);
-            return Page();
-        }
+            return await TryLoadEditorAsync(populateInput: true, cancellationToken) ? Page() : NotFound();
 
         bool success = await _apiScopeEditorService.AddClaimAsync(ScopeName.Create(Name), claimType,
             cancellationToken);
@@ -107,6 +78,23 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
             return NotFound();
 
         return RedirectToPage(new { name });
+    }
+
+    private async Task<bool> TryLoadEditorAsync(bool populateInput, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(Name))
+            return false;
+
+        ApiScopeEditorModel? editor =
+            await _apiScopeEditorService.GetForEditAsync(ScopeName.Create(Name), cancellationToken);
+        if (editor is null)
+            return false;
+
+        Editor = editor;
+        if (populateInput)
+            Input = CreateInputModel(editor);
+
+        return true;
     }
 
     private static ResourceEditInputModel CreateInputModel(ApiScopeEditorModel editor) => new()
