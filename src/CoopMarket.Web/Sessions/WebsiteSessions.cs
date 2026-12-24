@@ -19,6 +19,7 @@ internal static class WebsiteSessions
     {
         builder.AddModuleDatabase<SessionsDbContext>(SessionsDbContext.Schema, bundleName: "website");
         builder.Services.AddScoped<EndedSessions>();
+        builder.Services.AddHostedService<EndedSessionsCleanupService>();
         builder.Services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme)
             .Configure(ConfigureOpenIdConnectOptions);
         return builder;
