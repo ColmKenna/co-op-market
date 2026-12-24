@@ -16,6 +16,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
     [BindProperty(SupportsGet = true)] public string? Place { get; set; }
 
     [BindProperty(SupportsGet = true)] public int? Radius { get; set; }
+    [BindProperty(SupportsGet = true)] public ListingKind? Kind { get; set; }
     [BindProperty(SupportsGet = true)] public int? PageNumber { get; set; }
 
     /// <summary>This page, with the search that led here.</summary>

@@ -1,16 +1,33 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Polly;
 
 namespace CoopMarket.Web.Services;
 
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou);
 
-public sealed record ListingSummaryDto(Guid Id, string Title, string Area, bool IsAvailable, Guid PhotoId);
+/// <summary>What a listing offers: something to lend, or food to give away.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ListingKind>))]
+public enum ListingKind
+{
+    Item,
+    Produce
+}
+
+/// <param name="HasExpired">Whether it is produce past its date, which people can no longer find.</param>
+public sealed record ListingSummaryDto(
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool HasExpired, Guid PhotoId);
+
+/// <summary>What a member typed about a listing.</summary>
+public sealed record ListingInput(
+    string? Title, string? Description, string? Quantity, string? UseBy, string? Place, IReadOnlyList<IFormFile> Photos,
+    IReadOnlyList<Guid> KeepPhotos);
 
 public sealed record NearbyListingDto(
-    Guid Id, string Title, string Area, int DistanceKm, Guid PhotoId, string MemberName);
+    Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
+    string MemberName);
 
 /// <param name="Place">The place's full name, however it was typed.</param>
 /// <param name="Listings">One page, nearest first.</param>
@@ -18,8 +35,8 @@ public sealed record NearbyListingDto(
 public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Listings, bool HasMore);
 
 public sealed record ListingDto(
-    Guid Id, string Title, string Description, string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc,
-    IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours);
+    Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
+    bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours);
 
 /// <summary>An answer that carries nothing but its status.</summary>
 public sealed record Done
@@ -57,10 +74,11 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
             token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}", token), cancellationToken);
 
     public Task<ApiResult<NearbyDto>> GetNearbyAsync(
-        string place, int radiusKm, int page, CancellationToken cancellationToken) =>
+        string place, int radiusKm, ListingKind? kind, int page, CancellationToken cancellationToken) =>
         SendAsync<NearbyDto>(
             token => httpClient.GetAsync(
-                $"/api/v1/listings/nearby?place={Uri.EscapeDataString(place)}&radiusKm={radiusKm}&page={page}", token),
+                $"/api/v1/listings/nearby?place={Uri.EscapeDataString(place)}&radiusKm={radiusKm}&page={page}" +
+                (kind is null ? "" : $"&kind={kind}"), token),
             cancellationToken);
 
     public Task<ApiResult<ListingDto>> GetListingAsync(Guid id, CancellationToken cancellationToken) =>
@@ -74,16 +92,37 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
 
     /// <summary>Publishes a listing. Sending the same ID again changes nothing, so it is safe to repeat.</summary>
     public Task<ApiResult<Done>> PublishListingAsync(
-        Guid id, string? title, string? description, string? place, IReadOnlyList<IFormFile> photos,
+        Guid id, ListingKind kind, ListingInput input, CancellationToken cancellationToken) =>
+        SendFormAsync($"/api/v1/listings/{id}", input, [("kind", kind.ToString())], cancellationToken);
+
+    /// <summary>Replaces what a listing says, and its photos except those to keep.</summary>
+    public Task<ApiResult<Done>> EditListingAsync(Guid id, ListingInput input, CancellationToken cancellationToken) =>
+        SendFormAsync(
+            $"/api/v1/listings/{id}/details", input,
+            input.KeepPhotos.Select(photo => ("keepPhotos", photo.ToString())), cancellationToken);
+
+    public Task<ApiResult<Done>> SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/listings/{id}/availability", new { isAvailable }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> DeleteListingAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync($"/api/v1/listings/{id}", token), Nothing, cancellationToken);
+
+    private Task<ApiResult<Done>> SendFormAsync(
+        string address, ListingInput input, IEnumerable<(string Name, string Value)> others,
         CancellationToken cancellationToken) =>
         SendAsync(
             async token =>
             {
                 using var form = new MultipartFormDataContent();
-                form.Add(new StringContent(title ?? ""), "title");
-                form.Add(new StringContent(description ?? ""), "description");
-                form.Add(new StringContent(place ?? ""), "place");
-                foreach (IFormFile photo in photos)
+                foreach ((string name, string? value) in others.Select(field => (field.Name, (string?)field.Value)).Concat(
+                         [
+                             ("title", input.Title), ("description", input.Description), ("quantity", input.Quantity),
+                             ("useBy", input.UseBy), ("place", input.Place)
+                         ]))
+                    form.Add(new StringContent(value ?? ""), name);
+                foreach (IFormFile photo in input.Photos)
                 {
                     // In memory, because the call may be repeated and a stream can be read only once.
                     using var copy = new MemoryStream();
@@ -93,17 +132,9 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
                     form.Add(file, "photos", "photo");
                 }
 
-                return await httpClient.PutAsync($"/api/v1/listings/{id}", form, token);
+                return await httpClient.PutAsync(address, form, token);
             },
             Nothing, cancellationToken);
-
-    public Task<ApiResult<Done>> SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
-        SendAsync(
-            token => httpClient.PutAsJsonAsync($"/api/v1/listings/{id}/availability", new { isAvailable }, token),
-            Nothing, cancellationToken);
-
-    public Task<ApiResult<Done>> DeleteListingAsync(Guid id, CancellationToken cancellationToken) =>
-        SendAsync(token => httpClient.DeleteAsync($"/api/v1/listings/{id}", token), Nothing, cancellationToken);
 
     private static Task<Done?> Nothing(HttpContent content, CancellationToken cancellationToken) =>
         Task.FromResult<Done?>(Done.Value);

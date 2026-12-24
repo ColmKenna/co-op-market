@@ -95,10 +95,10 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     private const string Listing =
-        """{"id":"11111111-1111-1111-1111-111111111111","title":"Ladder","description":"Six metres <b>","area":"Cork","isAvailable":true,"publishedAtUtc":"2026-12-24T10:00:00+00:00","photoIds":["22222222-2222-2222-2222-222222222222"],"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","memberName":"Ally","isYours":true}""";
+        """{"id":"11111111-1111-1111-1111-111111111111","kind":"Item","title":"Ladder","description":"Six metres <b>","area":"Cork","isAvailable":true,"publishedAtUtc":"2026-12-24T10:00:00+00:00","photoIds":["22222222-2222-2222-2222-222222222222"],"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","memberName":"Ally","isYours":true}""";
 
     private const string NearbyListings =
-        """{"place":"Cork","listings":[{"id":"11111111-1111-1111-1111-111111111111","title":"Ladder","area":"Cobh, Co. Cork","distanceKm":14,"photoId":"22222222-2222-2222-2222-222222222222","memberName":"Ally"}],"hasMore":true}""";
+        """{"place":"Cork","listings":[{"id":"11111111-1111-1111-1111-111111111111","kind":"Item","title":"Ladder","area":"Cobh, Co. Cork","distanceKm":14,"photoId":"22222222-2222-2222-2222-222222222222","memberName":"Ally"}],"hasMore":true}""";
 
     private const string ListingPath = "/listings/11111111-1111-1111-1111-111111111111";
 
@@ -116,6 +116,37 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"src=\"{ListingPath}/photos/22222222-2222-2222-2222-222222222222\"", html);
         Assert.Equal(isYours, html.Contains("Mark unavailable"));
         Assert.Equal(isYours, html.Contains("Delete for good"));
+    }
+
+    [Theory]
+    [InlineData(true, false, "Available to collect", true)]
+    [InlineData(true, true, "Past its date", false)]
+    [InlineData(false, true, "Not available at the moment", false)]
+    public async Task Should_SayWhetherProduceIsStillThere(bool isAvailable, bool hasExpired, string status, bool canAsk)
+    {
+        string produce = Listing.Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\",\"quantity\":\"3 kg\",\"useBy\":\"2026-12-30\"")
+            .Replace("\"isAvailable\":true", $"\"isAvailable\":{(isAvailable ? "true" : "false")},\"hasExpired\":{(hasExpired ? "true" : "false")}");
+        using var api = new StubApi(HttpStatusCode.OK, produce);
+        (_, string html) = await GetAsync(api, ListingPath, user: null);
+
+        Assert.Contains(status, html);
+        Assert.Contains("3 kg. Use by 30 December 2026.", html);
+        Assert.Contains("Shared by Ally.", html);
+        Assert.Equal(canAsk, html.Contains(">Ask for some</summary>"));
+    }
+
+    [Theory]
+    [InlineData("/listings/new", false)]
+    [InlineData("/listings/new?kind=Produce", true)]
+    [InlineData("/listings/new?kind=9", false)]
+    public async Task Should_AskForAQuantityAndDateOnlyForProduce(string path, bool expected)
+    {
+        using var api = new StubApi(HttpStatusCode.ServiceUnavailable, "");
+        (_, string html) = await GetAsync(api, path, Alice);
+
+        Assert.Equal(expected, html.Contains("How much is there?"));
+        Assert.Equal(expected, html.Contains(">Use by</label>"));
+        Assert.Contains($"name=\"kind\" value=\"{(expected ? "Produce" : "Item")}\"", html);
     }
 
     [Theory]
@@ -156,7 +187,7 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("With one, you can:", html);
         Assert.Contains($"href=\"/Account/Login{returnUrl}\">I have an account</a>", html);
         Assert.Equal(allowRegistration, html.Contains($"href=\"/Account/Register{returnUrl}\">Create an account</a>"));
-        Assert.Contains($"href=\"/listings{search.Replace("&", "&amp;")}\">Back to items near Cork</a>", html);
+        Assert.Contains($"href=\"/listings{search.Replace("&", "&amp;")}\">Back to what's near Cork</a>", html);
     }
 
     [Theory]
@@ -169,13 +200,15 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, ListingPath, user);
 
         Assert.DoesNotContain("Ask to borrow", html);
-        Assert.DoesNotContain("Back to items", html);
+        Assert.DoesNotContain("Back to what", html);
     }
 
     [Theory]
     [InlineData("/listings?place=Cork&radius=50", "radiusKm=50&page=1")]
     [InlineData("/listings?place=Cork&radius=7&pageNumber=-3", "radiusKm=25&page=1")] // changed by hand
     [InlineData("/listings?place=Cork&pageNumber=2", "radiusKm=25&page=2")]
+    [InlineData("/listings?place=Cork&kind=produce", "radiusKm=25&page=1&kind=Produce")]
+    [InlineData("/listings?place=Cork&kind=9", "radiusKm=25&page=1")]
     public async Task Should_ShowWhatIsNearby_When_AVisitorSearches(string path, string search)
     {
         using var api = new StubApi(HttpStatusCode.OK, NearbyListings);
@@ -185,7 +218,7 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"href=\"{ListingPath}?place=Cork&amp;radius=", html);
         Assert.Contains("Cobh, Co. Cork, about 14 km away", html);
         Assert.Contains("Lent by Ally", html);
-        Assert.Contains(">More items</a>", html);
+        Assert.Contains(">More</a>", html);
         Assert.Contains($"GET /api/v1/listings/nearby?place=Cork&{search}", api.Requests);
 
         // Signing in comes back to the same search.
@@ -195,7 +228,7 @@ public sealed class CoopMarketWebIntegrationTests
     [Theory]
     [InlineData(25, "Search within 50 km")]
     [InlineData(100, "Search anywhere")]
-    [InlineData(500, "Lend the first item")]
+    [InlineData(500, "Be the first to offer something")]
     public async Task Should_OfferAWiderSearch_When_NothingIsNearby(int radius, string offer)
     {
         using var api = new StubApi(HttpStatusCode.OK, """{"place":"Cork","listings":[],"hasMore":false}""");
@@ -231,6 +264,7 @@ public sealed class CoopMarketWebIntegrationTests
 
     [Theory]
     [InlineData("/listings/new")]
+    [InlineData(ListingPath + "/edit")]
     [InlineData("/Members/Location")]
     public async Task Should_NeedSignIn(string path)
     {

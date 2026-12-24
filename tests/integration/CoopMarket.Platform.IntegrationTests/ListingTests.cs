@@ -6,8 +6,10 @@ using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
 
 namespace CoopMarket.Platform.IntegrationTests;
@@ -15,6 +17,12 @@ namespace CoopMarket.Platform.IntegrationTests;
 [Collection(SqlServerCollection.Name)]
 public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
 {
+    /// <summary>Half past eleven at night in Greenwich, and already the next day, 2 July, in Ireland.</summary>
+    private static readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero))
+    {
+        AutoAdvanceAmount = TimeSpan.FromMilliseconds(1) // so that later listings are newer
+    };
+
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory =
         new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
@@ -23,6 +31,7 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
             builder.UseTestAuthentication();
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
         });
 
     private readonly Guid _id = Guid.NewGuid();
@@ -105,15 +114,17 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
             await _bob.PutAsJsonAsync($"/api/v1/listings/{_id}/availability", new { isAvailable = false });
         using HttpResponseMessage deleted = await _bob.DeleteAsync($"/api/v1/listings/{_id}");
         HttpStatusCode replaced = await PublishAsync(_bob, title: "Mine now");
+        using HttpResponseMessage edited = await EditAsync(_bob, title: "Mine now", keep: await PhotoIdsAsync());
 
         Assert.Equal(HttpStatusCode.Forbidden, hidden.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, replaced);
+        Assert.Equal(HttpStatusCode.Forbidden, edited.StatusCode);
         JsonElement listing = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
         Assert.True(listing.GetProperty("isAvailable").GetBoolean());
         Assert.Equal("Ladder", listing.GetProperty("title").GetString());
         string connectionString = await WithDatabaseAsync(db => Task.FromResult(db.Database.GetConnectionString()!));
-        Assert.Equal(["bob", "bob"], (await RefusalRecords.ReadAsync(connectionString)).Select(refused => refused.AccountId));
+        Assert.Equal(["bob", "bob", "bob"], (await RefusalRecords.ReadAsync(connectionString)).Select(refused => refused.AccountId));
     }
 
     [Fact]
@@ -190,6 +201,116 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
             found.GetProperty("title"), found.GetProperty("area"), found.GetProperty("distanceKm"), found.GetProperty("memberName"));
     }
 
+    [Theory]
+    [InlineData("2026-07-01", false)]
+    [InlineData("2026-07-02", true)]
+    [InlineData("2027-07-02", true)]
+    [InlineData("2027-07-03", false)]
+    [InlineData("02/07/2026", false)]
+    [InlineData("", false)]
+    public async Task Should_AcceptProduceThatIsStillGood(string useBy, bool accepted)
+    {
+        using HttpResponseMessage response = await PublishProduceAsync(useBy);
+
+        if (accepted)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            return;
+        }
+
+        JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["useBy"], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+    }
+
+    [Fact]
+    public async Task Should_HideProduceFromTheSearch_When_ItsDateHasPassed()
+    {
+        (await PublishProduceAsync("2026-07-02")).Dispose();
+        await PublishAsync(_alice, id: Guid.NewGuid());
+        using HttpClient visitor = ClientFor(null);
+
+        JsonElement found = Assert.Single(await SearchAsync(visitor, "&kind=Produce"));
+        Assert.Equal("Produce", found.GetProperty("kind").GetString());
+        Assert.Equal("3 kg", found.GetProperty("quantity").GetString());
+        Assert.Equal("2026-07-02", found.GetProperty("useBy").GetString());
+        Assert.Equal("Ladder", Assert.Single(await SearchAsync(visitor, "&kind=Item")).GetProperty("title").GetString());
+        Assert.Equal(2, (await SearchAsync(visitor, "")).Length);
+
+        try
+        {
+            Clock.SetUtcNow(Clock.GetUtcNow().AddDays(1));
+
+            Assert.Equal("Ladder", Assert.Single(await SearchAsync(visitor, "")).GetProperty("title").GetString());
+            JsonElement listing = await visitor.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
+            Assert.True(listing.GetProperty("hasExpired").GetBoolean());
+            JsonElement onProfile = await _bob.GetFromJsonAsync<JsonElement>(
+                $"/api/v1/listings?memberId={listing.GetProperty("memberId").GetGuid()}");
+            Assert.Equal([false, true], onProfile.EnumerateArray().Select(x => x.GetProperty("hasExpired").GetBoolean()).Order());
+        }
+        finally
+        {
+            Clock.AdjustTime(Clock.GetUtcNow().AddDays(-1));
+        }
+    }
+
+    [Fact]
+    public async Task Should_ShowTheNewDetailsAtOnce_When_TheOwnerEdits()
+    {
+        await PublishAsync(_alice, photos: [Photo(SKColors.Red), Photo(SKColors.Blue)]);
+        Guid[] before = await PhotoIdsAsync();
+
+        using HttpResponseMessage response = await EditAsync(
+            _alice, title: "Long ladder", place: "Dublin", keep: [before[1], Guid.NewGuid()], photos: [Photo(SKColors.Lime)]);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        JsonElement listing = await _bob.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
+        Assert.Equal("Long ladder", listing.GetProperty("title").GetString());
+        Assert.Equal("Eight metres", listing.GetProperty("description").GetString());
+        Assert.Equal("Dublin", listing.GetProperty("area").GetString());
+        Guid[] after = await PhotoIdsAsync();
+        Assert.Equal(2, after.Length);
+        Assert.Equal(before[1], after[0]);
+        Assert.Equal(2, await WithDatabaseAsync(db => db.Photos.CountAsync()));
+        using SKBitmap added = SKBitmap.Decode(await _bob.GetByteArrayAsync($"/api/v1/listings/{_id}/photos/{after[1]}"));
+        Assert.True(added.GetPixel(5, 5).Green > 200);
+        Assert.Empty(await SearchAsync(_bob, "")); // it moved away from Cork
+    }
+
+    [Fact]
+    public async Task Should_ChangeNothing_When_TheEditIsWrong()
+    {
+        await PublishAsync(_alice);
+        Guid[] photos = await PhotoIdsAsync();
+
+        using HttpResponseMessage noPhotos = await EditAsync(_alice, keep: []);
+        using HttpResponseMessage tooMany = await EditAsync(
+            _alice, keep: photos, photos: [.. Enumerable.Repeat(Photo(SKColors.Red), 5)]);
+        using HttpResponseMessage noTitle = await EditAsync(_alice, title: "", keep: photos);
+        using HttpResponseMessage missing = await EditAsync(_alice, keep: photos, id: Guid.NewGuid());
+
+        Assert.All([noPhotos, tooMany, noTitle], response => Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        JsonElement listing = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
+        Assert.Equal("Ladder", listing.GetProperty("title").GetString());
+        Assert.Equal(photos, await PhotoIdsAsync());
+    }
+
+    [Fact]
+    public async Task Should_BringProduceBack_When_TheOwnerChangesTheDate()
+    {
+        (await PublishProduceAsync("2026-07-02")).Dispose();
+        Guid[] photos = await PhotoIdsAsync();
+
+        using HttpResponseMessage late = await EditAsync(_alice, keep: photos, quantity: "1 kg", useBy: "2026-07-01");
+        using HttpResponseMessage response = await EditAsync(_alice, keep: photos, quantity: "1 kg", useBy: "2026-07-09");
+
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        JsonElement found = Assert.Single(await SearchAsync(_bob, ""));
+        Assert.Equal("1 kg", found.GetProperty("quantity").GetString());
+        Assert.Equal("2026-07-09", found.GetProperty("useBy").GetString());
+    }
+
     [Fact]
     public async Task Should_ShowEveryListingOnce_When_ThereAreSeveralPages()
     {
@@ -213,6 +334,7 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
     [InlineData("place", "place=Atlantis&radiusKm=25")]
     [InlineData("place", "radiusKm=25")]
     [InlineData("radiusKm", "place=Cork&radiusKm=501")]
+    [InlineData("kind", "place=Cork&radiusKm=25&kind=9")]
     [InlineData("page", "place=Cork&radiusKm=25&page=0")]
     [InlineData("page", "place=Cork&radiusKm=25&page=200000000")]
     public async Task Should_SayWhatToCorrect_When_TheSearchIsWrong(string field, string query)
@@ -248,16 +370,35 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
     }
 
     private async Task<HttpResponseMessage> SendAsync(
-        HttpClient client, string? title, string? description, string? place, byte[][] photos, Guid? id = null)
+        HttpClient client, string? title, string? description, string? place, byte[][] photos, Guid? id = null, string address = "",
+        params (string Name, string? Value)[] others)
     {
         using var form = new MultipartFormDataContent();
-        foreach ((string name, string? value) in new[] { ("title", title), ("description", description), ("place", place) })
+        foreach ((string name, string? value) in others.Concat([("title", title), ("description", description), ("place", place)]))
             if (value is not null)
                 form.Add(new StringContent(value), name);
         foreach (byte[] photo in photos)
             form.Add(new ByteArrayContent(photo), "photos", "photo.jpg");
-        return await client.PutAsync($"/api/v1/listings/{id ?? _id}", form);
+        return await client.PutAsync($"/api/v1/listings/{id ?? _id}{address}", form);
     }
+
+    private Task<HttpResponseMessage> PublishProduceAsync(string useBy) => SendAsync(
+        _alice, "Apples", "Bramleys", "Cork", [Photo(SKColors.Red)],
+        others: [("kind", "Produce"), ("quantity", "3 kg"), ("useBy", useBy)]);
+
+    private Task<HttpResponseMessage> EditAsync(
+        HttpClient client, Guid[] keep, string title = "Ladder", string place = "Cork", byte[][]? photos = null, Guid? id = null,
+        string? quantity = null, string? useBy = null) => SendAsync(
+        client, title, "Eight metres", place, photos ?? [], id, "/details",
+        [("quantity", quantity), ("useBy", useBy), .. keep.Select(photo => ("keepPhotos", (string?)photo.ToString()))]);
+
+    private async Task<Guid[]> PhotoIdsAsync() =>
+        [.. (await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}")).GetProperty("photoIds").EnumerateArray()
+            .Select(photo => photo.GetGuid())];
+
+    private static async Task<JsonElement[]> SearchAsync(HttpClient client, string filter) =>
+        [.. (await client.GetFromJsonAsync<JsonElement>("/api/v1/listings/nearby?place=Cork&radiusKm=25" + filter))
+            .GetProperty("listings").EnumerateArray()];
 
     private static byte[] Photo(SKColor color)
     {

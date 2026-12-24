@@ -7,24 +7,34 @@ namespace CoopMarket.Api.Modules.Sharing;
 
 /// <summary>A listing without its photos' content.</summary>
 internal sealed record ListingDetails(
-    Guid Id, Guid MemberId, string Title, string Description, string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc,
-    IReadOnlyList<Guid> PhotoIds);
+    Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
+    string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
+/// <param name="Kind">Whether it is lent or given away.</param>
 /// <param name="Title">What it is.</param>
+/// <param name="Quantity">How much produce there is.</param>
+/// <param name="UseBy">The last day the produce is good.</param>
 /// <param name="Area">Roughly where it is.</param>
 /// <param name="PhotoId">Its first photo.</param>
 /// <param name="DistanceKm">To the whole kilometre, because both ends are only the middle of a town or village.</param>
-internal sealed record NearbyListing(Guid Id, Guid MemberId, string Title, string Area, Guid PhotoId, int DistanceKm);
+internal sealed record NearbyListing(
+    Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
+    int DistanceKm);
 
-internal sealed class Listings(SharingDbContext db)
+internal sealed class Listings(SharingDbContext db, TimeProvider clock)
 {
+    private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
+
     public const int NearbyPageSize = 20;
 
     private const int DuplicatePrimaryKey = 2627;
     private const double EarthDiameterKm = 2 * 6371;
     private const double Radian = Math.PI / 180;
+
+    /// <summary>Today's date in Ireland, where every member is.</summary>
+    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Ireland).DateTime);
 
     public Task<ListingDetails?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         Details(db.Listings.Where(listing => listing.Id == id)).SingleOrDefaultAsync(cancellationToken);
@@ -34,20 +44,26 @@ internal sealed class Listings(SharingDbContext db)
         Details(db.Listings.Where(listing => listing.MemberId == memberId)
             .OrderByDescending(listing => listing.PublishedAtUtc)).ToListAsync(cancellationToken);
 
-    /// <summary>Finds the available listings around a place, nearest first and then newest first.</summary>
+    /// <summary>
+    ///     Finds the available listings around a place, nearest first and then newest first. Produce that is past
+    ///     its date is left out.
+    /// </summary>
     /// <param name="centre">The middle of the search.</param>
     /// <param name="radiusKm">How far to look.</param>
+    /// <param name="kind">What to look for, or null for everything.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
     public async Task<(IReadOnlyList<NearbyListing> Listings, bool HasMore)> FindNearbyAsync(
-        Area centre, int radiusKm, int page, CancellationToken cancellationToken)
+        Area centre, int radiusKm, ListingKind? kind, int page, CancellationToken cancellationToken)
     {
+        DateOnly today = Today;
         double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
 
         // The haversine formula, which SQL Server works out.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable)
+            .Where(listing => listing.IsAvailable && (listing.UseBy == null || listing.UseBy >= today) &&
+                              (kind == null || listing.Kind == kind))
             .Select(listing => new
             {
                 Listing = listing,
@@ -66,7 +82,10 @@ internal sealed class Listings(SharingDbContext db)
             {
                 near.Listing.Id,
                 near.Listing.MemberId,
+                near.Listing.Kind,
                 near.Listing.Title,
+                near.Listing.Quantity,
+                near.Listing.UseBy,
                 Area = near.Listing.Area.Name,
                 PhotoId = near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First(),
                 near.DistanceKm
@@ -76,7 +95,8 @@ internal sealed class Listings(SharingDbContext db)
         return (
             [
                 .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
-                    near.Id, near.MemberId, near.Title, near.Area, near.PhotoId, (int)Math.Round(near.DistanceKm)))
+                    near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
+                    (int)Math.Round(near.DistanceKm)))
             ],
             found.Count > NearbyPageSize);
     }
@@ -99,6 +119,40 @@ internal sealed class Listings(SharingDbContext db)
         }
     }
 
+    /// <summary>Saves a change to a listing.</summary>
+    /// <param name="id">The listing.</param>
+    /// <param name="change">Sets the new details.</param>
+    /// <param name="removedPhotoIds">Photos of this listing to delete.</param>
+    /// <param name="newPhotos">Photos to add after the others.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved. It isn't when the listing or a photo was deleted at the same moment.</returns>
+    public async Task<bool> EditAsync(
+        Guid id, Action<Listing> change, IEnumerable<Guid> removedPhotoIds, IReadOnlyList<byte[]> newPhotos,
+        CancellationToken cancellationToken)
+    {
+        if (await db.Listings.SingleOrDefaultAsync(listing => listing.Id == id, cancellationToken) is not { } listing)
+            return false;
+
+        change(listing);
+        int nextPosition = 1 + (await db.Photos.Where(photo => photo.ListingId == id)
+            .MaxAsync(photo => (int?)photo.Position, cancellationToken) ?? 0);
+
+        // Deleted by ID, so that their content isn't read first.
+        db.Photos.RemoveRange(removedPhotoIds.Select(photoId =>
+            new ListingPhoto { Id = photoId, ListingId = id, Position = 0, Content = [] }));
+        db.Photos.AddRange(newPhotos.Select((content, index) =>
+            new ListingPhoto { ListingId = id, Position = nextPosition + index, Content = content }));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+    }
+
     public Task SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.Id == id)
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsAvailable, isAvailable), cancellationToken);
@@ -109,7 +163,7 @@ internal sealed class Listings(SharingDbContext db)
 
     private static IQueryable<ListingDetails> Details(IQueryable<Listing> listings) =>
         listings.Select(listing => new ListingDetails(
-            listing.Id, listing.MemberId, listing.Title, listing.Description, listing.Area.Name, listing.IsAvailable,
-            listing.PublishedAtUtc,
+            listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
+            listing.Area.Name, listing.IsAvailable, listing.PublishedAtUtc,
             listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList()));
 }

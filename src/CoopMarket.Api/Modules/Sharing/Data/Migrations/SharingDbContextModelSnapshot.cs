@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224151416_AddListings";
+    public override string LastMigrationId => "20261224173606_AddProduce";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -42,16 +42,26 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsAvailable")
                     .HasColumnType("bit");
 
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("MemberId")
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<DateTimeOffset>("PublishedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<string>("Quantity")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
                 b.Property<string>("Title")
                     .IsRequired()
                     .HasMaxLength(100)
                     .HasColumnType("nvarchar(100)");
+
+                b.Property<DateOnly?>("UseBy")
+                    .HasColumnType("date");
 
                 b.ComplexProperty(typeof(Dictionary<string, object>), "Area", "CoopMarket.Api.Modules.Sharing.Data.Listing.Area#Area", b1 =>
                     {

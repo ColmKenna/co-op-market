@@ -51,7 +51,7 @@ test('a member lends an item, a visitor finds it nearby, and it goes when marked
   const visitorContext = await browser.newContext();
   const visitor = await visitorContext.newPage();
   await visitor.goto('/');
-  await visitor.getByRole('link', { name: 'Browse items near you' }).click();
+  await visitor.getByRole('link', { name: 'Browse near you' }).click();
   await visitor.getByLabel('Town or village').fill('mullingar, co. westmeath');
   await visitor.getByLabel('Distance').selectOption('Within 10 km');
   await visitor.getByRole('button', { name: 'Search' }).click();
@@ -84,4 +84,44 @@ test('a member lends an item, a visitor finds it nearby, and it goes when marked
   await page.getByRole('button', { name: 'Delete for good' }).click();
   await page.goto(listing);
   await expect(page.getByRole('heading', { name: 'Listing not found' })).toBeVisible();
+});
+
+test('a member shares produce, and edits it', async ({ page }) => {
+  await page.goto('/listings/new?kind=Produce');
+  await authenticate(page);
+  const title = `Apples ${Date.now()}`;
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await page.getByLabel('What is it?').fill(title);
+  await page.getByLabel('Description').fill('Bramleys.');
+  await page.getByLabel('How much is there?').fill('3 kg');
+  await page.getByLabel('Use by').fill(tomorrow);
+  await page.getByLabel('Photos').setInputFiles([await photo(page, 'one.png', 'green'), await photo(page, 'two.png', 'red')]);
+  await page.getByLabel('Pickup area').fill('Birr, Co. Offaly');
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect(page.getByText('3 kg. Use by')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Use by')).toHaveValue(tomorrow);
+  await page.getByLabel('How much is there?').fill('1 bag');
+  await page.getByRole('checkbox', { name: 'Photo 1' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Photo 2' }).uncheck();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Have 1 to 5 photos.')).toBeVisible();
+  await expect(page.getByLabel('How much is there?')).toHaveValue('1 bag');
+  await page.getByRole('checkbox', { name: 'Photo 2' }).check();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('1 bag. Use by')).toBeVisible();
+  await expect(page.getByRole('img')).toHaveCount(1);
+
+  await page.goto('/listings?place=Birr, Co. Offaly&radius=10');
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('1 bag, use by');
+  await page.getByLabel('Show').selectOption('Items to borrow');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByLabel('Show')).toHaveValue('Item');
+  await expect(page.getByRole('link', { name: title })).toHaveCount(0);
+
+  await page.goBack();
+  await page.getByRole('link', { name: title }).click();
+  await page.getByText('Delete this listing').click();
+  await page.getByRole('button', { name: 'Delete for good' }).click();
 });

@@ -1,7 +1,9 @@
 @page "/listings"
+@using System.Globalization
+@using CoopMarket.Web.Services
 @model CoopMarket.Web.Pages.Listings.IndexModel
 @{
-    ViewData["Title"] = "Items near you";
+    ViewData["Title"] = "Near you";
 }
 
 @if (Model.ApiFailed)
@@ -10,7 +12,7 @@
 }
 
 <section class="card">
-    <h1>Items near you</h1>
+    <h1>Near you</h1>
     <form method="get" class="form-row">
         <div class="field">
             <label for="place">Town or village</label>
@@ -26,6 +28,14 @@
                 {
                     <option value="@radius" selected="@(radius == Model.Radius)">@CoopMarket.Web.Pages.Listings.IndexModel.Describe(radius)</option>
                 }
+            </select>
+        </div>
+        <div class="field">
+            <label for="kind">Show</label>
+            <select id="kind" name="kind">
+                <option value="">Everything</option>
+                <option value="@ListingKind.Item" selected="@(Model.Kind == ListingKind.Item)">Items to borrow</option>
+                <option value="@ListingKind.Produce" selected="@(Model.Kind == ListingKind.Produce)">Produce to collect</option>
             </select>
         </div>
         <button type="submit" class="btn btn-primary">Search</button>
@@ -44,9 +54,13 @@
                 <li>
                     <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
                     <div>
-                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
+                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
                         <div class="hint">@listing.Area@(listing.DistanceKm == 0 ? "" : $", about {listing.DistanceKm} km away")</div>
-                        <div class="hint">Lent by @listing.MemberName</div>
+                        @if (listing.UseBy is { } useBy)
+                        {
+                            <div class="hint">@listing.Quantity, use by @useBy.ToString("d MMMM", CultureInfo.InvariantCulture)</div>
+                        }
+                        <div class="hint">@(listing.Kind == ListingKind.Produce ? "Shared" : "Lent") by @listing.MemberName</div>
                     </div>
                 </li>
             }
@@ -56,11 +70,11 @@
             <nav class="pages" aria-label="Result pages">
                 @if (Model.PageNumber > 1)
                 {
-                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer items</a>
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer</a>
                 }
                 @if (found.HasMore)
                 {
-                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber + 1)">More items</a>
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber + 1)">More</a>
                 }
             </nav>
         }
@@ -72,12 +86,12 @@ else if (Model.Found is { } nothing)
         <h2>It's quiet around @nothing.Place</h2>
         @if (Model.WiderRadius is > 0 and var wider)
         {
-            <p>Nobody within @Model.Radius km is lending anything at the moment.</p>
-            <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
+            <p>There is nothing @(Model.Kind == ListingKind.Item ? "to borrow " : Model.Kind == ListingKind.Produce ? "to collect " : "")within @Model.Radius km at the moment.</p>
+            <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider" asp-route-kind="@Model.Kind">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
         }
         else
         {
-            <p>Nobody is lending anything at the moment. <a asp-page="/Listings/New">Lend the first item</a>.</p>
+            <p>There is nothing here at the moment. <a asp-page="/Listings/New" asp-route-kind="@Model.Kind">Be the first to offer something</a>.</p>
         }
     </section>
 }
