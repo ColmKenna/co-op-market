@@ -87,6 +87,7 @@ public sealed partial class EfIdentityUserAdministrationStore
         CancellationToken cancellationToken) =>
         _dbContext.Users
             .AsNoTracking()
+            .AsSplitQuery()
             .Where(u => u.Id == userIdValue)
             .Select(u => new UserDetailsProjection
             {
