@@ -149,7 +149,8 @@ public class UserListServiceTests : IClassFixture<AdminWebFactory>
         {
             IUserListService service = sp.GetRequiredService<IUserListService>();
 
-            UserUnlockResult result = await service.UnlockUserAsync(UserId.Create(user.Id));
+            UserUnlockResult result = await service.UnlockUserAsync(
+                new UserActionContext(UserId.Create(user.Id), UserId.Create("another-administrator")));
 
             Assert.Equal(UserUnlockStatus.Succeeded, result.Status);
 
