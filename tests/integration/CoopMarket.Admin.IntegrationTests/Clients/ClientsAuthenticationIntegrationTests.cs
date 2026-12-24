@@ -270,10 +270,16 @@ public class ClientsAuthenticationIntegrationTests(AdminPageFactory<IClientAuthe
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         IDocument document = await GetDocumentAsync(response);
+        IElement? form = document.QuerySelector("form#edit-client-authentication-form");
+        Assert.NotNull(form);
+        Assert.True(form!.HasAttribute("novalidate"));
         IElement? activeTab = document.QuerySelector("#client-authentication-tabs > ck-tab[active]");
         Assert.NotNull(activeTab);
         Assert.Equal("Redirect & CORS URIs", activeTab!.GetAttribute("label"));
         Assert.Contains("absolute HTTP or HTTPS URL", document.QuerySelector(".validation-summary")!.TextContent);
+        IElement? redirectInput = document.QuerySelector("input[name='Input.RedirectUris']");
+        Assert.Equal("true", redirectInput?.GetAttribute("aria-invalid"));
+        Assert.Contains("redirect-uris-container-error", redirectInput?.GetAttribute("aria-describedby") ?? string.Empty);
     }
 
     [Fact]

@@ -1070,6 +1070,75 @@ test('client-secrets modal close invokes dialog.close() exactly once and guards 
     assert.doesNotThrow(() => document.getElementById('no-close-btn').click());
 });
 
+test('setConditionalSectionVisible toggles visibility and disabled state on descendant form controls', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <div id="conditional-section">
+            <input id="cond-input" type="url" value="not-a-url" />
+            <select id="cond-select"><option value="0">Zero</option></select>
+            <textarea id="cond-textarea">notes</textarea>
+            <button id="cond-button" type="button">Add</button>
+        </div>
+    `);
+
+    await executeDomReadyScript(dom, adminScript);
+
+    const {document} = dom.window;
+    const section = document.getElementById('conditional-section');
+    const controls = [
+        document.getElementById('cond-input'),
+        document.getElementById('cond-select'),
+        document.getElementById('cond-textarea'),
+        document.getElementById('cond-button')
+    ];
+
+    assert.doesNotThrow(() => dom.window.setConditionalSectionVisible(null, false));
+
+    dom.window.setConditionalSectionVisible(section, false);
+    assert.equal(section.style.display, 'none');
+    assert.ok(controls.every(control => control.disabled === true));
+
+    dom.window.setConditionalSectionVisible(section, true);
+    assert.equal(section.style.display, 'block');
+    assert.ok(controls.every(control => control.disabled === false));
+});
+
+test('admin shell moves focus to populated validation-summary alert on page load and ignores empty or valid summaries', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+
+    // Populated validation-summary-errors receives tabindex="-1" and focus
+    {
+        const dom = createDom(`
+            <div class="validation-summary alert-panel alert-danger validation-summary-errors" role="alert">
+                <ul><li>Access Token Lifetime must be between 60 and 86400 seconds.</li></ul>
+            </div>
+            <input id="lifetime" type="number" aria-invalid="true" />
+        `);
+
+        await executeDomReadyScript(dom, adminScript);
+
+        const summary = dom.window.document.querySelector('.validation-summary');
+        assert.equal(summary.getAttribute('tabindex'), '-1');
+        assert.equal(dom.window.document.activeElement, summary);
+    }
+
+    // Empty validation-summary-valid does not steal focus
+    {
+        const dom = createDom(`
+            <div class="validation-summary alert-panel alert-danger validation-summary-valid" role="alert">
+                <ul><li style="display:none"></li></ul>
+            </div>
+            <input id="lifetime" type="number" />
+        `);
+
+        await executeDomReadyScript(dom, adminScript);
+
+        const summary = dom.window.document.querySelector('.validation-summary');
+        assert.equal(summary.hasAttribute('tabindex'), false);
+        assert.notEqual(dom.window.document.activeElement, summary);
+    }
+});
+
 test('sticky header scroll offset tracks initial height, wrapped growth, shrink without ratcheting, and static mobile reset via ResizeObserver', async () => {
     const script = await readProjectFile('wwwroot/js/admin.js');
     const dom = createDom(sidebarShellMarkup);

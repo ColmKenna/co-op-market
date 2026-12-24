@@ -7,7 +7,14 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         const isVisible = checkbox.checked;
-        panel.style.display = isVisible ? 'block' : 'none';
+        if (typeof setConditionalSectionVisible === 'function') {
+            setConditionalSectionVisible(panel, isVisible);
+        } else {
+            panel.style.display = isVisible ? 'block' : 'none';
+            panel.querySelectorAll('input, select, textarea, button').forEach(control => {
+                control.disabled = !isVisible;
+            });
+        }
 
         if (announce && typeof announceStatus === 'function') {
             announceStatus(isVisible

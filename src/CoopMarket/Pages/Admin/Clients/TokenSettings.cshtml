@@ -17,7 +17,7 @@
     <partial name="_BackLink" model='new BackLinkModel("./Details", "Back to Client", new Dictionary<string, string> { { "id", Model.Id } })' />
 </page-header>
 
-<form method="post" id="edit-client-token-settings-form">
+<form method="post" id="edit-client-token-settings-form" novalidate>
     <div asp-validation-summary="All" class="validation-summary alert-panel alert-danger" role="alert"></div>
 
     <ck-tabs id="client-token-settings-tabs" class="client-editor-tabs" aria-label="Client token settings tabs">
