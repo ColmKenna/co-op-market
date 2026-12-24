@@ -38,6 +38,12 @@ public static class BuiltInIdentityResourcePolicy
     public const string OpenIdResourceName = "openid";
 
     /// <summary>
+    ///     The literal <c>"openid"</c> when mistakenly supplied as a user claim type. <c>openid</c> is a
+    ///     scope, never a user claim, so it may neither be added to nor removed from any resource.
+    /// </summary>
+    public const string OpenIdClaimType = "openid";
+
+    /// <summary>
     ///     The subject identifier. An <c>openid</c> resource that does not carry it stops identifying
     ///     anyone, which is a silent failure rather than a loud one.
     /// </summary>

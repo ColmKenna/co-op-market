@@ -55,11 +55,13 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
         if (!HasUserId)
             return NotFound();
 
-        UserUnlockResult result = await _userDetailsService.UnlockUserAsync(TargetUserId, cancellationToken);
+        UserUnlockResult result = await _userDetailsService.UnlockUserAsync(Context, cancellationToken);
         if (result.Status == UserUnlockStatus.NotFound)
             return NotFound();
 
-        if (result.Status == UserUnlockStatus.Failed)
+        if (result.Status == UserUnlockStatus.SelfActionBlocked)
+            ErrorMessage = result.Errors.Count > 0 ? string.Join(" ", result.Errors) : UserUnlockMessages.SelfActionBlocked;
+        else if (result.Status == UserUnlockStatus.Failed)
             ErrorMessage = UserUnlockMessages.FormatFailure(result);
         else
             StatusMessage = UserUnlockMessages.Success;
@@ -71,7 +73,11 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
         ExecuteUserMutationAsync(DetailsTab.Overview,
             () => _userDetailsService.ResetTwoFactorAsync(Context, cancellationToken),
             r => (r.Success, r.ErrorMessage),
-            _ => StatusMessage = "Two-factor sign-in was turned off and the user was signed out.");
+            r =>
+            {
+                StatusMessage = "Two-factor sign-in was turned off and the user was signed out.";
+                WarningMessage = r.WarningMessage;
+            });
 
     public Task<IActionResult> OnPostAddRoleAsync(string role, CancellationToken cancellationToken) =>
         ExecuteUserMutationAsync(DetailsTab.Roles,
@@ -116,7 +122,11 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
         ExecuteUserMutationAsync(DetailsTab.Danger,
             () => _userDetailsService.SuspendUserAsync(Context, cancellationToken),
             r => (r.Success, r.ErrorMessage),
-            _ => StatusMessage = "User account has been suspended indefinitely.");
+            r =>
+            {
+                StatusMessage = "User account has been suspended indefinitely.";
+                WarningMessage = r.WarningMessage;
+            });
 
     public async Task<IActionResult> OnPostDeleteAsync(CancellationToken cancellationToken)
     {
@@ -139,6 +149,7 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
         }
 
         StatusMessage = "User account was successfully deleted.";
+        WarningMessage = result.WarningMessage;
         return RedirectToPage("./Index");
     }
 

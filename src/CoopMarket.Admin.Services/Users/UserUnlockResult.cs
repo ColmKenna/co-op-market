@@ -6,6 +6,7 @@ public enum UserUnlockStatus
 {
     Succeeded,
     NotFound,
+    SelfActionBlocked,
     Failed
 }
 
@@ -14,6 +15,10 @@ public sealed record UserUnlockResult(UserUnlockStatus Status, IReadOnlyList<str
     public static UserUnlockResult Succeeded { get; } = new(UserUnlockStatus.Succeeded, []);
 
     public static UserUnlockResult NotFound { get; } = new(UserUnlockStatus.NotFound, []);
+
+    public static UserUnlockResult SelfActionBlocked { get; } = new(
+        UserUnlockStatus.SelfActionBlocked,
+        ["You cannot unlock your own account."]);
 
     public static UserUnlockResult Failed(IdentityResult result) => new(
         UserUnlockStatus.Failed,

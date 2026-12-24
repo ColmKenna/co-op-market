@@ -451,6 +451,117 @@ public sealed class ClientAdminServicesCharacterizationTests : IDisposable
         Assert.Equal(AuditReasonCode.ValidationFailed, audit.ReasonCode);
     }
 
+    [Fact]
+    public async Task Should_AuditFailedOnceWithClientName_When_UpdateClientTokenSettingsFailsAfterLoadingClient()
+    {
+        await SeedClientAsync(new Client
+        {
+            ClientId = "token-fail-client",
+            ClientName = "Token Fail Display Name",
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300
+        });
+
+        _cacheInvalidatorMock
+            .Setup(c => c.InvalidateClientAsync("token-fail-client", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Cache unavailable"));
+
+        await using ConfigurationDbContext context = CreateContext();
+        ClientDetailsService service = CreateClientDetailsService(context);
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.UpdateClientTokenSettingsAsync(
+                ClientId.Create("token-fail-client"),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(1800),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(300)
+                }));
+
+        Assert.Equal("Cache unavailable", ex.Message);
+        Assert.True(ex.Data.Contains("CoopMarket.Audit.Client.Failed"));
+
+        AdminAuditEvent audit = Assert.Single(_auditEvents);
+        Assert.Equal(AuditAction.UpdateTokenSettings, audit.Action);
+        Assert.Equal(AuditOutcome.Failed, audit.Outcome);
+        Assert.Equal(AuditReasonCode.PersistenceFailure, audit.ReasonCode);
+        Assert.Equal("token-fail-client", audit.TargetId);
+        Assert.Equal("Token Fail Display Name", audit.TargetName);
+    }
+
+    [Fact]
+    public async Task Should_DenyWithValidationFailedWithoutMutatingClient_When_UpdateClientTokenSettingsFailsDuendeValidation()
+    {
+        await SeedClientAsync(new Client
+        {
+            ClientId = "token-invalid-duende",
+            ClientName = "Token Invalid Duende Client",
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300,
+            RequireConsent = false,
+            AllowOfflineAccess = false
+        });
+
+        _validatorMock
+            .Setup(v => v.ValidateAsync(It.IsAny<ClientConfigurationValidationContext>(), It.IsAny<CancellationToken>()))
+            .Callback<ClientConfigurationValidationContext, CancellationToken>((ctx, _) =>
+            {
+                ctx.IsValid = false;
+                ctx.ErrorMessage = "Duende rejected token settings.";
+            })
+            .Returns(Task.CompletedTask);
+
+        await using ConfigurationDbContext context = CreateContext();
+        ClientDetailsService service = CreateClientDetailsService(context);
+
+        AdminMutationResult result = await service.UpdateClientTokenSettingsAsync(
+            ClientId.Create("token-invalid-duende"),
+            new ClientTokenSettingsInputModel
+            {
+                AccessTokenLifetime = TokenLifetime.FromSeconds(7200),
+                IdentityTokenLifetime = TokenLifetime.FromSeconds(600),
+                RequireConsent = true,
+                AllowOfflineAccess = true
+            });
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.Equal(["Duende rejected token settings."], result.Errors["Input.AccessTokenLifetime"]);
+        Assert.False(context.ChangeTracker.HasChanges());
+
+        _cacheInvalidatorMock.Verify(
+            c => c.InvalidateClientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        AdminAuditEvent audit = Assert.Single(_auditEvents);
+        Assert.Equal(AuditAction.UpdateTokenSettings, audit.Action);
+        Assert.Equal(AuditOutcome.Denied, audit.Outcome);
+        Assert.Equal(AuditReasonCode.ValidationFailed, audit.ReasonCode);
+        Assert.Equal("Token Invalid Duende Client", audit.TargetName);
+    }
+
+    [Fact]
+    public async Task Should_DenyWithNotFoundAuditAndSkipCacheInvalidation_When_DeleteClientWithMissingClient()
+    {
+        await using ConfigurationDbContext context = CreateContext();
+        ClientDetailsService service = CreateClientDetailsService(context);
+
+        ClientDeleteResult result = await service.DeleteClientAsync(ClientId.Create("missing-delete-client"));
+
+        Assert.False(result.Success);
+        Assert.Equal(AdminMutationStatus.NotFound, result.Status);
+        Assert.Equal(AuditReasonCode.NotFound.Value, result.ReasonCode);
+        _cacheInvalidatorMock.Verify(
+            c => c.InvalidateClientAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        AdminAuditEvent audit = Assert.Single(_auditEvents);
+        Assert.Equal(AuditAction.Delete, audit.Action);
+        Assert.Equal(AuditOutcome.Denied, audit.Outcome);
+        Assert.Equal(AuditReasonCode.NotFound, audit.ReasonCode);
+        Assert.Equal("missing-delete-client", audit.TargetName);
+    }
+
     private ConfigurationDbContext CreateContext()
     {
         DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()

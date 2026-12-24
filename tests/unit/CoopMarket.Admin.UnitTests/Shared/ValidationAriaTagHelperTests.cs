@@ -30,6 +30,15 @@ public class ValidationAriaTagHelperTests
 
         public string? OptionalField { get; set; }
         public bool IsEnabled { get; set; }
+
+        [Range(typeof(bool), "true", "true")]
+        public bool AcceptsTerms { get; set; }
+
+        [Range(typeof(bool), "TRUE", "True")]
+        public bool AcceptsMixedCaseTerms { get; set; }
+
+        [Range(typeof(bool), "false", "true")]
+        public bool OptionalRangeCheckbox { get; set; }
     }
 
     private static IModelMetadataProvider CreateMetadataProvider(bool useDataAnnotations) =>
@@ -653,6 +662,114 @@ public class ValidationAriaTagHelperTests
 
         reqHelper.Process(reqContext, reqOutput);
         Assert.Equal("true", reqOutput.Attributes["aria-required"].Value);
+    }
+
+    [Fact]
+    public void Process_MandatoryBooleanRangeCheckbox_EmitsAriaRequired()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_AcceptsTerms" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.AcceptsTerms),
+            "Input.AcceptsTerms",
+            modelError: null,
+            initialAttributes: attrs,
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.Equal("true", output.Attributes["aria-required"].Value);
+        Assert.False(output.Attributes.ContainsName("required"));
+    }
+
+    [Fact]
+    public void Process_MandatoryBooleanRangeCheckbox_HandlesMixedCaseAndConvertedBoolBounds()
+    {
+        var mixedCaseAttrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_AcceptsMixedCaseTerms" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.AcceptsMixedCaseTerms),
+            "Input.AcceptsMixedCaseTerms",
+            modelError: null,
+            initialAttributes: mixedCaseAttrs,
+            useDataAnnotations: true);
+
+        // Before RangeAttribute.IsValid runs, Minimum/Maximum are strings ("TRUE"/"True").
+        helper.Process(context, output);
+        Assert.Equal("true", output.Attributes["aria-required"].Value);
+
+        // Trigger RangeAttribute conversion so Minimum/Maximum become boxed bool true values.
+        RangeAttribute rangeAttribute = Assert.Single(helper.For!.Metadata.ValidatorMetadata.OfType<RangeAttribute>());
+        Assert.True(rangeAttribute.IsValid(true));
+        Assert.IsType<bool>(rangeAttribute.Minimum);
+        Assert.IsType<bool>(rangeAttribute.Maximum);
+
+        var convertedAttrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_AcceptsMixedCaseTerms" }
+        };
+        var (convertedHelper, convertedContext, convertedOutput) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.AcceptsMixedCaseTerms),
+            "Input.AcceptsMixedCaseTerms",
+            modelError: null,
+            initialAttributes: convertedAttrs,
+            useDataAnnotations: true);
+
+        convertedHelper.Process(convertedContext, convertedOutput);
+        Assert.Equal("true", convertedOutput.Attributes["aria-required"].Value);
+    }
+
+    [Fact]
+    public void Process_BooleanRangeCheckboxAllowingFalse_DoesNotEmitAriaRequired()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_OptionalRangeCheckbox" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.OptionalRangeCheckbox),
+            "Input.OptionalRangeCheckbox",
+            modelError: null,
+            initialAttributes: attrs,
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.False(output.Attributes.ContainsName("aria-required"));
+    }
+
+    [Fact]
+    public void Process_MandatoryBooleanRangeCheckboxWithExplicitAriaRequiredFalse_IsNotClobbered()
+    {
+        var attrs = new TagHelperAttributeList
+        {
+            { "type", "checkbox" },
+            { "id", "Input_AcceptsTerms" },
+            { "aria-required", "false" }
+        };
+        var (helper, context, output) = CreateTagHelper(
+            "input",
+            nameof(SampleFormModel.AcceptsTerms),
+            "Input.AcceptsTerms",
+            modelError: null,
+            initialAttributes: attrs,
+            useDataAnnotations: true);
+
+        helper.Process(context, output);
+
+        Assert.Equal("false", output.Attributes["aria-required"].Value);
     }
 
     [Fact]

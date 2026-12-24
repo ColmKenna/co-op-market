@@ -296,7 +296,9 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
         };
         mockService.Setup(s => s.GetUsersAsync(It.IsAny<ListQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
-        mockService.Setup(s => s.UnlockUserAsync(UserId.Create("user-id-locked"), It.IsAny<CancellationToken>()))
+        mockService.Setup(s => s.UnlockUserAsync(
+                It.Is<UserActionContext>(c => c.Target == UserId.Create("user-id-locked")),
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(UserUnlockResult.Succeeded);
 
         using HttpClient client = CreateClient(mockService.Object, false);
@@ -323,7 +325,9 @@ public class UsersIndexIntegrationTests(AdminPageFactory<IUserListService> fixtu
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.StartsWith("/Admin/Users", response.Headers.Location?.OriginalString);
-        mockService.Verify(s => s.UnlockUserAsync(UserId.Create("user-id-locked"), It.IsAny<CancellationToken>()),
+        mockService.Verify(s => s.UnlockUserAsync(
+                It.Is<UserActionContext>(c => c.Target == UserId.Create("user-id-locked")),
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 }
