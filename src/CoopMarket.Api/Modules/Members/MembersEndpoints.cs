@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
@@ -7,6 +8,9 @@ namespace CoopMarket.Api.Modules.Members;
 
 internal static class MembersEndpoints
 {
+    /// <summary>How long ago someone may have signed in to delete their account.</summary>
+    private static readonly TimeSpan FreshSignIn = TimeSpan.FromMinutes(5);
+
     public static void MapMembersEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder members = app.MapGroup("/api/v1/members")
@@ -14,6 +18,7 @@ internal static class MembersEndpoints
             .WithTags(MembersModule.Name);
 
         members.MapPut("/me", CreateOwnProfileAsync).AllowWhileSuspended(); // it never changes a profile
+        members.MapDelete("/me", DeleteAsync).AllowWhileSuspended().AllowWhileLeaving();
         members.MapPut("/me/area", SetAreaAsync);
         members.MapPost("/me/area-prompt", TakeAreaPromptAsync).AllowWhileSuspended();
         members.MapGet("/{id:guid}", GetProfileAsync);
@@ -34,6 +39,31 @@ internal static class MembersEndpoints
             });
 
         return Results.Ok(MemberResponse.From(await profiles.GetOrCreateAsync(accountId, displayName, cancellationToken), user));
+    }
+
+    /// <summary>Starts deleting the account of whoever asks. Their data goes within a few minutes, and there is no way back.</summary>
+    private static async Task<IResult> DeleteAsync(
+        ClaimsPrincipal user, HttpContext context, Departures departures, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        // Someone has to stay to run the site, so staff lose their role first.
+        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId || CoopMarketAuthPolicies.IsStaff(user))
+            return Results.Forbid();
+
+        // Someone who finds an unlocked phone can't enter the password. RFC 9470 defines this answer.
+        if (!long.TryParse(user.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long signedInAt) ||
+            clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(signedInAt) > FreshSignIn)
+        {
+            context.Response.Headers.WWWAuthenticate =
+                $"Bearer error=\"insufficient_user_authentication\", max_age=\"{FreshSignIn.TotalSeconds}\"";
+            return Results.StatusCode(StatusCodes.Status401Unauthorized);
+        }
+
+        return await departures.StartAsync(accountId, cancellationToken) switch
+        {
+            DepartureResult.Started => Results.Accepted(),
+            DepartureResult.Unfinished => Results.Conflict(),
+            _ => Results.NotFound()
+        };
     }
 
     private static async Task<IResult> SetAreaAsync(

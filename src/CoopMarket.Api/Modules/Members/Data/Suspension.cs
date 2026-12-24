@@ -24,7 +24,7 @@ internal sealed class Suspension
 
     public required DateTimeOffset StartedAtUtc { get; init; }
 
-    /// <summary>The account of the administrator who reinstated the member, or null.</summary>
+    /// <summary>The account of the administrator who reinstated the member. Null while it runs, or when the member left.</summary>
     public string? EndedBy { get; private set; }
 
     /// <summary>Null while the member is suspended.</summary>

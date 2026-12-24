@@ -28,6 +28,7 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+            builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));

@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224225410_AddSuspensions";
+    public override string LastMigrationId => "20261224233445_DeleteAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,32 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("OutgoingAlerts", "members");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Departure", b =>
+            {
+                b.Property<string>("AccountId")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<DateTimeOffset?>("ConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("FinishedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("StartedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("AccountId");
+
+                b.HasIndex("MemberId");
+
+                b.ToTable("Departures", "members");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.EvidencePicture", b =>
@@ -296,15 +322,6 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Members.Data.Verification", null)
                     .WithMany("Pictures")
                     .HasForeignKey("VerificationId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Suspension", b =>
-            {
-                b.HasOne("CoopMarket.Api.Modules.Members.Data.Member", null)
-                    .WithMany()
-                    .HasForeignKey("MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

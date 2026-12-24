@@ -57,9 +57,11 @@ internal static class ConversationEndpoints
                     await members.FindAsync(exchange.Request.OtherMember(member.Id), cancellationToken) is { IsSuspended: true },
                     DescribeReview(isYours: true), DescribeReview(isYours: false),
                     [
-                        .. messages.Select(message => new MessageResponse(
-                            message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
-                            message.SentAtUtc))
+                        .. messages.Select(message => message.IsDeleted
+                            ? new MessageResponse(message.Id, false, "", null, null, message.SentAtUtc, true)
+                            : new MessageResponse(
+                                message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
+                                message.SentAtUtc, false))
                     ]));
 
                 ReviewResponse? DescribeReview(bool isYours) =>
@@ -291,8 +293,9 @@ internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, Dat
 /// <param name="InReturn">Part of the terms it proposes, or null when it proposes none.</param>
 /// <param name="ReturnBy">Part of the terms it proposes.</param>
 /// <param name="SentAtUtc">When it was sent.</param>
+/// <param name="IsDeleted">Whether its author left, so that what it said is gone.</param>
 internal sealed record MessageResponse(
-    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);
 
 /// <param name="Status">How the exchange stands.</param>
 /// <param name="Agreed">The terms that apply, or null.</param>

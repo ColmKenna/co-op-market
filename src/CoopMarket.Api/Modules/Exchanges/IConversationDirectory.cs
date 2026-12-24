@@ -17,5 +17,6 @@ internal sealed record ConversationParties(Guid Id, Guid SeekerId, Guid SharerId
     public Guid OtherMember(Guid memberId) => memberId == SeekerId ? SharerId : SeekerId;
 }
 
+/// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
 internal sealed record ConversationMessage(
-    Guid AuthorId, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+    Guid AuthorId, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);

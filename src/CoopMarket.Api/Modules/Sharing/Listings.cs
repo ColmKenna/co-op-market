@@ -77,6 +77,9 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         db.Listings.Where(listing => listing.MemberId == memberId && listing.IsHidden != isHidden)
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsHidden, isHidden), cancellationToken);
 
+    Task IListingDirectory.EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+
     /// <returns>Who owns a hidden listing, or null when it isn't hidden.</returns>
     public Task<Guid?> FindHiddenOwnerAsync(Guid id, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.Id == id && listing.IsHidden)

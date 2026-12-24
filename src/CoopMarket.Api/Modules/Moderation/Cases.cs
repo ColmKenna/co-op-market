@@ -26,7 +26,7 @@ internal sealed record ReportedSubject(ReportSubject Type, Guid Id, Guid MemberI
 /// <summary>Reports, and what moderators decide about them.</summary>
 internal sealed class Cases(
     ModerationDbContext db, IListingDirectory listings, IOpenRequests requests, AlertSender<ModerationDbContext> alerts,
-    IOptions<ModerationOptions> options, TimeProvider clock, ILogger<Cases> logger) : IEscalations
+    IOptions<ModerationOptions> options, TimeProvider clock, ILogger<Cases> logger) : IEscalations, IReportedConversations
 {
     public const int PageSize = 20;
 
@@ -145,6 +145,11 @@ internal sealed class Cases(
         foreach (ModerationCase moderated in await Escalated().Where(moderated => moderated.MemberId == memberId).ToListAsync(cancellationToken))
             await SettleAsync(moderated, ReviewOutcome.Suspended, note: null, accountId, cancellationToken);
     }
+
+    public Task<List<Guid>> FindOpenAsync(IReadOnlyCollection<Guid> conversationIds, CancellationToken cancellationToken) =>
+        db.Cases.Where(moderated => moderated.Outcome == null && moderated.SubjectType == ReportSubject.Conversation &&
+                                    conversationIds.Contains(moderated.SubjectId))
+            .Select(moderated => moderated.SubjectId).ToListAsync(cancellationToken);
 
     private IQueryable<ModerationCase> Escalated() =>
         db.Cases.Where(moderated => moderated.Outcome == CaseOutcome.Escalated && moderated.Review == null);

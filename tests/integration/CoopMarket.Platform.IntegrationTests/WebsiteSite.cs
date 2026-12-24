@@ -188,12 +188,16 @@ internal sealed class WebsiteBrowser(HttpClient client, SignInServer signInServe
     public async Task<bool> IsSignedInAsync() => (await GetHomePageAsync()).Contains("Sign out");
 
     /// <returns>Where the website sends the browser next.</returns>
-    public async Task<Uri?> SignOutAsync()
+    public Task<Uri?> SignOutAsync() => SendFormAsync("/Account/Logout");
+
+    /// <summary>Sends a form without fields.</summary>
+    /// <returns>Where the website sends the browser next, or null when it stays.</returns>
+    public async Task<Uri?> SendFormAsync(string page)
     {
         string html = await GetHomePageAsync();
         string token = System.Text.RegularExpressions.Regex
             .Match(html, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Post, "/Account/Logout")
+        using HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Post, page)
         {
             Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token)])
         });

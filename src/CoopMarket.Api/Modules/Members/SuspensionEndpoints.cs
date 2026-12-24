@@ -48,16 +48,22 @@ internal static class SuspensionEndpoints
     }
 
     private static async Task<IResult> GetHistoryAsync(
-        Guid memberId, ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions, CancellationToken cancellationToken) =>
-        await members.FindAsync(memberId, cancellationToken) is { } member
-            ? Results.Ok(new SuspensionHistoryResponse(
-                member.DisplayName, (await members.FindAsync(user, cancellationToken))?.Id == memberId,
-                [
-                    .. (await suspensions.FindHistoryAsync(memberId, cancellationToken)).Select(suspension => new SuspensionResponse(
-                        suspension.Id, suspension.Reason, suspension.PrivateNote, suspension.CaseId, suspension.StartedBy,
-                        suspension.StartedAtUtc, suspension.EndedBy, suspension.EndedAtUtc))
-                ]))
-            : Results.NotFound();
+        Guid memberId, ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions, CancellationToken cancellationToken)
+    {
+        MemberSummary? member = await members.FindAsync(memberId, cancellationToken);
+        List<Suspension> history = await suspensions.FindHistoryAsync(memberId, cancellationToken);
+        // The record of a member who left stays.
+        if (member is null && history.Count == 0)
+            return Results.NotFound();
+
+        return Results.Ok(new SuspensionHistoryResponse(
+            member?.DisplayName, member is not null && (await members.FindAsync(user, cancellationToken))?.Id == memberId,
+            [
+                .. history.Select(suspension => new SuspensionResponse(
+                    suspension.Id, suspension.Reason, suspension.PrivateNote, suspension.CaseId, suspension.StartedBy,
+                    suspension.StartedAtUtc, suspension.EndedBy, suspension.EndedAtUtc))
+            ]));
+    }
 
     private static async Task<IResult> StartAsync(
         Guid id, SuspendRequest form, ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions,
@@ -134,14 +140,14 @@ internal sealed record RunningSuspensionsResponse(IReadOnlyList<RunningSuspensio
 /// <param name="CaseId">The escalated case that led to it, or null.</param>
 /// <param name="StartedBy">The administrator's account.</param>
 /// <param name="StartedAtUtc">When it began.</param>
-/// <param name="EndedBy">The account of whoever reinstated the member, or null.</param>
+/// <param name="EndedBy">The account of whoever reinstated the member. Null while it runs, or when the member left.</param>
 /// <param name="EndedAtUtc">Null while it runs.</param>
 internal sealed record SuspensionResponse(
     Guid Id, string Reason, string? PrivateNote, Guid? CaseId, string StartedBy, DateTimeOffset StartedAtUtc,
     string? EndedBy, DateTimeOffset? EndedAtUtc);
 
-/// <param name="MemberName">Whose record it is.</param>
+/// <param name="MemberName">Whose record it is, or null when they left.</param>
 /// <param name="IsYou">Whether it is the administrator's own. They can't change it.</param>
 /// <param name="Suspensions">Latest first.</param>
 internal sealed record SuspensionHistoryResponse(
-    string MemberName, bool IsYou, IReadOnlyList<SuspensionResponse> Suspensions);
+    string? MemberName, bool IsYou, IReadOnlyList<SuspensionResponse> Suspensions);

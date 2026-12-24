@@ -40,7 +40,7 @@ internal sealed class Conversations(
     async Task<IReadOnlyList<ConversationMessage>> IConversationDirectory.ReadAsync(Guid id, CancellationToken cancellationToken) =>
     [
         .. (await FindMessagesAsync(id, cancellationToken)).Select(message => new ConversationMessage(
-            message.AuthorId, message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc))
+            message.AuthorId, message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message is { IsDeleted: true, MustErase: false }))
     ];
 
     public Task<ExchangeMessage?> FindMessageAsync(Guid? id, CancellationToken cancellationToken) =>

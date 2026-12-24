@@ -52,7 +52,8 @@ async function register(page, address, fullName, displayName) {
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
 
-test('a visitor registers, confirms in another browser, gets a member profile and resets the password', async ({ page, request, browser, baseURL }) => {
+test('a visitor registers, confirms in another browser, gets a member profile, resets the password and deletes the account', async ({ page, request, browser, baseURL }) => {
+  test.setTimeout(300000);
   const address = `member-${randomUUID()}@example.com`;
   await page.goto('/');
   await page.getByRole('link', { name: 'Create an account' }).click();
@@ -93,6 +94,33 @@ test('a visitor registers, confirms in another browser, gets a member profile an
   await page.getByLabel('Password').fill(password + '2');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
+
+  // The member deletes the account, which signs them out on both devices.
+  await other.getByRole('link', { name: 'Sign in' }).click();
+  await other.getByLabel('Email address').fill(address);
+  await other.getByLabel('Password').fill(password + '2');
+  await other.getByRole('button', { name: 'Sign in' }).click();
+  await expect(other.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
+  await page.getByRole('link', { name: 'See your profile' }).click();
+  const profile = page.url();
+  await page.getByRole('link', { name: 'Delete my account' }).click();
+  await page.getByRole('button', { name: 'Delete my account for good' }).click();
+  await expect(page.getByRole('heading', { name: 'We are deleting your account' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await other.goto('/');
+  await expect(other.getByRole('link', { name: 'Sign in' })).toBeVisible();
+
+  // It takes a minute or two until everything is gone. One email confirms it, and the password no longer works.
+  await expect.poll(async () => {
+    const query = encodeURIComponent(`to:"${address}" subject:"deleted"`);
+    return (await (await request.get(`${mailbox}/api/v1/search?query=${query}`)).json()).messages.length;
+  }, { timeout: 180000 }).toBe(1);
+  await page.goto(profile);
+  await page.getByLabel('Email address').fill(address);
+  await page.getByLabel('Password').fill(password + '2');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page).toHaveURL(/Account\/Login/);
   await phone.close();
 });
 

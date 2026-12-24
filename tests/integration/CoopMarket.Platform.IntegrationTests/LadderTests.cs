@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -22,6 +23,7 @@ public abstract class LadderTests : IAsyncLifetime
         AutoAdvanceAmount = TimeSpan.FromMilliseconds(1) // so that later alerts are newer
     };
 
+    private protected FakeAccounts SignInServer { get; } = new();
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
     protected virtual bool IsProduce => false;
     protected Guid ListingId { get; } = Guid.NewGuid();
@@ -35,11 +37,16 @@ public abstract class LadderTests : IAsyncLifetime
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+            builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
             builder.UseTestAuthentication();
-            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
+            builder.ConfigureTestServices(services =>
+            {
+                services.AddSingleton<TimeProvider>(Clock);
+                services.AddSingleton<ISignInAccounts>(SignInServer);
+            });
         });
 
     public virtual async Task InitializeAsync()
@@ -248,4 +255,20 @@ public abstract class LadderTests : IAsyncLifetime
 
     protected async Task<bool> IsOfferedAsync() =>
         (await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ListingId}")).GetProperty("isAvailable").GetBoolean();
+}
+
+/// <summary>Stands in for the sign-in server, and remembers which accounts it was asked to delete.</summary>
+internal sealed class FakeAccounts : ISignInAccounts
+{
+    public List<string> Deleted { get; } = [];
+    public bool IsUnreachable { get; set; }
+
+    public Task DeleteAsync(string accountId, CancellationToken cancellationToken)
+    {
+        if (IsUnreachable)
+            throw new HttpRequestException("The sign-in server can't be reached.");
+
+        Deleted.Add(accountId);
+        return Task.CompletedTask;
+    }
 }

@@ -75,7 +75,8 @@ var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Ap
     .WithReference(identityServer)
     .WaitFor(identityServer)
     .WithEnvironment("Auth__Authority", "https://localhost:7201")
-    .WithEnvironment("Verification__EvidenceKey", evidenceKey);
+    .WithEnvironment("Verification__EvidenceKey", evidenceKey)
+    .WithEnvironment("AccountDeletion__ClientSecret", accountDeletionSecret);
 
 builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
     .WithHttpsEndpoint(7203, name: "https")

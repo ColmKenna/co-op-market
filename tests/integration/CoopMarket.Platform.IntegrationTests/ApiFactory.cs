@@ -31,6 +31,7 @@ internal static class ApiFactory
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+            builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.WithoutModuleDatabases();
             if (testAuthentication)
                 builder.UseTestAuthentication();

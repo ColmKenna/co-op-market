@@ -1075,6 +1075,101 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_ShowWhatIsLeftOfAnExchangeWithSomeoneWhoLeft()
+    {
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"memberId\":\"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77\"", "\"memberId\":null")
+            .Replace("\"memberName\":\"Ally\"", "\"memberName\":null");
+        string exchange = Exchange.Replace("Arranging", "Completed").Replace("\"agreed\":null", "\"agreed\":" + Terms)
+            .Replace("\"text\":\"At ten? <i>\"", "\"text\":\"\",\"isDeleted\":true");
+        using var api = new StubApi(HttpStatusCode.OK, request) { Others = { [ExchangeAddress] = exchange } };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains("<em>Message deleted</em>", html);
+        Assert.Contains("<p>A former member</p>", html);
+        Assert.Contains("Eggs", html);
+        Assert.DoesNotContain("/members/", html);
+        Assert.DoesNotContain("Ally", html);
+        Assert.DoesNotContain("Publish review", html);
+    }
+
+    [Theory]
+    [InlineData(1, "", false, ">Delete my account for good</button>")]
+    [InlineData(6, "", false, ">Sign in again</button>")]
+    [InlineData(null, "", false, ">Sign in again</button>")]
+    [InlineData(1, "\"Moderator\"", false, "Ask another administrator")]
+    [InlineData(1, "", true, "Finish these first")]
+    public async Task Should_OfferToDeleteTheAccountOnlyWhenNothingIsInTheWay(int? minutes, string role, bool isUnfinished, string expected)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}")
+        {
+            Others =
+            {
+                ["/api/v1/me"] = $$"""{"roles":[{{role}}]}""",
+                ["/api/v1/requests"] =
+                    """[{"id":"33333333-3333-3333-3333-333333333333","listingTitle":"Saw","status":"Open","isYours":true,"memberName":"Bobby"}""" +
+                    (isUnfinished
+                        ? """,{"id":"44444444-4444-4444-4444-444444444444","listingTitle":"Ladder","status":"Accepted","exchangeStatus":"Agreed","isYours":true,"memberName":"Bobby"}]"""
+                        : "]")
+            }
+        };
+        string signedInAt = minutes is { } ago ? "|" + DateTimeOffset.UtcNow.AddMinutes(-ago).ToUnixTimeSeconds() : "";
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Account/Delete", Alice + signedInAt);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        string[] choices = [">Delete my account for good</button>", ">Sign in again</button>", "Ask another administrator", "Finish these first"];
+        Assert.Equal([expected], choices.Where(html.Contains));
+        Assert.Equal(isUnfinished, html.Contains("href=\"/requests/44444444-4444-4444-4444-444444444444\">Ladder</a>"));
+        Assert.DoesNotContain("Saw", html);
+        Assert.DoesNotContain(api.Requests, request => request.StartsWith("DELETE"));
+    }
+
+    [Fact]
+    public async Task Should_NotOfferToDeleteTheAccount_When_TheApiFails()
+    {
+        using var api = new StubApi(HttpStatusCode.ServiceUnavailable, "");
+        (_, string html) = await GetAsync(api, "/Account/Delete", $"{Alice}|{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+
+        Assert.Contains("role=\"alert\"", html);
+        Assert.DoesNotContain("Delete my account for good", html);
+    }
+
+    [Fact]
+    public async Task Should_LinkToDeletingTheAccountOnlyFromTheOwnProfile()
+    {
+        foreach (bool isYou in new[] { true, false })
+        {
+            using var api = new StubApi(HttpStatusCode.OK, Profile.Replace("}", $",\"isYou\":{Json(isYou)}}}"));
+            (_, string html) = await GetAsync(api, ProfilePath, Alice);
+            Assert.Equal(isYou, html.Contains("href=\"/Account/Delete\">Delete my account</a>"));
+        }
+    }
+
+    [Fact]
+    public async Task Should_KeepTheRecordOfAMemberWhoLeftWithoutOfferingAnything()
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"memberName":null,"isYou":false,"suspensions":[{"id":"{{CaseId}}","reason":"Sold it","privateNote":null,"caseId":null,"startedBy":"root","startedAtUtc":"2026-07-01T10:00:00+00:00","endedBy":null,"endedAtUtc":"2026-07-02T10:00:00+00:00"}]}""");
+        (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/suspension", Alice);
+
+        Assert.Contains("<h1>Former member</h1>", html);
+        Assert.Contains("when they deleted their account", html);
+        Assert.DoesNotContain("class=\"btn btn-primary\">Suspend", html);
+        Assert.DoesNotContain("See their profile", html);
+    }
+
+    [Fact]
+    public async Task Should_SayThatDeletingHasStarted_When_SignedOut()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Account/Deleted", user: null);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<h1>We are deleting your account</h1>", html);
+    }
+
+    [Fact]
     public async Task Should_NotShowAProfile_When_VisitorIsNotSignedIn()
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile);

@@ -53,6 +53,41 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
             Assert.Equal(_site.Clock.GetUtcNow().AddDays(30), browser.CookieExpires!.Value, TimeSpan.FromMinutes(1));
     }
 
+    [Fact]
+    public async Task Should_SignOutEverywhere_When_TheAccountIsDeleted()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser(), phone = _site.OpenBrowser(), other = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+        await phone.SignInAsync("alice", "s2", rememberMe: true);
+        await other.SignInAsync("bob", "s3");
+
+        // Nothing happens unless the API agrees.
+        Assert.Equal("/", (await browser.SendFormAsync("/Account/Delete"))?.ToString());
+        Assert.True(await browser.IsSignedInAsync());
+
+        _site.ApiStatus = HttpStatusCode.Accepted;
+        Uri? next = await browser.SendFormAsync("/Account/Delete");
+
+        Assert.StartsWith("https://localhost:7201/connect/endsession", next?.ToString());
+        _site.ApiStatus = HttpStatusCode.ServiceUnavailable;
+        Assert.False(await browser.IsSignedInAsync());
+        Assert.False(await phone.IsSignedInAsync());
+        Assert.True(await other.IsSignedInAsync());
+    }
+
+    [Fact]
+    public async Task Should_AskForThePasswordAgain_BeforeAnAccountIsDeleted()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+
+        Uri? next = await browser.SendFormAsync("/Account/Delete?handler=SignIn");
+
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(next!.Query);
+        Assert.Equal("login", query["prompt"]);
+        Assert.Equal("/Account/Delete", query["return_page"]);
+    }
+
     [Theory]
     [InlineData(29, true)]
     [InlineData(31, false)]

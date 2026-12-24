@@ -25,6 +25,9 @@ internal interface IListingDirectory
 
     /// <summary>Hides everything a member offers while they are suspended, or shows it again as it was. Safe to repeat.</summary>
     Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken);
+
+    /// <summary>Deletes everything that a member who left offered, with its photos. Safe to repeat.</summary>
+    Task EraseAsync(Guid memberId, CancellationToken cancellationToken);
 }
 
 /// <param name="Id">The listing.</param>

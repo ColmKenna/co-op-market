@@ -72,6 +72,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         string[] allowed =
         [
             "DELETE /api/v1/listings/{id:guid}",
+            "DELETE /api/v1/members/me",
             "DELETE /api/v1/members/me/verifications/{id:guid}",
             "POST /api/v1/alerts/seen",
             "POST /api/v1/exchanges/{id:guid}/return",
@@ -121,8 +122,9 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         HttpClient alice = SignInAs("alice", "SysAdmin+Moderator");
         foreach (string change in blocked)
             Assert.Equal((change, HttpStatusCode.Forbidden), (change, await TryAsync(alice, change)));
+        // Without a role, because the staff can't delete their account.
         foreach (string change in allowed)
-            Assert.NotEqual((change, HttpStatusCode.Forbidden), (change, await TryAsync(alice, change)));
+            Assert.NotEqual((change, HttpStatusCode.Forbidden), (change, await TryAsync(Alice, change)));
     }
 
     [Theory]

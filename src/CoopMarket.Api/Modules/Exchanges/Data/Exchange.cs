@@ -186,4 +186,10 @@ internal sealed class ExchangeMessage
 
     /// <summary>The day a lent item comes back. Null for produce, and when the message proposes nothing.</summary>
     public DateOnly? ReturnBy { get; init; }
+
+    /// <summary>Whether its author deleted their account. The other member then no longer sees what it said.</summary>
+    public bool IsDeleted { get; init; }
+
+    /// <summary>Whether what it said is still stored although it is deleted, because a moderator may need it to decide about a report.</summary>
+    public bool MustErase { get; init; }
 }

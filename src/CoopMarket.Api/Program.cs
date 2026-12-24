@@ -58,7 +58,7 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddSingleton<PlaceDirectory>();
 builder.Services.AddSingleton<PhotoCleaner>();
-builder.AddMembersModule();
+builder.AddMembersModule(authority);
 builder.AddSharingModule();
 builder.AddExchangesModule();
 builder.AddAlertsModule();
