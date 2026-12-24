@@ -19,6 +19,7 @@
             <nav class="nav-links" aria-label="Primary">
                 <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Home</a>
                 <a asp-page="/Listings/Index" aria-current="@AriaCurrent("/Listings/Index")">Browse</a>
+                <vc:activity-link is-current="@(AriaCurrent("/Activity") is not null)" />
             </nav>
             <div class="auth-controls">
                 @if (User.Identity?.IsAuthenticated == true)

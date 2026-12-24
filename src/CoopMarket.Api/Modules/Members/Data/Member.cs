@@ -18,4 +18,7 @@ internal sealed class Member
 
     /// <summary>Null until the member chooses one.</summary>
     public Area? Area { get; set; }
+
+    /// <summary>Whether the site has asked for one next to another member's details. It asks only once.</summary>
+    public bool WasAskedForArea { get; init; }
 }

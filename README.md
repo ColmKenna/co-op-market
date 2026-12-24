@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -199,6 +199,10 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles |
 | `SharingDbContext` | `sharing` | Listings and their photos |
+| `ExchangesDbContext` | `exchanges` | Requests for listings, and their answers |
+| `AlertsDbContext` | `alerts` | What members see on their activity page |
+
+A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Another such job closes requests that nobody answered in time.
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
@@ -249,7 +253,7 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/sharing`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
+For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/sharing`, `./artifacts/migrations/exchanges`, `./artifacts/migrations/alerts`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
 
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.

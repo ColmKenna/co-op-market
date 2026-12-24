@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,10 +10,12 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
 
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<ListingPhoto> Photos => Set<ListingPhoto>();
+    public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.AddOutgoingAlerts();
 
         modelBuilder.Entity<Listing>(listing =>
         {

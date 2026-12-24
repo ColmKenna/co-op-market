@@ -11,6 +11,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
     public bool ApiFailed { get; private set; }
+    public bool AskForLocation { get; private set; }
     public bool ListingsFailed { get; private set; }
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
@@ -22,6 +23,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             ListingSummaryDto[]? listings = (await apiClient.GetListingsAsync(id, cancellationToken)).Value;
             ListingsFailed = listings is null;
             Listings = listings ?? [];
+            AskForLocation = !Member.IsYou && await apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
             return;
         }
 

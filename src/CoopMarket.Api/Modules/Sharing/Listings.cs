@@ -1,3 +1,5 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
 using Microsoft.Data.SqlClient;
@@ -23,7 +25,7 @@ internal sealed record NearbyListing(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
     int DistanceKm);
 
-internal sealed class Listings(SharingDbContext db, TimeProvider clock)
+internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
     private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
 
@@ -38,6 +40,12 @@ internal sealed class Listings(SharingDbContext db, TimeProvider clock)
 
     public Task<ListingDetails?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         Details(db.Listings.Where(listing => listing.Id == id)).SingleOrDefaultAsync(cancellationToken);
+
+    async Task<ListingOffer?> IListingDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
+        await FindAsync(id, cancellationToken) is { } listing
+            ? new ListingOffer(
+                listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.IsAvailable && !(listing.UseBy < Today))
+            : null;
 
     /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
     public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
@@ -119,16 +127,17 @@ internal sealed class Listings(SharingDbContext db, TimeProvider clock)
         }
     }
 
-    /// <summary>Saves a change to a listing.</summary>
+    /// <summary>Saves a change to a listing, and tells the members who asked for it when anything is different.</summary>
     /// <param name="id">The listing.</param>
     /// <param name="change">Sets the new details.</param>
     /// <param name="removedPhotoIds">Photos of this listing to delete.</param>
     /// <param name="newPhotos">Photos to add after the others.</param>
+    /// <param name="seekers">The members with an open request for it.</param>
     /// <param name="cancellationToken">Stops the change.</param>
     /// <returns>Whether it was saved. It isn't when the listing or a photo was deleted at the same moment.</returns>
     public async Task<bool> EditAsync(
         Guid id, Action<Listing> change, IEnumerable<Guid> removedPhotoIds, IReadOnlyList<byte[]> newPhotos,
-        CancellationToken cancellationToken)
+        IEnumerable<Guid> seekers, CancellationToken cancellationToken)
     {
         if (await db.Listings.SingleOrDefaultAsync(listing => listing.Id == id, cancellationToken) is not { } listing)
             return false;
@@ -142,15 +151,29 @@ internal sealed class Listings(SharingDbContext db, TimeProvider clock)
             new ListingPhoto { Id = photoId, ListingId = id, Position = 0, Content = [] }));
         db.Photos.AddRange(newPhotos.Select((content, index) =>
             new ListingPhoto { ListingId = id, Position = nextPosition + index, Content = content }));
+        if (!db.ChangeTracker.HasChanges())
+            return true;
+
+        db.OutgoingAlerts.AddRange(seekers.Select(seeker => new OutgoingAlert
+        {
+            MemberId = seeker,
+            Kind = AlertKind.ListingChanged,
+            SubjectId = id,
+            Title = listing.Title,
+            ActorId = listing.MemberId,
+            CreatedAtUtc = clock.GetUtcNow()
+        }));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
-            return true;
         }
         catch (DbUpdateConcurrencyException)
         {
             return false;
         }
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
     }
 
     public Task SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>

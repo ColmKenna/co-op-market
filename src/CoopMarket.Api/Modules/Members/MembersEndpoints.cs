@@ -15,6 +15,7 @@ internal static class MembersEndpoints
 
         members.MapPut("/me", CreateOwnProfileAsync);
         members.MapPut("/me/area", SetAreaAsync);
+        members.MapPost("/me/area-prompt", TakeAreaPromptAsync);
         members.MapGet("/{id:guid}", GetProfileAsync);
     }
 
@@ -50,16 +51,32 @@ internal static class MembersEndpoints
             : Results.NotFound();
     }
 
+    private static async Task<IResult> TakeAreaPromptAsync(
+        ClaimsPrincipal user, MemberProfiles profiles, CancellationToken cancellationToken) =>
+        Results.Ok(new AreaPromptResponse(
+            user.FindFirstValue("sub") is { Length: > 0 } accountId &&
+            await profiles.TakeAreaPromptAsync(accountId, cancellationToken)));
+
     private static async Task<IResult> GetProfileAsync(
-        Guid id, ClaimsPrincipal user, MemberProfiles profiles, CancellationToken cancellationToken) =>
-        await profiles.FindAsync(id, cancellationToken) is { } member
-            ? Results.Ok(MemberResponse.From(member, user))
-            : Results.NotFound();
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, CancellationToken cancellationToken)
+    {
+        if (await profiles.FindAsync(id, cancellationToken) is not { } member)
+            return Results.NotFound();
+
+        MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
+        return Results.Ok(MemberResponse.From(member, user) with
+        {
+            DistanceKm = viewer?.DistanceKmFrom(new MemberSummary(member.Id, member.DisplayName, member.Area))
+        });
+    }
 }
 
 internal sealed record CreateProfileRequest(string? DisplayName);
 
 internal sealed record SetAreaRequest(string? Place);
+
+/// <param name="Show">Whether to ask the member for their location now.</param>
+internal sealed record AreaPromptResponse(bool Show);
 
 /// <param name="Id">The profile's ID, not the account's.</param>
 /// <param name="DisplayName">The name other members see.</param>
@@ -68,6 +85,9 @@ internal sealed record SetAreaRequest(string? Place);
 /// <param name="IsYou">Whether the profile belongs to whoever asked.</param>
 internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou)
 {
+    /// <summary>Roughly how far the member is from whoever asked, or null when that isn't known.</summary>
+    public int? DistanceKm { get; init; }
+
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,
             member.AccountId == user.FindFirstValue("sub"));

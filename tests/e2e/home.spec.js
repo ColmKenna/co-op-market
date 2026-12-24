@@ -60,7 +60,7 @@ test('the website keeps the session only for someone who ticks Remember me', asy
 });
 
 test('an administrator can open the seeded customer record', async ({ page }) => {
-  await page.goto(identity + '/Admin/Users');
+  await page.goto(identity + '/Admin/Users?Filter=' + customer);
   await authenticate(page, true);
   await page.getByRole('link', { name: 'Test User', exact: true }).click();
   await expect(page).toHaveURL(/\/Admin\/Users\/Details/i);

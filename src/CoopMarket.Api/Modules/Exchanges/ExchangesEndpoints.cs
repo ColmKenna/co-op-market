@@ -1,0 +1,171 @@
+using System.Security.Claims;
+using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Modules.Sharing.Data;
+
+namespace CoopMarket.Api.Modules.Exchanges;
+
+internal static class ExchangesEndpoints
+{
+    public static void MapExchangesEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder requests = app.MapGroup("/api/v1/requests")
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .WithTags(ExchangesModule.Name);
+
+        requests.MapGet("/", GetCurrentAsync);
+        requests.MapGet("/{id:guid}", GetAsync);
+        requests.MapPut("/{id:guid}", SendAsync);
+        requests.MapPut("/{id:guid}/answer", AnswerAsync);
+        requests.MapPost("/{id:guid}/extension", ExtendAsync);
+    }
+
+    private static async Task<IResult> GetCurrentAsync(
+        Guid? listingId, ClaimsPrincipal user, Requests requests, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        // Someone who has just joined may have no profile yet, and so no requests.
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Ok(Array.Empty<RequestSummaryResponse>());
+
+        List<ListingRequest> found = await requests.FindCurrentAsync(member.Id, listingId, cancellationToken);
+        Dictionary<Guid, string> names = await members.FindNamesAsync(
+            [.. found.Select(request => OtherMember(request, member.Id)).Distinct()], cancellationToken);
+        return Results.Ok(found.Select(request => new RequestSummaryResponse(
+            request.Id, request.ListingId, request.ListingTitle, request.Status, request.SeekerId == member.Id,
+            names.GetValueOrDefault(OtherMember(request, member.Id)))));
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid id, ClaimsPrincipal user, Requests requests, IMemberDirectory members, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        if (await requests.FindAsync(id, cancellationToken) is not { } request)
+            return Results.NotFound();
+        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
+        if (viewer is null || (viewer.Id != request.SeekerId && viewer.Id != request.SharerId))
+            return Results.Forbid();
+
+        MemberSummary? other = await members.FindAsync(OtherMember(request, viewer.Id), cancellationToken);
+        RequestStatus status = request.StatusAt(clock.GetUtcNow());
+        return Results.Ok(new RequestResponse(
+            request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
+            request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
+            status == RequestStatus.Open && request.RemindAtUtc is null, other?.Id, other?.DisplayName, other?.DistanceKmFrom(viewer)));
+    }
+
+    private static async Task<IResult> SendAsync(
+        Guid id, SendRequest form, ClaimsPrincipal user, Requests requests, IListingDirectory listings, IMemberDirectory members,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        string purpose = form.Purpose?.Trim() ?? "", timing = form.Timing?.Trim() ?? "";
+        int daysOpen = form.DaysOpen ?? ListingRequest.DefaultDaysOpen;
+        var errors = new Dictionary<string, string[]>();
+        if (purpose.Length is 0 or > ListingRequest.PurposeMaxLength)
+            errors["purpose"] = [$"Say what you would like it for, in up to {ListingRequest.PurposeMaxLength} characters."];
+        if (timing.Length is 0 or > ListingRequest.TimingMaxLength)
+            errors["timing"] = [$"Say when would suit you, in up to {ListingRequest.TimingMaxLength} characters."];
+        if (daysOpen is < 1 or > ListingRequest.MaxDaysOpen)
+            errors["daysOpen"] = [$"Choose 1 to {ListingRequest.MaxDaysOpen} days."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        if (await listings.FindAsync(form.ListingId, cancellationToken) is not { } listing)
+            return Results.NotFound();
+        if (listing.MemberId == member.Id)
+            return Results.Forbid();
+
+        // A repeat of a request that was already sent still succeeds when the listing has gone since.
+        DateTimeOffset now = clock.GetUtcNow(), expires = now.AddDays(daysOpen);
+        if (!listing.CanBeAskedFor)
+            return (await requests.FindAsync(id, cancellationToken))?.SeekerId == member.Id ? Results.NoContent() : Results.Conflict();
+
+        bool sent = await requests.SendAsync(
+            new ListingRequest
+            {
+                Id = id,
+                ListingId = listing.Id,
+                ListingKind = listing.Kind,
+                ListingTitle = listing.Title,
+                SharerId = listing.MemberId,
+                SeekerId = member.Id,
+                Purpose = purpose,
+                Timing = timing,
+                CreatedAtUtc = now,
+                ExpiresAtUtc = expires,
+                RemindAtUtc = ListingRequest.ReminderFor(now, expires)
+            },
+            cancellationToken);
+        return sent ? Results.NoContent() : Results.Conflict();
+    }
+
+    /// <summary>Says yes or no. Only the listing's owner may.</summary>
+    private static async Task<IResult> AnswerAsync(
+        Guid id, AnswerRequest answer, ClaimsPrincipal user, Requests requests, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        await ChangeAsync(
+            id, request => request.SharerId, user, requests, members,
+            () => requests.AnswerAsync(id, answer.Accept, cancellationToken), cancellationToken);
+
+    /// <summary>Keeps a request open for another week. Only the member who made it may, once they were reminded.</summary>
+    private static async Task<IResult> ExtendAsync(
+        Guid id, ClaimsPrincipal user, Requests requests, IMemberDirectory members, CancellationToken cancellationToken) =>
+        await ChangeAsync(
+            id, request => request.SeekerId, user, requests, members,
+            () => requests.ExtendAsync(id, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> ChangeAsync(
+        Guid id, Func<ListingRequest, Guid> whoMay, ClaimsPrincipal user, Requests requests, IMemberDirectory members,
+        Func<Task<bool>> change, CancellationToken cancellationToken)
+    {
+        if (await requests.FindAsync(id, cancellationToken) is not { } request)
+            return Results.NotFound();
+        if ((await members.FindAsync(user, cancellationToken))?.Id != whoMay(request))
+            return Results.Forbid();
+
+        return await change() ? Results.NoContent() : Results.Conflict();
+    }
+
+    private static Guid OtherMember(ListingRequest request, Guid memberId) =>
+        request.SeekerId == memberId ? request.SharerId : request.SeekerId;
+}
+
+/// <param name="ListingId">What to ask for.</param>
+/// <param name="Purpose">What the member would like it for.</param>
+/// <param name="Timing">When it would suit them.</param>
+/// <param name="DaysOpen">How long to wait for an answer, or null for a week.</param>
+internal sealed record SendRequest(Guid ListingId, string? Purpose, string? Timing, int? DaysOpen);
+
+internal sealed record AnswerRequest(bool Accept);
+
+/// <param name="Id">The request.</param>
+/// <param name="ListingId">What was asked for.</param>
+/// <param name="ListingTitle">Its title at the time.</param>
+/// <param name="Status">Open or accepted.</param>
+/// <param name="IsYours">Whether whoever asks made the request. Otherwise they received it.</param>
+/// <param name="MemberName">The other member, or null when they left.</param>
+internal sealed record RequestSummaryResponse(
+    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName);
+
+/// <param name="Id">The request.</param>
+/// <param name="ListingId">What was asked for.</param>
+/// <param name="ListingKind">Whether it is lent or given away.</param>
+/// <param name="ListingTitle">Its title at the time.</param>
+/// <param name="Purpose">What the seeker would like it for.</param>
+/// <param name="Timing">When it would suit them.</param>
+/// <param name="Status">How it stands now.</param>
+/// <param name="CreatedAtUtc">When it was sent.</param>
+/// <param name="ExpiresAtUtc">When it closes without an answer.</param>
+/// <param name="IsYours">Whether whoever asks made the request. Otherwise they received it.</param>
+/// <param name="CanExtend">Whether it is about to expire, so that the seeker may keep it open.</param>
+/// <param name="MemberId">The other member, or null when they left.</param>
+/// <param name="MemberName">The other member's name.</param>
+/// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
+internal sealed record RequestResponse(
+    Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
+    int? DistanceKm);

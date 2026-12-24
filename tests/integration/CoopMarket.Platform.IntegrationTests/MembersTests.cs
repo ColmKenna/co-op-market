@@ -70,7 +70,7 @@ public sealed class MembersTests(SqlServerFixture sqlServer) : IAsyncLifetime
         JsonElement seen = await bob.GetFromJsonAsync<JsonElement>($"/api/v1/members/{created.GetProperty("id").GetGuid()}");
 
         // The account ID stays private as well.
-        Assert.Equal(["id", "displayName", "joinedAtUtc", "area", "isYou"], seen.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["id", "displayName", "joinedAtUtc", "area", "isYou", "distanceKm"], seen.EnumerateObject().Select(property => property.Name));
         Assert.Equal("Ally", seen.GetProperty("displayName").GetString());
     }
 

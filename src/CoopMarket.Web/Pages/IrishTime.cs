@@ -1,0 +1,12 @@
+using System.Globalization;
+
+namespace CoopMarket.Web.Pages;
+
+internal static class IrishTime
+{
+    private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
+
+    /// <summary>Such as "24 December at 17:45", as the clocks in Ireland show it.</summary>
+    public static string Describe(DateTimeOffset time) =>
+        TimeZoneInfo.ConvertTime(time, Ireland).ToString("d MMMM 'at' HH:mm", CultureInfo.InvariantCulture);
+}

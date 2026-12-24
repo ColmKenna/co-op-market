@@ -10,15 +10,20 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
     private const int DuplicateIndexKey = 2601;
 
     async Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
-        await FindAsync(id, cancellationToken) is { } member ? new MemberSummary(member.Id, member.DisplayName) : null;
+        await FindAsync(id, cancellationToken) is { } member ? Summarise(member) : null;
 
     Task<Dictionary<Guid, string>> IMemberDirectory.FindNamesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         db.Members.Where(member => ids.Contains(member.Id))
             .ToDictionaryAsync(member => member.Id, member => member.DisplayName, cancellationToken);
 
-    async Task<Guid?> IMemberDirectory.FindIdAsync(string accountId, CancellationToken cancellationToken) =>
-        (await FindByAccountAsync(accountId, cancellationToken))?.Id;
+    async Task<MemberSummary?> IMemberDirectory.FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
+        await FindByAccountAsync(accountId, cancellationToken) is { } member ? Summarise(member) : null;
+
+    /// <summary>Whether to ask the member for their location. The answer is yes only once, and never when they have one.</summary>
+    public async Task<bool> TakeAreaPromptAsync(string accountId, CancellationToken cancellationToken) =>
+        await db.Members.Where(member => member.AccountId == accountId && !member.WasAskedForArea && member.Area == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(member => member.WasAskedForArea, true), cancellationToken) == 1;
 
     /// <returns>The changed profile, or null when the account has none.</returns>
     public async Task<Member?> SetAreaAsync(string accountId, Area area, CancellationToken cancellationToken)
@@ -61,6 +66,8 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
             return (await FindByAccountAsync(accountId, cancellationToken))!;
         }
     }
+
+    private static MemberSummary Summarise(Member member) => new(member.Id, member.DisplayName, member.Area);
 
     private Task<Member?> FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
         db.Members.AsNoTracking().SingleOrDefaultAsync(member => member.AccountId == accountId, cancellationToken);

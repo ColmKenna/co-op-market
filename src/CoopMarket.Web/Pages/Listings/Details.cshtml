@@ -47,6 +47,19 @@
             }
             Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
         </p>
+        @if (User.Identity?.IsAuthenticated == true && !listing.IsYours)
+        {
+            <partial name="_TrustSignals" model="new TrustSignals(listing.DistanceKm, Model.AskForLocation)" />
+        }
+        @if (Model.OwnRequest is { } request)
+        {
+            <p>@(request.Status == RequestStatus.Accepted ? $"{listing.MemberName} said yes to your request." : "You have asked for this.")
+                <a asp-page="/Requests/Details" asp-route-id="@request.Id">See your request</a></p>
+        }
+        @if (Model.CanAsk)
+        {
+            <p><a class="btn btn-primary" asp-page="/Requests/New" asp-route-listing="@listing.Id">@(isProduce ? "Ask for some" : "Ask to borrow")</a></p>
+        }
         @if (listing.IsAvailable && !listing.HasExpired && User.Identity?.IsAuthenticated != true)
         {
             <details class="prompt">

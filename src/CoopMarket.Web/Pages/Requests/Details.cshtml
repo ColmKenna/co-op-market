@@ -1,0 +1,87 @@
+@page "/requests/{id:guid}"
+@using CoopMarket.Web.Services
+@model DetailsModel
+@{
+    ViewData["Title"] = Model.Current is null ? "Request" : $"Request: {Model.Current.ListingTitle}";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
+}
+@if (Model.Current is { } request)
+{
+    string who = request.MemberName ?? "A former member";
+    string until = IrishTime.Describe(request.ExpiresAtUtc);
+    bool isProduce = request.ListingKind == ListingKind.Produce;
+    <section class="card">
+        <h1>@(request.IsYours ? "Your request" : $"Request from {who}"): @request.ListingTitle</h1>
+        <p>
+            <strong>@(request.Status switch
+                    {
+                        RequestStatus.Accepted => request.IsYours ? $"{who} said yes." : "You said yes.",
+                        RequestStatus.Declined => request.IsYours ? $"{who} said no this time." : "You said no.",
+                        RequestStatus.Expired => "Closed without an answer.",
+                        RequestStatus.ListingRemoved => "Closed, because the listing was deleted.",
+                        _ => request.IsYours ? $"Waiting for {who} to answer." : "Waiting for your answer."
+                    })</strong>
+            @if (request.Status == RequestStatus.Open)
+            {
+                <text>It closes on @until.</text>
+            }
+        </p>
+        <dl class="details">
+            <dt>@(isProduce ? "How much, and what for" : "What it is for")</dt>
+            <dd class="multiline">@request.Purpose</dd>
+            <dt>When</dt>
+            <dd>@request.Timing</dd>
+            <dt>Sent</dt>
+            <dd>@IrishTime.Describe(request.CreatedAtUtc)</dd>
+        </dl>
+        @if (request.Status == RequestStatus.Accepted)
+        {
+            <p>The next step is to agree the details with each other. That part of coop-market isn't ready yet.</p>
+        }
+        @if (request is { IsYours: true, CanExtend: true })
+        {
+            <form method="post" asp-page-handler="Extend" asp-route-id="@request.Id">
+                <p>Do you still want this? You can wait for another week.</p>
+                <button type="submit" class="btn btn-primary">Keep it open for another week</button>
+            </form>
+        }
+        @if (request.Status != RequestStatus.ListingRemoved)
+        {
+            <p><a asp-page="/Listings/Details" asp-route-id="@request.ListingId">See the listing</a></p>
+        }
+    </section>
+    <section class="card">
+        <h2>@(request.IsYours ? "Who offers it" : "Who is asking")</h2>
+        @if (request.MemberId is { } member)
+        {
+            <p><a asp-page="/Members/Profile" asp-route-id="@member">@who</a></p>
+            <partial name="_TrustSignals" model="new TrustSignals(request.DistanceKm, Model.AskForLocation)" />
+        }
+        else
+        {
+            <p>@who</p>
+        }
+        @if (request is { IsYours: false, Status: RequestStatus.Open })
+        {
+            <form method="post" asp-page-handler="Answer" asp-route-id="@request.Id" class="actions">
+                <button type="submit" name="accept" value="true" class="btn btn-primary">Say yes</button>
+                <button type="submit" name="accept" value="false" class="btn btn-secondary">Say no</button>
+            </form>
+        }
+    </section>
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Request not found</h1>
+        <p>Check the link, or see <a asp-page="/Activity">your activity</a>.</p>
+    </section>
+}

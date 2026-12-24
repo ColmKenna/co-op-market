@@ -142,6 +142,31 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(other.getByRole('heading', { name: title })).toBeVisible();
   await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
 
+  // The new member asks for it, and the owner says yes.
+  await other.getByRole('link', { name: 'Ask to borrow' }).click();
+  await other.getByLabel('What do you need it for?').fill('A weekend in Achill.');
+  await other.getByLabel('When would suit you?').fill('Friday to Sunday');
+  await other.getByRole('button', { name: 'Send request' }).click();
+  await expect(other.getByText('to answer. It closes on')).toBeVisible();
+  await other.goto(item);
+  await expect(other.getByText('You have asked for this.')).toBeVisible();
+  await expect(other.getByRole('link', { name: 'Ask to borrow' })).toHaveCount(0);
+
+  await lending.reload();
+  await lending.getByRole('link', { name: /^Activity \d+ new$/ }).click();
+  await expect(lending.getByRole('link', { name: 'Activity', exact: true })).toBeVisible();
+  await lending.getByRole('link', { name: `Bríd asked for your listing: ${title}` }).click();
+  await expect(lending.getByText('A weekend in Achill.')).toBeVisible();
+  await expect(lending.getByText('Not yet verified.')).toBeVisible();
+  await lending.getByRole('button', { name: 'Say yes' }).click();
+  await expect(lending.getByText('You said yes.')).toBeVisible();
+
+  await other.reload();
+  await other.getByRole('link', { name: 'Activity 1 new' }).click();
+  await other.getByRole('link', { name: `said yes to your request: ${title}` }).click();
+  await expect(other.getByText('said yes.')).toBeVisible();
+
+  await lending.getByRole('link', { name: 'See the listing' }).click();
   await lending.getByText('Delete this listing').click();
   await lending.getByRole('button', { name: 'Delete for good' }).click();
   await phone.close();

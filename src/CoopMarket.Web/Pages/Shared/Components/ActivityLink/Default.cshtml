@@ -1,0 +1,8 @@
+@model CoopMarket.Web.Components.ActivityLink
+<a asp-page="/Activity" aria-current="@(Model.IsCurrent ? "page" : null)">
+    Activity
+    @if (Model.Unseen > 0)
+    {
+        <span class="count">@Model.Unseen<span class="sr-only"> new</span></span>
+    }
+</a>
