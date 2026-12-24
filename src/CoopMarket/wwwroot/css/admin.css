@@ -1628,6 +1628,8 @@ button.badge-reserved:focus-visible {
 
 .audit-metadata dt {
     font-weight: 600;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .audit-metadata dd {
@@ -2648,6 +2650,14 @@ button.badge-reserved:focus-visible {
     .field-label,
     .field-label-wide {
         min-width: 0;
+    }
+
+    .audit-metadata dl {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .audit-metadata dt:not(:first-child) {
+        margin-top: 0.5rem;
     }
 }
 
