@@ -17,28 +17,48 @@ internal sealed class EndedSessions(SessionsDbContext db, TimeProvider timeProvi
 
     private const int DuplicatePrimaryKey = 2627;
 
-    /// <summary>Checks a signed-in person's session. One without the usual claims can't be checked, so it has ended.</summary>
+    /// <summary>
+    ///     Checks a signed-in person's session. One without the usual claims can't be checked, so it has ended.
+    ///     The time matters for a single session too, because the sign-in server keeps a session's ID when the
+    ///     same person enters their password again.
+    /// </summary>
     public async Task<bool> HasEndedAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         if (user.FindFirstValue("sid") is not { } sessionId ||
             user.FindFirstValue("sub") is not { } accountId ||
-            !long.TryParse(user.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long signedInAt))
+            SignedInAt(user) is not { } signedInAtUtc)
             return true;
 
         string session = SessionKey(sessionId);
         string account = AccountKey(accountId);
-        DateTimeOffset signedInAtUtc = DateTimeOffset.FromUnixTimeSeconds(signedInAt);
         return await db.EndedSessions.AnyAsync(
-            ended => ended.Key == session || (ended.Key == account && ended.EndedAtUtc >= signedInAtUtc),
+            ended => (ended.Key == session || ended.Key == account) && ended.EndedAtUtc >= signedInAtUtc,
             cancellationToken);
     }
 
-    public Task EndAsync(string sessionId, CancellationToken cancellationToken) =>
-        SaveAsync(SessionKey(sessionId), timeProvider.GetUtcNow(), cancellationToken);
+    /// <summary>Ends the session that a signed-in person is using.</summary>
+    public async Task EndAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    {
+        if (user.FindFirstValue("sid") is not { } sessionId || SignedInAt(user) is not { } signedInAtUtc)
+            return;
+
+        // The sign-in server's clock set the sign-in time, and may be ahead of this one.
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        await EndAsync(sessionId, now > signedInAtUtc ? now : signedInAtUtc, cancellationToken);
+    }
+
+    /// <summary>Ends a session, unless the password was entered again after a moment.</summary>
+    public Task EndAsync(string sessionId, DateTimeOffset untilUtc, CancellationToken cancellationToken) =>
+        SaveAsync(SessionKey(sessionId), untilUtc, cancellationToken);
 
     /// <summary>Ends every session of an account that began by a moment. Later ones carry on.</summary>
     public Task EndAllAsync(string accountId, DateTimeOffset untilUtc, CancellationToken cancellationToken) =>
         SaveAsync(AccountKey(accountId), untilUtc, cancellationToken);
+
+    private static DateTimeOffset? SignedInAt(ClaimsPrincipal user) =>
+        long.TryParse(user.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long seconds)
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+            : null;
 
     private static string SessionKey(string sessionId) => $"session:{sessionId}";
 

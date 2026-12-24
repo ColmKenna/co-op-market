@@ -141,6 +141,25 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         Assert.False(await copy.IsSignedInAsync());
     }
 
+    [Fact]
+    public async Task Should_AskForThePassword_When_TheSignInServerStillHasAnEndedSession()
+    {
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+        await browser.SignOutAsync(); // but the sign-in server never hears of it
+
+        Uri? next = await browser.TrySignInAsync("alice", "s1", passwordAge: TimeSpan.FromMinutes(1));
+
+        Assert.StartsWith("https://localhost:7201/connect/authorize", next?.ToString());
+        Assert.Contains("prompt=login", next!.Query);
+        Assert.False(await browser.IsSignedInAsync());
+
+        // The server keeps the session's ID after the password. Times in tokens are whole seconds.
+        await Task.Delay(TimeSpan.FromSeconds(1.1));
+        await browser.SignInAsync("alice", "s1");
+        Assert.True(await browser.IsSignedInAsync());
+    }
+
     [Theory]
     [InlineData(RenewalAnswer.Accept, true)]
     [InlineData(RenewalAnswer.Unreachable, true)]
@@ -167,15 +186,17 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
     {
         using WebsiteBrowser browser = _site.OpenBrowser();
         await browser.SignInAsync("alice", "s1");
-        await _site.NotifyAsync(_site.SignInServer.CreateNotice(sessionId: "s1"));
+        await browser.SignOutAsync();
 
         _site.Clock.Advance(TimeSpan.FromDays(30));
-        await _site.NotifyAsync(_site.SignInServer.CreateNotice(sessionId: "s2"));
+        await browser.SignInAsync("alice", "s2");
+        await browser.SignOutAsync();
         await using SessionsDbContext db = CreateContext();
         Assert.Equal(2, await db.EndedSessions.CountAsync());
 
         _site.Clock.Advance(TimeSpan.FromDays(2));
-        await _site.NotifyAsync(_site.SignInServer.CreateNotice(sessionId: "s3"));
+        await browser.SignInAsync("alice", "s3");
+        await browser.SignOutAsync();
         Assert.Equal(["session:s2", "session:s3"],
             await db.EndedSessions.Select(ended => ended.Key).Order().ToListAsync());
     }

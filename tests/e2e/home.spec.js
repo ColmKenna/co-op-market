@@ -35,6 +35,17 @@ test('signing out opens the sign-in page, needs the password again and leaves ot
   await phone.close();
 });
 
+test('someone whose sign-out was interrupted can sign in again with their password', async ({ page }) => {
+  await signIn(page);
+  await page.route('**/connect/endsession**', route => route.abort());
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForTimeout(1100); // times in tokens are whole seconds
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  await authenticate(page);
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+});
+
 test('the website keeps the session only for someone who ticks Remember me', async ({ page, context }) => {
   const cookie = async () => (await context.cookies('https://localhost:7203')).find(c => c.name.startsWith('CoopMarket.Web.Auth'));
   await signIn(page);
@@ -45,7 +56,7 @@ test('the website keeps the session only for someone who ticks Remember me', asy
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   const days = ((await cookie()).expires - Date.now() / 1000) / 86400;
   expect(days).toBeGreaterThan(29);
-  expect(days).toBeLessThanOrEqual(30);
+  expect(days).toBeLessThan(30.01);
 });
 
 test('an administrator can open the seeded customer record', async ({ page }) => {

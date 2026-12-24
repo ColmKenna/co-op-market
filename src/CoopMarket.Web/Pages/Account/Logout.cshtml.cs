@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Sessions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -15,8 +14,7 @@ internal sealed class LogoutModel(EndedSessions endedSessions) : PageModel
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         // Clearing the cookie doesn't stop a copy of it.
-        if (User.FindFirstValue("sid") is { } sessionId)
-            await endedSessions.EndAsync(sessionId, cancellationToken);
+        await endedSessions.EndAsync(User, cancellationToken);
 
         return SignOut(
             new AuthenticationProperties { RedirectUri = "/Account/Login" },

@@ -69,6 +69,10 @@ public sealed class ResetPasswordModel(
         // Someone else may know the old password, so end every session and token issued with it.
         await userDetails.RevokeUserAccessAsync(new UserActionContext(CoopMarket.Services.Users.UserId.Create(user.Id), null), cancellationToken);
 
+        // Tokens count time in whole seconds. Signing in within this one would look earlier than the reset,
+        // and applications would refuse it.
+        await Task.Delay(1000 - DateTimeOffset.UtcNow.Millisecond, cancellationToken);
+
         SignInNotice = "Your password was changed, and you were signed out everywhere. Sign in with the new password.";
         return Redirect((await this.FindSignInAddressAsync(clients, Client)).Url);
     }

@@ -31,11 +31,11 @@ internal static class BackChannelLogoutEndpoint
         if (notice is null)
             return Results.BadRequest();
 
+        // The time in the notice, so that sending it again can't end a session that began since.
         // With a session ID, one browser signed out. Without it, the account's access was revoked.
         if (notice.TryGetPayloadValue("sid", out string sessionId))
-            await endedSessions.EndAsync(sessionId, context.RequestAborted);
+            await endedSessions.EndAsync(sessionId, notice.IssuedAt, context.RequestAborted);
         else
-            // The time in the notice, so that sending it again can't end a session that began since.
             await endedSessions.EndAllAsync(notice.Subject, notice.IssuedAt, context.RequestAborted);
 
         return Results.Ok();

@@ -90,18 +90,23 @@ internal sealed class WebsiteBrowser(HttpClient client, SignInServer signInServe
     /// <summary>Another browser with a copy of the cookies as they are now.</summary>
     public WebsiteBrowser Copy() => new(client, signInServer) { _cookies = new(_cookies) };
 
-    public async Task SignInAsync(string account, string sessionId, bool rememberMe = false)
+    public async Task SignInAsync(string account, string sessionId, bool rememberMe = false) =>
+        Assert.Equal("/", (await TrySignInAsync(account, sessionId, rememberMe))?.ToString());
+
+    /// <returns>Where the website sends the browser after the sign-in server's answer.</returns>
+    public async Task<Uri?> TrySignInAsync(
+        string account, string sessionId, bool rememberMe = false, TimeSpan passwordAge = default)
     {
         using HttpResponseMessage challenge = await SendAsync(new HttpRequestMessage(HttpMethod.Get, "/Account/Login"));
         Assert.True(challenge.Headers.Location is not null, await challenge.Content.ReadAsStringAsync());
         var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
-        signInServer.PrepareSignIn(account, sessionId, query["nonce"]!, rememberMe);
+        signInServer.PrepareSignIn(account, sessionId, query["nonce"]!, rememberMe, passwordAge);
 
         using HttpResponseMessage callback = await SendAsync(new HttpRequestMessage(HttpMethod.Post, "/signin-oidc")
         {
             Content = new FormUrlEncodedContent([new("code", "code"), new("state", query["state"]!)])
         });
-        Assert.Equal("/", callback.Headers.Location?.ToString());
+        return callback.Headers.Location;
     }
 
     public async Task<bool> IsSignedInAsync() => (await GetHomePageAsync()).Contains("Sign out");
@@ -178,12 +183,12 @@ internal sealed class SignInServer : HttpMessageHandler
 
     public int Renewals { get; private set; }
 
-    public void PrepareSignIn(string account, string sessionId, string nonce, bool rememberMe)
+    public void PrepareSignIn(string account, string sessionId, string nonce, bool rememberMe, TimeSpan passwordAge)
     {
         var claims = new Dictionary<string, object>
         {
             ["sub"] = account, ["sid"] = sessionId, ["nonce"] = nonce, ["name"] = account,
-            ["auth_time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ["auth_time"] = (DateTimeOffset.UtcNow - passwordAge).ToUnixTimeSeconds()
         };
         if (rememberMe)
             claims["remember_me"] = true;

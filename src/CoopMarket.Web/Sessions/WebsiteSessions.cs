@@ -24,11 +24,26 @@ internal static class WebsiteSessions
             {
                 // Access token management may have added a step of its own.
                 Func<TokenValidatedContext, Task> next = options.Events.OnTokenValidated;
-                options.Events.OnTokenValidated = context =>
+                options.Events.OnTokenValidated = async context =>
                 {
+                    // The sign-in server may still have a session that ended here, for example when signing out
+                    // was interrupted. Ask for the password, or every sign-in would lead back to that session.
+                    var endedSessions = context.HttpContext.RequestServices.GetRequiredService<EndedSessions>();
+                    if (await endedSessions.HasEndedAsync(context.Principal!, context.HttpContext.RequestAborted))
+                    {
+                        context.HandleResponse();
+                        await context.HttpContext.ChallengeAsync(
+                            OpenIdConnectDefaults.AuthenticationScheme,
+                            new OpenIdConnectChallengeProperties
+                            {
+                                RedirectUri = context.Properties!.RedirectUri, Prompt = "login"
+                            });
+                        return;
+                    }
+
                     // Otherwise the cookie goes when the browser closes, as the sign-in server's does.
                     context.Properties!.IsPersistent = context.Principal!.HasClaim(claim => claim.Type == RememberMeClaim);
-                    return next(context);
+                    await next(context);
                 };
             });
         return builder;
@@ -64,9 +79,8 @@ internal static class WebsiteSessions
     {
         if (context.User.Identity?.IsAuthenticated == true && await IsRefusedAsync(context))
         {
-            if (context.User.FindFirstValue("sid") is { } sessionId)
-                await context.RequestServices.GetRequiredService<EndedSessions>()
-                    .EndAsync(sessionId, context.RequestAborted);
+            await context.RequestServices.GetRequiredService<EndedSessions>()
+                .EndAsync(context.User, context.RequestAborted);
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             context.User = new ClaimsPrincipal(new ClaimsIdentity());
         }
