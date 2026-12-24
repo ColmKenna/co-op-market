@@ -1607,7 +1607,7 @@ button.badge-reserved:focus-visible {
 }
 
 .drift-details {
-    font-size: 13px;
+    font-size: 0.87rem;
     color: #6b5106;
 }
 
@@ -1794,6 +1794,16 @@ button.badge-reserved:focus-visible {
     gap: 8px;
 }
 
+.claim-tag {
+    display: inline-block;
+    background: #e8ebee;
+    padding: 4px 8px;
+    margin: 2px 4px 2px 0;
+    border-radius: 3px;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
 .list-filter {
     display: flex;
     flex-wrap: wrap;
@@ -1855,19 +1865,19 @@ button.badge-reserved:focus-visible {
 }
 
 .preset-icon {
-    font-size: 24px;
+    font-size: 1.6rem;
     margin-bottom: 6px;
 }
 
 .preset-title {
     font-weight: 600;
-    font-size: 14px;
+    font-size: 0.93rem;
     margin-bottom: 4px;
     color: var(--navy);
 }
 
 .preset-desc {
-    font-size: 12px;
+    font-size: 0.8rem;
     color: var(--muted);
     line-height: 1.4;
 }
@@ -2156,7 +2166,7 @@ button.badge-reserved:focus-visible {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 18px;
+    font-size: 1.2rem;
     margin-bottom: 8px;
     color: #16324f;
 }
@@ -2174,7 +2184,7 @@ button.badge-reserved:focus-visible {
 
 .secret-reveal-description {
     margin-bottom: 12px;
-    font-size: 14px;
+    font-size: 0.93rem;
 }
 
 .secret-reveal-controls {
@@ -2189,7 +2199,7 @@ button.badge-reserved:focus-visible {
     max-width: 450px;
     background: var(--bg);
     font-family: var(--font-mono);
-    font-size: 16px;
+    font-size: 1.07rem;
     font-weight: 700;
 }
 
@@ -2198,7 +2208,7 @@ button.badge-reserved:focus-visible {
     align-items: flex-start;
     gap: 8px;
     margin: 0;
-    font-size: 13px;
+    font-size: 0.87rem;
     font-weight: 500;
     color: #a94442;
 }

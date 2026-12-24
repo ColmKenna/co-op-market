@@ -246,3 +246,56 @@ test('shared.css defines semantic active tab tokens and contrast-safe --primary-
     assert.ok(contrastRatio(textLight, primaryHover) >= 4.5, 'Fallback --text-light on --primary-hover should meet WCAG AA (>= 4.5:1)');
     assert.ok(contrastRatio(textLight, primaryColor) >= 4.5, 'Pressed tab --text-light on --primary-color should meet WCAG AA (>= 4.5:1)');
 });
+
+function stripBlockComments(source) {
+    return source.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+test('shared.css sets :root font-size using a relative percentage for WCAG SC 1.4.4 text scaling', async () => {
+    const sharedCss = await readCss('src/CoopMarket/wwwroot/css/shared.css');
+    const rootBody = stripBlockComments(getRuleBodies(sharedCss, ':root'));
+
+    assert.match(
+        rootBody,
+        /(?:^|;)\s*font-size\s*:\s*93\.75%\s*;/,
+        ':root should declare font-size: 93.75% so rem typography scales with browser default font size'
+    );
+    assert.doesNotMatch(
+        rootBody,
+        /(?:^|;)\s*font-size\s*:\s*[^;]*px\b/i,
+        ':root must not lock font-size in pixels'
+    );
+});
+
+test('first-party stylesheets and identity-resource-create.js contain no px font-size declarations', async () => {
+    const files = [
+        'src/CoopMarket/wwwroot/css/shared.css',
+        'src/CoopMarket/wwwroot/css/public.css',
+        'src/CoopMarket/wwwroot/css/admin.css',
+        'src/CoopMarket/wwwroot/js/identity-resource-create.js'
+    ];
+
+    for (const relativePath of files) {
+        const content = stripBlockComments(await readCss(relativePath));
+        const pxFontSizes = [...content.matchAll(/font-size\s*:\s*[^;{}'"]*\d+(?:\.\d+)?px\b/gi)]
+            .map(match => match[0]);
+        assert.deepEqual(
+            pxFontSizes,
+            [],
+            `${relativePath} should not declare fixed px font sizes (found: ${pxFontSizes.join(', ')})`
+        );
+    }
+});
+
+test('admin.css defines .claim-tag with rem font-size and identity-resource-create.js uses it', async () => {
+    const adminCss = await readCss('src/CoopMarket/wwwroot/css/admin.css');
+    const claimTagBody = getRuleBodies(adminCss, '.claim-tag');
+    assert.match(claimTagBody, /font-size:\s*0\.8rem/, '.claim-tag should declare font-size: 0.8rem');
+
+    const script = await readCss('src/CoopMarket/wwwroot/js/identity-resource-create.js');
+    assert.match(
+        script,
+        /<code\s+class="claim-tag">\$\{claim\}<\/code>/,
+        'identity-resource-create.js should render claim tags using the shared .claim-tag class'
+    );
+});
