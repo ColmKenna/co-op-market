@@ -1,0 +1,104 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Exchanges;
+
+/// <summary>What members write about each other after an exchange.</summary>
+internal sealed class Reviews(
+    ExchangesDbContext db, ExchangeWriter exchanges, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IReputation
+{
+    public const int PageSize = 10;
+
+    private const int DuplicatePrimaryKey = 2627;
+
+    /// <returns>The reviews that the two members of an exchange wrote, at most one each.</returns>
+    public Task<List<Review>> FindForExchangeAsync(Guid exchangeId, CancellationToken cancellationToken) =>
+        db.Reviews.AsNoTracking().Where(review => review.ExchangeId == exchangeId).ToListAsync(cancellationToken);
+
+    /// <summary>One page of the reviews about a member, newest first.</summary>
+    /// <param name="memberId">Who they are about.</param>
+    /// <param name="page">Counted from 1.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    public async Task<(IReadOnlyList<Review> Reviews, bool HasMore)> FindAboutAsync(
+        Guid memberId, int page, CancellationToken cancellationToken)
+    {
+        List<Review> found = await db.Reviews.AsNoTracking().Where(review => review.SubjectId == memberId)
+            .OrderByDescending(review => review.CreatedAtUtc).ThenBy(review => review.ExchangeId)
+            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
+        return ([.. found.Take(PageSize)], found.Count > PageSize);
+    }
+
+    public async Task<Dictionary<Guid, ReviewSummary>> FindAsync(
+        IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
+    {
+        var found = await db.Reviews.Where(review => memberIds.Contains(review.SubjectId)).GroupBy(review => review.SubjectId)
+            .Select(group => new { MemberId = group.Key, Count = group.Count(), Average = group.Average(review => (double)review.Rating) })
+            .ToListAsync(cancellationToken);
+        return found.ToDictionary(
+            summary => summary.MemberId,
+            summary => new ReviewSummary(summary.Count, Math.Round(summary.Average, 1, MidpointRounding.AwayFromZero)));
+    }
+
+    /// <summary>Publishes a member's review of the other, or changes the one they wrote before. Safe to repeat.</summary>
+    /// <param name="exchange">The exchange with its request.</param>
+    /// <param name="authorId">Who writes it.</param>
+    /// <param name="rating">From 1 to 5.</param>
+    /// <param name="comment">What they write.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved. It isn't unless the exchange has completed.</returns>
+    public async Task<bool> SaveAsync(
+        Exchange exchange, Guid authorId, int rating, string comment, CancellationToken cancellationToken)
+    {
+        if (exchange.Status != ExchangeStatus.Completed)
+            return false;
+        if (await EditAsync(exchange.Id, authorId, rating, comment, cancellationToken))
+            return true;
+
+        db.Reviews.Add(new Review
+        {
+            ExchangeId = exchange.Id,
+            AuthorId = authorId,
+            SubjectId = exchange.Request.OtherMember(authorId),
+            Rating = rating,
+            Comment = comment,
+            CreatedAtUtc = clock.GetUtcNow()
+        });
+        exchanges.AlertOther(exchange, authorId, AlertKind.ReviewReceived);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+        {
+            // The same form was sent twice.
+            db.ChangeTracker.Clear();
+            return await EditAsync(exchange.Id, authorId, rating, comment, cancellationToken);
+        }
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    /// <returns>Whether there was a review to change.</returns>
+    private async Task<bool> EditAsync(
+        Guid exchangeId, Guid authorId, int rating, string comment, CancellationToken cancellationToken)
+    {
+        Review? review = await db.Reviews.SingleOrDefaultAsync(
+            review => review.ExchangeId == exchangeId && review.AuthorId == authorId, cancellationToken);
+        if (review is null)
+            return false;
+
+        if (review.Rating != rating || review.Comment != comment)
+        {
+            review.Rating = rating;
+            review.Comment = comment;
+            review.EditedAtUtc = clock.GetUtcNow();
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return true;
+    }
+}

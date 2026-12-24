@@ -190,6 +190,9 @@ public abstract class LadderTests : IAsyncLifetime
     protected Task<HttpStatusCode> TakeBackAsync(HttpClient client) =>
         StatusOfAsync(client.DeleteAsync($"/api/v1/exchanges/{RequestId}/handover"));
 
+    protected Task<HttpStatusCode> ReturnAsync(HttpClient client) =>
+        StatusOfAsync(client.PostAsync($"/api/v1/exchanges/{RequestId}/return", null));
+
     /// <summary>Agrees terms, and then both members confirm that it changed hands.</summary>
     protected async Task HandOverAsync(string returnBy = "2026-07-10")
     {

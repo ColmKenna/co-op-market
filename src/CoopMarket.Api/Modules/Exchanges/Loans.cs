@@ -85,6 +85,60 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
             },
             cancellationToken);
 
+    /// <summary>Closes a loan, because its owner says that the item is back. It is then offered to others again.</summary>
+    /// <returns>Whether it is closed now. It isn't when it never changed hands.</returns>
+    public async Task<bool> ReturnAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await ChangeLoanAsync(
+                id,
+                (loan, _) =>
+                {
+                    loan.Return(clock.GetUtcNow());
+                    exchanges.AlertOther(loan, loan.Request.SharerId, AlertKind.ItemReturned);
+                    return true;
+                },
+                cancellationToken))
+        {
+            await listingUpdates.ApplyAsync(cancellationToken);
+            return true;
+        }
+
+        // The same click may have been sent twice.
+        return await db.Exchanges.AnyAsync(exchange => exchange.Id == id && exchange.ReturnedAtUtc != null, cancellationToken);
+    }
+
+    /// <summary>Gives the borrower more time, whether or not the loan is overdue.</summary>
+    /// <returns>Whether the loan ends on that day now. It can't end sooner than before, and must still be running.</returns>
+    public async Task<bool> ExtendAsync(Guid id, DateOnly due, CancellationToken cancellationToken) =>
+        await ChangeLoanAsync(
+            id,
+            (loan, today) =>
+            {
+                if (due <= loan.DueOn || due < today)
+                    return false;
+
+                loan.Extend(due, today);
+                exchanges.AlertOther(loan, loan.Request.SharerId, AlertKind.LoanExtended);
+                return true;
+            },
+            cancellationToken) ||
+        await db.Exchanges.AnyAsync(
+            exchange => exchange.Id == id && exchange.Status == ExchangeStatus.OnLoan && exchange.DueOn == due, cancellationToken);
+
+    /// <summary>Makes a change by the owner to a loan that is running, and settles what was urgent for them about it.</summary>
+    private Task<bool> ChangeLoanAsync(Guid id, Func<Exchange, DateOnly, bool> change, CancellationToken cancellationToken) =>
+        exchanges.ChangeAsync(
+            id,
+            exchange =>
+            {
+                if (exchange.Status != ExchangeStatus.OnLoan || !change(exchange, Today))
+                    return false;
+
+                exchanges.Alert(exchange, exchange.Request.SharerId, kind: null);
+                return true;
+            },
+            cancellationToken);
+
     /// <summary>Everything the member has on loan, soonest due first.</summary>
     public Task<List<Exchange>> FindBorrowedAsync(Guid memberId, CancellationToken cancellationToken) =>
         db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)

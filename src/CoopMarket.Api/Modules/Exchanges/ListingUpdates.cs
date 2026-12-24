@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -17,7 +18,7 @@ internal sealed class ListingUpdates(
         try
         {
             var waiting = await db.Exchanges.Where(exchange => exchange.MustUpdateListing)
-                .Select(exchange => new { exchange.Id, exchange.Status, exchange.Request.ListingId }).ToListAsync(cancellationToken);
+                .Select(exchange => new { exchange.Id, exchange.Status, exchange.Request.ListingKind, exchange.Request.ListingId }).ToListAsync(cancellationToken);
             foreach (var exchange in waiting)
             {
                 switch (exchange.Status)
@@ -25,7 +26,7 @@ internal sealed class ListingUpdates(
                     case ExchangeStatus.OnLoan:
                         await listings.LendAsync(exchange.ListingId, exchange.Id, cancellationToken);
                         break;
-                    case ExchangeStatus.Completed:
+                    case ExchangeStatus.Completed when exchange.ListingKind == ListingKind.Produce:
                         await listings.CloseAsync(exchange.ListingId, cancellationToken);
                         await requests.CloseUnansweredAsync(exchange.ListingId, cancellationToken);
                         break;

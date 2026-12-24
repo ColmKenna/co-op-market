@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224192430_AddLoans";
+    public override string LastMigrationId => "20261224193705_AddReviews";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -99,6 +99,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly?>("RemindOn")
                     .HasColumnType("date");
+
+                b.Property<DateTimeOffset?>("ReturnedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset?>("SeekerConfirmedAtUtc")
                     .HasColumnType("datetimeoffset");
@@ -225,6 +228,38 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Requests", "exchanges");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Review", b =>
+            {
+                b.Property<Guid>("ExchangeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Comment")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("EditedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Rating")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("ExchangeId", "AuthorId");
+
+                b.HasIndex("SubjectId", "CreatedAtUtc");
+
+                b.ToTable("Reviews", "exchanges");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", "Request")
@@ -237,6 +272,15 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ExchangeMessage", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", null)
+                    .WithMany()
+                    .HasForeignKey("ExchangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Review", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", null)
                     .WithMany()

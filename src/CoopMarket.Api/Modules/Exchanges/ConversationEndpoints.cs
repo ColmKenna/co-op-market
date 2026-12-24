@@ -24,6 +24,8 @@ internal static class ConversationEndpoints
         exchanges.MapPost("/closing", CloseAsync);
         exchanges.MapPut("/handover", ConfirmHandoverAsync);
         exchanges.MapDelete("/handover", TakeBackHandoverAsync);
+        exchanges.MapPost("/return", ReturnAsync);
+        exchanges.MapPut("/due-date", ExtendAsync);
 
         app.MapGet("/api/v1/loans", GetBorrowedAsync)
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
@@ -31,7 +33,7 @@ internal static class ConversationEndpoints
     }
 
     private static Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, TimeProvider clock,
+        Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, IMemberDirectory members, TimeProvider clock,
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
@@ -39,6 +41,7 @@ internal static class ConversationEndpoints
             {
                 DateOnly today = Ireland.Today(clock);
                 List<ExchangeMessage> messages = await conversations.FindMessagesAsync(id, cancellationToken);
+                List<Review> written = await reviews.FindForExchangeAsync(id, cancellationToken);
                 TermsResponse? agreed = await TermsAsync(exchange.AgreedId);
                 return Results.Ok(new ExchangeResponse(
                     exchange.Status,
@@ -48,12 +51,18 @@ internal static class ConversationEndpoints
                     exchange.ConfirmedAtUtc(member.Id) is not null,
                     exchange.ConfirmedAtUtc(exchange.Request.OtherMember(member.Id)) is not null,
                     exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
-                    exchange.DueOn, exchange.IsOverdue(today),
+                    exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc,
+                    DescribeReview(isYours: true), DescribeReview(isYours: false),
                     [
                         .. messages.Select(message => new MessageResponse(
                             message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
                             message.SentAtUtc))
                     ]));
+
+                ReviewResponse? DescribeReview(bool isYours) =>
+                    written.Find(review => review.AuthorId == member.Id == isYours) is { } review
+                        ? ReviewResponse.From(review, authorName: null)
+                        : null;
 
                 async Task<TermsResponse?> TermsAsync(Guid? messageId) =>
                     messageId is not null &&
@@ -191,7 +200,42 @@ internal static class ConversationEndpoints
             loan.IsOverdue(today))));
     }
 
-    private static async Task<IResult> AsPartyAsync(
+    /// <summary>Confirms that a lent item is back. Only its owner may.</summary>
+    private static Task<IResult> ReturnAsync(
+        Guid id, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (exchange, member) => member.Id == exchange.Request.SharerId
+                ? Answer(await loans.ReturnAsync(id, cancellationToken))
+                : Results.Forbid(),
+            cancellationToken);
+
+    /// <summary>Gives the borrower more time. Only the item's owner may.</summary>
+    private static Task<IResult> ExtendAsync(
+        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (exchange, member) =>
+            {
+                if (member.Id != exchange.Request.SharerId)
+                    return Results.Forbid();
+
+                DateOnly today = loans.Today;
+                if (!DateOnly.TryParseExact(form.DueOn, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly due) ||
+                    due < today || due < exchange.DueOn || due > today.AddYears(1))
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["dueOn"] = ["Choose a later date, up to a year from now."]
+                    });
+
+                return Answer(await loans.ExtendAsync(id, due, cancellationToken));
+            },
+            cancellationToken);
+
+    /// <summary>Does something for one of the two members of an exchange, and refuses anyone else.</summary>
+    internal static async Task<IResult> AsPartyAsync(
         Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
         Func<Exchange, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
     {
@@ -214,6 +258,9 @@ internal sealed record ProposalRequest(string? InReturn, string? ReturnBy);
 
 /// <param name="Reason">Why. Needed once terms are agreed.</param>
 internal sealed record ClosingRequest(string? Reason);
+
+/// <param name="DueOn">The new last day of the loan, such as 2026-12-31.</param>
+internal sealed record ExtensionRequest(string? DueOn);
 
 /// <param name="TermsId">The agreed terms that the member saw when they confirmed.</param>
 internal sealed record HandoverRequest(Guid TermsId);
@@ -252,8 +299,12 @@ internal sealed record MessageResponse(
 /// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
 /// <param name="DueOn">The last day of the loan, once it changed hands.</param>
 /// <param name="IsOverdue">Whether that day has passed.</param>
+/// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
+/// <param name="YourReview">What whoever asks wrote about the other member, or null.</param>
+/// <param name="TheirReview">What the other member wrote about them, or null.</param>
 /// <param name="Messages">Oldest first.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
-    DateOnly? DueOn, bool IsOverdue, IReadOnlyList<MessageResponse> Messages);
+    DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, ReviewResponse? YourReview, ReviewResponse? TheirReview,
+    IReadOnlyList<MessageResponse> Messages);

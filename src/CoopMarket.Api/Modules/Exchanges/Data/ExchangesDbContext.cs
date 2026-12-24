@@ -11,6 +11,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public DbSet<ListingRequest> Requests => Set<ListingRequest>();
     public DbSet<Exchange> Exchanges => Set<Exchange>();
     public DbSet<ExchangeMessage> Messages => Set<ExchangeMessage>();
+    public DbSet<Review> Reviews => Set<Review>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -40,6 +41,14 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             exchange.Property(x => x.Version).IsRowVersion();
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
             exchange.HasIndex(x => x.DueOn).HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan}");
+        });
+
+        modelBuilder.Entity<Review>(review =>
+        {
+            review.HasKey(x => new { x.ExchangeId, x.AuthorId });
+            review.Property(x => x.Comment).HasMaxLength(Review.CommentMaxLength);
+            review.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
+            review.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc });
         });
 
         modelBuilder.Entity<ExchangeMessage>(message =>

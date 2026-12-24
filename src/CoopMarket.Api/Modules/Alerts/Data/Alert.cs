@@ -47,7 +47,15 @@ public enum AlertKind
     LentOverdue = 17,
 
     /// <summary>A request closed because someone else collected the produce.</summary>
-    ListingClosed = 18
+    ListingClosed = 18,
+
+    /// <summary>For the borrower. The owner confirmed that the item is back.</summary>
+    ItemReturned = 19,
+
+    /// <summary>For the borrower. The owner chose a later due date.</summary>
+    LoanExtended = 20,
+
+    ReviewReceived = 21
 }
 
 /// <summary>Something a member should know about.</summary>

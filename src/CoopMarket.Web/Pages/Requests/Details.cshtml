@@ -29,6 +29,7 @@
                     {
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Agreed } => $"You and {who} agreed terms.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.OnLoan } => request.IsYours ? $"You borrowed this from {who}." : $"You lent this to {who}.",
+                        RequestStatus.Accepted when Model.Exchange is { ReturnedAtUtc: { } returned } => $"{(request.IsYours ? "You" : who)} returned this. It was confirmed on {IrishTime.Describe(returned)}.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Completed } => request.IsYours ? "You collected this." : $"{who} collected this.",
                         RequestStatus.Accepted when Model.Exchange is { IsOpen: false } ended => ended.ClosedByYou == true ? "You ended this." : $"{who} ended this.",
                         RequestStatus.Accepted => request.IsYours ? $"{who} said yes." : "You said yes.",
@@ -79,7 +80,7 @@
         @if (request.MemberId is { } member)
         {
             <p><a asp-page="/Members/Profile" asp-route-id="@member">@who</a></p>
-            <partial name="_TrustSignals" model="new TrustSignals(request.DistanceKm, Model.AskForLocation)" />
+            <partial name="_TrustSignals" model="new TrustSignals(request.DistanceKm, Model.AskForLocation, request.Reviews)" />
         }
         else
         {

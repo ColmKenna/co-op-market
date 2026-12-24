@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. Once both confirm that an item changed hands, it is on loan until its due date.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -199,7 +199,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles |
 | `SharingDbContext` | `sharing` | Listings and their photos |
-| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, and loans |
+| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans and reviews |
 | `AlertsDbContext` | `alerts` | What members see on their activity page |
 
 A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, and make listings follow their exchanges if that was interrupted.

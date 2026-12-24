@@ -44,7 +44,8 @@ internal static class SharingEndpoints
                 listing.PhotoIds[0])));
 
     private static async Task<IResult> GetNearbyAsync(
-        string? place, int radiusKm, ListingKind? kind, bool? availableOnly, int? page, Listings listings, IMemberDirectory members, PlaceDirectory places,
+        string? place, int radiusKm, ListingKind? kind, bool? availableOnly, int? page, Listings listings,
+        IMemberDirectory members, IReputation reputation, PlaceDirectory places,
         CancellationToken cancellationToken)
     {
         Area? centre = places.Find(place);
@@ -62,21 +63,23 @@ internal static class SharingEndpoints
 
         (IReadOnlyList<NearbyListing> found, bool hasMore) =
             await listings.FindNearbyAsync(centre!, radiusKm, kind, availableOnly == true, page ?? 1, cancellationToken);
-        Dictionary<Guid, string> names =
-            await members.FindNamesAsync([.. found.Select(listing => listing.MemberId).Distinct()], cancellationToken);
+        Guid[] owners = [.. found.Select(listing => listing.MemberId).Distinct()];
+        Dictionary<Guid, string> names = await members.FindNamesAsync(owners, cancellationToken);
+        Dictionary<Guid, ReviewSummary> reviews = await reputation.FindAsync(owners, cancellationToken);
 
         return Results.Ok(new NearbyResponse(
             centre!.Name,
             [
                 .. found.Where(listing => names.ContainsKey(listing.MemberId)).Select(listing => new NearbyListingResponse(
                     listing.Id, listing.Kind, listing.Title, listing.Quantity, listing.UseBy, listing.Area, listing.DistanceKm,
-                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId]))
+                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId], reviews.GetValueOrDefault(listing.MemberId)))
             ],
             hasMore));
     }
 
     private static async Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, IReputation reputation,
+        CancellationToken cancellationToken)
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing ||
             await members.FindAsync(listing.MemberId, cancellationToken) is not { } member)
@@ -87,7 +90,8 @@ internal static class SharingEndpoints
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
             listing.IsAvailable, listing.IsPromised, listing.IsOnLoan, listing.UseBy < listings.Today, listing.PublishedAtUtc,
             listing.PhotoIds, member.Id, member.DisplayName,
-            viewer?.Id == member.Id, member.DistanceKmFrom(viewer)));
+            viewer?.Id == member.Id, member.DistanceKmFrom(viewer),
+            (await reputation.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id)));
     }
 
     private static async Task<IResult> GetPhotoAsync(
@@ -266,14 +270,15 @@ internal sealed record ListingSummaryResponse(
 
 internal sealed record NearbyListingResponse(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    bool IsOnLoan, string MemberName);
+    bool IsOnLoan, string MemberName, ReviewSummary? Reviews);
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
 /// <param name="IsPromised">Whether two members agreed on it, so that nobody else can ask for it.</param>
 /// <param name="IsOnLoan">Whether it also changed hands.</param>
 /// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
+/// <param name="Reviews">How its owner was reviewed, or null when nobody has.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
-    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm);
+    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm, ReviewSummary? Reviews);

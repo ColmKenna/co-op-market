@@ -10,7 +10,7 @@
     <section class="card">
         <h1>@member.DisplayName</h1>
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
-        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation)" />
+        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary)" />
         @if (member.Area is not null)
         {
             <p>Near @member.Area</p>
@@ -20,7 +20,7 @@
             <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
         }
     </section>
-    @if (Model.ListingsFailed)
+    @if (Model.ListingsFailed || Model.Reviews is null)
     {
         <partial name="_ApiFailed" />
     }
@@ -40,6 +40,31 @@
                     </li>
                 }
             </ul>
+        </section>
+    }
+    @if (Model.Reviews is { Summary: not null } reviews)
+    {
+        <section class="card">
+            <h2>Reviews from exchanges</h2>
+            <ul class="activity">
+                @foreach (var review in reviews.Reviews)
+                {
+                    <li><partial name="_Review" model="review" /></li>
+                }
+            </ul>
+            @if (Model.PageNumber > 1 || reviews.HasMore)
+            {
+                <nav class="pages" aria-label="Review pages">
+                    @if (Model.PageNumber > 1)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber - 1)">Newer</a>
+                    }
+                    @if (reviews.HasMore)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber + 1)">Older</a>
+                    }
+                </nav>
+            }
         </section>
     }
 }
