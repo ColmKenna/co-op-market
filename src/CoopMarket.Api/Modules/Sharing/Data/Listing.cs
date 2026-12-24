@@ -39,7 +39,12 @@ internal sealed class Listing
     /// <summary>Roughly where to collect it.</summary>
     public required Area Area { get; set; }
 
+    /// <summary>What the member chose. The listing is offered only while it isn't promised as well.</summary>
     public bool IsAvailable { get; set; } = true;
+
+    /// <summary>The exchange whose members agreed on it, or null when it isn't promised to anyone.</summary>
+    public Guid? PromisedTo { get; init; }
+
     public required DateTimeOffset PublishedAtUtc { get; init; }
     public List<ListingPhoto> Photos { get; init; } = [];
 }

@@ -31,10 +31,10 @@ internal static class ExchangesEndpoints
 
         List<ListingRequest> found = await requests.FindCurrentAsync(member.Id, listingId, cancellationToken);
         Dictionary<Guid, string> names = await members.FindNamesAsync(
-            [.. found.Select(request => OtherMember(request, member.Id)).Distinct()], cancellationToken);
+            [.. found.Select(request => request.OtherMember(member.Id)).Distinct()], cancellationToken);
         return Results.Ok(found.Select(request => new RequestSummaryResponse(
-            request.Id, request.ListingId, request.ListingTitle, request.Status, request.SeekerId == member.Id,
-            names.GetValueOrDefault(OtherMember(request, member.Id)))));
+            request.Id, request.ListingId, request.ListingTitle, request.Status, request.Exchange?.Status, request.SeekerId == member.Id,
+            names.GetValueOrDefault(request.OtherMember(member.Id)))));
     }
 
     private static async Task<IResult> GetAsync(
@@ -44,10 +44,10 @@ internal static class ExchangesEndpoints
         if (await requests.FindAsync(id, cancellationToken) is not { } request)
             return Results.NotFound();
         MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
-        if (viewer is null || (viewer.Id != request.SeekerId && viewer.Id != request.SharerId))
+        if (viewer is null || !request.IsParty(viewer.Id))
             return Results.Forbid();
 
-        MemberSummary? other = await members.FindAsync(OtherMember(request, viewer.Id), cancellationToken);
+        MemberSummary? other = await members.FindAsync(request.OtherMember(viewer.Id), cancellationToken);
         RequestStatus status = request.StatusAt(clock.GetUtcNow());
         return Results.Ok(new RequestResponse(
             request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
@@ -129,9 +129,6 @@ internal static class ExchangesEndpoints
 
         return await change() ? Results.NoContent() : Results.Conflict();
     }
-
-    private static Guid OtherMember(ListingRequest request, Guid memberId) =>
-        request.SeekerId == memberId ? request.SharerId : request.SeekerId;
 }
 
 /// <param name="ListingId">What to ask for.</param>
@@ -146,10 +143,12 @@ internal sealed record AnswerRequest(bool Accept);
 /// <param name="ListingId">What was asked for.</param>
 /// <param name="ListingTitle">Its title at the time.</param>
 /// <param name="Status">Open or accepted.</param>
+/// <param name="ExchangeStatus">How far the two members have come, once accepted.</param>
 /// <param name="IsYours">Whether whoever asks made the request. Otherwise they received it.</param>
 /// <param name="MemberName">The other member, or null when they left.</param>
 internal sealed record RequestSummaryResponse(
-    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName);
+    Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, ExchangeStatus? ExchangeStatus, bool IsYours,
+    string? MemberName);
 
 /// <param name="Id">The request.</param>
 /// <param name="ListingId">What was asked for.</param>

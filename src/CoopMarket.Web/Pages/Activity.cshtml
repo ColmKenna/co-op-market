@@ -38,7 +38,7 @@
                     <a asp-page="/Requests/Details" asp-route-id="@request.Id">@request.ListingTitle</a>
                     <div class="hint">
                         @(request.Status == RequestStatus.Accepted
-                            ? request.IsYours ? $"{who} said yes" : $"You said yes to {who}"
+                            ? request.ExchangeStatus == ExchangeStatus.Agreed ? $"You and {who} agreed terms" : $"You and {who} are agreeing terms"
                             : request.IsYours ? $"Waiting for {who} to answer" : $"{who} is waiting for your answer")
                     </div>
                 </li>

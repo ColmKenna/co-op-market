@@ -49,6 +49,11 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.RequestExpired => $"Your request closed without an answer: {alert.Title}",
             AlertKind.ListingChanged => $"{who} changed a listing you asked for: {alert.Title}",
             AlertKind.ListingRemoved => $"{who} deleted a listing you asked for: {alert.Title}",
+            AlertKind.MessageReceived => $"{who} wrote to you about: {alert.Title}",
+            AlertKind.TermsProposed => $"{who} proposed terms for: {alert.Title}",
+            AlertKind.TermsAgreed => $"{who} accepted your terms for: {alert.Title}",
+            AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {alert.Title}",
+            AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",
             _ => alert.Title
         };
     }

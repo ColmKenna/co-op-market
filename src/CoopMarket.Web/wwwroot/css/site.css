@@ -405,3 +405,28 @@ legend {
 .details dd {
     margin: 0 0 0.75rem;
 }
+
+.messages {
+    list-style: none;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+}
+
+.messages li {
+    justify-self: start;
+    max-width: min(100%, 36rem);
+    padding: 0.6rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.messages .yours {
+    justify-self: end;
+    background: var(--bg);
+}
+
+.messages p {
+    margin: 0.25rem 0;
+}

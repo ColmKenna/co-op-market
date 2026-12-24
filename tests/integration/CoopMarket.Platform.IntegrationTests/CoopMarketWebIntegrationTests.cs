@@ -344,7 +344,10 @@ public sealed class CoopMarketWebIntegrationTests
     {
         using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", $"\"status\":\"{status}\"")
             .Replace("\"isYours\":false", isYours ? "\"isYours\":true" : "\"isYours\":false")
-            .Replace("\"canExtend\":false", canExtend ? "\"canExtend\":true" : "\"canExtend\":false"));
+            .Replace("\"canExtend\":false", canExtend ? "\"canExtend\":true" : "\"canExtend\":false"))
+        {
+            Others = { [ExchangeAddress] = Exchange }
+        };
         (HttpStatusCode answer, string html) = await GetAsync(api, RequestPath, Alice);
 
         Assert.Equal(HttpStatusCode.OK, answer);
@@ -356,6 +359,69 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>") && html.Contains(">Say no</button>"));
         Assert.Equal(button?.StartsWith("Keep") == true, html.Contains(">Keep it open for another week</button>"));
         Assert.Equal(status != "ListingRemoved", html.Contains(">See the listing</a>"));
+    }
+
+    private const string ExchangeAddress = "/api/v1/exchanges/33333333-3333-3333-3333-333333333333";
+
+    private const string Exchange =
+        """{"status":"Arranging","agreed":null,"agreedAtUtc":null,"proposed":null,"closedByYou":null,"closedAtUtc":null,"closeReason":null,"messages":[{"id":"55555555-5555-5555-5555-555555555555","isYours":false,"text":"At ten? <i>","inReturn":null,"returnBy":null,"sentAtUtc":"2026-07-01T23:30:00+00:00"}]}""";
+
+    private const string Terms =
+        """{"id":"66666666-6666-6666-6666-666666666666","isYours":false,"inReturn":"Eggs","returnBy":"2026-07-10"}""";
+
+    [Theory]
+    [InlineData("Arranging", false, false, "You said yes.", "Propose terms", "End it", false)]
+    [InlineData("Arranging", false, true, "You said yes.", "Propose something else", "End it", true)]
+    [InlineData("Agreed", true, false, "You and Ally agreed terms.", "Propose a change", "Cancel for good", false)]
+    [InlineData("Agreed", true, true, "You and Ally agreed terms.", "Propose a change", "Cancel for good", true)]
+    [InlineData("Abandoned", false, false, "Ally ended this.", null, null, false)]
+    [InlineData("Cancelled", true, false, "Ally ended this.", null, null, false)]
+    public async Task Should_OfferWhatCanBeDone_When_TheExchangeStandsLikeThis(
+        string status, bool isAgreed, bool isProposed, string message, string? propose, string? end, bool canAccept)
+    {
+        bool isOpen = end is not null;
+        string exchange = Exchange.Replace("Arranging", status);
+        if (isAgreed)
+            exchange = exchange.Replace("\"agreed\":null", "\"agreed\":" + Terms);
+        if (isProposed)
+            exchange = exchange.Replace("\"proposed\":null", "\"proposed\":" + Terms);
+        if (!isOpen)
+            exchange = exchange.Replace("\"closedByYou\":null", "\"closedByYou\":false").Replace("\"closeReason\":null", "\"closeReason\":\"It broke\"");
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = exchange }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains($"<strong>{message}</strong>", html);
+        Assert.Contains("At ten? &lt;i&gt;", html);
+        Assert.Equal(isAgreed || isProposed, html.Contains("<dd>10 July 2026</dd>"));
+        Assert.Equal(canAccept, html.Contains(">Accept these terms</button>"));
+        Assert.Equal(isAgreed && isProposed, html.Contains("the agreed terms above still apply"));
+        Assert.Equal(isOpen, html.Contains(">Send message</button>"));
+        Assert.Equal(!isOpen, html.Contains("The reason given: <span class=\"multiline\">It broke</span>"));
+        if (isOpen)
+        {
+            Assert.Contains($"<summary>{propose}</summary>", html);
+            Assert.Contains($">{end}</button>", html);
+        }
+        else
+        {
+            Assert.DoesNotContain("<form method=\"post\" class=\"form-stack\"", html);
+            Assert.DoesNotContain("Send proposal", html);
+        }
+    }
+
+    [Fact]
+    public async Task Should_ExplainAPromisedListingToItsOwner()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isAvailable\":true", "\"isAvailable\":false,\"isPromised\":true"));
+        (_, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Contains("Promised to someone", html);
+        Assert.Contains("You agreed terms with someone", html);
+        Assert.DoesNotContain("Delete for good", html);
+        Assert.DoesNotContain("Mark available", html);
     }
 
     [Theory]

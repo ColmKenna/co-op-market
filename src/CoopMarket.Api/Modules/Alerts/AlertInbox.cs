@@ -21,6 +21,13 @@ internal sealed class AlertInbox(AlertsDbContext db)
         if (message.Kind is not { } kind)
             return;
 
+        // A lively conversation makes one alert, not one for every message.
+        if (kind == AlertKind.MessageReceived && await db.Alerts.AnyAsync(
+                alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.Kind == kind &&
+                         !alert.IsSeen,
+                cancellationToken))
+            return;
+
         var alert = new Alert
         {
             Id = message.AlertId,

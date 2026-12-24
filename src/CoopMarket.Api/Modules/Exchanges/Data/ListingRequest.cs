@@ -57,8 +57,15 @@ internal sealed class ListingRequest
 
     public RequestStatus Status { get; set; }
 
+    /// <summary>What the two members arrange, once the owner said yes.</summary>
+    public Exchange? Exchange { get; set; }
+
     /// <summary>Changes with every save, so that two answers at the same moment can't both count.</summary>
     public byte[] Version { get; init; } = [];
+
+    public bool IsParty(Guid memberId) => memberId == SeekerId || memberId == SharerId;
+
+    public Guid OtherMember(Guid memberId) => memberId == SeekerId ? SharerId : SeekerId;
 
     /// <summary>The status at a moment. A request is over when its time is up, even before the job records it.</summary>
     public RequestStatus StatusAt(DateTimeOffset now) =>

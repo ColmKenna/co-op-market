@@ -1,0 +1,137 @@
+@using System.Globalization
+@using CoopMarket.Web.Services
+@model DetailsModel
+@{
+    RequestDto request = Model.Current!;
+    ExchangeDto exchange = Model.Exchange!;
+    string who = request.MemberName ?? "A former member";
+    bool isProduce = request.ListingKind == ListingKind.Produce;
+    string giver = request.IsYours ? "you" : who;
+    string? Day(DateOnly? day) => day?.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+    bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
+    bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy");
+}
+<section class="card">
+    <h2>Terms</h2>
+    @if (exchange.Agreed is { } agreed)
+    {
+        <h3>@(exchange.IsOpen ? "Agreed" : "What you had agreed")</h3>
+        <dl class="details">
+            <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
+            <dd class="multiline">@agreed.InReturn</dd>
+            @if (agreed.ReturnBy is not null)
+            {
+                <dt>Back by</dt>
+                <dd>@Day(agreed.ReturnBy)</dd>
+            }
+        </dl>
+    }
+    else if (exchange.Proposed is null)
+    {
+        <p>@(exchange.IsOpen ? "Nothing is agreed yet." : "You hadn't agreed any terms.")</p>
+    }
+    @if (exchange.Proposed is { } proposed)
+    {
+        <h3>@(proposed.IsYours ? $"Waiting for {who} to accept" : $"{who} proposes")</h3>
+        <dl class="details">
+            <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
+            <dd class="multiline">@proposed.InReturn</dd>
+            @if (proposed.ReturnBy is not null)
+            {
+                <dt>Back by</dt>
+                <dd>@Day(proposed.ReturnBy)</dd>
+            }
+        </dl>
+        @if (exchange.Agreed is not null)
+        {
+            <p>Until you both accept a change, the agreed terms above still apply.</p>
+        }
+        @if (!proposed.IsYours)
+        {
+            <form method="post" asp-page-handler="Agree" asp-route-id="@request.Id">
+                <input type="hidden" name="proposalId" value="@proposed.Id" />
+                <button type="submit" class="btn btn-primary">Accept these terms</button>
+            </form>
+        }
+    }
+    @if (Model.CanTalk)
+    {
+        <details open="@proposing">
+            <summary>@(exchange.Agreed is not null ? "Propose a change" : exchange.Proposed is null ? "Propose terms" : "Propose something else")</summary>
+            <form method="post" asp-page-handler="Propose" asp-route-id="@request.Id" class="form-stack">
+                <input type="hidden" name="messageId" value="@Model.NextMessageId" />
+                <div class="field">
+                    <label for="inReturn">What @(request.IsYours ? "do you" : $"does {who}") give in return?</label>
+                    <textarea id="inReturn" name="inReturn" rows="2" maxlength="500" required aria-describedby="inReturn-hint inReturn-error">@Model.InReturn</textarea>
+                    <span id="inReturn-hint" class="hint">For example, "Nothing", "A dozen eggs" or "An hour of weeding".</span>
+                    <span id="inReturn-error" asp-validation-for="InReturn"></span>
+                </div>
+                @if (!isProduce)
+                {
+                    <div class="field">
+                        <label for="returnBy">Back by</label>
+                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" required aria-describedby="returnBy-error" />
+                        <span id="returnBy-error" asp-validation-for="ReturnBy"></span>
+                    </div>
+                }
+                <div><button type="submit" class="btn btn-secondary">Send proposal</button></div>
+            </form>
+        </details>
+    }
+</section>
+<section class="card">
+    <h2>Messages</h2>
+    <p class="hint">Other members can't see these.</p>
+    @if (exchange.Messages.Count > 0)
+    {
+        <ol class="messages">
+            @foreach (MessageDto message in exchange.Messages)
+            {
+                <li class="@(message.IsYours ? "yours" : null)">
+                    <div class="hint">@(message.IsYours ? "You" : who), @IrishTime.Describe(message.SentAtUtc)</div>
+                    @if (message.InReturn is not null)
+                    {
+                        <p class="multiline">Proposed terms. In return: @message.InReturn@(message.ReturnBy is null ? "" : $". Back by {Day(message.ReturnBy)}")</p>
+                    }
+                    else
+                    {
+                        <p class="multiline">@message.Text</p>
+                    }
+                </li>
+            }
+        </ol>
+    }
+    @if (Model.CanTalk)
+    {
+        <form method="post" asp-page-handler="Message" asp-route-id="@request.Id" class="form-stack">
+            <input type="hidden" name="messageId" value="@Model.NextMessageId" />
+            <div class="field">
+                <label for="text">Write to @who</label>
+                <textarea id="text" name="text" rows="3" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
+                <span id="text-hint" class="hint">For example, when and where to @(request.IsYours ? "collect it" : "hand it over").</span>
+                <span id="text-error" asp-validation-for="Text"></span>
+            </div>
+            <div><button type="submit" class="btn btn-secondary">Send message</button></div>
+        </form>
+    }
+</section>
+@if (Model.CanTalk)
+{
+    bool isAgreed = exchange.Status == ExchangeStatus.Agreed;
+    <section class="card">
+        <h2>@(isAgreed ? "Cancel" : "Not going ahead?")</h2>
+        <p>@(isAgreed && !isProduce ? $"This ends the arrangement for both of you, and {(request.IsYours ? "the listing" : "your listing")} is offered to others again." : "This ends the arrangement for both of you.")</p>
+        <details open="@IsWrong("reason")">
+            <summary>@(isAgreed ? "Cancel what you agreed" : "End it without agreeing")</summary>
+            <form method="post" asp-page-handler="Close" asp-route-id="@request.Id" class="form-stack">
+                <div class="field">
+                    <label for="reason">@(isAgreed ? "Why?" : "Why? (optional)")</label>
+                    <textarea id="reason" name="reason" rows="2" maxlength="500" required="@isAgreed" aria-describedby="reason-hint reason-error">@Model.Reason</textarea>
+                    <span id="reason-hint" class="hint">@who will see this.</span>
+                    <span id="reason-error" asp-validation-for="Reason"></span>
+                </div>
+                <div><button type="submit" class="btn btn-secondary">@(isAgreed ? "Cancel for good" : "End it")</button></div>
+            </form>
+        </details>
+    </section>
+}

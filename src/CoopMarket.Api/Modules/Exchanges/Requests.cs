@@ -17,17 +17,18 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     public Task<ListingRequest?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Requests.AsNoTracking().SingleOrDefaultAsync(request => request.Id == id, cancellationToken);
 
-    /// <summary>The requests a member made or received that are open or accepted, newest first.</summary>
+    /// <summary>The requests a member made or received that are open, or accepted and not ended since, newest first.</summary>
     /// <param name="memberId">Either of the two members.</param>
     /// <param name="listingId">Only for this listing, or null for all.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     public Task<List<ListingRequest>> FindCurrentAsync(Guid memberId, Guid? listingId, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
-        return db.Requests.AsNoTracking()
+        return db.Requests.AsNoTracking().Include(request => request.Exchange)
             .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
                               (listingId == null || request.ListingId == listingId) &&
-                              (request.Status == RequestStatus.Accepted ||
+                              ((request.Status == RequestStatus.Accepted && (request.Exchange!.Status == ExchangeStatus.Arranging ||
+                                                                              request.Exchange.Status == ExchangeStatus.Agreed)) ||
                                (request.Status == RequestStatus.Open && request.ExpiresAtUtc > now)))
             .OrderByDescending(request => request.CreatedAtUtc).Take(MaxListed).ToListAsync(cancellationToken);
     }
@@ -73,6 +74,8 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                     return false;
 
                 request.Status = accept ? RequestStatus.Accepted : RequestStatus.Declined;
+                if (accept)
+                    request.Exchange = new Exchange { Id = request.Id };
                 Alert(request, request.SeekerId, accept ? AlertKind.RequestAccepted : AlertKind.RequestDeclined, request.SharerId);
                 return true;
             },
@@ -99,17 +102,21 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     public async Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken)
     {
         List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open)
+            .Where(request => request.ListingId == listingId &&
+                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging))
             .Select(request => request.Id).ToListAsync(cancellationToken);
         foreach (Guid id in open)
             await ChangeAsync(
                 id,
                 request =>
                 {
-                    if (!IsOpen(request))
+                    if (request.Exchange is { Status: ExchangeStatus.Arranging } exchange)
+                        exchange.Close(request.SharerId, reason: null, clock.GetUtcNow());
+                    else if (IsOpen(request))
+                        request.Status = RequestStatus.ListingRemoved;
+                    else
                         return false;
 
-                    request.Status = RequestStatus.ListingRemoved;
                     Alert(request, request.SeekerId, AlertKind.ListingRemoved, request.SharerId);
                     return true;
                 },
@@ -162,7 +169,8 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     /// <returns>Whether it was saved.</returns>
     private async Task<bool> ChangeAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
     {
-        ListingRequest? request = await db.Requests.SingleOrDefaultAsync(request => request.Id == id, cancellationToken);
+        ListingRequest? request = await db.Requests.Include(request => request.Exchange).SingleOrDefaultAsync(
+            request => request.Id == id, cancellationToken);
         if (request is null || !change(request))
             return false;
 

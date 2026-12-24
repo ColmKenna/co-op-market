@@ -6,6 +6,13 @@ namespace CoopMarket.Api.Modules.Sharing;
 internal interface IListingDirectory
 {
     Task<ListingOffer?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Stops offering a listing to others, because the members of an exchange agreed on it. Safe to repeat.</summary>
+    /// <returns>Whether it is promised to that exchange now. It isn't when it was deleted or promised to another one.</returns>
+    Task<bool> ReserveAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
+
+    /// <summary>Offers a listing again, unless it is promised to another exchange. Safe to repeat.</summary>
+    Task ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
 }
 
 /// <param name="Id">The listing.</param>
