@@ -16,6 +16,8 @@ internal static class ExchangesModule
         builder.Services.AddScoped<ListingUpdates>();
         builder.Services.AddScoped<Conversations>();
         builder.Services.AddScoped<Loans>();
+        builder.Services.AddScoped<Reviews>();
+        builder.Services.AddScoped<IReputation>(services => services.GetRequiredService<Reviews>());
         builder.Services.AddScoped<IOpenRequests>(services => services.GetRequiredService<Requests>());
         builder.AddModuleDatabase<ExchangesDbContext>(ExchangesDbContext.Schema, bundleName: "exchanges");
         builder.Services.AddEveryMinute((services, cancellationToken) =>

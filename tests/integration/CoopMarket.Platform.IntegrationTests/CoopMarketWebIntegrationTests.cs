@@ -470,7 +470,7 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
-    public async Task Should_ShowNoFormsOrReason_When_ProduceWasCollected()
+    public async Task Should_OfferOnlyAReview_When_ProduceWasCollected()
     {
         using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"").Replace("Item", "Produce"))
         {
@@ -480,7 +480,8 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Contains("<strong>Ally collected this.</strong>", html);
         Assert.Contains("<h3>Agreed</h3>", html);
-        Assert.DoesNotContain("class=\"form-stack\"", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "class=\"form-stack\""));
+        Assert.Contains(">Publish review</button>", html);
         Assert.DoesNotContain("ended this", html);
     }
 
@@ -535,6 +536,83 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Equal(isYours, WebUtility.HtmlDecode(html).Contains("you can't delete it or change whether it is available"));
         foreach (string text in new[] { "Delete for good", "Mark available", "Mark unavailable", "Ask to borrow</a>" })
             Assert.DoesNotContain(text, html);
+    }
+
+    [Theory]
+    [InlineData(false, "It's back")]
+    [InlineData(true, null)]
+    public async Task Should_LetOnlyTheOwnerConfirmAReturnOrGiveMoreTime(bool isYours, string? button)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isYours)}"))
+        {
+            Others = { [ExchangeAddress] = WithHandover("OnLoan", "\"dueOn\":\"2026-07-10\",\"isOverdue\":true") }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Equal(button is not null, html.Contains(">It's back</button>"));
+        Assert.Equal(button is not null, html.Contains(">Change the due date</button>"));
+        Assert.DoesNotContain("Publish review", html);
+    }
+
+    private const string Review =
+        """{"rating":4,"comment":"Kind <b>","authorName":"Bobby","createdAtUtc":"2026-07-12T10:00:00+00:00","editedAtUtc":null}""";
+
+    [Theory]
+    [InlineData(false, "Publish review")]
+    [InlineData(true, "Save changes")]
+    public async Task Should_ShowBothReviewsAndOneForm_When_TheExchangeHasCompleted(bool isReviewed, string button)
+    {
+        string review = Review.Replace("\"Bobby\"", "null");
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover(
+                    "Completed", "\"returnedAtUtc\":\"2026-07-10T10:00:00+00:00\"" + (isReviewed ? $",\"yourReview\":{review},\"theirReview\":{review}" : ""))
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains("Ally returned this. It was confirmed on 10 July at 11:00.", html);
+        Assert.Contains($">{button}</button>", html);
+        Assert.Equal(isReviewed, html.Contains("What Ally wrote about you"));
+        Assert.Equal(isReviewed, html.Contains("What you wrote about Ally"));
+        Assert.Equal(isReviewed, html.Contains("<option value=\"4\" selected=\"selected\">4, good</option>"));
+        Assert.Equal(isReviewed ? 3 : 0, System.Text.RegularExpressions.Regex.Count(html, "Kind &lt;b&gt;"));
+    }
+
+    [Theory]
+    [InlineData("""{"summary":null,"reviews":[],"hasMore":false}""", "No reviews or vouches yet.")]
+    [InlineData($$"""{"summary":{"count":1,"average":4},"reviews":[{{Review}}],"hasMore":true}""", "Rated 4 out of 5 in 1 review. No vouches yet.")]
+    public async Task Should_ShowReviewsOnAProfile(string reviews, string summary)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/listings"] = "[]", ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews }
+        };
+        (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77", "bob|api||Bobby");
+
+        Assert.Contains(summary, html);
+        Assert.Equal(summary.StartsWith("Rated"), html.Contains("Kind &lt;b&gt;") && html.Contains("Bobby, 12 July at 11:00") && html.Contains(">Older</a>"));
+        Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_ShowOnlyTheSummaryOfReviews_When_AVisitorBrowses()
+    {
+        const string summary = "\"reviews\":{\"count\":2,\"average\":4.5},";
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isAvailable\"", summary + "\"isAvailable\""))
+        {
+            Others = { ["/api/v1/listings/nearby"] = NearbyListings.Replace("\"distanceKm\"", summary + "\"distanceKm\"") }
+        };
+        (_, string html) = await GetAsync(api, ListingPath, user: null);
+        (_, string search) = await GetAsync(api, "/listings?place=Cork", user: null);
+
+        Assert.Contains("Rated 4.5 out of 5 in 2 reviews.", html);
+        Assert.Contains("Rated 4.5 out of 5 in 2 reviews<", search);
+        Assert.DoesNotContain(api.Requests, request => request.Contains("/members/"));
     }
 
     private static string WithHandover(string status, string details) =>

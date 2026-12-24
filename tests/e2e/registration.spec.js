@@ -225,6 +225,38 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await page.getByRole('button', { name: 'Search' }).click();
   await expect(page.getByLabel('Available now')).toBeChecked();
   await expect(page.getByRole('link', { name: title })).toHaveCount(0);
+
+  // The owner gives more time, and later has it back. It is offered again, and they review each other.
+  await lending.getByText('Give Bríd more time').click();
+  await lending.getByLabel('New due date').fill(new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  await lending.getByRole('button', { name: 'Change the due date' }).click();
+  await expect(lending.getByLabel('New due date')).toBeHidden();
+  await lending.getByRole('button', { name: 'It\'s back' }).click();
+  await expect(lending.getByText('Bríd returned this.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('link', { name: title })).toBeVisible();
+  await lending.getByLabel('How did it go with Bríd?').selectOption('5');
+  await lending.getByLabel('What should others know?').fill('It came back clean and dry.');
+  await lending.getByRole('button', { name: 'Publish review' }).click();
+  await expect(lending.getByRole('heading', { name: 'What you wrote about Bríd' })).toBeVisible();
+
+  await other.getByRole('link', { name: /^Activity/ }).click();
+  await other.getByRole('link', { name: new RegExp(`reviewed you after: ${title}`) }).click();
+  await expect(other.getByText('It came back clean and dry.')).toBeVisible();
+  await other.getByLabel(/^How did it go with /).selectOption('4');
+  const comment = `Kept us dry. ${title}`;
+  await other.getByLabel('What should others know?').fill(comment);
+  await other.getByRole('button', { name: 'Publish review' }).click();
+  await expect(other.getByRole('heading', { name: /^What you wrote about/ })).toBeVisible();
+  await page.goto(item);
+  await expect(page.getByText(/Rated .* out of 5 in \d+ review/)).toBeVisible();
+  await expect(page.getByText(comment)).toHaveCount(0);
+
+  await lending.goto(item);
+  await lending.getByText('Delete this listing').click();
+  await lending.getByRole('button', { name: 'Delete for good' }).click();
+  await page.goto('/listings?place=Westport, Co. Mayo&radius=10');
+  await expect(page.getByRole('link', { name: title })).toHaveCount(0);
   await phone.close();
   await lender.close();
 });

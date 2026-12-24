@@ -68,7 +68,7 @@
                         {
                             <div class="hint">@listing.Quantity, use by @useBy.ToString("d MMMM", CultureInfo.InvariantCulture)</div>
                         }
-                        <div class="hint">@(listing.Kind == ListingKind.Produce ? "Shared" : "Lent") by @listing.MemberName</div>
+                        <div class="hint">@(listing.Kind == ListingKind.Produce ? "Shared" : "Lent") by @listing.MemberName. @(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet")</div>
                     </div>
                 </li>
             }

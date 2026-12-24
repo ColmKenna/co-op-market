@@ -10,6 +10,19 @@ namespace CoopMarket.Web.Services;
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
     int? DistanceKm = null);
 
+/// <summary>How a member was reviewed.</summary>
+/// <param name="Average">Out of 5, to one decimal.</param>
+public sealed record ReviewSummaryDto(int Count, double Average);
+
+/// <param name="Rating">From 1 to 5.</param>
+/// <param name="AuthorName">Who wrote it, or null when they left.</param>
+public sealed record ReviewDto(
+    int Rating, string Comment, string? AuthorName, DateTimeOffset CreatedAtUtc, DateTimeOffset? EditedAtUtc);
+
+/// <param name="Summary">Of every review, or null when there are none.</param>
+/// <param name="Reviews">One page, newest first.</param>
+public sealed record ReviewsDto(ReviewSummaryDto? Summary, IReadOnlyList<ReviewDto> Reviews, bool HasMore);
+
 /// <param name="Show">Whether to ask the member for their location. The API says yes only once.</param>
 public sealed record AreaPromptDto(bool Show);
 
@@ -34,7 +47,7 @@ public sealed record ListingInput(
 
 public sealed record NearbyListingDto(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    string MemberName, bool IsOnLoan = false);
+    string MemberName, bool IsOnLoan = false, ReviewSummaryDto? Reviews = null);
 
 /// <param name="Place">The place's full name, however it was typed.</param>
 /// <param name="Listings">One page, nearest first.</param>
@@ -44,7 +57,8 @@ public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Lis
 public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
-    int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false);
+    int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false,
+    ReviewSummaryDto? Reviews = null);
 
 /// <summary>How a request stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
@@ -100,10 +114,14 @@ public sealed record MessageDto(
 /// <param name="OtherConfirmed">Whether the other member said so.</param>
 /// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
 /// <param name="DueOn">The last day of the loan, once it changed hands.</param>
+/// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
+/// <param name="YourReview">What the member wrote about the other one.</param>
+/// <param name="TheirReview">What the other one wrote about the member.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
-    bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false)
+    bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false,
+    DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null)
 {
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
@@ -116,7 +134,7 @@ public sealed record ExchangeDto(
 public sealed record RequestDto(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm);
+    int? DistanceKm, ReviewSummaryDto? Reviews = null);
 
 /// <summary>What an alert is about.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertKind>))]
@@ -140,7 +158,10 @@ public enum AlertKind
     LoanDueSoon,
     BorrowedOverdue,
     LentOverdue,
-    ListingClosed
+    ListingClosed,
+    ItemReturned,
+    LoanExtended,
+    ReviewReceived
 }
 
 /// <param name="SubjectId">The listing when it changed, and otherwise the request.</param>
@@ -297,6 +318,29 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<Done>> TakeBackHandoverAsync(Guid requestId, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.DeleteAsync($"/api/v1/exchanges/{requestId}/handover", token), Nothing, cancellationToken);
+
+    /// <summary>Confirms that a lent item is back. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> ConfirmReturnAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/return", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Gives the borrower more time. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> ExtendLoanAsync(Guid requestId, string? dueOn, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/due-date", new { dueOn }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Publishes or changes the member's review of the other one. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> SaveReviewAsync(
+        Guid requestId, int? rating, string? comment, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/review", new { rating, comment }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>What other members wrote about someone.</summary>
+    public Task<ApiResult<ReviewsDto>> GetReviewsAsync(Guid memberId, int page, CancellationToken cancellationToken) =>
+        SendAsync<ReviewsDto>(
+            token => httpClient.GetAsync($"/api/v1/members/{memberId}/reviews?page={page}", token), cancellationToken);
 
     /// <summary>Everything the member has borrowed, soonest due first.</summary>
     public Task<ApiResult<LoanDto[]>> GetLoansAsync(CancellationToken cancellationToken) =>

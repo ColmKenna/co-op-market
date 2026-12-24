@@ -1,0 +1,5 @@
+@using CoopMarket.Web.Services
+@model ReviewDto
+<strong>@Model.Rating out of 5</strong>
+<p class="multiline">@Model.Comment</p>
+<div class="hint">@(Model.AuthorName ?? "A former member"), @IrishTime.Describe(Model.CreatedAtUtc)@(Model.EditedAtUtc is { } edited ? $", edited {IrishTime.Describe(edited)}" : "")</div>

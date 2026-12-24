@@ -29,6 +29,8 @@ public sealed class ProduceTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
         Assert.Empty((await Bob.GetFromJsonAsync<JsonElement>("/api/v1/loans")).EnumerateArray());
         Assert.Empty(await RequestsAsync(Bob));
         Assert.Equal(HttpStatusCode.Conflict, await CloseAsync(Bob, "Changed my mind"));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/review", new { rating = 5, comment = "Delicious" })));
 
         Assert.False(await IsOfferedAsync());
         JsonElement closed = await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/requests/{waiting}");

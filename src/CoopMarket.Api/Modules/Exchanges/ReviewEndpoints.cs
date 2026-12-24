@@ -1,0 +1,85 @@
+using System.Security.Claims;
+using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members;
+
+namespace CoopMarket.Api.Modules.Exchanges;
+
+internal static class ReviewEndpoints
+{
+    private const int MaxPage = 1000;
+
+    public static void MapReviewEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPut("/api/v1/exchanges/{id:guid}/review", SaveAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .WithTags(ExchangesModule.Name);
+        app.MapGet("/api/v1/members/{id:guid}/reviews", GetAboutAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .WithTags(ExchangesModule.Name);
+    }
+
+    /// <summary>Publishes or changes a member's review of the other, once their exchange has completed.</summary>
+    private static Task<IResult> SaveAsync(
+        Guid id, ReviewRequest form, ClaimsPrincipal user, Conversations conversations, Reviews reviews, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        ConversationEndpoints.AsPartyAsync(
+            id, user, conversations, members,
+            async (exchange, member) =>
+            {
+                string comment = form.Comment?.Trim() ?? "";
+                var errors = new Dictionary<string, string[]>();
+                if (form.Rating is not (>= 1 and <= Review.BestRating))
+                    errors["rating"] = [$"Choose a rating from 1 to {Review.BestRating}."];
+                if (comment.Length is 0 or > Review.CommentMaxLength)
+                    errors["comment"] = [$"Write a review of up to {Review.CommentMaxLength} characters."];
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                return await reviews.SaveAsync(exchange, member.Id, form.Rating!.Value, comment, cancellationToken)
+                    ? Results.NoContent()
+                    : Results.Conflict();
+            },
+            cancellationToken);
+
+    private static async Task<IResult> GetAboutAsync(
+        Guid id, int? page, Reviews reviews, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (page is < 1 or > MaxPage)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
+            });
+        if (await members.FindAsync(id, cancellationToken) is null)
+            return Results.NotFound();
+
+        (IReadOnlyList<Review> found, bool hasMore) = await reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
+        Dictionary<Guid, string> names = await members.FindNamesAsync(
+            [.. found.Select(review => review.AuthorId).Distinct()], cancellationToken);
+        return Results.Ok(new ReviewsResponse(
+            (await reviews.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
+            [.. found.Select(review => ReviewResponse.From(review, names.GetValueOrDefault(review.AuthorId)))],
+            hasMore));
+    }
+}
+
+/// <param name="Rating">From 1 to 5.</param>
+/// <param name="Comment">What the member writes about the other.</param>
+internal sealed record ReviewRequest(int? Rating, string? Comment);
+
+/// <param name="Rating">From 1 to 5.</param>
+/// <param name="Comment">What the member wrote.</param>
+/// <param name="AuthorName">Who wrote it, or null when they left.</param>
+/// <param name="CreatedAtUtc">When it was first published.</param>
+/// <param name="EditedAtUtc">When it last changed, or null.</param>
+internal sealed record ReviewResponse(
+    int Rating, string Comment, string? AuthorName, DateTimeOffset CreatedAtUtc, DateTimeOffset? EditedAtUtc)
+{
+    public static ReviewResponse From(Review review, string? authorName) =>
+        new(review.Rating, review.Comment, authorName, review.CreatedAtUtc, review.EditedAtUtc);
+}
+
+/// <param name="Summary">Of every review, or null when there are none.</param>
+/// <param name="Reviews">One page, newest first.</param>
+/// <param name="HasMore">Whether another page follows.</param>
+internal sealed record ReviewsResponse(ReviewSummary? Summary, IReadOnlyList<ReviewResponse> Reviews, bool HasMore);

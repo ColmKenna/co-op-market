@@ -51,8 +51,7 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error)
-            when (error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey })
+        catch (DbUpdateException error) when (IsDuplicate(error))
         {
             // The same form may have been sent twice.
             db.ChangeTracker.Clear();
@@ -182,6 +181,9 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         await alerts.DeliverAsync(cancellationToken);
     }
 
+    private static bool IsDuplicate(DbUpdateException error) =>
+        error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey };
+
     private bool IsOpen(ListingRequest request) => request.StatusAt(clock.GetUtcNow()) == RequestStatus.Open;
 
     /// <summary>Saves a change together with its alert.</summary>
@@ -200,9 +202,10 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || IsDuplicate(error))
         {
-            // Someone else changed it first, so nothing was saved, not even the alert.
+            // Someone else changed it first, so nothing was saved, not even the alert. Two acceptances at once
+            // both add the exchange, which only one can.
             db.ChangeTracker.Clear();
             return false;
         }

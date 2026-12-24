@@ -24,7 +24,64 @@
         {
             <p>@(exchange.IsOverdue ? $"{who} can't ask for anything else until it is back. Write to them below to arrange it." : $"{who} returns it to you by the end of that day.")</p>
         }
-        <p>It has changed hands, so it can't be cancelled any more.</p>
+        <p>It has changed hands, so it can't be cancelled any more.@(request.IsYours ? $" Once it is back, {who} confirms that here." : "")</p>
+        @if (!request.IsYours)
+        {
+            <form method="post" asp-page-handler="Return" asp-route-id="@request.Id">
+                <p>Confirm once you have it back in good condition. It is then offered to others again.</p>
+                <button type="submit" class="btn btn-primary">It's back</button>
+            </form>
+            <details open="@IsWrong("dueOn")">
+                <summary>Give @who more time</summary>
+                <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id" class="form-stack">
+                    <div class="field">
+                        <label for="dueOn">New due date</label>
+                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" required aria-describedby="dueOn-error" />
+                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>
+                </form>
+            </details>
+        }
+    </section>
+}
+@if (exchange.Status == ExchangeStatus.Completed)
+{
+    <section class="card">
+        <h2>Reviews</h2>
+        @if (exchange.TheirReview is { } theirs)
+        {
+            <h3>What @who wrote about you</h3>
+            <partial name="_Review" model="theirs with { AuthorName = who }" />
+        }
+        @if (exchange.YourReview is { } yours)
+        {
+            <h3>What you wrote about @who</h3>
+            <partial name="_Review" model="@(yours with { AuthorName = "You" })" />
+        }
+        <details open="@(exchange.YourReview is null || IsWrong("rating") || IsWrong("comment"))">
+            <summary>@(exchange.YourReview is null ? $"Review {who}" : "Change your review")</summary>
+            <form method="post" asp-page-handler="Review" asp-route-id="@request.Id" class="form-stack">
+                <div class="field">
+                    <label for="rating">How did it go with @who?</label>
+                    <select id="rating" name="rating" required aria-describedby="rating-error">
+                        <option value="">Choose a rating</option>
+                        @foreach ((int rating, string name) in DetailsModel.Ratings)
+                        {
+                            <option value="@rating" selected="@(rating == Model.Rating)">@name</option>
+                        }
+                    </select>
+                    <span id="rating-error" asp-validation-for="Rating"></span>
+                </div>
+                <div class="field">
+                    <label for="comment">What should others know?</label>
+                    <textarea id="comment" name="comment" rows="4" maxlength="1000" required aria-describedby="comment-hint comment-error">@Model.Comment</textarea>
+                    <span id="comment-hint" class="hint">Members see this on @who's profile, with your name. You can change it later.</span>
+                    <span id="comment-error" asp-validation-for="Comment"></span>
+                </div>
+                <div><button type="submit" class="btn btn-primary">@(exchange.YourReview is null ? "Publish review" : "Save changes")</button></div>
+            </form>
+        </details>
     </section>
 }
 @if (isAgreed)

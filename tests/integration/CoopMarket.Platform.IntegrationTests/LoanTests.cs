@@ -285,6 +285,88 @@ public sealed class LoanTests(SqlServerFixture sqlServer) : LadderTests(sqlServe
         await WaitForAsync(async () => (await NearbyAsync()).Length == 1);
     }
 
+    [Fact]
+    public async Task Should_CloseTheLoanAndOfferTheItemAgain_When_TheOwnerHasItBack()
+    {
+        Assert.Equal(HttpStatusCode.Conflict, await ReturnAsync(Alice)); // it never changed hands
+        await HandOverAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, await ReturnAsync(Bob));
+        Assert.Equal(HttpStatusCode.Forbidden, await ReturnAsync(Carol));
+        Assert.Equal("OnLoan", await ExchangeStatusAsync());
+
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NoContent], [await ReturnAsync(Alice), await ReturnAsync(Alice)]);
+
+        JsonElement exchange = await ExchangeAsync(Bob);
+        Assert.Equal("Completed", exchange.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.String, exchange.GetProperty("returnedAtUtc").ValueKind);
+        Assert.Single(await AlertsAsync(Bob), alert => alert.GetProperty("kind").GetString() == "ItemReturned");
+        Assert.Empty(await LoansAsync(Bob));
+        Assert.True(await IsOfferedAsync());
+        Assert.False(Assert.Single(await NearbyAsync("&availableOnly=true")).GetProperty("isOnLoan").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, await AskAsync(Carol, id: Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Conflict, await ExtendLoanAsync(Alice, "2026-07-20"));
+    }
+
+    [Fact]
+    public async Task Should_ClearEverythingOverdue_When_TheItemIsBack()
+    {
+        await HandOverAsync();
+        await PublishAnotherAsync();
+        await LetItBecomeOverdueAsync();
+        await ReturnAsync(Alice);
+
+        Assert.Empty(await AlertsAsync(Alice, "urgent"));
+        Assert.Empty(await AlertsAsync(Bob, "urgent"));
+        Assert.Equal(HttpStatusCode.NoContent, await AskAsync(Bob, id: Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task Should_StartAgainWithTheNewDate_When_TheOwnerGivesMoreTime()
+    {
+        await HandOverAsync();
+        await LetItBecomeOverdueAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, await ExtendLoanAsync(Bob, "2026-07-20"));
+        Assert.Equal(HttpStatusCode.NoContent, await ExtendLoanAsync(Alice, "2026-07-20"));
+        Assert.Equal(HttpStatusCode.NoContent, await ExtendLoanAsync(Alice, "2026-07-20"));
+
+        JsonElement loan = Assert.Single(await LoansAsync(Bob));
+        Assert.Equal(("2026-07-20", false), (loan.GetProperty("dueOn").GetString(), loan.GetProperty("isOverdue").GetBoolean()));
+        Assert.Empty(await AlertsAsync(Alice, "urgent"));
+        Assert.Empty(await AlertsAsync(Bob, "urgent"));
+        Assert.Single(await AlertsAsync(Bob), alert => alert.GetProperty("kind").GetString() == "LoanExtended");
+        Guid another = await PublishAnotherAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await AskForAsync(Bob, another, Guid.NewGuid()));
+
+        // The reminder and the overdue alert come again.
+        Clock.Advance(new DateTimeOffset(2026, 7, 18, 10, 0, 0, TimeSpan.Zero) - Clock.GetUtcNow());
+        await WaitForAsync(async () => (await AlertsAsync(Bob, "urgent")).Any(alert => alert.GetProperty("kind").GetString() == "LoanDueSoon"));
+        Clock.Advance(TimeSpan.FromDays(3));
+        Assert.Equal("LentOverdue", Assert.Single(await WaitForAlertsAsync(Alice, "urgent")).GetProperty("kind").GetString());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("soon")]
+    [InlineData("2026-07-09")] // sooner than agreed
+    [InlineData("2027-07-02")]
+    public async Task Should_SayWhatToCorrect_When_TheNewDateIsWrong(string? dueOn)
+    {
+        await HandOverAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, await ExtendLoanAsync(Alice, dueOn));
+        Assert.Equal("2026-07-10", Assert.Single(await LoansAsync(Bob)).GetProperty("dueOn").GetString());
+    }
+
+    private Task<HttpStatusCode> ExtendLoanAsync(HttpClient client, string? dueOn) =>
+        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/due-date", new { dueOn }));
+
+    private async Task LetItBecomeOverdueAsync()
+    {
+        Clock.Advance(TimeSpan.FromDays(10));
+        await WaitForAsync(async () => (await AlertsAsync(Alice, "urgent")).Length == 1 &&
+                                       (await AlertsAsync(Bob, "urgent")) is [var alert] &&
+                                       alert.GetProperty("kind").GetString() == "BorrowedOverdue");
+    }
+
     private static (string?, bool, bool) Handover(JsonElement exchange) => (
         exchange.GetProperty("status").GetString(), exchange.GetProperty("youConfirmed").GetBoolean(),
         exchange.GetProperty("otherConfirmed").GetBoolean());

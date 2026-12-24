@@ -56,11 +56,14 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",
             AlertKind.HandoverConfirmed => $"{who} says this changed hands. Do you agree? {alert.Title}",
             AlertKind.LoanStarted => $"{who} confirmed the handover, so the loan has started: {alert.Title}",
-            AlertKind.ProduceCollected => $"{who} confirmed that this was collected: {alert.Title}",
+            AlertKind.ProduceCollected => $"{who} confirmed that this was collected. You can review each other now: {alert.Title}",
             AlertKind.LoanDueSoon => $"You need to return this soon: {alert.Title}",
             AlertKind.BorrowedOverdue => $"You should have returned this by now: {alert.Title}",
             AlertKind.LentOverdue => $"You should have this back by now: {alert.Title}",
             AlertKind.ListingClosed => $"Someone else collected this, so your request closed: {alert.Title}",
+            AlertKind.ItemReturned => $"{who} confirmed that it is back. You can review each other now: {alert.Title}",
+            AlertKind.LoanExtended => $"{who} gave you more time to return this: {alert.Title}",
+            AlertKind.ReviewReceived => $"{who} reviewed you after: {alert.Title}",
             _ => alert.Title
         };
     }

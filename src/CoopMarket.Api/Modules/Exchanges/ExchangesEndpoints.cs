@@ -42,7 +42,7 @@ internal static class ExchangesEndpoints
     }
 
     private static async Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Requests requests, IMemberDirectory members, TimeProvider clock,
+        Guid id, ClaimsPrincipal user, Requests requests, IReputation reputation, IMemberDirectory members, TimeProvider clock,
         CancellationToken cancellationToken)
     {
         if (await requests.FindAsync(id, cancellationToken) is not { } request)
@@ -51,12 +51,15 @@ internal static class ExchangesEndpoints
         if (viewer is null || !request.IsParty(viewer.Id))
             return Results.Forbid();
 
-        MemberSummary? other = await members.FindAsync(request.OtherMember(viewer.Id), cancellationToken);
+        Guid otherId = request.OtherMember(viewer.Id);
+        MemberSummary? other = await members.FindAsync(otherId, cancellationToken);
+        ReviewSummary? reviews = (await reputation.FindAsync([otherId], cancellationToken)).GetValueOrDefault(otherId);
         RequestStatus status = request.StatusAt(clock.GetUtcNow());
         return Results.Ok(new RequestResponse(
             request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
             request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
-            status == RequestStatus.Open && request.RemindAtUtc is null, other?.Id, other?.DisplayName, other?.DistanceKmFrom(viewer)));
+            status == RequestStatus.Open && request.RemindAtUtc is null, other?.Id, other?.DisplayName, other?.DistanceKmFrom(viewer),
+            other is null ? null : reviews));
     }
 
     private static async Task<IResult> SendAsync(
@@ -170,7 +173,8 @@ internal sealed record RequestSummaryResponse(
 /// <param name="MemberId">The other member, or null when they left.</param>
 /// <param name="MemberName">The other member's name.</param>
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
+/// <param name="Reviews">How the other member was reviewed, or null when nobody has.</param>
 internal sealed record RequestResponse(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm);
+    int? DistanceKm, ReviewSummary? Reviews);

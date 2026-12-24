@@ -40,7 +40,11 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
         Alert(exchange, exchange.Request.OtherMember(actorId), kind, actorId);
 
     /// <summary>Tells a member something. Call it while changing the exchange.</summary>
-    public void Alert(Exchange exchange, Guid memberId, AlertKind kind, Guid? actorId = null) =>
+    /// <param name="exchange">What it is about.</param>
+    /// <param name="memberId">Who to tell.</param>
+    /// <param name="kind">What happened, or null to only settle what was urgent.</param>
+    /// <param name="actorId">Who did it, or null when nobody did.</param>
+    public void Alert(Exchange exchange, Guid memberId, AlertKind? kind, Guid? actorId = null) =>
         db.OutgoingAlerts.Add(new OutgoingAlert
         {
             MemberId = memberId,

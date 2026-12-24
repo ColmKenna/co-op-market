@@ -98,6 +98,7 @@ app.MapMembersEndpoints();
 app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
+app.MapReviewEndpoints();
 app.MapAlertsEndpoints();
 
 app.MapDefaultEndpoints();

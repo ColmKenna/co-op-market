@@ -104,8 +104,7 @@ public sealed class RequestTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
 
         HttpStatusCode[] answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => AnswerAsync(Alice, i % 2 == 0)));
 
-        Assert.Single(answers, HttpStatusCode.NoContent);
-        Assert.Equal(5, answers.Count(answer => answer == HttpStatusCode.Conflict));
+        Assert.Equal([HttpStatusCode.NoContent, .. Enumerable.Repeat(HttpStatusCode.Conflict, 5)], answers.Order());
         Assert.Single(await AlertsAsync(Bob));
     }
 

@@ -21,7 +21,7 @@ public enum ExchangeStatus
     /// <summary>Both confirmed that a lent item changed hands. It stays so until it is returned.</summary>
     OnLoan = 4,
 
-    /// <summary>Both confirmed that produce was collected. Nothing comes back.</summary>
+    /// <summary>Both confirmed that produce was collected, or the owner confirmed that a lent item is back.</summary>
     Completed = 5
 }
 
@@ -58,6 +58,9 @@ internal sealed class Exchange
 
     /// <summary>The day to remind the seeker, or null once that is done or when there is no need.</summary>
     public DateOnly? RemindOn { get; set; }
+
+    /// <summary>When the owner confirmed that the item is back, or null.</summary>
+    public DateTimeOffset? ReturnedAtUtc { get; private set; }
 
     /// <summary>Whether both members were told that the loan is overdue.</summary>
     public bool IsOverdueAlertSent { get; set; }
@@ -108,8 +111,27 @@ internal sealed class Exchange
     {
         Status = returnBy is null ? ExchangeStatus.Completed : ExchangeStatus.OnLoan;
         ProposalId = null;
-        DueOn = returnBy;
-        RemindOn = returnBy is { } due ? ReminderFor(today, due) : null;
+        MustUpdateListing = true;
+        if (returnBy is { } due)
+            Extend(due, today);
+    }
+
+    /// <summary>Sets a loan's last day, and forgets any reminder or overdue alert for the one before.</summary>
+    /// <param name="due">The new last day.</param>
+    /// <param name="today">The date in Ireland.</param>
+    public void Extend(DateOnly due, DateOnly today)
+    {
+        DueOn = due;
+        RemindOn = ReminderFor(today, due);
+        IsOverdueAlertSent = false;
+    }
+
+    /// <summary>Closes the loan, because the item is back.</summary>
+    public void Return(DateTimeOffset now)
+    {
+        Status = ExchangeStatus.Completed;
+        ReturnedAtUtc = now;
+        RemindOn = null;
         MustUpdateListing = true;
     }
 

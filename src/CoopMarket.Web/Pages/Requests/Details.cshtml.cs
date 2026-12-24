@@ -32,6 +32,13 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     [BindProperty] public string? InReturn { get; set; }
     [BindProperty] public string? ReturnBy { get; set; }
     [BindProperty] public string? Reason { get; set; }
+    [BindProperty] public string? DueOn { get; set; }
+    [BindProperty] public int? Rating { get; set; }
+    [BindProperty] public string? Comment { get; set; }
+
+    /// <summary>The ratings a member can give, best first.</summary>
+    public static readonly IReadOnlyList<(int Rating, string Name)> Ratings =
+        [(5, "5, excellent"), (4, "4, good"), (3, "3, all right"), (2, "2, poor"), (1, "1, bad")];
 
     /// <summary>Whether the terms are still there but can't be accepted.</summary>
     public bool CannotAgree { get; private set; }
@@ -54,6 +61,8 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
                 ApiFailed = Exchange is null;
                 TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
                 InReturn ??= terms?.InReturn;
+                Rating ??= Exchange?.YourReview?.Rating;
+                Comment ??= Exchange?.YourReview?.Comment;
                 ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
 
@@ -96,6 +105,15 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnPostTakeBackAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.TakeBackHandoverAsync(id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostReturnAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.ConfirmReturnAsync(id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostExtendLoanAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.ExtendLoanAsync(id, DueOn, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostReviewAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.SaveReviewAsync(id, Rating, Comment, cancellationToken), cancellationToken);
 
     private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
     {
