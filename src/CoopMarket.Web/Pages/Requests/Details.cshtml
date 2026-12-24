@@ -31,7 +31,7 @@
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.OnLoan } => request.IsYours ? $"You borrowed this from {who}." : $"You lent this to {who}.",
                         RequestStatus.Accepted when Model.Exchange is { ReturnedAtUtc: { } returned } => $"{(request.IsYours ? "You" : who)} returned this. It was confirmed on {IrishTime.Describe(returned)}.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Completed } => request.IsYours ? "You collected this." : $"{who} collected this.",
-                        RequestStatus.Accepted when Model.Exchange is { IsOpen: false } ended => ended.ClosedByYou == true ? "You ended this." : $"{who} ended this.",
+                        RequestStatus.Accepted when Model.Exchange is { IsOpen: false } ended => ended.ClosedByYou switch { true => "You ended this.", false => $"{who} ended this.", null => "Closed, because we removed the listing." },
                         RequestStatus.Accepted => request.IsYours ? $"{who} said yes." : "You said yes.",
                         RequestStatus.Declined => request.IsYours ? $"{who} said no this time." : "You said no.",
                         RequestStatus.Expired => "Closed without an answer.",
@@ -97,6 +97,7 @@
     @if (Model.Exchange is not null)
     {
         <partial name="_Exchange" model="Model" />
+        <p><a asp-page="/Reports/New" asp-route-type="Conversation" asp-route-about="@request.Id">Report this conversation</a></p>
     }
 }
 else if (!Model.ApiFailed)

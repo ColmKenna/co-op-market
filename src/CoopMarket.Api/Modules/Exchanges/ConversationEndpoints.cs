@@ -291,7 +291,7 @@ internal sealed record MessageResponse(
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="AgreedAtUtc">When both had accepted them.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null. Until then, the agreed ones apply.</param>
-/// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open.</param>
+/// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open or a moderator removed the listing.</param>
 /// <param name="ClosedAtUtc">When it ended.</param>
 /// <param name="CloseReason">Why it ended, if the member said.</param>
 /// <param name="YouConfirmed">Whether whoever asks said that it changed hands.</param>

@@ -1,0 +1,21 @@
+namespace CoopMarket.Api.Modules.Exchanges;
+
+/// <summary>What the Moderation module may ask about private conversations.</summary>
+internal interface IConversationDirectory
+{
+    /// <returns>Whose conversation it is, or null. A request that nobody accepted has none.</returns>
+    Task<ConversationParties?> FindAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Reads the newest messages, oldest first. Record who asks before calling it.</summary>
+    Task<IReadOnlyList<ConversationMessage>> ReadAsync(Guid id, CancellationToken cancellationToken);
+}
+
+internal sealed record ConversationParties(Guid Id, Guid SeekerId, Guid SharerId, string ListingTitle)
+{
+    public bool IsParty(Guid memberId) => memberId == SeekerId || memberId == SharerId;
+
+    public Guid OtherMember(Guid memberId) => memberId == SeekerId ? SharerId : SeekerId;
+}
+
+internal sealed record ConversationMessage(
+    Guid AuthorId, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);

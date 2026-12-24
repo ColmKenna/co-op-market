@@ -157,6 +157,14 @@ public abstract class LadderTests : IAsyncLifetime
         return await Alice.PutAsync($"/api/v1/listings/{id ?? ListingId}{address}", form);
     }
 
+    /// <summary>Signs in without a member profile.</summary>
+    protected HttpClient SignInAs(string account, string roles)
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, $"{account}|api|{roles}");
+        return client;
+    }
+
     protected HttpClient OpenVisitor() => _factory.CreateClient();
 
     protected async Task<HttpClient> SignInAsync(string account, string displayName)

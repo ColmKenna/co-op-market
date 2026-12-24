@@ -5,6 +5,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Places;
 using CoopMarket.Modules.Refusals;
@@ -46,6 +47,12 @@ builder.Services.AddAuthorization(options =>
             .RequireAuthenticatedUser()
             .RequireRole(CoopMarketAuthPolicies.SysAdminRole)
             .RequireAssertion(context => CoopMarketAuthPolicies.HasRequiredScope(context.User)));
+
+    options.AddPolicy(CoopMarketAuthPolicies.ModeratorPolicy, policy =>
+        policy
+            .RequireAuthenticatedUser()
+            .RequireRole(CoopMarketAuthPolicies.ModeratorRole, CoopMarketAuthPolicies.SysAdminRole)
+            .RequireAssertion(context => CoopMarketAuthPolicies.HasRequiredScope(context.User)));
 });
 
 builder.Services.AddSingleton<PlaceDirectory>();
@@ -53,6 +60,7 @@ builder.AddMembersModule();
 builder.AddSharingModule();
 builder.AddExchangesModule();
 builder.AddAlertsModule();
+builder.AddModerationModule();
 builder.AddRefusalLog();
 
 WebApplication app = builder.Build();
@@ -72,7 +80,7 @@ app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "CoopMarket.Api",
         architecture = "modular-monolith",
-        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name },
+        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name, ModerationModule.Name },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -100,6 +108,8 @@ app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
 app.MapReviewEndpoints();
 app.MapAlertsEndpoints();
+app.MapReportEndpoints();
+app.MapModerationEndpoints();
 
 app.MapDefaultEndpoints();
 

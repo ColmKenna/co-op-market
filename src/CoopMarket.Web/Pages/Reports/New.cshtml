@@ -1,0 +1,46 @@
+@page "/reports/new"
+@using CoopMarket.Web.Services
+@model NewModel
+@{
+    ViewData["Title"] = $"Report this {Model.Subject}";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.CannotReport)
+{
+    <div class="alert alert-error" role="alert">This @Model.Subject can't be reported. It may have been deleted, or it is your own.</div>
+}
+<section class="card">
+    <h1>@ViewData["Title"]</h1>
+    <p>A moderator looks at every report. The member you report isn't told who did it. <a asp-page="@Model.SubjectPage" asp-route-id="@Model.About">Go back without reporting</a></p>
+    @if (Model.Type == ReportSubject.Conversation)
+    {
+        <p>The moderator can then read this conversation. Each time they do, it is recorded.</p>
+    }
+    <form method="post" class="form-stack">
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="type" value="@Model.Type" />
+        <input type="hidden" name="about" value="@Model.About" />
+        <div class="field">
+            <label for="reason">What is wrong?</label>
+            <select id="reason" name="reason" required aria-describedby="reason-error">
+                <option value="">Choose a reason</option>
+                @foreach ((ReportReason reason, string name) in NewModel.Reasons)
+                {
+                    <option value="@reason" selected="@(reason == Model.Reason)">@name</option>
+                }
+            </select>
+            <span id="reason-error" asp-validation-for="Reason"></span>
+        </div>
+        <div class="field">
+            <label for="details">What happened?</label>
+            <textarea id="details" name="details" rows="5" maxlength="1000" required aria-describedby="details-hint details-error">@Model.Details</textarea>
+            <span id="details-hint" class="hint">Only moderators read this. If anyone is in danger, call 999 or 112 first.</span>
+            <span id="details-error" asp-validation-for="Details"></span>
+        </div>
+        <div><button type="submit" class="btn btn-primary">Send report</button></div>
+    </form>
+</section>

@@ -19,6 +19,10 @@
         {
             <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
         }
+        else
+        {
+            <p><a asp-page="/Reports/New" asp-route-type="Member" asp-route-about="@member.Id">Report this member</a></p>
+        }
     </section>
     @if (Model.ListingsFailed || Model.Reviews is null)
     {

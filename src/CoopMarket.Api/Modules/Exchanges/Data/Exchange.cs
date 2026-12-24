@@ -145,10 +145,10 @@ internal sealed class Exchange
         };
 
     /// <summary>Ends the exchange.</summary>
-    /// <param name="memberId">Who ends it.</param>
+    /// <param name="memberId">Who ends it, or null when a moderator removed the listing.</param>
     /// <param name="reason">Why, or null.</param>
     /// <param name="now">The time.</param>
-    public void Close(Guid memberId, string? reason, DateTimeOffset now)
+    public void Close(Guid? memberId, string? reason, DateTimeOffset now)
     {
         Status = Status == ExchangeStatus.Agreed ? ExchangeStatus.Cancelled : ExchangeStatus.Abandoned;
         ProposalId = null;

@@ -4,6 +4,7 @@ using CoopMarket.Modules.Refusals;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Modules.Moderation.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -39,7 +40,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         List<string> schemas = await db.Database
             .SqlQuery<string>($"SELECT TABLE_SCHEMA AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = '__EFMigrationsHistory' ORDER BY TABLE_SCHEMA")
             .ToListAsync();
-        Assert.Equal(["alerts", "exchanges", "members", "security", "sharing"], schemas);
+        Assert.Equal(["alerts", "exchanges", "members", "moderation", "security", "sharing"], schemas);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -65,6 +66,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         await MigrateAsync<SharingDbContext>(SharingDbContext.Schema, options => new SharingDbContext(options));
         await MigrateAsync<ExchangesDbContext>(ExchangesDbContext.Schema, options => new ExchangesDbContext(options));
         await MigrateAsync<AlertsDbContext>(AlertsDbContext.Schema, options => new AlertsDbContext(options));
+        await MigrateAsync<ModerationDbContext>(ModerationDbContext.Schema, options => new ModerationDbContext(options));
 
         await using (RefusalsDbContext db = RefusalRecords.OpenDatabase(_connectionString))
             await db.Database.MigrateAsync();

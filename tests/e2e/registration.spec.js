@@ -193,6 +193,42 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await page.reload();
   await expect(page.getByRole('link', { name: title })).toBeVisible();
 
+  // The borrower reports what was written. A moderator reads it, and warns the owner.
+  await other.getByRole('link', { name: 'Report this conversation' }).click();
+  await other.getByLabel('What is wrong?').selectOption('It is dishonest');
+  await other.getByLabel('What happened?').fill('The tent was promised twice.');
+  await other.getByRole('button', { name: 'Send report' }).click();
+  await expect(other.getByText('We received your report.')).toBeVisible();
+  const desk = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const moderator = await desk.newPage();
+  await moderator.goto('/activity');
+  await authenticate(moderator, true);
+  await moderator.getByRole('link', { name: 'Reports to review' }).click();
+  await moderator.getByRole('link', { name: new RegExp(`^Conversation with .*${title}`) }).click();
+  await expect(moderator.getByText('The tent was promised twice.')).toBeVisible();
+  await expect(moderator.getByText('Is six o’clock on Friday all right?')).toHaveCount(0);
+  await moderator.getByRole('button', { name: 'Read the conversation' }).click();
+  await expect(moderator.getByText('Is six o’clock on Friday all right?')).toBeVisible();
+  await expect(moderator.getByText('Conversation read')).toBeVisible();
+  await moderator.getByLabel('Severity').selectOption('Low');
+  await moderator.getByRole('button', { name: 'Save severity' }).click();
+  await expect(moderator.getByText('Severity set to low')).toBeVisible();
+  await moderator.getByLabel('What should happen?').selectOption('Warn the member');
+  await moderator.getByRole('button', { name: 'Close the case' }).click();
+  await expect(moderator.getByText('Give the reason.')).toBeVisible();
+  await moderator.getByLabel('Why?').fill('Promise an item to one member at a time.');
+  await moderator.getByRole('button', { name: 'Close the case' }).click();
+  await expect(moderator.getByText('Member warned.')).toBeVisible();
+  await desk.close();
+
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: 'You received a formal warning' }).first().click();
+  await expect(lending.getByText('Promise an item to one member at a time.')).toBeVisible();
+  await expect(lending.getByText('promised twice')).toHaveCount(0);
+  await other.goto('/activity');
+  await other.getByRole('link', { name: `We acted on your report about ${title}` }).click();
+  await expect(other.getByText('A moderator agreed with you and acted on it.')).toBeVisible();
+
   // They try again. Once both confirm the handover, the item is on loan.
   await other.goto(item);
   await other.getByRole('link', { name: 'Ask to borrow' }).click();

@@ -19,11 +19,15 @@ internal interface IListingDirectory
 
     /// <summary>Offers a listing again, unless it is promised to another exchange. Safe to repeat.</summary>
     Task ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
+
+    /// <summary>Deletes a listing and its photos for good, even when it is promised or on loan. Safe to repeat.</summary>
+    Task TakeDownAsync(Guid id, CancellationToken cancellationToken);
 }
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
 /// <param name="Kind">Whether it is lent or given away.</param>
 /// <param name="Title">What it is.</param>
+/// <param name="Description">What its owner wrote about it.</param>
 /// <param name="CanBeAskedFor">Whether it is available, and not past its date.</param>
-internal sealed record ListingOffer(Guid Id, Guid MemberId, ListingKind Kind, string Title, bool CanBeAskedFor);
+internal sealed record ListingOffer(Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, bool CanBeAskedFor);

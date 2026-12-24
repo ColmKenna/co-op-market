@@ -99,25 +99,37 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             },
             cancellationToken);
 
-    public async Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken)
+    public Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken) =>
+        CloseForListingAsync(listingId, isRemovedByModerator: false, cancellationToken);
+
+    public Task CloseForRemovedListingAsync(Guid listingId, CancellationToken cancellationToken) =>
+        CloseForListingAsync(listingId, isRemovedByModerator: true, cancellationToken);
+
+    private async Task CloseForListingAsync(Guid listingId, bool isRemovedByModerator, CancellationToken cancellationToken)
     {
         List<Guid> open = await db.Requests
             .Where(request => request.ListingId == listingId &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging))
+                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
+                               (isRemovedByModerator && request.Exchange.Status == ExchangeStatus.Agreed)))
             .Select(request => request.Id).ToListAsync(cancellationToken);
         foreach (Guid id in open)
             await ChangeAsync(
                 id,
                 request =>
                 {
-                    if (request.Exchange is { Status: ExchangeStatus.Arranging } exchange)
+                    if (isRemovedByModerator && request.Exchange is { IsBeforeHandover: true })
+                        request.Exchange.Close(memberId: null, reason: null, clock.GetUtcNow());
+                    else if (request.Exchange is { Status: ExchangeStatus.Arranging } exchange)
                         exchange.Close(request.SharerId, reason: null, clock.GetUtcNow());
                     else if (IsOpen(request))
                         request.Status = RequestStatus.ListingRemoved;
                     else
                         return false;
 
-                    Alert(request, request.SeekerId, AlertKind.ListingRemoved, request.SharerId);
+                    if (isRemovedByModerator)
+                        Alert(request, request.SeekerId, AlertKind.ListingTakenDown, actorId: null);
+                    else
+                        Alert(request, request.SeekerId, AlertKind.ListingRemoved, request.SharerId);
                     return true;
                 },
                 cancellationToken);

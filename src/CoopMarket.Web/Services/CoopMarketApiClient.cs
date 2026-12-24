@@ -108,7 +108,7 @@ public sealed record MessageDto(
 
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null.</param>
-/// <param name="ClosedByYou">Whether the member ended it, or null when it is open.</param>
+/// <param name="ClosedByYou">Whether the member ended it, or null when it is open or the listing was removed.</param>
 /// <param name="Messages">Oldest first.</param>
 /// <param name="YouConfirmed">Whether the member said that it changed hands.</param>
 /// <param name="OtherConfirmed">Whether the other member said so.</param>
@@ -161,10 +161,15 @@ public enum AlertKind
     ListingClosed,
     ItemReturned,
     LoanExtended,
-    ReviewReceived
+    ReviewReceived,
+    ListingTakenDown,
+    ReportUpheld,
+    ReportDismissed,
+    OwnListingTakenDown,
+    WarningReceived
 }
 
-/// <param name="SubjectId">The listing when it changed, and otherwise the request.</param>
+/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, and otherwise the request.</param>
 /// <param name="ActorName">Who did it, or null when nobody did or they left.</param>
 public sealed record AlertDto(
     Guid Id, AlertKind Kind, Guid SubjectId, string Title, string? ActorName, DateTimeOffset CreatedAtUtc, bool IsSeen);
@@ -173,6 +178,103 @@ public sealed record AlertDto(
 public sealed record AlertsDto(IReadOnlyList<AlertDto> Urgent, IReadOnlyList<AlertDto> Alerts, bool HasMore);
 
 public sealed record UnseenDto(int Count);
+
+/// <summary>What a report is about.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportSubject>))]
+public enum ReportSubject
+{
+    Listing,
+    Member,
+    Conversation
+}
+
+/// <summary>Why a member reports something.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportReason>))]
+public enum ReportReason
+{
+    Unsafe,
+    Dishonest,
+    Inappropriate,
+    Other
+}
+
+/// <summary>What a member may know about something they reported, or that was reported about them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportProgress>))]
+public enum ReportProgress
+{
+    Waiting,
+    Dismissed,
+    Upheld,
+    ListingRemoved,
+    Warned
+}
+
+public sealed record ReportReceivedDto(Guid CaseId);
+
+public sealed record OwnReportDto(ReportReason Reason, string Details, DateTimeOffset ReportedAtUtc);
+
+/// <param name="Title">The listing's title, or empty for a member.</param>
+/// <param name="MemberName">Who it is about, or null when that is the member who asks or they left.</param>
+/// <param name="IsAboutYou">Whether it is about the member who asks. Otherwise they reported it.</param>
+/// <param name="Note">What a moderator wrote to the member it is about, or null.</param>
+public sealed record OwnCaseDto(
+    ReportSubject SubjectType, string Title, string? MemberName, bool IsAboutYou, IReadOnlyList<OwnReportDto> Reports,
+    ReportProgress Progress, string? Note, DateTimeOffset? ClosedAtUtc);
+
+[JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
+public enum Severity
+{
+    Low,
+    Normal,
+    High,
+    Urgent
+}
+
+/// <summary>What a moderator decided.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CaseOutcome>))]
+public enum CaseOutcome
+{
+    Dismissed,
+    ListingRemoved,
+    Warned,
+    Escalated
+}
+
+/// <param name="ReporterName">Who reported it, or null when they left.</param>
+public sealed record CaseReportDto(string? ReporterName, ReportReason Reason, string Details, DateTimeOffset ReportedAtUtc);
+
+/// <param name="Title">The listing's title at the time, or empty for a member.</param>
+/// <param name="MemberName">Who it is about, or null when they left.</param>
+/// <param name="Outcome">Null while it is open.</param>
+public sealed record CaseSummaryDto(
+    Guid Id, ReportSubject SubjectType, Guid SubjectId, string Title, Guid MemberId, string? MemberName, Severity Severity,
+    DateTimeOffset OpenedAtUtc, CaseOutcome? Outcome, DateTimeOffset? ClosedAtUtc, IReadOnlyList<CaseReportDto> Reports);
+
+public sealed record QueueDto(IReadOnlyList<CaseSummaryDto> Cases, bool HasMore);
+
+[JsonConverter(typeof(JsonStringEnumConverter<CaseEventKind>))]
+public enum CaseEventKind
+{
+    Ranked,
+    ConversationRead,
+    Closed
+}
+
+public sealed record CaseEventDto(CaseEventKind Kind, string? Detail, string AccountId, DateTimeOffset AtUtc);
+
+/// <param name="Description">The listing's description at the first report, or null.</param>
+/// <param name="EarlierCases">How often a moderator already acted on reports about this member.</param>
+public sealed record CaseDto(
+    CaseSummaryDto Case, string? Description, string? Note, int EarlierCases, IReadOnlyList<CaseEventDto> Events);
+
+/// <summary>A message in a conversation that a moderator opened.</summary>
+public sealed record ReadMessageDto(
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc);
+
+public sealed record AccountDto(IReadOnlyList<string> Roles)
+{
+    public bool CanModerate => Roles.Contains("Moderator") || Roles.Contains("SysAdmin");
+}
 
 /// <summary>An answer that carries nothing but its status.</summary>
 public sealed record Done
@@ -355,6 +457,54 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<Done>> MarkAlertsSeenAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PostAsJsonAsync("/api/v1/alerts/seen", new { ids }, token), Nothing, cancellationToken);
+
+    /// <summary>The signed-in account, as the API sees it.</summary>
+    public Task<ApiResult<AccountDto>> GetAccountAsync(CancellationToken cancellationToken) =>
+        SendAsync<AccountDto>(token => httpClient.GetAsync("/api/v1/me", token), cancellationToken);
+
+    /// <summary>Reports something to the moderators. Safe to repeat with the same ID.</summary>
+    public Task<ApiResult<ReportReceivedDto>> SendReportAsync(
+        Guid id, ReportSubject subjectType, Guid subjectId, ReportReason? reason, string? details,
+        CancellationToken cancellationToken) =>
+        SendAsync<ReportReceivedDto>(
+            token => httpClient.PutAsJsonAsync($"/api/v1/reports/{id}", new
+            {
+                subjectType = subjectType.ToString(),
+                subjectId,
+                reason = reason?.ToString(),
+                details
+            }, token),
+            cancellationToken);
+
+    public Task<ApiResult<OwnCaseDto>> GetOwnCaseAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<OwnCaseDto>(token => httpClient.GetAsync($"/api/v1/reports/cases/{id}", token), cancellationToken);
+
+    public Task<ApiResult<QueueDto>> GetCasesAsync(bool closed, int page, CancellationToken cancellationToken) =>
+        SendAsync<QueueDto>(
+            token => httpClient.GetAsync($"/api/v1/moderation/cases?closed={(closed ? "true" : "false")}&page={page}", token),
+            cancellationToken);
+
+    public Task<ApiResult<CaseDto>> GetCaseAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<CaseDto>(token => httpClient.GetAsync($"/api/v1/moderation/cases/{id}", token), cancellationToken);
+
+    public Task<ApiResult<Done>> RankCaseAsync(Guid id, Severity? severity, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync(
+                $"/api/v1/moderation/cases/{id}/severity", new { severity = severity?.ToString() }, token),
+            Nothing, cancellationToken);
+
+    /// <summary>Reads a reported conversation. The API records each call for good.</summary>
+    public Task<ApiResult<ReadMessageDto[]>> OpenConversationAsync(Guid caseId, CancellationToken cancellationToken) =>
+        SendAsync<ReadMessageDto[]>(
+            token => httpClient.PostAsync($"/api/v1/moderation/cases/{caseId}/conversation", null, token), cancellationToken);
+
+    /// <param name="reportCount">How many reports the moderator saw.</param>
+    public Task<ApiResult<Done>> CloseCaseAsync(
+        Guid id, CaseOutcome? outcome, string? note, int reportCount, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync(
+                $"/api/v1/moderation/cases/{id}/closing", new { outcome = outcome?.ToString(), note, reportCount }, token),
+            Nothing, cancellationToken);
 
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,

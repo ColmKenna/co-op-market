@@ -15,7 +15,10 @@ public enum AlertKind
 
     RequestExpired = 4,
 
-    /// <summary>The only kind whose subject is a listing. The others are about a request or its exchange, which share an ID.</summary>
+    /// <summary>
+    ///     The only kind whose subject is a listing. The others are about a request or its exchange, which share an ID,
+    ///     or a moderator's case from <see cref="ReportUpheld" /> on.
+    /// </summary>
     ListingChanged = 5,
 
     /// <summary>A request closed because its listing was deleted.</summary>
@@ -55,7 +58,21 @@ public enum AlertKind
     /// <summary>For the borrower. The owner chose a later due date.</summary>
     LoanExtended = 20,
 
-    ReviewReceived = 21
+    ReviewReceived = 21,
+
+    /// <summary>A request closed because a moderator removed the listing. Still about the request.</summary>
+    ListingTakenDown = 22,
+
+    /// <summary>For whoever reported something. The actor is the member they reported.</summary>
+    ReportUpheld = 23,
+
+    /// <inheritdoc cref="ReportUpheld" />
+    ReportDismissed = 24,
+
+    /// <summary>For the owner of a listing that a moderator removed.</summary>
+    OwnListingTakenDown = 25,
+
+    WarningReceived = 26
 }
 
 /// <summary>Something a member should know about.</summary>
@@ -74,7 +91,7 @@ internal sealed class Alert
     /// <summary>What to open.</summary>
     public required Guid SubjectId { get; init; }
 
-    /// <summary>The listing's title at the time.</summary>
+    /// <summary>The listing's title at the time. Empty when it is about a member.</summary>
     public required string Title { get; init; }
 
     /// <summary>Whose action it was, or null. Kept as an ID so that their name is never copied.</summary>

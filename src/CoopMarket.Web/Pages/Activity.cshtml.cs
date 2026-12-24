@@ -17,6 +17,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
     public AlertsDto? Activity { get; private set; }
     public IReadOnlyList<RequestSummaryDto> Requests { get; private set; } = [];
     public bool ApiFailed { get; private set; }
+    public bool CanModerate { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -30,6 +31,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(listingId: null, cancellationToken)).Value;
         Requests = requests ?? [];
         ApiFailed = Activity is null || requests is null;
+        CanModerate = (await apiClient.GetAccountAsync(cancellationToken)).Value is { CanModerate: true };
 
         Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
@@ -64,9 +66,17 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.ItemReturned => $"{who} confirmed that it is back. You can review each other now: {alert.Title}",
             AlertKind.LoanExtended => $"{who} gave you more time to return this: {alert.Title}",
             AlertKind.ReviewReceived => $"{who} reviewed you after: {alert.Title}",
+            AlertKind.ListingTakenDown => $"We removed a listing you asked for: {alert.Title}",
+            AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(alert)}",
+            AlertKind.ReportDismissed => $"We looked into your report about {DescribeReported(alert)}",
+            AlertKind.OwnListingTakenDown => $"We removed your listing: {alert.Title}",
+            AlertKind.WarningReceived => "You received a formal warning",
             _ => alert.Title
         };
     }
+
+    private static string DescribeReported(AlertDto alert) =>
+        alert.Title.Length > 0 ? alert.Title : alert.ActorName ?? "a former member";
 
     /// <summary>How a current request stands.</summary>
     public static string Describe(RequestSummaryDto request)
@@ -87,5 +97,11 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
 
     /// <summary>The page that an alert is about.</summary>
     public static string PageFor(AlertDto alert) =>
-        alert.Kind == AlertKind.ListingChanged ? "/Listings/Details" : "/Requests/Details";
+        alert.Kind switch
+        {
+            AlertKind.ListingChanged => "/Listings/Details",
+            AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
+                "/Reports/Details",
+            _ => "/Requests/Details"
+        };
 }

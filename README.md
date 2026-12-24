@@ -201,12 +201,13 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 | `SharingDbContext` | `sharing` | Listings and their photos |
 | `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans and reviews |
 | `AlertsDbContext` | `alerts` | What members see on their activity page |
+| `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 
-A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, and make listings follow their exchanges if that was interrupted.
+A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, and delete old reports.
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
-`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
+`RefusalsDbContext` (schema `security`, in `src/CoopMarket.Modules/Refusals`) records each request that the API or the website refused to someone signed in. The database rejects changes and deletions there, in `moderation.ConversationAccesses` and in the sign-in server's `AuditLogEntries`. To change this context, name both projects:
 
 ```pwsh
 dotnet ef migrations add <Name> --project src/CoopMarket.Modules --startup-project src/CoopMarket.Api --context RefusalsDbContext --output-dir Refusals/Migrations
@@ -253,7 +254,7 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/sharing`, `./artifacts/migrations/exchanges`, `./artifacts/migrations/alerts`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
+For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/sharing`, `./artifacts/migrations/exchanges`, `./artifacts/migrations/alerts`, `./artifacts/migrations/moderation`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
 
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.
@@ -285,6 +286,8 @@ Start the server the usual way for your platform, sign in at `/Admin`, then:
 3. Under **Clients**, register your applications. The website (`CoopMarket.Web`) needs these settings to keep its sessions in step with the server:
    - back-channel logout address: `https://<website>/signout-backchannel`, with **Back-channel Logout Session Required** off and no front-channel address;
    - refresh token expiration: sliding, 2592000 seconds (30 days), and an absolute limit of 31536000 (a year).
+
+4. Under **Roles**, create `Moderator`, and give it to the people who handle what members report. They find the reports from their activity page on the website. Administrators can handle them too.
 
 ### Behind a proxy or load balancer
 
@@ -393,6 +396,7 @@ Keep passwords and client secrets in user secrets or your secret store, not in `
 | `IdentityServer:BackChannelLogout:MaxConcurrency` | 8 | Sign-out notifications sent at once, from 1 to 32 |
 | `IdentityServer:BackChannelLogout:AllowedHosts` | none | Private or local hosts that may receive sign-out notifications |
 | `IdentityServer:TokenLifetimes:*` | 3600, 300, 300 | Access token, identity token and authorization code lifetimes in seconds, for clients the server adds in Development. Set other clients' lifetimes in the console |
+| `Moderation:HistoryYears` | 6 | For the API: how long a closed report is kept, from 1 to 100 |
 | `Seed:*` | | Accounts and clients to add. Development only, and usually set by the AppHost |
 
 The AppHost also reads `SqlServer:Port`, which gives the local SQL Server a fixed port so that you can connect other tools to it.
