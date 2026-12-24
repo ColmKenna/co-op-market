@@ -39,6 +39,10 @@
             </select>
         </div>
         <button type="submit" class="btn btn-primary">Search</button>
+        <div class="field check">
+            <input id="availableOnly" name="availableOnly" type="checkbox" value="true" checked="@Model.AvailableOnly" />
+            <label for="availableOnly">Available now</label>
+        </div>
     </form>
     <partial name="_PlaceOptions" model="Model.Places" />
     <partial name="_PlaceCredit" />
@@ -54,7 +58,11 @@
                 <li>
                     <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
                     <div>
-                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
+                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
+                        @if (listing.IsOnLoan)
+                        {
+                            <div><strong>On loan</strong></div>
+                        }
                         <div class="hint">@listing.Area@(listing.DistanceKm == 0 ? "" : $", about {listing.DistanceKm} km away")</div>
                         @if (listing.UseBy is { } useBy)
                         {
@@ -70,11 +78,11 @@
             <nav class="pages" aria-label="Result pages">
                 @if (Model.PageNumber > 1)
                 {
-                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer</a>
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer</a>
                 }
                 @if (found.HasMore)
                 {
-                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@(Model.PageNumber + 1)">More</a>
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber + 1)">More</a>
                 }
             </nav>
         }
@@ -87,7 +95,7 @@ else if (Model.Found is { } nothing)
         @if (Model.WiderRadius is > 0 and var wider)
         {
             <p>There is nothing @(Model.Kind == ListingKind.Item ? "to borrow " : Model.Kind == ListingKind.Produce ? "to collect " : "")within @Model.Radius km at the moment.</p>
-            <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider" asp-route-kind="@Model.Kind">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
+            <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
         }
         else
         {

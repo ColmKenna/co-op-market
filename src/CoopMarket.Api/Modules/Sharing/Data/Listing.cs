@@ -45,6 +45,9 @@ internal sealed class Listing
     /// <summary>The exchange whose members agreed on it, or null when it isn't promised to anyone.</summary>
     public Guid? PromisedTo { get; init; }
 
+    /// <summary>Whether that exchange's members confirmed that it changed hands.</summary>
+    public bool IsOnLoan { get; init; }
+
     public required DateTimeOffset PublishedAtUtc { get; init; }
     public List<ListingPhoto> Photos { get; init; } = [];
 }

@@ -14,7 +14,7 @@ using SkiaSharp;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-/// <summary>Alice lends a ladder. Bob and Carol would like it.</summary>
+/// <summary>Alice lends a ladder, or shares it as if it were produce. Bob and Carol would like it.</summary>
 public abstract class LadderTests : IAsyncLifetime
 {
     protected FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 7, 1, 12, 0, 0, TimeSpan.Zero))
@@ -23,6 +23,7 @@ public abstract class LadderTests : IAsyncLifetime
     };
 
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
+    protected virtual bool IsProduce => false;
     protected Guid ListingId { get; } = Guid.NewGuid();
     protected Guid RequestId { get; } = Guid.NewGuid();
     protected HttpClient Alice { get; private set; } = null!;
@@ -126,7 +127,7 @@ public abstract class LadderTests : IAsyncLifetime
         Assert.Fail("The job didn't do its work.");
     }
 
-    protected async Task<HttpResponseMessage> SaveListingAsync(string address, string title = "Ladder", bool keepPhoto = false)
+    protected async Task<HttpResponseMessage> SaveListingAsync(string address, string title = "Ladder", bool keepPhoto = false, Guid? id = null)
     {
         using var form = new MultipartFormDataContent
         {
@@ -134,6 +135,13 @@ public abstract class LadderTests : IAsyncLifetime
             { new StringContent("Six metres"), "description" },
             { new StringContent("Cork"), "place" }
         };
+        if (IsProduce)
+        {
+            form.Add(new StringContent("Produce"), "kind");
+            form.Add(new StringContent("2 kg"), "quantity");
+            form.Add(new StringContent("2026-07-20"), "useBy");
+        }
+
         if (keepPhoto)
         {
             JsonElement listing = await Alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ListingId}");
@@ -146,7 +154,7 @@ public abstract class LadderTests : IAsyncLifetime
             form.Add(new ByteArrayContent(photo.ToArray()), "photos", "photo.png");
         }
 
-        return await Alice.PutAsync($"/api/v1/listings/{ListingId}{address}", form);
+        return await Alice.PutAsync($"/api/v1/listings/{id ?? ListingId}{address}", form);
     }
 
     protected HttpClient OpenVisitor() => _factory.CreateClient();
@@ -165,4 +173,58 @@ public abstract class LadderTests : IAsyncLifetime
         await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
+
+    /// <summary>Bob proposes and Alice accepts.</summary>
+    /// <returns>The agreed terms.</returns>
+    protected async Task<Guid> AgreeOnAsync(string inReturn, string returnBy = "2026-07-10")
+    {
+        var proposal = Guid.NewGuid();
+        await ProposeAsync(Bob, inReturn, proposal, returnBy: returnBy);
+        Assert.Equal(HttpStatusCode.NoContent, await AgreeAsync(Alice, proposal));
+        return proposal;
+    }
+
+    protected Task<HttpStatusCode> ConfirmAsync(HttpClient client, Guid terms, Guid? exchange = null) =>
+        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{exchange ?? RequestId}/handover", new { termsId = terms }));
+
+    protected Task<HttpStatusCode> TakeBackAsync(HttpClient client) =>
+        StatusOfAsync(client.DeleteAsync($"/api/v1/exchanges/{RequestId}/handover"));
+
+    /// <summary>Agrees terms, and then both members confirm that it changed hands.</summary>
+    protected async Task HandOverAsync(string returnBy = "2026-07-10")
+    {
+        Guid terms = await AgreeOnAsync("Eggs", returnBy);
+        Assert.Equal(HttpStatusCode.NoContent, await ConfirmAsync(Alice, terms));
+        Assert.Equal(HttpStatusCode.NoContent, await ConfirmAsync(Bob, terms));
+    }
+
+    protected Task<HttpStatusCode> WriteAsync(HttpClient client, string text, Guid? id = null) =>
+        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/messages/{id ?? Guid.NewGuid()}", new { text }));
+
+    protected Task<HttpStatusCode> ProposeAsync(
+        HttpClient client, string inReturn = "Nothing", Guid? id = null, Guid? exchange = null, string returnBy = "2026-07-10") =>
+        StatusOfAsync(client.PutAsJsonAsync(
+            $"/api/v1/exchanges/{exchange ?? RequestId}/proposals/{id ?? Guid.NewGuid()}", new { inReturn, returnBy }));
+
+    protected Task<HttpStatusCode> AgreeAsync(HttpClient client, Guid proposal, Guid? exchange = null) =>
+        StatusOfAsync(client.PostAsync($"/api/v1/exchanges/{exchange ?? RequestId}/proposals/{proposal}/acceptance", null));
+
+    protected Task<HttpStatusCode> CloseAsync(HttpClient client, string? reason, Guid? exchange = null) =>
+        StatusOfAsync(client.PostAsJsonAsync($"/api/v1/exchanges/{exchange ?? RequestId}/closing", new { reason }));
+
+    protected static async Task<HttpStatusCode> StatusOfAsync(Task<HttpResponseMessage> call)
+    {
+        using HttpResponseMessage response = await call;
+        return response.StatusCode;
+    }
+
+    protected Task<JsonElement> ExchangeAsync(HttpClient client) =>
+        client.GetFromJsonAsync<JsonElement>($"/api/v1/exchanges/{RequestId}");
+
+    protected async Task<string?> ExchangeStatusAsync() => (await ExchangeAsync(Bob)).GetProperty("status").GetString();
+
+    protected static JsonElement[] Messages(JsonElement exchange) => [.. exchange.GetProperty("messages").EnumerateArray()];
+
+    protected async Task<bool> IsOfferedAsync() =>
+        (await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ListingId}")).GetProperty("isAvailable").GetBoolean();
 }

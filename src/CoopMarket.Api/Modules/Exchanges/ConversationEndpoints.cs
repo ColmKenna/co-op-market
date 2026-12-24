@@ -22,20 +22,33 @@ internal static class ConversationEndpoints
         exchanges.MapPut("/proposals/{messageId:guid}", ProposeAsync);
         exchanges.MapPost("/proposals/{messageId:guid}/acceptance", AgreeAsync);
         exchanges.MapPost("/closing", CloseAsync);
+        exchanges.MapPut("/handover", ConfirmHandoverAsync);
+        exchanges.MapDelete("/handover", TakeBackHandoverAsync);
+
+        app.MapGet("/api/v1/loans", GetBorrowedAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .WithTags(ExchangesModule.Name);
     }
 
     private static Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, CancellationToken cancellationToken) =>
+        Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, TimeProvider clock,
+        CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) =>
             {
+                DateOnly today = Ireland.Today(clock);
                 List<ExchangeMessage> messages = await conversations.FindMessagesAsync(id, cancellationToken);
+                TermsResponse? agreed = await TermsAsync(exchange.AgreedId);
                 return Results.Ok(new ExchangeResponse(
                     exchange.Status,
-                    await TermsAsync(exchange.AgreedId), exchange.AgreedAtUtc,
+                    agreed, exchange.AgreedAtUtc,
                     await TermsAsync(exchange.ProposalId),
                     exchange.ClosedById is { } closer ? closer == member.Id : null, exchange.ClosedAtUtc, exchange.CloseReason,
+                    exchange.ConfirmedAtUtc(member.Id) is not null,
+                    exchange.ConfirmedAtUtc(exchange.Request.OtherMember(member.Id)) is not null,
+                    exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
+                    exchange.DueOn, exchange.IsOverdue(today),
                     [
                         .. messages.Select(message => new MessageResponse(
                             message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
@@ -145,6 +158,39 @@ internal static class ConversationEndpoints
             },
             cancellationToken);
 
+    private static Task<IResult> ConfirmHandoverAsync(
+        Guid id, HandoverRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (_, member) => Answer(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
+            cancellationToken);
+
+    private static Task<IResult> TakeBackHandoverAsync(
+        Guid id, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (_, member) => Answer(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
+            cancellationToken);
+
+    /// <summary>What the member has borrowed, soonest due first.</summary>
+    private static async Task<IResult> GetBorrowedAsync(
+        ClaimsPrincipal user, Loans loans, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        // Someone who has just joined may have no profile yet, and so no loans.
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Ok(Array.Empty<LoanResponse>());
+
+        List<Exchange> borrowed = await loans.FindBorrowedAsync(member.Id, cancellationToken);
+        Dictionary<Guid, string> names = await members.FindNamesAsync(
+            [.. borrowed.Select(loan => loan.Request.SharerId).Distinct()], cancellationToken);
+        DateOnly today = loans.Today;
+        return Results.Ok(borrowed.Select(loan => new LoanResponse(
+            loan.Id, loan.Request.ListingTitle, names.GetValueOrDefault(loan.Request.SharerId), loan.DueOn!.Value,
+            loan.IsOverdue(today))));
+    }
+
     private static async Task<IResult> AsPartyAsync(
         Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
         Func<Exchange, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
@@ -169,6 +215,16 @@ internal sealed record ProposalRequest(string? InReturn, string? ReturnBy);
 /// <param name="Reason">Why. Needed once terms are agreed.</param>
 internal sealed record ClosingRequest(string? Reason);
 
+/// <param name="TermsId">The agreed terms that the member saw when they confirmed.</param>
+internal sealed record HandoverRequest(Guid TermsId);
+
+/// <param name="Id">The request that led to the loan.</param>
+/// <param name="ListingTitle">What is on loan.</param>
+/// <param name="MemberName">Who lent it, or null when they left.</param>
+/// <param name="DueOn">The last day of the loan.</param>
+/// <param name="IsOverdue">Whether that day has passed.</param>
+internal sealed record LoanResponse(Guid Id, string ListingTitle, string? MemberName, DateOnly DueOn, bool IsOverdue);
+
 /// <param name="Id">The proposal, to accept it by.</param>
 /// <param name="IsYours">Whether whoever asks proposed them.</param>
 /// <param name="InReturn">What the seeker gives in return.</param>
@@ -191,7 +247,13 @@ internal sealed record MessageResponse(
 /// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open.</param>
 /// <param name="ClosedAtUtc">When it ended.</param>
 /// <param name="CloseReason">Why it ended, if the member said.</param>
+/// <param name="YouConfirmed">Whether whoever asks said that it changed hands.</param>
+/// <param name="OtherConfirmed">Whether the other member said so.</param>
+/// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
+/// <param name="DueOn">The last day of the loan, once it changed hands.</param>
+/// <param name="IsOverdue">Whether that day has passed.</param>
 /// <param name="Messages">Oldest first.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
-    DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageResponse> Messages);
+    DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
+    DateOnly? DueOn, bool IsOverdue, IReadOnlyList<MessageResponse> Messages);

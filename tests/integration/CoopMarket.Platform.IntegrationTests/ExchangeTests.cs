@@ -281,41 +281,4 @@ public sealed class ExchangeTests(SqlServerFixture sqlServer) : LadderTests(sqlS
         using HttpResponseMessage visitor = await OpenVisitor().GetAsync($"/api/v1/exchanges/{RequestId}");
         Assert.Equal(HttpStatusCode.Unauthorized, visitor.StatusCode);
     }
-
-    private async Task AgreeOnAsync(string inReturn)
-    {
-        var proposal = Guid.NewGuid();
-        await ProposeAsync(Bob, inReturn, proposal);
-        Assert.Equal(HttpStatusCode.NoContent, await AgreeAsync(Alice, proposal));
-    }
-
-    private Task<HttpStatusCode> WriteAsync(HttpClient client, string text, Guid? id = null) =>
-        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/messages/{id ?? Guid.NewGuid()}", new { text }));
-
-    private Task<HttpStatusCode> ProposeAsync(
-        HttpClient client, string inReturn = "Nothing", Guid? id = null, Guid? exchange = null) =>
-        StatusOfAsync(client.PutAsJsonAsync(
-            $"/api/v1/exchanges/{exchange ?? RequestId}/proposals/{id ?? Guid.NewGuid()}", new { inReturn, returnBy = "2026-07-10" }));
-
-    private Task<HttpStatusCode> AgreeAsync(HttpClient client, Guid proposal, Guid? exchange = null) =>
-        StatusOfAsync(client.PostAsync($"/api/v1/exchanges/{exchange ?? RequestId}/proposals/{proposal}/acceptance", null));
-
-    private Task<HttpStatusCode> CloseAsync(HttpClient client, string? reason, Guid? exchange = null) =>
-        StatusOfAsync(client.PostAsJsonAsync($"/api/v1/exchanges/{exchange ?? RequestId}/closing", new { reason }));
-
-    private static async Task<HttpStatusCode> StatusOfAsync(Task<HttpResponseMessage> call)
-    {
-        using HttpResponseMessage response = await call;
-        return response.StatusCode;
-    }
-
-    private Task<JsonElement> ExchangeAsync(HttpClient client) =>
-        client.GetFromJsonAsync<JsonElement>($"/api/v1/exchanges/{RequestId}");
-
-    private async Task<string?> ExchangeStatusAsync() => (await ExchangeAsync(Bob)).GetProperty("status").GetString();
-
-    private static JsonElement[] Messages(JsonElement exchange) => [.. exchange.GetProperty("messages").EnumerateArray()];
-
-    private async Task<bool> IsOfferedAsync() =>
-        (await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ListingId}")).GetProperty("isAvailable").GetBoolean();
 }

@@ -40,11 +40,11 @@ internal static class SharingEndpoints
     private static async Task<IResult> GetByMemberAsync(Guid memberId, Listings listings, CancellationToken cancellationToken) =>
         Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
             .Select(listing => new ListingSummaryResponse(
-                listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.UseBy < listings.Today,
+                listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan, listing.UseBy < listings.Today,
                 listing.PhotoIds[0])));
 
     private static async Task<IResult> GetNearbyAsync(
-        string? place, int radiusKm, ListingKind? kind, int? page, Listings listings, IMemberDirectory members, PlaceDirectory places,
+        string? place, int radiusKm, ListingKind? kind, bool? availableOnly, int? page, Listings listings, IMemberDirectory members, PlaceDirectory places,
         CancellationToken cancellationToken)
     {
         Area? centre = places.Find(place);
@@ -61,7 +61,7 @@ internal static class SharingEndpoints
             return Results.ValidationProblem(errors);
 
         (IReadOnlyList<NearbyListing> found, bool hasMore) =
-            await listings.FindNearbyAsync(centre!, radiusKm, kind, page ?? 1, cancellationToken);
+            await listings.FindNearbyAsync(centre!, radiusKm, kind, availableOnly == true, page ?? 1, cancellationToken);
         Dictionary<Guid, string> names =
             await members.FindNamesAsync([.. found.Select(listing => listing.MemberId).Distinct()], cancellationToken);
 
@@ -70,7 +70,7 @@ internal static class SharingEndpoints
             [
                 .. found.Where(listing => names.ContainsKey(listing.MemberId)).Select(listing => new NearbyListingResponse(
                     listing.Id, listing.Kind, listing.Title, listing.Quantity, listing.UseBy, listing.Area, listing.DistanceKm,
-                    listing.PhotoId, names[listing.MemberId]))
+                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId]))
             ],
             hasMore));
     }
@@ -85,7 +85,7 @@ internal static class SharingEndpoints
         MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
         return Results.Ok(new ListingResponse(
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
-            listing.IsAvailable, listing.IsPromised, listing.UseBy < listings.Today, listing.PublishedAtUtc,
+            listing.IsAvailable, listing.IsPromised, listing.IsOnLoan, listing.UseBy < listings.Today, listing.PublishedAtUtc,
             listing.PhotoIds, member.Id, member.DisplayName,
             viewer?.Id == member.Id, member.DistanceKmFrom(viewer)));
     }
@@ -219,11 +219,7 @@ internal static class SharingEndpoints
         CancellationToken cancellationToken) =>
         ChangeOwnAsync(
             id, user, listings, members,
-            async _ =>
-            {
-                await listings.SetAvailabilityAsync(id, request.IsAvailable, cancellationToken);
-                return true;
-            },
+            _ => listings.SetAvailabilityAsync(id, request.IsAvailable, cancellationToken),
             cancellationToken);
 
     /// <summary>Deletes a listing, unless its owner has promised it to someone. They have to cancel that first.</summary>
@@ -266,17 +262,18 @@ internal sealed record CheckedForm(
     string Title, string Description, string? Quantity, DateOnly? UseBy, Area Area, IReadOnlyList<byte[]> Photos);
 
 internal sealed record ListingSummaryResponse(
-    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool HasExpired, Guid PhotoId);
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, bool HasExpired, Guid PhotoId);
 
 internal sealed record NearbyListingResponse(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    string MemberName);
+    bool IsOnLoan, string MemberName);
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore);
 
 /// <param name="IsPromised">Whether two members agreed on it, so that nobody else can ask for it.</param>
+/// <param name="IsOnLoan">Whether it also changed hands.</param>
 /// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
-    bool IsAvailable, bool IsPromised, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
+    bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
     Guid MemberId, string MemberName, bool IsYours, int? DistanceKm);

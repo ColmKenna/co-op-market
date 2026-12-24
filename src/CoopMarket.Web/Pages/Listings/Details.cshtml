@@ -8,7 +8,7 @@
 
 @if (!string.IsNullOrEmpty(Model.Place))
 {
-    <p><a asp-page="/Listings/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-pageNumber="@Model.PageNumber">Back to what's near @Model.Place</a></p>
+    <p><a asp-page="/Listings/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@Model.PageNumber">Back to what's near @Model.Place</a></p>
 }
 @if (Model.ApiFailed)
 {
@@ -20,7 +20,8 @@
     <section class="card">
         <h1>@listing.Title</h1>
         <p>
-            @(listing.IsPromised ? "Promised to someone"
+            @(listing.IsOnLoan ? "On loan"
+                : listing.IsPromised ? "Promised to someone"
                 : !listing.IsAvailable ? "Not available at the moment"
                 : listing.HasExpired ? "Past its date"
                 : isProduce ? "Available to collect" : "Available to borrow").
@@ -54,9 +55,10 @@
         }
         @if (Model.OwnRequest is { } request)
         {
-            <p>@(request.Status == RequestStatus.Accepted ? $"{listing.MemberName} said yes to your request." : "You have asked for this.")
+            <p>@(request.Status == RequestStatus.Accepted ? request.ExchangeStatus == ExchangeStatus.OnLoan ? "You have this on loan." : $"{listing.MemberName} said yes to your request." : "You have asked for this.")
                 <a asp-page="/Requests/Details" asp-route-id="@request.Id">See your request</a></p>
         }
+        <partial name="_Overdue" model="Model.Loans" />
         @if (Model.CanAsk)
         {
             <p><a class="btn btn-primary" asp-page="/Requests/New" asp-route-listing="@listing.Id">@(isProduce ? "Ask for some" : "Ask to borrow")</a></p>
@@ -83,7 +85,15 @@
             </details>
         }
     </section>
-    @if (listing.IsYours && listing.IsPromised)
+    @if (listing.IsYours && listing.IsOnLoan)
+    {
+        <section class="card">
+            <h2>Your listing</h2>
+            <p>Someone has it on loan, so you can't delete it or change whether it is available. See the loan in <a asp-page="/Activity">your activity</a>.</p>
+            <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
+        </section>
+    }
+    else if (listing.IsYours && listing.IsPromised)
     {
         <section class="card">
             <h2>Your listing</h2>

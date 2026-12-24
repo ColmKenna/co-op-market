@@ -27,6 +27,11 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
     public ListingDto? Listing { get; private set; }
     public bool ApiFailed { get; private set; }
 
+    /// <summary>What the member has borrowed. Anything overdue has to go back before they can ask for more.</summary>
+    public IReadOnlyList<LoanDto> Loans { get; private set; } = [];
+
+    public bool HasOverdue => Loans.Any(loan => loan.IsOverdue);
+
     /// <summary>Whether the member can still ask for the listing.</summary>
     public bool IsAvailable => Listing is { IsAvailable: true, HasExpired: false };
 
@@ -38,7 +43,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
 
         Id = Guid.NewGuid();
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        await LoadListingAsync(cancellationToken);
+        await LoadAsync(cancellationToken);
         return Listing is { IsYours: true } ? RedirectToPage("/Listings/Details", new { id = ListingId }) : Page();
     }
 
@@ -52,19 +57,21 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
         if (result.Status == HttpStatusCode.Forbidden)
             return RedirectToPage("/Account/AccessDenied");
 
-        await LoadListingAsync(cancellationToken);
+        await LoadAsync(cancellationToken);
         // The listing's own page shows the request that the member already has.
-        if (result.Status == HttpStatusCode.Conflict && IsAvailable)
+        if (result.Status == HttpStatusCode.Conflict && IsAvailable && !HasOverdue)
             return RedirectToPage("/Listings/Details", new { id = ListingId });
 
         ApiFailed |= !ModelState.AddErrors(result) && result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
         return Page();
     }
 
-    private async Task LoadListingAsync(CancellationToken cancellationToken)
+    private async Task LoadAsync(CancellationToken cancellationToken)
     {
         ApiResult<ListingDto> result = await apiClient.GetListingAsync(ListingId, cancellationToken);
         Listing = result.Value;
-        ApiFailed = Listing is null && result.Status != HttpStatusCode.NotFound;
+        LoanDto[]? loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;
+        Loans = loans ?? [];
+        ApiFailed = (Listing is null && result.Status != HttpStatusCode.NotFound) || loans is null;
     }
 }

@@ -38,7 +38,8 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             exchange.Property(x => x.Id).ValueGeneratedNever();
             exchange.Property(x => x.CloseReason).HasMaxLength(Exchange.ReasonMaxLength);
             exchange.Property(x => x.Version).IsRowVersion();
-            exchange.HasIndex(x => x.MustReleaseListing).HasFilter("[MustReleaseListing] = 1");
+            exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
+            exchange.HasIndex(x => x.DueOn).HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan}");
         });
 
         modelBuilder.Entity<ExchangeMessage>(message =>

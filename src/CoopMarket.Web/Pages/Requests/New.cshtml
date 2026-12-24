@@ -10,7 +10,12 @@
 {
     <partial name="_ApiFailed" />
 }
-@if (Model.Listing is { } listing && Model.IsAvailable)
+@if (Model.HasOverdue)
+{
+    <h1>@ViewData["Title"]</h1>
+    <partial name="_Overdue" model="Model.Loans" />
+}
+else if (Model.Listing is { } listing && Model.IsAvailable)
 {
     <section class="card">
         <h1>@ViewData["Title"]: @listing.Title</h1>

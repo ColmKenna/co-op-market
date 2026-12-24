@@ -21,6 +21,9 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What to look for, or null for everything.</summary>
     [BindProperty(SupportsGet = true)] public ListingKind? Kind { get; set; }
 
+    /// <summary>Whether to leave out items on loan.</summary>
+    [BindProperty(SupportsGet = true)] public bool AvailableOnly { get; set; }
+
     // "page" is taken: Razor Pages uses it for the page's own name.
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -48,11 +51,11 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 
         if (asked || Place is not null)
         {
-            ApiResult<NearbyDto> result = await apiClient.GetNearbyAsync(Place ?? "", Radius, Kind, PageNumber, cancellationToken);
+            ApiResult<NearbyDto> result = await apiClient.GetNearbyAsync(Place ?? "", Radius, Kind, AvailableOnly, PageNumber, cancellationToken);
             Found = result.Value;
             Place = Found?.Place ?? Place;
             if (Found is { Listings.Count: 0 } && PageNumber > 1)
-                return RedirectToPage(new { Place, Radius, Kind, PageNumber = 1 });
+                return RedirectToPage(new { Place, Radius, Kind, AvailableOnly, PageNumber = 1 });
             ApiFailed = Found is null && !ModelState.AddErrors(result);
         }
 

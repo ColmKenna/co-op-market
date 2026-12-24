@@ -10,9 +10,10 @@ namespace CoopMarket.Api.Modules.Sharing;
 /// <summary>A listing without its photos' content.</summary>
 /// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
 /// <param name="IsPromised">Whether two members agreed on it.</param>
+/// <param name="IsOnLoan">Whether it also changed hands.</param>
 internal sealed record ListingDetails(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
-    string Area, bool IsAvailable, bool IsPromised, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
+    string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
@@ -22,10 +23,11 @@ internal sealed record ListingDetails(
 /// <param name="UseBy">The last day the produce is good.</param>
 /// <param name="Area">Roughly where it is.</param>
 /// <param name="PhotoId">Its first photo.</param>
+/// <param name="IsOnLoan">Whether someone has it, so that nobody can ask for it.</param>
 /// <param name="DistanceKm">To the whole kilometre, because both ends are only the middle of a town or village.</param>
 internal sealed record NearbyListing(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
-    int DistanceKm);
+    bool IsOnLoan, int DistanceKm);
 
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
@@ -52,9 +54,19 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             .Where(listing => listing.Id == id && (listing.PromisedTo == null || listing.PromisedTo == exchangeId))
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.PromisedTo, exchangeId), cancellationToken) == 1;
 
+    Task IListingDirectory.LendAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
+            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsOnLoan, true), cancellationToken);
+
+    Task IListingDirectory.CloseAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.Id == id)
+            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsAvailable, false), cancellationToken);
+
     Task IListingDirectory.ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
-            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.PromisedTo, (Guid?)null), cancellationToken);
+            .ExecuteUpdateAsync(
+                update => update.SetProperty(listing => listing.PromisedTo, (Guid?)null).SetProperty(listing => listing.IsOnLoan, false),
+                cancellationToken);
 
     /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
     public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
@@ -62,24 +74,26 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             .OrderByDescending(listing => listing.PublishedAtUtc)).ToListAsync(cancellationToken);
 
     /// <summary>
-    ///     Finds the available listings around a place, nearest first and then newest first. Produce that is past
-    ///     its date is left out.
+    ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked
+    ///     unavailable, what is promised but not yet handed over, and produce that is past its date.
     /// </summary>
     /// <param name="centre">The middle of the search.</param>
     /// <param name="radiusKm">How far to look.</param>
     /// <param name="kind">What to look for, or null for everything.</param>
+    /// <param name="availableOnly">Whether to leave out items on loan as well.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
     public async Task<(IReadOnlyList<NearbyListing> Listings, bool HasMore)> FindNearbyAsync(
-        Area centre, int radiusKm, ListingKind? kind, int page, CancellationToken cancellationToken)
+        Area centre, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken)
     {
         DateOnly today = Today;
         double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
 
         // The haversine formula, which SQL Server works out.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable && listing.PromisedTo == null && (listing.UseBy == null || listing.UseBy >= today) &&
+            .Where(listing => listing.IsAvailable && (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
+                              (listing.UseBy == null || listing.UseBy >= today) &&
                               (kind == null || listing.Kind == kind))
             .Select(listing => new
             {
@@ -105,6 +119,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 near.Listing.UseBy,
                 Area = near.Listing.Area.Name,
                 PhotoId = near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First(),
+                near.Listing.IsOnLoan,
                 near.DistanceKm
             })
             .ToListAsync(cancellationToken);
@@ -113,7 +128,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             [
                 .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
                     near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
-                    (int)Math.Round(near.DistanceKm)))
+                    near.IsOnLoan, (int)Math.Round(near.DistanceKm)))
             ],
             found.Count > NearbyPageSize);
     }
@@ -185,9 +200,10 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         return true;
     }
 
-    public Task SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
-        db.Listings.Where(listing => listing.Id == id)
-            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsAvailable, isAvailable), cancellationToken);
+    /// <returns>Whether it was saved. It isn't while the item is on loan.</returns>
+    public async Task<bool> SetAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
+        await db.Listings.Where(listing => listing.Id == id && !listing.IsOnLoan).ExecuteUpdateAsync(
+            update => update.SetProperty(listing => listing.IsAvailable, isAvailable), cancellationToken) == 1;
 
     /// <summary>Deletes the listing and its photos.</summary>
     /// <returns>Whether it is gone. It stays while it is promised to someone.</returns>
@@ -197,6 +213,6 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     private static IQueryable<ListingDetails> Details(IQueryable<Listing> listings) =>
         listings.Select(listing => new ListingDetails(
             listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
-            listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.PublishedAtUtc,
+            listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.IsOnLoan, listing.PublishedAtUtc,
             listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList()));
 }

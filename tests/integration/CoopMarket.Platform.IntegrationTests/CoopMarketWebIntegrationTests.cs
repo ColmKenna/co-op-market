@@ -210,6 +210,7 @@ public sealed class CoopMarketWebIntegrationTests
     [InlineData("/listings?place=Cork&pageNumber=2", "radiusKm=25&page=2")]
     [InlineData("/listings?place=Cork&kind=produce", "radiusKm=25&page=1&kind=Produce")]
     [InlineData("/listings?place=Cork&kind=9", "radiusKm=25&page=1")]
+    [InlineData("/listings?place=Cork&availableOnly=true", "radiusKm=25&page=1&availableOnly=true")]
     public async Task Should_ShowWhatIsNearby_When_AVisitorSearches(string path, string search)
     {
         using var api = new StubApi(HttpStatusCode.OK, NearbyListings);
@@ -268,6 +269,7 @@ public sealed class CoopMarketWebIntegrationTests
     [InlineData(ListingPath + "/edit")]
     [InlineData("/Members/Location")]
     [InlineData("/Activity")]
+    [InlineData("/Borrowed")]
     [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111")]
     [InlineData(RequestPath)]
     public async Task Should_NeedSignIn(string path)
@@ -338,6 +340,7 @@ public sealed class CoopMarketWebIntegrationTests
     [InlineData(true, "Open", true, "Waiting for Ally to answer.", "Keep it open for another week")]
     [InlineData(true, "Accepted", false, "Ally said yes.", null)]
     [InlineData(true, "Declined", false, "Ally said no this time.", null)]
+    [InlineData(true, "ListingClosed", false, "Closed, because someone else collected it.", null)]
     [InlineData(true, "ListingRemoved", false, "Closed, because the listing was deleted.", null)]
     public async Task Should_ShowHowTheRequestStandsAndWhatCanBeDone(
         bool isYours, string status, bool canExtend, string message, string? button)
@@ -411,6 +414,133 @@ public sealed class CoopMarketWebIntegrationTests
             Assert.DoesNotContain("Send proposal", html);
         }
     }
+
+    private const string Loans =
+        """[{"id":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","memberName":"Ally","dueOn":"2026-07-10","isOverdue":true},{"id":"77777777-7777-7777-7777-777777777777","listingTitle":"Drill","memberName":null,"dueOn":"2026-07-20","isOverdue":false}]""";
+
+    [Theory]
+    [InlineData(false, false, true, "Once Ally has it, both of you confirm it here.", "It changed hands")]
+    [InlineData(false, true, true, "Ally says that it changed hands. Waiting for you to confirm.", "It changed hands")]
+    [InlineData(true, false, true, "You said that it changed hands. Waiting for Ally to confirm.", "It hasn't changed hands yet")]
+    [InlineData(false, true, false, "The return date has passed.", null)]
+    public async Task Should_ShowWhoseConfirmationIsMissing(bool you, bool other, bool canConfirm, string message, string? button)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover("Agreed", $"\"youConfirmed\":{Json(you)},\"otherConfirmed\":{Json(other)},\"canConfirm\":{Json(canConfirm)}")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains(message, html);
+        foreach (string name in new[] { "It changed hands", "It hasn't changed hands yet" })
+            Assert.Equal(name == button, html.Contains($">{name}</button>"));
+    }
+
+    [Theory]
+    [InlineData(true, false, "You borrowed this from Ally.", "Return it to Ally by the end of that day.")]
+    [InlineData(true, true, "You borrowed this from Ally.", "Until then, you can't ask for anything else.")]
+    [InlineData(false, false, "You lent this to Ally.", "Ally returns it to you by the end of that day.")]
+    [InlineData(false, true, "You lent this to Ally.", "Ally can't ask for anything else until it is back.")]
+    public async Task Should_ShowTheLoanAndOfferNoCancelling_When_ItChangedHands(
+        bool isYours, bool isOverdue, string message, string explanation)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isYours)}"))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover("OnLoan", $"\"youConfirmed\":true,\"otherConfirmed\":true,\"dueOn\":\"2026-07-10\",\"isOverdue\":{Json(isOverdue)}")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains($"<strong>{message}</strong>", html);
+        Assert.Contains(explanation, html);
+        Assert.Contains($"{(isOverdue ? "Overdue" : "On loan")}. Due back by 10 July 2026", html);
+        Assert.Equal(isOverdue, html.Contains("card urgent"));
+        Assert.Contains("can't be cancelled any more", html);
+        Assert.Contains(">Send message</button>", html);
+        Assert.DoesNotContain("Cancel for good", html);
+        Assert.DoesNotContain("Send proposal", html);
+    }
+
+    [Fact]
+    public async Task Should_ShowNoFormsOrReason_When_ProduceWasCollected()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"").Replace("Item", "Produce"))
+        {
+            Others = { [ExchangeAddress] = WithHandover("Completed", "\"youConfirmed\":true,\"otherConfirmed\":true") }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains("<strong>Ally collected this.</strong>", html);
+        Assert.Contains("<h3>Agreed</h3>", html);
+        Assert.DoesNotContain("class=\"form-stack\"", html);
+        Assert.DoesNotContain("ended this", html);
+    }
+
+    [Fact]
+    public async Task Should_ListLoansAndExplainWhatOverdueMeans()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}") { Others = { ["/api/v1/loans"] = Loans } };
+        (_, string html) = await GetAsync(api, "/Borrowed", Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains("You can't ask for anything else until you do.", html);
+        Assert.Contains("From Ally", html);
+        Assert.Contains("From a former member", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<strong class=\"overdue\">"));
+        Assert.True(html.LastIndexOf(">Ladder</a>", StringComparison.Ordinal) < html.IndexOf(">Drill</a>", StringComparison.Ordinal));
+        Assert.Contains("Due back by 20 July 2026", html);
+    }
+
+    [Theory]
+    [InlineData(ListingPath, "Ask to borrow</a>")]
+    [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111", "Send request")]
+    public async Task Should_AskForTheOverdueItemFirst_When_AMemberWantsSomethingElse(string path, string form)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"))
+        {
+            Others = { ["/api/v1/loans"] = Loans, ["/api/v1/requests"] = "[]" }
+        };
+        (_, string html) = await GetAsync(api, path, Alice);
+
+        Assert.Contains("Return your overdue item", html);
+        Assert.Contains($"href=\"{RequestPath}\"", html);
+        Assert.DoesNotContain(form, html);
+        Assert.DoesNotContain(">Drill</a>", html);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_MarkAListingOnLoan(bool isYours)
+    {
+        const string onLoan = "\"isAvailable\":false,\"isPromised\":true,\"isOnLoan\":true";
+        using var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isAvailable\":true", onLoan)
+            .Replace("\"isYours\":true", $"\"isYours\":{Json(isYours)}"))
+        {
+            Others = { ["/api/v1/requests"] = "[]", ["/api/v1/listings/nearby"] = NearbyListings.Replace("\"distanceKm\"", "\"isOnLoan\":true,\"distanceKm\"") }
+        };
+        (_, string html) = await GetAsync(api, ListingPath, Alice);
+        (_, string search) = await GetAsync(api, "/listings?place=Cork", Alice);
+
+        Assert.Contains("On loan.", html);
+        Assert.Contains("<strong>On loan</strong>", search);
+        Assert.Equal(isYours, WebUtility.HtmlDecode(html).Contains("you can't delete it or change whether it is available"));
+        foreach (string text in new[] { "Delete for good", "Mark available", "Mark unavailable", "Ask to borrow</a>" })
+            Assert.DoesNotContain(text, html);
+    }
+
+    private static string WithHandover(string status, string details) =>
+        Exchange.Replace("Arranging", status).Replace("\"agreed\":null", "\"agreed\":" + Terms).Replace("\"messages\"", details + ",\"messages\"");
+
+    private static string Json(bool value) => value ? "true" : "false";
 
     [Fact]
     public async Task Should_ExplainAPromisedListingToItsOwner()
@@ -562,7 +692,7 @@ public sealed class CoopMarketWebIntegrationTests
         public List<string> Requests { get; } = [];
 
         /// <summary>Answers to particular addresses, without their queries.</summary>
-        public Dictionary<string, string> Others { get; init; } = [];
+        public Dictionary<string, string> Others { get; init; } = new() { ["/api/v1/loans"] = "[]" };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

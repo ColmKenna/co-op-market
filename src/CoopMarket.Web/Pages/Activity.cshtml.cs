@@ -54,7 +54,31 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.TermsAgreed => $"{who} accepted your terms for: {alert.Title}",
             AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {alert.Title}",
             AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",
+            AlertKind.HandoverConfirmed => $"{who} says this changed hands. Do you agree? {alert.Title}",
+            AlertKind.LoanStarted => $"{who} confirmed the handover, so the loan has started: {alert.Title}",
+            AlertKind.ProduceCollected => $"{who} confirmed that this was collected: {alert.Title}",
+            AlertKind.LoanDueSoon => $"You need to return this soon: {alert.Title}",
+            AlertKind.BorrowedOverdue => $"You should have returned this by now: {alert.Title}",
+            AlertKind.LentOverdue => $"You should have this back by now: {alert.Title}",
+            AlertKind.ListingClosed => $"Someone else collected this, so your request closed: {alert.Title}",
             _ => alert.Title
+        };
+    }
+
+    /// <summary>How a current request stands.</summary>
+    public static string Describe(RequestSummaryDto request)
+    {
+        string who = request.MemberName ?? "A former member";
+        if (request.Status != RequestStatus.Accepted)
+            return request.IsYours ? $"Waiting for {who} to answer" : $"{who} is waiting for your answer";
+
+        return request switch
+        {
+            { ExchangeStatus: ExchangeStatus.OnLoan, DueOn: { } due } =>
+                (request.IsYours ? $"Borrowed from {who}" : $"Lent to {who}") +
+                (request.IsOverdue ? $". Overdue since {IrishTime.Describe(due)}" : $" until {IrishTime.Describe(due)}"),
+            { ExchangeStatus: ExchangeStatus.Agreed } => $"You and {who} agreed terms",
+            _ => $"You and {who} are agreeing terms"
         };
     }
 

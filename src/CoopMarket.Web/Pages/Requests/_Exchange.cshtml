@@ -1,4 +1,3 @@
-@using System.Globalization
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
@@ -7,15 +6,60 @@
     string who = request.MemberName ?? "A former member";
     bool isProduce = request.ListingKind == ListingKind.Produce;
     string giver = request.IsYours ? "you" : who;
-    string? Day(DateOnly? day) => day?.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+    string? Day(DateOnly? day) => day is { } date ? IrishTime.Describe(date) : null;
+    bool isAgreed = exchange.Status == ExchangeStatus.Agreed;
     bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
     bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy");
+}
+@if (exchange.Status == ExchangeStatus.OnLoan)
+{
+    <section class="card@(exchange.IsOverdue ? " urgent" : "")">
+        <h2>@(exchange.IsOverdue ? "Overdue" : "On loan"). Due back by @Day(exchange.DueOn)</h2>
+        @if (request.IsYours)
+        {
+            <p>@(exchange.IsOverdue ? $"Return it to {who} as soon as you can. Until then, you can't ask for anything else." : $"Return it to {who} by the end of that day.")</p>
+            <p><a asp-page="/Borrowed">See everything you have borrowed</a></p>
+        }
+        else
+        {
+            <p>@(exchange.IsOverdue ? $"{who} can't ask for anything else until it is back. Write to them below to arrange it." : $"{who} returns it to you by the end of that day.")</p>
+        }
+        <p>It has changed hands, so it can't be cancelled any more.</p>
+    </section>
+}
+@if (isAgreed)
+{
+    <section class="card">
+        <h2>Handover</h2>
+        @if (!exchange.CanConfirm)
+        {
+            <p>The return date has passed. Agree on a new one below before it changes hands.</p>
+        }
+        else if (exchange.YouConfirmed)
+        {
+            <p>You said that it changed hands. Waiting for @who to confirm.</p>
+            <form method="post" asp-page-handler="TakeBack" asp-route-id="@request.Id">
+                <button type="submit" class="btn btn-secondary">It hasn't changed hands yet</button>
+            </form>
+        }
+        else
+        {
+            <p>
+                @(exchange.OtherConfirmed ? $"{who} says that it changed hands. Waiting for you to confirm." : $"Once {(request.IsYours ? "you have it" : $"{who} has it")}, both of you confirm it here.")
+                @(isProduce ? "Nothing comes back, so that completes it." : $"The loan then runs until {Day(exchange.Agreed?.ReturnBy)}.")
+            </p>
+            <form method="post" asp-page-handler="Confirm" asp-route-id="@request.Id">
+                <input type="hidden" name="termsId" value="@exchange.Agreed?.Id" />
+                <button type="submit" class="btn btn-primary">It changed hands</button>
+            </form>
+        }
+    </section>
 }
 <section class="card">
     <h2>Terms</h2>
     @if (exchange.Agreed is { } agreed)
     {
-        <h3>@(exchange.IsOpen ? "Agreed" : "What you had agreed")</h3>
+        <h3>@(exchange.IsOpen || exchange.Status == ExchangeStatus.Completed ? "Agreed" : "What you had agreed")</h3>
         <dl class="details">
             <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
             <dd class="multiline">@agreed.InReturn</dd>
@@ -44,7 +88,7 @@
         </dl>
         @if (exchange.Agreed is not null)
         {
-            <p>Until you both accept a change, the agreed terms above still apply.</p>
+            <p>Until you both accept a change, the agreed terms above still apply.@(exchange.YouConfirmed || exchange.OtherConfirmed ? " After a change, both of you confirm the handover again." : "")</p>
         }
         @if (!proposed.IsYours)
         {
@@ -54,7 +98,7 @@
             </form>
         }
     }
-    @if (Model.CanTalk)
+    @if (Model.CanChange)
     {
         <details open="@proposing">
             <summary>@(exchange.Agreed is not null ? "Propose a change" : exchange.Proposed is null ? "Propose terms" : "Propose something else")</summary>
@@ -108,16 +152,15 @@
             <div class="field">
                 <label for="text">Write to @who</label>
                 <textarea id="text" name="text" rows="3" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
-                <span id="text-hint" class="hint">For example, when and where to @(request.IsYours ? "collect it" : "hand it over").</span>
+                <span id="text-hint" class="hint">For example, when and where to @(exchange.Status == ExchangeStatus.OnLoan ? request.IsYours ? "return it" : "get it back" : request.IsYours ? "collect it" : "hand it over").</span>
                 <span id="text-error" asp-validation-for="Text"></span>
             </div>
             <div><button type="submit" class="btn btn-secondary">Send message</button></div>
         </form>
     }
 </section>
-@if (Model.CanTalk)
+@if (Model.CanChange)
 {
-    bool isAgreed = exchange.Status == ExchangeStatus.Agreed;
     <section class="card">
         <h2>@(isAgreed ? "Cancel" : "Not going ahead?")</h2>
         <p>@(isAgreed && !isProduce ? $"This ends the arrangement for both of you, and {(request.IsYours ? "the listing" : "your listing")} is offered to others again." : "This ends the arrangement for both of you.")</p>

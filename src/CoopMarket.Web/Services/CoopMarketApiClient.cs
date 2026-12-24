@@ -22,8 +22,10 @@ public enum ListingKind
 }
 
 /// <param name="HasExpired">Whether it is produce past its date, which people can no longer find.</param>
+/// <param name="IsOnLoan">Whether someone has it. It isn't available then.</param>
 public sealed record ListingSummaryDto(
-    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool HasExpired, Guid PhotoId);
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool HasExpired, Guid PhotoId,
+    bool IsOnLoan = false);
 
 /// <summary>What a member typed about a listing.</summary>
 public sealed record ListingInput(
@@ -32,7 +34,7 @@ public sealed record ListingInput(
 
 public sealed record NearbyListingDto(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    string MemberName);
+    string MemberName, bool IsOnLoan = false);
 
 /// <param name="Place">The place's full name, however it was typed.</param>
 /// <param name="Listings">One page, nearest first.</param>
@@ -42,7 +44,7 @@ public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Lis
 public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
-    int? DistanceKm = null, bool IsPromised = false);
+    int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false);
 
 /// <summary>How a request stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
@@ -52,14 +54,21 @@ public enum RequestStatus
     Accepted,
     Declined,
     Expired,
-    ListingRemoved
+    ListingRemoved,
+    ListingClosed
 }
 
 /// <param name="IsYours">Whether the member made the request. Otherwise they received it.</param>
 /// <param name="MemberName">The other member, or null when they left.</param>
 public sealed record RequestSummaryDto(
     Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName,
-    ExchangeStatus? ExchangeStatus = null);
+    ExchangeStatus? ExchangeStatus = null, DateOnly? DueOn = null, bool IsOverdue = false);
+
+/// <summary>Something the member has borrowed.</summary>
+/// <param name="Id">The request that led to it.</param>
+/// <param name="MemberName">Who lent it, or null when they left.</param>
+/// <param name="DueOn">The last day of the loan.</param>
+public sealed record LoanDto(Guid Id, string ListingTitle, string? MemberName, DateOnly DueOn, bool IsOverdue);
 
 /// <summary>How an exchange stands, once the owner said yes.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ExchangeStatus>))]
@@ -68,7 +77,9 @@ public enum ExchangeStatus
     Arranging,
     Agreed,
     Abandoned,
-    Cancelled
+    Cancelled,
+    OnLoan,
+    Completed
 }
 
 /// <param name="Id">The proposal, to accept it by.</param>
@@ -85,11 +96,20 @@ public sealed record MessageDto(
 /// <param name="Proposed">Terms that wait for an answer, or null.</param>
 /// <param name="ClosedByYou">Whether the member ended it, or null when it is open.</param>
 /// <param name="Messages">Oldest first.</param>
+/// <param name="YouConfirmed">Whether the member said that it changed hands.</param>
+/// <param name="OtherConfirmed">Whether the other member said so.</param>
+/// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
+/// <param name="DueOn">The last day of the loan, once it changed hands.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
-    DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages)
+    DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
+    bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false)
 {
-    public bool IsOpen => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
+    /// <summary>Whether the members can still agree other terms, or end it.</summary>
+    public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
+
+    /// <summary>Whether the members can still write to each other.</summary>
+    public bool IsOpen => IsBeforeHandover || Status == ExchangeStatus.OnLoan;
 }
 
 /// <param name="CanExtend">Whether it is about to expire, so that the member who made it may keep it open.</param>
@@ -113,7 +133,14 @@ public enum AlertKind
     TermsProposed,
     TermsAgreed,
     ExchangeAbandoned,
-    ExchangeCancelled
+    ExchangeCancelled,
+    HandoverConfirmed,
+    LoanStarted,
+    ProduceCollected,
+    LoanDueSoon,
+    BorrowedOverdue,
+    LentOverdue,
+    ListingClosed
 }
 
 /// <param name="SubjectId">The listing when it changed, and otherwise the request.</param>
@@ -166,11 +193,11 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
             token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}", token), cancellationToken);
 
     public Task<ApiResult<NearbyDto>> GetNearbyAsync(
-        string place, int radiusKm, ListingKind? kind, int page, CancellationToken cancellationToken) =>
+        string place, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken) =>
         SendAsync<NearbyDto>(
             token => httpClient.GetAsync(
                 $"/api/v1/listings/nearby?place={Uri.EscapeDataString(place)}&radiusKm={radiusKm}&page={page}" +
-                (kind is null ? "" : $"&kind={kind}"), token),
+                (kind is null ? "" : $"&kind={kind}") + (availableOnly ? "&availableOnly=true" : ""), token),
             cancellationToken);
 
     public Task<ApiResult<ListingDto>> GetListingAsync(Guid id, CancellationToken cancellationToken) =>
@@ -259,6 +286,21 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
         SendAsync(
             token => httpClient.PostAsJsonAsync($"/api/v1/exchanges/{requestId}/closing", new { reason }, token), Nothing,
             cancellationToken);
+
+    /// <summary>Says that it changed hands, under the agreed terms that the member saw. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> ConfirmHandoverAsync(Guid requestId, Guid termsId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/handover", new { termsId }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Takes that back, until the other member has confirmed as well.</summary>
+    public Task<ApiResult<Done>> TakeBackHandoverAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.DeleteAsync($"/api/v1/exchanges/{requestId}/handover", token), Nothing, cancellationToken);
+
+    /// <summary>Everything the member has borrowed, soonest due first.</summary>
+    public Task<ApiResult<LoanDto[]>> GetLoansAsync(CancellationToken cancellationToken) =>
+        SendAsync<LoanDto[]>(token => httpClient.GetAsync("/api/v1/loans", token), cancellationToken);
 
     public Task<ApiResult<AlertsDto>> GetAlertsAsync(int page, CancellationToken cancellationToken) =>
         SendAsync<AlertsDto>(token => httpClient.GetAsync($"/api/v1/alerts?page={page}", token), cancellationToken);
