@@ -38,13 +38,28 @@ test('admin.css defines inset :focus-visible outlines inside overflow: hidden co
     );
 });
 
-test('admin.css configures html scroll-padding to clear fixed chrome', async () => {
+test('admin.css configures html scroll-padding to clear sticky header and resets on mobile', async () => {
     const adminCss = await readCss('src/CoopMarket/wwwroot/css/admin.css');
 
     assert.match(
         adminCss,
-        /html\s*\{[^}]*scroll-padding-top:\s*calc\(var\(--header-h\)\s*\+\s*16px\)/s,
-        'admin.css should set html scroll-padding-top to clear the fixed header'
+        /html\s*\{[^}]*scroll-padding-top:\s*calc\(var\(--header-offset,\s*var\(--header-h\)\)\s*\+\s*16px\)/s,
+        'admin.css should set html scroll-padding-top using --header-offset with --header-h fallback'
+    );
+
+    const headerBody = getRuleBodies(adminCss, '.header');
+    assert.match(
+        headerBody,
+        /min-height:\s*var\(--header-h\)/,
+        '.header should keep min-height tied to --header-h so offset updates never ratchet header height'
+    );
+
+    const mobileBlockMatch = adminCss.match(/@media\s*\(\s*max-width:\s*768px\s*\)\s*\{([\s\S]*?)\n\}/);
+    assert.ok(mobileBlockMatch, 'Expected a @media (max-width: 768px) block for mobile header overrides');
+    assert.match(
+        mobileBlockMatch[1],
+        /html\s*\{[^}]*scroll-padding-top:\s*16px\s*;/s,
+        'admin.css should reset html scroll-padding-top to 16px inside @media (max-width: 768px)'
     );
 });
 

@@ -29,7 +29,7 @@
    ============================================================================= */
 
 html {
-    scroll-padding-top: calc(var(--header-h) + 16px);
+    scroll-padding-top: calc(var(--header-offset, var(--header-h)) + 16px);
 }
 
 /* ============ Skip Link ============ */
@@ -631,6 +631,10 @@ body.collapsed .main {
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
+    }
+
+    html {
+        scroll-padding-top: 16px;
     }
 
     .header {
