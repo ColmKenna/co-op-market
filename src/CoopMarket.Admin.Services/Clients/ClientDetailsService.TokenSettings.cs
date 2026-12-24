@@ -63,44 +63,61 @@ public sealed partial class ClientDetailsService
                 AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
+        string targetName = client.ClientName ?? clientId;
         try
         {
-            RefreshTokenSettings refresh = input!.RefreshToken ?? new RefreshTokenSettings();
-            Duende.IdentityServer.Models.Client proposed = client.ToModel();
-            ApplyTokenSettings(proposed, input, refresh);
-
-            string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+            ValidatedTokenSettings settings = ValidatedTokenSettings.FromInput(input!);
+            string? validationError = await ValidateProposedTokenSettingsAsync(client, settings, cancellationToken);
             if (validationError is not null)
                 return await _audit.AuditDeniedAsync(
                     AuditAction.UpdateTokenSettings, AuditReasonCode.ValidationFailed, clientId,
-                    client.ClientName ?? clientId, "Client token settings validation failed.",
+                    targetName, "Client token settings validation failed.",
                     AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError),
                     cancellationToken);
 
-            ClientTokenSettingsAuditValue oldValues = ToAuditValue(client);
-            ApplyTokenSettings(client, input, refresh);
-
-            await _configurationDbContext.SaveChangesAsync(cancellationToken);
-
-            await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.UpdateTokenSettings,
-                clientId,
-                client.ClientName ?? clientId,
-                "Updated token and consent settings",
-                oldValues,
-                ToAuditValue(client),
-                cancellationToken);
-
-            return AdminMutationResult.Success();
+            return await PersistAndAuditTokenSettingsAsync(client, clientId, targetName, settings, cancellationToken);
         }
         catch (Exception ex)
         {
-            await _audit.AuditFailedAsync(AuditAction.UpdateTokenSettings, clientId, client.ClientName ?? clientId, ex,
+            await _audit.AuditFailedAsync(AuditAction.UpdateTokenSettings, clientId, targetName, ex,
                 cancellationToken);
             throw;
         }
+    }
+
+    private Task<string?> ValidateProposedTokenSettingsAsync(
+        Client client,
+        ValidatedTokenSettings settings,
+        CancellationToken cancellationToken)
+    {
+        Client proposedEntity = client.ToModel().ToEntity();
+        settings.ApplyTo(proposedEntity);
+        return ValidateClientAsync(proposedEntity.ToModel(), cancellationToken);
+    }
+
+    private async Task<AdminMutationResult> PersistAndAuditTokenSettingsAsync(
+        Client client,
+        string clientId,
+        string targetName,
+        ValidatedTokenSettings settings,
+        CancellationToken cancellationToken)
+    {
+        ClientTokenSettingsAuditValue oldValues = ToAuditValue(client);
+        settings.ApplyTo(client);
+
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateClientAsync(clientId, cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.UpdateTokenSettings,
+            clientId,
+            targetName,
+            "Updated token and consent settings",
+            oldValues,
+            ToAuditValue(client),
+            cancellationToken);
+
+        return AdminMutationResult.Success();
     }
 
     private static ValidationErrorDictionary ValidateTokenSettingsInput(
@@ -141,36 +158,34 @@ public sealed partial class ClientDetailsService
         return errors;
     }
 
-    private static void ApplyTokenSettings(
-        Duende.IdentityServer.Models.Client proposed, ClientTokenSettingsInputModel input, RefreshTokenSettings refresh)
+    private readonly record struct ValidatedTokenSettings(
+        int AccessTokenLifetime,
+        int IdentityTokenLifetime,
+        bool RequireConsent,
+        bool AllowOfflineAccess,
+        RefreshTokenSettings? RefreshToken)
     {
-        proposed.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
-        proposed.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
-        proposed.RequireConsent = input.RequireConsent;
-        proposed.AllowOfflineAccess = input.AllowOfflineAccess;
-        if (!input.AllowOfflineAccess)
-            return;
+        public static ValidatedTokenSettings FromInput(ClientTokenSettingsInputModel input) => new(
+            input.AccessTokenLifetime.Seconds,
+            input.IdentityTokenLifetime.Seconds,
+            input.RequireConsent,
+            input.AllowOfflineAccess,
+            input.AllowOfflineAccess ? input.RefreshToken ?? new RefreshTokenSettings() : null);
 
-        proposed.RefreshTokenUsage = refresh.Usage;
-        proposed.RefreshTokenExpiration = refresh.Expiration;
-        proposed.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
-        proposed.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
-    }
+        public void ApplyTo(Client entity)
+        {
+            entity.AccessTokenLifetime = AccessTokenLifetime;
+            entity.IdentityTokenLifetime = IdentityTokenLifetime;
+            entity.RequireConsent = RequireConsent;
+            entity.AllowOfflineAccess = AllowOfflineAccess;
+            if (RefreshToken is null)
+                return;
 
-    private static void ApplyTokenSettings(
-        Client client, ClientTokenSettingsInputModel input, RefreshTokenSettings refresh)
-    {
-        client.AccessTokenLifetime = input.AccessTokenLifetime.Seconds;
-        client.IdentityTokenLifetime = input.IdentityTokenLifetime.Seconds;
-        client.RequireConsent = input.RequireConsent;
-        client.AllowOfflineAccess = input.AllowOfflineAccess;
-        if (!input.AllowOfflineAccess)
-            return;
-
-        client.RefreshTokenUsage = (int)refresh.Usage;
-        client.RefreshTokenExpiration = (int)refresh.Expiration;
-        client.AbsoluteRefreshTokenLifetime = refresh.AbsoluteLifetime.Seconds;
-        client.SlidingRefreshTokenLifetime = refresh.SlidingLifetime.Seconds;
+            entity.RefreshTokenUsage = (int)RefreshToken.Usage;
+            entity.RefreshTokenExpiration = (int)RefreshToken.Expiration;
+            entity.AbsoluteRefreshTokenLifetime = RefreshToken.AbsoluteLifetime.Seconds;
+            entity.SlidingRefreshTokenLifetime = RefreshToken.SlidingLifetime.Seconds;
+        }
     }
 
     private static RefreshTokenSettings ToRefreshTokenSettings(Client client) => new()

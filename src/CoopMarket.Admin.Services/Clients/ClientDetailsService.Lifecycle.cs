@@ -158,19 +158,17 @@ public sealed partial class ClientDetailsService
         Action<string> setTargetName,
         CancellationToken cancellationToken)
     {
-        Client? client = await _configurationDbContext.Clients
-            .AsSplitQuery()
-            .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
-            .Include(c => c.AllowedCorsOrigins)
-            .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-        if (client is null)
-        {
-            setTargetName(clientId);
-            return TransactionOutcome.Rollback(SerializableClientMutation<bool>.Deny(
-                false, clientId, AuditReasonCode.NotFound, $"Client '{clientId}' was not found."));
-        }
+        (Client? client, TransactionOutcome<SerializableClientMutation<bool>>? notFound) =
+            await LoadTrackedClientForLifecycleAsync(
+                clientId,
+                setTargetName,
+                false,
+                $"Client '{clientId}' was not found.",
+                cancellationToken);
+        if (notFound is { } rollback)
+            return rollback;
 
-        string targetName = client.ClientName ?? clientId;
+        string targetName = client!.ClientName ?? clientId;
         setTargetName(targetName);
         List<string> corsOrigins = client.AllowedCorsOrigins.Select(o => o.Origin).ToList();
         client.Enabled = !client.Enabled;
@@ -225,20 +223,17 @@ public sealed partial class ClientDetailsService
         Action<string> setTargetName,
         CancellationToken cancellationToken)
     {
-        Client? client = await _configurationDbContext.Clients
-            .AsSplitQuery()
-            .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
-            .Include(c => c.AllowedCorsOrigins)
-            .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-        if (client is null)
-        {
-            setTargetName(clientId);
-            return TransactionOutcome.Rollback(SerializableClientMutation<ClientDeleteResult>.Deny(
+        (Client? client, TransactionOutcome<SerializableClientMutation<ClientDeleteResult>>? notFound) =
+            await LoadTrackedClientForLifecycleAsync(
+                clientId,
+                setTargetName,
                 ClientDeleteResult.Failed(ClientNotFoundMessage, AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
-                clientId, AuditReasonCode.NotFound, ClientNotFoundMessage));
-        }
+                ClientNotFoundMessage,
+                cancellationToken);
+        if (notFound is { } rollback)
+            return rollback;
 
-        string clientName = client.ClientName ?? client.ClientId;
+        string clientName = client!.ClientName ?? client.ClientId;
         setTargetName(clientName);
         (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
         if (!canDelete)
@@ -254,6 +249,27 @@ public sealed partial class ClientDetailsService
         _configurationDbContext.Clients.Remove(client);
         return TransactionOutcome.Commit(SerializableClientMutation<ClientDeleteResult>.Commit(
             ClientDeleteResult.Succeeded(), clientName, $"Deleted client '{clientName}'", corsOrigins));
+    }
+
+    private async Task<(Client? Client, TransactionOutcome<SerializableClientMutation<TResult>>? NotFoundOutcome)>
+        LoadTrackedClientForLifecycleAsync<TResult>(
+            string clientId,
+            Action<string> setTargetName,
+            TResult notFoundResult,
+            string notFoundDetails,
+            CancellationToken cancellationToken)
+    {
+        Client? client = await _configurationDbContext.Clients
+            .AsSplitQuery()
+            .Include(c => c.Properties.Where(p => p.Key == DisabledAtPropertyKey))
+            .Include(c => c.AllowedCorsOrigins)
+            .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
+        if (client is not null)
+            return (client, null);
+
+        setTargetName(clientId);
+        return (null, TransactionOutcome.Rollback(SerializableClientMutation<TResult>.Deny(
+            notFoundResult, clientId, AuditReasonCode.NotFound, notFoundDetails)));
     }
 
     public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
