@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Places;
 using CoopMarket.Modules.Refusals;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -44,7 +46,9 @@ builder.Services.AddAuthorization(options =>
             .RequireAssertion(context => CoopMarketAuthPolicies.HasRequiredScope(context.User)));
 });
 
+builder.Services.AddSingleton<PlaceDirectory>();
 builder.AddMembersModule();
+builder.AddSharingModule();
 builder.AddRefusalLog();
 
 WebApplication app = builder.Build();
@@ -64,7 +68,7 @@ app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "CoopMarket.Api",
         architecture = "modular-monolith",
-        modules = new[] { MembersModule.Name },
+        modules = new[] { MembersModule.Name, SharingModule.Name },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -85,7 +89,9 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
     .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
     .WithTags("Platform");
 
+app.MapPlacesEndpoints();
 app.MapMembersEndpoints();
+app.MapSharingEndpoints();
 
 app.MapDefaultEndpoints();
 

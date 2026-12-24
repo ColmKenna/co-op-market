@@ -1,12 +1,31 @@
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Places;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Members;
 
-internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvider)
+internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvider) : IMemberDirectory
 {
     private const int DuplicateIndexKey = 2601;
+
+    async Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
+        await FindAsync(id, cancellationToken) is { } member ? new MemberSummary(member.Id, member.DisplayName) : null;
+
+    async Task<Guid?> IMemberDirectory.FindIdAsync(string accountId, CancellationToken cancellationToken) =>
+        (await FindByAccountAsync(accountId, cancellationToken))?.Id;
+
+    /// <returns>The changed profile, or null when the account has none.</returns>
+    public async Task<Member?> SetAreaAsync(string accountId, Area area, CancellationToken cancellationToken)
+    {
+        Member? member = await db.Members.SingleOrDefaultAsync(member => member.AccountId == accountId, cancellationToken);
+        if (member is null)
+            return null;
+
+        member.Area = area;
+        await db.SaveChangesAsync(cancellationToken);
+        return member;
+    }
 
     public Task<Member?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Members.AsNoTracking().SingleOrDefaultAsync(member => member.Id == id, cancellationToken);

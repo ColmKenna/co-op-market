@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new, and so far there is a home page and a profile page for each member.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend, with photos.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -198,6 +198,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 | Context | Schema | Holds |
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles |
+| `SharingDbContext` | `sharing` | Listings and their photos |
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
@@ -248,7 +249,7 @@ pwsh -File ./scripts/Create-MigrationBundles.ps1
 ./artifacts/migrations/operational   --connection "<IdentityOperationalDb connection string>"
 ```
 
-For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
+For the API and the website, also run `./artifacts/migrations/members`, `./artifacts/migrations/sharing`, `./artifacts/migrations/security` and `./artifacts/migrations/website` with the `CoopMarketDb` connection string. The website needs that connection string too.
 
 - They run on the kind of system that built them. To build them for another kind, name it, for example `-RuntimeIdentifier linux-x64`.
 - For Windows, their names end in `.exe`.
@@ -444,6 +445,10 @@ A module never reads another module's tables. It uses a public interface that th
 A new module also needs a line in `scripts/Create-MigrationBundles.ps1`.
 
 Every page and endpoint needs sign-in unless you mark it `[AllowAnonymous]`. To refuse someone, use an authorization policy or `Forbid()`, and the refusal is recorded for you. If you answer "not found" instead, to hide something, call `RefusalLog.RecordAsync` first.
+
+A module asks another for something only through an interface, such as `IMemberDirectory`.
+
+People choose their area from `src/CoopMarket.Api/Places/places.txt`. Its names and positions are based on [GeoNames](https://www.geonames.org/) and used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), so keep the credit on the pages that show the list.
 
 ---
 

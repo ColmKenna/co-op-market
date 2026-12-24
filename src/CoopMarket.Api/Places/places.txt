@@ -1,0 +1,676 @@
+# Towns and villages with their approximate centre: name|latitude|longitude. Based on GeoNames (geonames.org), CC BY 4.0, with some names changed.
+Abbeyfeale, Co. Limerick|52.38|-9.30
+Abbeyleix, Co. Laois|52.91|-7.34
+Adare, Co. Limerick|52.56|-8.80
+Aghada, Co. Cork|51.84|-8.21
+Aherla, Co. Cork|51.85|-8.73
+Ahoghill, Northern Ireland|54.87|-6.37
+Allenwood, Co. Kildare|53.28|-6.86
+Annacotty, Co. Limerick|52.67|-8.53
+Annahilt, Northern Ireland|54.43|-6.00
+Annalong, Northern Ireland|54.11|-5.90
+Antrim, Northern Ireland|54.72|-6.21
+Ardara, Co. Donegal|54.76|-8.41
+Ardee, Co. Louth|53.86|-6.54
+Ardfert, Co. Kerry|52.32|-9.78
+Ardfinnan, Co. Tipperary|52.31|-7.88
+Ardglass, Northern Ireland|54.26|-5.61
+Ardnacrusha, Co. Clare|52.71|-8.61
+Ardrahan, Co. Galway|53.16|-8.81
+Arklow, Co. Wicklow|52.79|-6.15
+Armagh, Northern Ireland|54.35|-6.67
+Artane, Dublin|53.39|-6.21
+Ashbourne, Co. Meath|53.51|-6.40
+Ashford, Co. Wicklow|53.01|-6.11
+Askeaton, Co. Limerick|52.60|-8.98
+Athboy, Co. Meath|53.62|-6.91
+Athenry, Co. Galway|53.30|-8.74
+Athgarvan, Co. Kildare|53.15|-6.78
+Athlone, Co. Westmeath|53.42|-7.94
+Athy, Co. Kildare|52.99|-6.98
+Aughnacloy, Northern Ireland|54.41|-6.98
+Aughrim, Co. Galway|53.30|-8.31
+Aughrim, Co. Wicklow|52.85|-6.33
+Avoca, Co. Wicklow|52.85|-6.22
+Bagenalstown, Co. Carlow|52.70|-6.96
+Bailieborough, Co. Cavan|53.92|-6.97
+Balally, Dublin|53.28|-6.24
+Balbriggan, Dublin|53.61|-6.18
+Baldoyle, Dublin|53.40|-6.13
+Balla, Co. Mayo|53.80|-9.13
+Ballaghaderreen, Co. Roscommon|53.90|-8.58
+Ballina, Co. Mayo|54.12|-9.17
+Ballina, Co. Tipperary|52.81|-8.44
+Ballinagh, Co. Cavan|53.93|-7.42
+Ballinamallard, Northern Ireland|54.40|-7.58
+Ballinamore, Co. Leitrim|54.05|-7.80
+Ballinasloe, Co. Galway|53.33|-8.22
+Ballincollig, Co. Cork|51.88|-8.58
+Ballingarry, Co. Limerick|52.47|-8.86
+Ballinroad, Co. Wexford|52.52|-6.41
+Ballinrobe, Co. Mayo|53.63|-9.23
+Ballinteer, Dublin|53.27|-6.25
+Ballintoy Harbour, Northern Ireland|55.24|-6.37
+Ballitore, Co. Kildare|53.01|-6.82
+Ballivor, Co. Meath|53.53|-6.96
+Ballon, Co. Carlow|52.74|-6.77
+Ballybay, Co. Monaghan|54.13|-6.90
+Ballyboden, Dublin|53.28|-6.32
+Ballybofey, Co. Donegal|54.80|-7.78
+Ballybunnion, Co. Kerry|52.51|-9.67
+Ballycanew, Co. Wexford|52.61|-6.30
+Ballycannan, Co. Clare|52.70|-8.65
+Ballycastle, Northern Ireland|55.20|-6.24
+Ballyclare, Northern Ireland|54.75|-6.00
+Ballyclerahan, Co. Tipperary|52.41|-7.76
+Ballyconnell, Co. Cavan|54.12|-7.58
+Ballyduff, Co. Kerry|52.46|-9.66
+Ballyfermot, Dublin|53.34|-6.35
+Ballygar, Co. Galway|53.52|-8.33
+Ballygarvan, Co. Cork|51.82|-8.46
+Ballygawley, Northern Ireland|54.46|-7.03
+Ballygerry, Co. Wexford|52.25|-6.36
+Ballygowan, Northern Ireland|54.50|-5.79
+Ballyhaise, Co. Cavan|54.05|-7.32
+Ballyhaunis, Co. Mayo|53.77|-8.77
+Ballyheige, Co. Kerry|52.38|-9.83
+Ballyjamesduff, Co. Cavan|53.87|-7.20
+Ballykelly, Northern Ireland|55.04|-7.02
+Ballylinan, Co. Laois|52.94|-7.04
+Ballymagorry, Northern Ireland|54.86|-7.43
+Ballymahon, Co. Longford|53.57|-7.77
+Ballymena, Northern Ireland|54.86|-6.28
+Ballymoney, Northern Ireland|55.07|-6.51
+Ballymore Eustace, Co. Kildare|53.13|-6.61
+Ballymote, Co. Sligo|54.08|-8.52
+Ballymun, Dublin|53.40|-6.27
+Ballynahinch, Northern Ireland|54.40|-5.90
+Ballypatrick, Northern Ireland|55.18|-6.15
+Ballyragget, Co. Kilkenny|52.79|-7.33
+Ballysadare, Co. Sligo|54.21|-8.51
+Ballyshannon, Co. Donegal|54.50|-8.18
+Ballywalter, Northern Ireland|54.54|-5.48
+Balrothery, Dublin|53.59|-6.19
+Baltinglass, Co. Wicklow|52.94|-6.71
+Banagher, Co. Offaly|53.19|-7.99
+Banbridge, Northern Ireland|54.35|-6.28
+Bandon, Co. Cork|51.75|-8.74
+Bangor, Northern Ireland|54.66|-5.67
+Bantry, Co. Cork|51.68|-9.45
+Bayside, Dublin|53.39|-6.14
+Bearna, Co. Galway|53.25|-9.15
+Beaumont, Dublin|53.39|-6.23
+Belfast, Northern Ireland|54.60|-5.93
+Belgooly, Co. Cork|51.74|-8.49
+Bellaghy, Northern Ireland|54.81|-6.52
+Belmullet, Co. Mayo|54.23|-9.99
+Belturbet, Co. Cavan|54.10|-7.45
+Bennettsbridge, Co. Kilkenny|52.59|-7.18
+Birr, Co. Offaly|53.09|-7.91
+Blackrock, Co. Louth|53.96|-6.37
+Blackrock, Dublin|53.30|-6.18
+Blackwood, Co. Kildare|53.29|-6.82
+Blanchardstown, Dublin|53.39|-6.38
+Blarney, Co. Cork|51.93|-8.57
+Blennerville, Co. Kerry|52.25|-9.73
+Blessington, Co. Wicklow|53.17|-6.53
+Bonnybrook, Dublin|53.40|-6.21
+Booterstown, Dublin|53.30|-6.20
+Borris in Ossory, Co. Laois|52.94|-7.64
+Borris, Co. Carlow|52.60|-6.92
+Borrisokane, Co. Tipperary|53.00|-8.13
+Borrisoleigh, Co. Tipperary|52.75|-7.95
+Boston, Co. Clare|53.03|-8.93
+Boyle, Co. Roscommon|53.97|-8.30
+Bray, Co. Wicklow|53.20|-6.10
+Broughshane, Northern Ireland|54.89|-6.21
+Brownstown, Co. Kildare|53.14|-6.84
+Bruff, Co. Limerick|52.47|-8.55
+Bruree, Co. Limerick|52.42|-8.66
+Bunclody, Co. Wexford|52.66|-6.65
+Buncrana, Co. Donegal|55.13|-7.45
+Bundoran, Co. Donegal|54.48|-8.28
+Bushmills, Northern Ireland|55.20|-6.52
+Buttevant, Co. Cork|52.23|-8.67
+Bweeng, Co. Cork|52.05|-8.73
+Cabinteely, Dublin|53.27|-6.16
+Cabra, Dublin|53.37|-6.29
+Caherconlish, Co. Limerick|52.59|-8.47
+Cahersiveen, Co. Kerry|51.95|-10.22
+Cahir, Co. Tipperary|52.38|-7.92
+Callan, Co. Kilkenny|52.55|-7.39
+Calverstown, Co. Kildare|53.08|-6.80
+Cappamore, Co. Limerick|52.61|-8.34
+Cappoquin, Co. Waterford|52.15|-7.85
+Carlanstown, Co. Meath|53.76|-6.84
+Carlingford, Co. Louth|54.04|-6.19
+Carlow|52.84|-6.93
+Carndonagh, Co. Donegal|55.25|-7.27
+Carnew, Co. Wicklow|52.71|-6.49
+Carnlough, Northern Ireland|54.99|-5.99
+Carnmoney, Northern Ireland|54.68|-5.95
+Carragh, Co. Kildare|53.24|-6.73
+Carraroe, Co. Galway|53.26|-9.60
+Carrick-on-Shannon, Co. Leitrim|53.95|-8.09
+Carrick-on-Suir, Co. Tipperary|52.35|-7.41
+Carrickfergus, Northern Ireland|54.72|-5.81
+Carrickmacross, Co. Monaghan|53.97|-6.72
+Carrigaline, Co. Cork|51.81|-8.40
+Carrignavar, Co. Cork|51.99|-8.48
+Carrigtwohill, Co. Cork|51.91|-8.26
+Carryduff, Northern Ireland|54.52|-5.89
+Cashel, Co. Tipperary|52.52|-7.89
+Castlebar, Co. Mayo|53.85|-9.30
+Castlebellingham, Co. Louth|53.90|-6.39
+Castleblayney, Co. Monaghan|54.12|-6.73
+Castlebridge, Co. Wexford|52.39|-6.45
+Castlecomer, Co. Kilkenny|52.81|-7.21
+Castleconnell, Co. Limerick|52.71|-8.50
+Castledawson, Northern Ireland|54.78|-6.56
+Castlederg, Northern Ireland|54.71|-7.59
+Castledermot, Co. Kildare|52.91|-6.84
+Castlefin, Co. Donegal|54.80|-7.60
+Castleisland, Co. Kerry|52.23|-9.47
+Castleknock, Dublin|53.37|-6.36
+Castlemartyr, Co. Cork|51.91|-8.05
+Castlepollard, Co. Westmeath|53.68|-7.30
+Castlerea, Co. Roscommon|53.77|-8.50
+Castlereagh, Northern Ireland|54.57|-5.88
+Castlerock, Northern Ireland|55.15|-6.78
+Castletown, Co. Wexford|52.72|-6.19
+Castletownbere, Co. Cork|51.65|-9.91
+Castletroy, Co. Limerick|52.67|-8.55
+Castlewellan, Northern Ireland|54.26|-5.94
+Cavan|53.99|-7.36
+Celbridge, Co. Kildare|53.34|-6.54
+Chapelizod, Dublin|53.35|-6.34
+Charlesland, Co. Wicklow|53.13|-6.06
+Charlestown, Co. Mayo|53.96|-8.79
+Charleville, Co. Cork|52.35|-8.68
+Cherry Orchard, Dublin|53.34|-6.38
+Cherryville, Co. Kildare|53.16|-6.97
+Churchtown, Co. Cork|52.27|-8.73
+Clane, Co. Kildare|53.29|-6.69
+Clara, Co. Offaly|53.34|-7.61
+Claregalway, Co. Galway|53.34|-8.95
+Claremorris, Co. Mayo|53.72|-9.00
+Clifden, Co. Galway|53.49|-10.02
+Cloghan, Co. Offaly|53.22|-7.88
+Clogherhead, Co. Louth|53.79|-6.24
+Clonakilty, Co. Cork|51.62|-8.87
+Clonaslee, Co. Laois|53.15|-7.52
+Clondalkin, Dublin|53.32|-6.40
+Clonee, Co. Meath|53.41|-6.44
+Clones, Co. Monaghan|54.18|-7.23
+Clonlara, Co. Clare|52.72|-8.55
+Clonmel, Co. Tipperary|52.35|-7.70
+Clonmellon, Co. Westmeath|53.66|-7.02
+Clonskeagh, Dublin|53.31|-6.23
+Cloughjordan, Co. Tipperary|52.94|-8.04
+Cloyne, Co. Cork|51.86|-8.12
+Coalisland, Northern Ireland|54.54|-6.70
+Cobh, Co. Cork|51.85|-8.29
+Coleraine, Northern Ireland|55.13|-6.67
+Collon, Co. Louth|53.78|-6.49
+Collooney, Co. Sligo|54.18|-8.49
+Comber, Northern Ireland|54.55|-5.74
+Confey, Co. Kildare|53.38|-6.49
+Conna, Co. Cork|52.09|-8.11
+Connor, Northern Ireland|54.80|-6.20
+Convoy, Co. Donegal|54.86|-7.67
+Cookstown, Northern Ireland|54.64|-6.75
+Coolaney, Co. Sligo|54.17|-8.60
+Coolock, Dublin|53.39|-6.20
+Cootehill, Co. Cavan|54.07|-7.08
+Cork|51.90|-8.47
+Corofin, Co. Clare|52.95|-9.06
+Corrofin, Co. Galway|53.44|-8.87
+Courtbrack, Co. Cork|51.97|-8.65
+Courtmacsherry, Co. Cork|51.63|-8.71
+Courtown, Co. Wexford|52.64|-6.23
+Craigavon, Northern Ireland|54.45|-6.39
+Cratloe, Co. Clare|52.70|-8.76
+Craughwell, Co. Galway|53.23|-8.73
+Crinkill, Co. Offaly|53.08|-7.90
+Croom, Co. Limerick|52.52|-8.72
+Crossgar, Northern Ireland|54.40|-5.76
+Crosshaven, Co. Cork|51.80|-8.30
+Crossmaglen, Northern Ireland|54.08|-6.60
+Crossmolina, Co. Mayo|54.10|-9.32
+Crumlin, Dublin|53.32|-6.31
+Crumlin, Northern Ireland|54.62|-6.21
+Crusheen, Co. Clare|52.94|-8.89
+Cullybackey, Northern Ireland|54.89|-6.35
+Culmore, Northern Ireland|55.05|-7.27
+Cushendall, Northern Ireland|55.08|-6.06
+Daingean, Co. Offaly|53.30|-7.29
+Dalkey, Dublin|53.28|-6.10
+Darndale, Dublin|53.40|-6.19
+Delvin, Co. Westmeath|53.61|-7.09
+Derrinturn, Co. Kildare|53.34|-6.94
+Derry, Northern Ireland|55.00|-7.31
+Derrybeg, Co. Donegal|55.08|-8.29
+Dingle, Co. Kerry|52.14|-10.27
+Doagh, Northern Ireland|54.75|-6.08
+Dollymount, Dublin|53.36|-6.18
+Donabate, Dublin|53.49|-6.15
+Donaghadee, Northern Ireland|54.64|-5.54
+Donaghcloney, Northern Ireland|54.42|-6.26
+Donaghmede, Dublin|53.40|-6.16
+Donegal|54.65|-8.11
+Doneraile, Co. Cork|52.22|-8.58
+Donnybrook, Dublin|53.31|-6.22
+Donnycarney, Dublin|53.37|-6.21
+Donore, Co. Meath|53.69|-6.42
+Dooagh, Co. Mayo|53.97|-10.13
+Doon, Co. Limerick|52.60|-8.24
+Douglas, Co. Cork|51.87|-8.44
+Downpatrick, Northern Ireland|54.33|-5.72
+Draperstown, Northern Ireland|54.80|-6.77
+Drogheda, Co. Louth|53.72|-6.35
+Dromahair, Co. Leitrim|54.23|-8.30
+Dromcolliher, Co. Limerick|52.34|-8.91
+Dromiskin, Co. Louth|53.93|-6.40
+Drommahane, Co. Cork|52.10|-8.69
+Dromod, Co. Leitrim|53.86|-7.92
+Dromore, Co. Down|54.41|-6.15
+Dromore, Co. Tyrone|54.51|-7.46
+Drumcondra, Dublin|53.37|-6.25
+Drumlish, Co. Longford|53.82|-7.77
+Drumshanbo, Co. Leitrim|54.05|-8.03
+Dublin|53.33|-6.25
+Duleek, Co. Meath|53.66|-6.42
+Dunboyne, Co. Meath|53.42|-6.47
+Dundalk, Co. Louth|54.00|-6.42
+Dundonald, Northern Ireland|54.59|-5.80
+Dundrum, Dublin|53.29|-6.26
+Dundrum, Northern Ireland|54.26|-5.84
+Dungannon, Northern Ireland|54.50|-6.77
+Dungarvan, Co. Waterford|52.09|-7.63
+Dungiven, Northern Ireland|54.93|-6.92
+Dungloe, Co. Donegal|54.95|-8.36
+Dunlavin, Co. Wicklow|53.06|-6.70
+Dunleer, Co. Louth|53.84|-6.40
+Dunlewy, Co. Donegal|55.02|-8.10
+Dunloy, Northern Ireland|55.01|-6.41
+Dunmanway, Co. Cork|51.72|-9.12
+Dunmore East, Co. Waterford|52.15|-7.00
+Dunmore, Co. Galway|53.62|-8.73
+Dunshaughlin, Co. Meath|53.51|-6.54
+Durrow, Co. Laois|52.84|-7.39
+Dún Laoghaire, Dublin|53.29|-6.14
+Eadestown, Co. Kildare|53.20|-6.58
+Edenderry, Co. Offaly|53.34|-7.05
+Edgeworthstown, Co. Longford|53.70|-7.62
+Eglinton, Northern Ireland|55.02|-7.18
+Elphin, Co. Roscommon|53.85|-8.20
+Emyvale, Co. Monaghan|54.34|-6.96
+Enfield, Co. Meath|53.41|-6.83
+Ennis, Co. Clare|52.84|-8.99
+Enniscorthy, Co. Wexford|52.50|-6.56
+Enniskeane, Co. Cork|51.74|-8.93
+Enniskerry, Co. Wicklow|53.19|-6.17
+Enniskillen, Northern Ireland|54.35|-7.64
+Ennistimon, Co. Clare|52.94|-9.29
+Fahan, Co. Donegal|55.09|-7.47
+Fairview, Dublin|53.37|-6.24
+Falcarragh, Co. Donegal|55.13|-8.10
+Fenit, Co. Kerry|52.28|-9.87
+Ferbane, Co. Offaly|53.27|-7.83
+Fermoy, Co. Cork|52.14|-8.28
+Ferns, Co. Wexford|52.59|-6.50
+Fethard, Co. Tipperary|52.47|-7.69
+Fieries, Co. Kerry|52.17|-9.60
+Finglas, Dublin|53.39|-6.30
+Fintona, Northern Ireland|54.50|-7.32
+Firhouse, Dublin|53.28|-6.34
+Fivemiletown, Northern Ireland|54.38|-7.30
+Ford, Co. Wexford|52.51|-6.28
+Fountainstown, Co. Cork|51.78|-8.30
+Foxford, Co. Mayo|53.98|-9.12
+Foxrock, Dublin|53.27|-6.17
+Foynes, Co. Limerick|52.61|-9.11
+Freshford, Co. Kilkenny|52.73|-7.40
+Galway|53.27|-9.05
+Garvagh, Northern Ireland|54.98|-6.67
+Gilford, Northern Ireland|54.37|-6.36
+Glanmire, Co. Cork|51.92|-8.40
+Glanworth, Co. Cork|52.19|-8.36
+Glasnevin, Dublin|53.38|-6.28
+Glenariff, Northern Ireland|55.05|-6.07
+Glenavy, Northern Ireland|54.59|-6.21
+Glenealy, Co. Wicklow|52.96|-6.16
+Glenties, Co. Donegal|54.80|-8.28
+Glin, Co. Limerick|52.57|-9.28
+Gorey, Co. Wexford|52.67|-6.29
+Gort, Co. Galway|53.07|-8.82
+Gowran, Co. Kilkenny|52.63|-7.07
+Graiguenamanagh, Co. Kilkenny|52.54|-6.95
+Granard, Co. Longford|53.78|-7.49
+Grange, Co. Sligo|54.39|-8.53
+Greencastle, Co. Donegal|55.20|-6.98
+Greenhills, Dublin|53.33|-6.30
+Greenisland, Northern Ireland|54.70|-5.87
+Grenagh, Co. Cork|52.02|-8.61
+Greyabbey, Northern Ireland|54.53|-5.56
+Greystones, Co. Wicklow|53.14|-6.06
+Gweedore, Co. Donegal|55.05|-8.23
+Hacketstown, Co. Carlow|52.86|-6.56
+Hartstown, Dublin|53.39|-6.43
+Headford, Co. Galway|53.47|-9.10
+Hillsborough, Northern Ireland|54.46|-6.08
+Holycross, Co. Tipperary|52.64|-7.86
+Holywood, Northern Ireland|54.64|-5.82
+Hospital, Co. Limerick|52.47|-8.43
+Howth, Dublin|53.39|-6.07
+Inishcrone, Co. Sligo|54.22|-9.09
+Innishannon, Co. Cork|51.77|-8.66
+Irvinestown, Northern Ireland|54.47|-7.63
+Jobstown, Dublin|53.28|-6.41
+Johnstown Bridge, Co. Kildare|53.40|-6.86
+Johnstown, Co. Kildare|53.24|-6.62
+Jordanstown, Northern Ireland|54.68|-5.90
+Julianstown, Co. Meath|53.67|-6.29
+Kanturk, Co. Cork|52.17|-8.90
+Keady, Northern Ireland|54.25|-6.70
+Keenagh, Co. Longford|53.62|-7.81
+Kells, Co. Meath|53.73|-6.88
+Kenmare, Co. Kerry|51.88|-9.58
+Kentstown, Co. Meath|53.63|-6.53
+Kilbeggan, Co. Westmeath|53.37|-7.50
+Kilcock, Co. Kildare|53.40|-6.67
+Kilconnell, Co. Galway|53.33|-8.39
+Kilcoole, Co. Wicklow|53.10|-6.07
+Kilcormac, Co. Offaly|53.17|-7.73
+Kilcornan, Co. Limerick|52.62|-8.88
+Kilcullen, Co. Kildare|53.13|-6.74
+Kildalkey, Co. Meath|53.57|-6.90
+Kildare|53.16|-6.91
+Kildrum, Co. Donegal|54.98|-7.41
+Kilfinnane, Co. Limerick|52.36|-8.47
+Kilkee, Co. Clare|52.68|-9.64
+Kilkeel, Northern Ireland|54.06|-6.00
+Kilkenny|52.65|-7.25
+Kilkishen, Co. Clare|52.81|-8.75
+Kill, Co. Kildare|53.25|-6.59
+Killala, Co. Mayo|54.21|-9.22
+Killaloe, Co. Clare|52.81|-8.44
+Killarney, Co. Kerry|52.06|-9.51
+Killeagh, Co. Cork|51.94|-8.00
+Killenard, Co. Laois|53.13|-7.15
+Killenaule, Co. Tipperary|52.57|-7.67
+Killester, Dublin|53.37|-6.20
+Killinaboy, Co. Clare|52.97|-9.08
+Killorglin, Co. Kerry|52.10|-9.78
+Killucan, Co. Westmeath|53.51|-7.14
+Killumney, Co. Cork|51.87|-8.65
+Killybegs, Co. Donegal|54.63|-8.45
+Killygordon, Co. Donegal|54.80|-7.68
+Killyleagh, Northern Ireland|54.40|-5.65
+Kilmacanoge, Co. Wicklow|53.17|-6.13
+Kilmacow, Co. Kilkenny|52.32|-7.18
+Kilmacrenan, Co. Donegal|55.03|-7.78
+Kilmacthomas, Co. Waterford|52.21|-7.43
+Kilmallock, Co. Limerick|52.40|-8.58
+Kilmeage, Co. Kildare|53.25|-6.84
+Kilmessan, Co. Meath|53.56|-6.66
+Kilmuckridge, Co. Wexford|52.51|-6.29
+Kilpedder, Co. Wicklow|53.11|-6.11
+Kilquade, Co. Wicklow|53.10|-6.08
+Kilrane, Co. Wexford|52.24|-6.36
+Kilrea, Northern Ireland|54.95|-6.56
+Kilrush, Co. Clare|52.64|-9.49
+Kilsheelan, Co. Tipperary|52.36|-7.58
+Kiltamagh, Co. Mayo|53.85|-9.00
+Kilworth, Co. Cork|52.18|-8.24
+Kingscourt, Co. Cavan|53.91|-6.81
+Kinlough, Co. Leitrim|54.45|-8.28
+Kinnegad, Co. Westmeath|53.45|-7.10
+Kinsale, Co. Cork|51.71|-8.53
+Kinsealy-Drinan, Dublin|53.44|-6.20
+Kinvarra, Co. Galway|53.14|-8.93
+Kircubbin, Northern Ireland|54.49|-5.53
+Knock, Co. Mayo|53.79|-8.92
+Knockaderry, Co. Limerick|52.47|-8.97
+Knockbridge, Co. Louth|53.97|-6.49
+Knocklyon, Dublin|53.28|-6.33
+Knocknalower, Co. Mayo|54.24|-9.82
+Lackagh, Co. Galway|53.37|-8.88
+Lanesborough, Co. Longford|53.67|-7.98
+Larne, Northern Ireland|54.85|-5.82
+Lawrencetown, Northern Ireland|54.38|-6.31
+Laytown, Co. Meath|53.68|-6.24
+Lehinch, Co. Clare|52.93|-9.34
+Leighlinbridge, Co. Carlow|52.74|-6.97
+Leitrim|53.99|-8.06
+Leixlip, Co. Kildare|53.37|-6.50
+Letterkenny, Co. Donegal|54.95|-7.73
+Lifford, Co. Donegal|54.83|-7.48
+Limavady, Northern Ireland|55.05|-6.95
+Limerick|52.66|-8.62
+Lisburn, Northern Ireland|54.52|-6.04
+Lisdoonvarna, Co. Clare|53.03|-9.29
+Lismore, Co. Waterford|52.14|-7.93
+Lisnaskea, Northern Ireland|54.25|-7.45
+Listowel, Co. Kerry|52.45|-9.48
+Little Bray, Co. Wicklow|53.20|-6.12
+Lixnaw, Co. Kerry|52.41|-9.62
+Longford|53.73|-7.80
+Longwood, Co. Meath|53.45|-6.92
+Loughlinstown, Dublin|53.24|-6.13
+Loughrea, Co. Galway|53.20|-8.57
+Loughshinny, Dublin|53.55|-6.08
+Louth|53.95|-6.54
+Lucan, Dublin|53.36|-6.45
+Lusk, Dublin|53.53|-6.16
+Macroom, Co. Cork|51.91|-8.97
+Maghera, Northern Ireland|54.84|-6.67
+Magherafelt, Northern Ireland|54.75|-6.61
+Magheralin, Northern Ireland|54.47|-6.26
+Malahide, Dublin|53.45|-6.15
+Mallow, Co. Cork|52.13|-8.63
+Manorcunningham, Co. Donegal|54.95|-7.62
+Manorhamilton, Co. Leitrim|54.31|-8.18
+Marino, Dublin|53.37|-6.24
+Maynooth, Co. Kildare|53.38|-6.59
+Midleton, Co. Cork|51.92|-8.18
+Millford, Co. Donegal|55.09|-7.70
+Millisle, Northern Ireland|54.61|-5.53
+Millstreet, Co. Cork|52.06|-9.06
+Milltown, Co. Kerry|52.15|-9.72
+Milltown, Dublin|53.31|-6.25
+Miltown Malbay, Co. Clare|52.86|-9.40
+Mitchelstown, Co. Cork|52.27|-8.27
+Moate, Co. Westmeath|53.39|-7.72
+Mohill, Co. Leitrim|53.92|-7.87
+Moira, Northern Ireland|54.48|-6.23
+Monaghan|54.25|-6.97
+Monasterevin, Co. Kildare|53.14|-7.07
+Moneenroe, Co. Kilkenny|52.84|-7.16
+Moneymore, Northern Ireland|54.69|-6.67
+Monkstown, Dublin|53.29|-6.15
+Mooncoin, Co. Kilkenny|52.29|-7.25
+Moone, Co. Kildare|52.98|-6.82
+Moroe, Co. Limerick|52.65|-8.40
+Mount Merrion, Dublin|53.30|-6.22
+Mountbellew, Co. Galway|53.47|-8.50
+Mountmellick, Co. Laois|53.11|-7.32
+Mountrath, Co. Laois|53.00|-7.47
+Moville, Co. Donegal|55.19|-7.04
+Moy, Northern Ireland|54.45|-6.67
+Moycullen, Co. Galway|53.34|-9.18
+Moylough, Co. Galway|53.48|-8.57
+Moyross, Co. Limerick|52.68|-8.64
+Mucklagh, Co. Offaly|53.25|-7.55
+Muff, Co. Donegal|55.07|-7.27
+Mulhuddart, Dublin|53.40|-6.40
+Mullagh, Co. Cavan|53.81|-6.95
+Mullingar, Co. Westmeath|53.52|-7.34
+Naas, Co. Kildare|53.22|-6.67
+Navan, Co. Meath|53.65|-6.68
+Nenagh, Co. Tipperary|52.86|-8.20
+New Buildings, Northern Ireland|54.96|-7.36
+New Ross, Co. Wexford|52.40|-6.94
+Newbridge, Co. Kildare|53.18|-6.80
+Newcastle West, Co. Limerick|52.45|-9.06
+Newcastle, Co. Wicklow|53.07|-6.07
+Newcastle, Dublin|53.30|-6.50
+Newcastle, Northern Ireland|54.22|-5.89
+Newmarket on Fergus, Co. Clare|52.76|-8.90
+Newmarket, Co. Cork|52.22|-9.00
+Newport, Co. Mayo|53.89|-9.55
+Newport, Co. Tipperary|52.71|-8.41
+Newry, Northern Ireland|54.18|-6.34
+Newtown Cunningham, Co. Donegal|55.00|-7.52
+Newtown Trim, Co. Meath|53.56|-6.77
+Newtownabbey, Northern Ireland|54.66|-5.91
+Newtownards, Northern Ireland|54.59|-5.69
+Newtownbutler, Northern Ireland|54.18|-7.36
+Newtownforbes, Co. Longford|53.77|-7.83
+Newtownhamilton, Northern Ireland|54.19|-6.58
+Newtownmountkennedy, Co. Wicklow|53.09|-6.11
+Newtownstewart, Northern Ireland|54.72|-7.38
+Old Kilcullen, Co. Kildare|53.11|-6.77
+Oldbawn, Dublin|53.28|-6.37
+Oldcastle, Co. Meath|53.77|-7.16
+Omagh, Northern Ireland|54.60|-7.30
+Omeath, Co. Louth|54.09|-6.26
+Oranmore, Co. Galway|53.27|-8.92
+Oughterard, Co. Galway|53.42|-9.33
+Pallasgreen, Co. Limerick|52.57|-8.34
+Pallaskenry, Co. Limerick|52.64|-8.87
+Palmerstown, Dublin|53.35|-6.38
+Passage East, Co. Waterford|52.23|-6.97
+Passage West, Co. Cork|51.87|-8.34
+Patrickswell, Co. Limerick|52.60|-8.71
+Paulstown, Co. Kilkenny|52.68|-7.02
+Piercetown, Co. Wexford|52.28|-6.49
+Piltown, Co. Kilkenny|52.35|-7.34
+Portadown, Northern Ireland|54.42|-6.44
+Portaferry, Northern Ireland|54.38|-5.55
+Portarlington, Co. Laois|53.16|-7.19
+Portavogie, Northern Ireland|54.46|-5.44
+Portglenone, Northern Ireland|54.87|-6.47
+Portlaoise, Co. Laois|53.03|-7.30
+Portlaw, Co. Waterford|52.29|-7.32
+Portmarnock, Dublin|53.42|-6.14
+Portraine, Dublin|53.50|-6.11
+Portrush, Northern Ireland|55.20|-6.65
+Portstewart, Northern Ireland|55.18|-6.71
+Portumna, Co. Galway|53.09|-8.22
+Prosperous, Co. Kildare|53.29|-6.75
+Quin, Co. Clare|52.82|-8.87
+Raheny, Dublin|53.39|-6.18
+Ramelton, Co. Donegal|55.04|-7.65
+Randalstown, Northern Ireland|54.75|-6.30
+Raphoe, Co. Donegal|54.87|-7.60
+Rathangan, Co. Kildare|53.22|-7.00
+Rathard, Co. Cork|51.85|-8.74
+Rathcoole, Dublin|53.28|-6.47
+Rathcormac, Co. Cork|52.08|-8.28
+Rathdowney, Co. Laois|52.85|-7.58
+Rathdrum, Co. Wicklow|52.93|-6.23
+Rathfarnham, Dublin|53.30|-6.28
+Rathfriland, Northern Ireland|54.25|-6.17
+Rathgar, Dublin|53.31|-6.28
+Rathkeale, Co. Limerick|52.52|-8.94
+Rathmines, Dublin|53.32|-6.26
+Rathmore, Co. Kerry|52.08|-9.22
+Rathnew, Co. Wicklow|52.99|-6.09
+Rathvilly, Co. Carlow|52.88|-6.69
+Rathwire, Co. Westmeath|53.51|-7.14
+Ratoath, Co. Meath|53.51|-6.46
+Rhode, Co. Offaly|53.35|-7.20
+Rialto, Dublin|53.34|-6.30
+Ringaskiddy, Co. Cork|51.83|-8.32
+Ringsend, Dublin|53.34|-6.23
+Rivermeade, Dublin|53.45|-6.29
+Riverstick, Co. Cork|51.77|-8.49
+Robertstown, Co. Kildare|53.27|-6.82
+Rochfortbridge, Co. Westmeath|53.41|-7.30
+Roosky, Co. Leitrim|53.83|-7.92
+Roscommon|53.63|-8.18
+Roscrea, Co. Tipperary|52.95|-7.80
+Ross Carbery, Co. Cork|51.58|-9.03
+Rosses Point, Co. Sligo|54.31|-8.57
+Rosslare, Co. Wexford|52.27|-6.39
+Rosslea, Northern Ireland|54.23|-7.18
+Rostrevor, Northern Ireland|54.10|-6.20
+Roundwood, Co. Wicklow|53.06|-6.23
+Rush, Dublin|53.52|-6.10
+Saggart, Dublin|53.28|-6.44
+Saintfield, Northern Ireland|54.46|-5.83
+Sallins, Co. Kildare|53.25|-6.67
+Sallynoggin, Dublin|53.28|-6.14
+Sandyford, Dublin|53.27|-6.23
+Sandymount, Dublin|53.33|-6.22
+Scarriff, Co. Clare|52.91|-8.53
+Schull, Co. Cork|51.52|-9.55
+Shanagarry, Co. Cork|51.85|-8.03
+Shankill, Dublin|53.23|-6.12
+Shannon, Co. Clare|52.70|-8.86
+Shercock, Co. Cavan|54.00|-6.90
+Shinrone, Co. Offaly|52.98|-7.92
+Sion Mills, Northern Ireland|54.79|-7.47
+Sixmilebridge, Co. Clare|52.74|-8.77
+Skerries, Dublin|53.58|-6.11
+Skibbereen, Co. Cork|51.55|-9.27
+Slane, Co. Meath|53.71|-6.54
+Sligo|54.27|-8.47
+St Johnston, Co. Donegal|54.94|-7.46
+Stamullin, Co. Meath|53.63|-6.27
+Strabane, Northern Ireland|54.82|-7.47
+Stradbally, Co. Laois|53.02|-7.15
+Straffan, Co. Kildare|53.31|-6.61
+Strandhill, Co. Sligo|54.27|-8.59
+Strokestown, Co. Roscommon|53.78|-8.10
+Summerhill, Co. Meath|53.48|-6.74
+Suncroft, Co. Kildare|53.10|-6.86
+Sutton, Dublin|53.39|-6.11
+Swinford, Co. Mayo|53.94|-8.94
+Swords, Dublin|53.46|-6.22
+Taghmon, Co. Wexford|52.32|-6.65
+Tallaght, Dublin|53.29|-6.37
+Tallanstown, Co. Louth|53.92|-6.55
+Tallow, Co. Waterford|52.09|-8.01
+Tandragee, Northern Ireland|54.35|-6.41
+Tarbert, Co. Kerry|52.57|-9.38
+Tarmon, Co. Kerry|52.54|-9.38
+Templemore, Co. Tipperary|52.79|-7.83
+Templeogue, Dublin|53.30|-6.31
+Templepatrick, Northern Ireland|54.68|-6.08
+Terenure, Dublin|53.31|-6.29
+Termonfeckin, Co. Louth|53.76|-6.27
+The Ballagh, Co. Wexford|52.48|-6.42
+Thomastown, Co. Kilkenny|52.53|-7.14
+Thurles, Co. Tipperary|52.68|-7.80
+Timahoe, Co. Laois|52.96|-7.21
+Tinahely, Co. Wicklow|52.80|-6.46
+Tipperary|52.47|-8.16
+Tobercurry, Co. Sligo|54.05|-8.73
+Toormakeady, Co. Mayo|53.65|-9.37
+Tower, Co. Cork|51.93|-8.61
+Tralee, Co. Kerry|52.27|-9.70
+Tramore, Co. Waterford|52.16|-7.15
+Trim, Co. Meath|53.55|-6.79
+Tuam, Co. Galway|53.52|-8.85
+Tulla, Co. Clare|52.86|-8.76
+Tullamore, Co. Offaly|53.27|-7.49
+Tullow, Co. Carlow|52.80|-6.74
+Tullyallen, Co. Louth|53.74|-6.42
+Twomileborris, Co. Tipperary|52.67|-7.72
+Urlingford, Co. Kilkenny|52.72|-7.58
+Valleymount, Co. Wicklow|53.10|-6.55
+Virginia, Co. Cavan|53.83|-7.08
+Walkinstown, Dublin|53.33|-6.34
+Waringstown, Northern Ireland|54.43|-6.30
+Warrenpoint, Northern Ireland|54.10|-6.26
+Waterford|52.26|-7.11
+Watergrasshill, Co. Cork|52.01|-8.34
+Westport, Co. Mayo|53.80|-9.52
+Wexford|52.33|-6.46
+Whitechurch, Co. Cork|51.98|-8.51
+Whitegate, Co. Cork|51.83|-8.23
+Whitehead, Northern Ireland|54.75|-5.71
+Wicklow|52.98|-6.05
+Youghal, Co. Cork|51.95|-7.85

@@ -1,0 +1,8 @@
+@* The choices for a field with list="places". *@
+@model IReadOnlyList<string>
+<datalist id="places">
+    @foreach (string place in Model)
+    {
+        <option value="@place"></option>
+    }
+</datalist>

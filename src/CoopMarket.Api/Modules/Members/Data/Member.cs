@@ -1,3 +1,5 @@
+using CoopMarket.Api.Places;
+
 namespace CoopMarket.Api.Modules.Members.Data;
 
 /// <summary>What other members can see about a person. Full names and email addresses stay on the sign-in server.</summary>
@@ -13,4 +15,7 @@ internal sealed class Member
 
     public required string DisplayName { get; init; }
     public required DateTimeOffset JoinedAtUtc { get; init; }
+
+    /// <summary>Null until the member chooses one.</summary>
+    public Area? Area { get; set; }
 }

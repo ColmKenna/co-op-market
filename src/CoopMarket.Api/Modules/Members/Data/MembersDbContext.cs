@@ -1,3 +1,4 @@
+using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Members.Data;
@@ -19,6 +20,7 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
             member.Property(x => x.AccountId).HasMaxLength(255).UseCollation("Latin1_General_100_BIN2");
             member.HasIndex(x => x.AccountId).IsUnique();
             member.Property(x => x.DisplayName).HasMaxLength(Member.DisplayNameMaxLength);
+            member.ComplexProperty(x => x.Area, area => area.Property(x => x.Name).HasMaxLength(Area.NameMaxLength));
         });
     }
 }
