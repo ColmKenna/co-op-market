@@ -1,7 +1,6 @@
 @page
 @model ConfirmEmailModel
 @{
-    ViewData["Title"] = "Confirm your email address";
     string signIn = Model.ClientName is null ? "Sign in" : $"Sign in to {Model.ClientName}";
 }
 

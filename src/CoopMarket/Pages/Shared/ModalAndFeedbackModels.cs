@@ -29,11 +29,14 @@ public static class SafeMarkupBody
     }
 }
 
-public sealed class AuthCardHeaderModel(string brandSubtitle, string title, string? description = null)
+public sealed class AuthCardHeaderModel(string brandSubtitle, string title, string? description = null, string? pageTitle = null)
 {
+    public static readonly object PageTitleItemKey = new();
+
     public string BrandSubtitle { get; } = brandSubtitle;
     public string Title { get; } = title;
     public string? Description { get; } = description;
+    public string PageTitle { get; } = string.IsNullOrWhiteSpace(pageTitle) ? title : pageTitle;
 }
 
 public sealed class SecretRevealBannerModel(

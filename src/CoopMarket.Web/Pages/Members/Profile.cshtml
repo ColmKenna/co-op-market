@@ -2,7 +2,7 @@
 @using System.Globalization
 @model CoopMarket.Web.Pages.Members.ProfileModel
 @{
-    ViewData["Title"] = Model.Member?.DisplayName ?? "Member";
+    ViewData["Title"] = Model.Member?.DisplayName ?? (Model.ApiFailed ? "Member profile unavailable" : "Member not found");
 }
 
 @if (Model.Member is { } member)
@@ -45,7 +45,10 @@
 }
 else if (Model.ApiFailed)
 {
-    <partial name="_ApiFailed" />
+    <section class="card">
+        <h1>Member profile unavailable</h1>
+        <partial name="_ApiFailed" />
+    </section>
 }
 else
 {
