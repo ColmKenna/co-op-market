@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Requests;
 
 [Authorize]
+[NotWhileSuspended]
 public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
 {
     /// <summary>How long a request can wait for an answer.</summary>

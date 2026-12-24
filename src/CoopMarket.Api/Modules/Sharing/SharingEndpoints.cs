@@ -35,14 +35,24 @@ internal static class SharingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .DisableAntiforgery();
         listings.MapPut("/{id:guid}/availability", SetAvailabilityAsync);
-        listings.MapDelete("/{id:guid}", DeleteAsync);
+        listings.MapDelete("/{id:guid}", DeleteAsync).AllowWhileSuspended();
     }
 
-    private static async Task<IResult> GetByMemberAsync(Guid memberId, Listings listings, CancellationToken cancellationToken) =>
-        Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
+    private static async Task<IResult> GetByMemberAsync(
+        Guid memberId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
+        return Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
+            .Where(listing => !listing.IsHidden || seesHidden)
             .Select(listing => new ListingSummaryResponse(
                 listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan, listing.UseBy < listings.Today,
                 listing.PhotoIds[0])));
+    }
+
+    /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
+    private static async Task<bool> SeesHiddenAsync(
+        Guid ownerId, ClaimsPrincipal user, IMemberDirectory members, CancellationToken cancellationToken) =>
+        CoopMarketAuthPolicies.IsStaff(user) || (await members.FindAsync(user, cancellationToken))?.Id == ownerId;
 
     private static async Task<IResult> GetNearbyAsync(
         string? place, int radiusKm, ListingKind? kind, bool? availableOnly, int? page, Listings listings,
@@ -85,7 +95,8 @@ internal static class SharingEndpoints
         IVerifications verifications, CancellationToken cancellationToken)
     {
         if (await listings.FindAsync(id, cancellationToken) is not { } listing ||
-            await members.FindAsync(listing.MemberId, cancellationToken) is not { } member)
+            await members.FindAsync(listing.MemberId, cancellationToken) is not { } member ||
+            (listing.IsHidden && !await SeesHiddenAsync(member.Id, user, members, cancellationToken)))
             return Results.NotFound();
 
         MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
@@ -99,18 +110,24 @@ internal static class SharingEndpoints
     }
 
     private static async Task<IResult> GetPhotoAsync(
-        Guid id, Guid photoId, Listings listings, CancellationToken cancellationToken) =>
-        await listings.FindPhotoAsync(id, photoId, cancellationToken) is { } photo
+        Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await listings.FindHiddenOwnerAsync(id, cancellationToken) is { } owner &&
+            !await SeesHiddenAsync(owner, user, members, cancellationToken))
+            return Results.NotFound();
+
+        return await listings.FindPhotoAsync(id, photoId, cancellationToken) is { } photo
             ? Results.Bytes(photo, "image/jpeg")
             : Results.NotFound();
+    }
 
     private static async Task<IResult> PublishAsync(
         Guid id, [AsParameters] ListingForm form, [FromForm] string? kind, ClaimsPrincipal user, Listings listings,
         IMemberDirectory members, PlaceDirectory places, PhotoCleaner cleaner, TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        if (await members.FindAsync(user, cancellationToken) is not { Id: var memberId })
-            return Results.Forbid();
+        if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
+            return Results.Forbid(); // uploading may take a while, so the suspension could be newer than the call
         if (!Enum.TryParse(kind ?? nameof(ListingKind.Item), ignoreCase: true, out ListingKind parsed) || !Enum.IsDefined(parsed))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = ["Choose Item or Produce."] });
 

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Members;
 
 [Authorize]
+[NotWhileSuspended]
 public sealed class LocationModel(CoopMarketApiClient apiClient) : PageModel
 {
     [BindProperty] public string? Place { get; set; }

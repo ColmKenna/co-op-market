@@ -1,0 +1,76 @@
+@page "/suspensions"
+@using CoopMarket.Web.Services
+@model IndexModel
+@{
+    ViewData["Title"] = "Members to review";
+}
+
+<h1>Members to review</h1>
+@if (Model.Escalations is not { } escalations || Model.Suspended is not { } suspended)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        <h2>Waiting for your decision</h2>
+        @if (escalations.Cases.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing more." : "Moderators haven't passed anything on.")</p>
+        }
+        <ul class="activity">
+            @foreach (CaseSummaryDto reported in escalations.Cases)
+            {
+                <li>
+                    <a asp-page="/Moderation/Case" asp-route-id="@reported.Id">@CoopMarket.Web.Pages.Moderation.IndexModel.Describe(reported)</a>
+                    @if (reported.ClosedAtUtc is { } passedOn)
+                    {
+                        <div class="hint">Passed on @IrishTime.Describe(passedOn)</div>
+                    }
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || escalations.HasMore)
+        {
+            <nav class="pages" aria-label="Pages of decisions">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Suspensions/Index" asp-route-pageNumber="@(Model.PageNumber - 1)" asp-route-suspendedPage="@Model.SuspendedPage">Previous</a>
+                }
+                @if (escalations.HasMore)
+                {
+                    <a asp-page="/Suspensions/Index" asp-route-pageNumber="@(Model.PageNumber + 1)" asp-route-suspendedPage="@Model.SuspendedPage">Next</a>
+                }
+            </nav>
+        }
+    </section>
+    <section class="card">
+        <h2>Suspended now</h2>
+        @if (suspended.Running.Count == 0)
+        {
+            <p>@(Model.SuspendedPage > 1 ? "There is nobody else." : "Nobody is suspended.")</p>
+        }
+        <ul class="activity">
+            @foreach (RunningSuspensionDto running in suspended.Running)
+            {
+                <li>
+                    <a asp-page="/Suspensions/Member" asp-route-id="@running.MemberId">@running.MemberName</a>
+                    <div class="hint">Since @IrishTime.Describe(running.StartedAtUtc)</div>
+                </li>
+            }
+        </ul>
+        @if (Model.SuspendedPage > 1 || suspended.HasMore)
+        {
+            <nav class="pages" aria-label="Pages of suspended members">
+                @if (Model.SuspendedPage > 1)
+                {
+                    <a asp-page="/Suspensions/Index" asp-route-pageNumber="@Model.PageNumber" asp-route-suspendedPage="@(Model.SuspendedPage - 1)">Previous</a>
+                }
+                @if (suspended.HasMore)
+                {
+                    <a asp-page="/Suspensions/Index" asp-route-pageNumber="@Model.PageNumber" asp-route-suspendedPage="@(Model.SuspendedPage + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

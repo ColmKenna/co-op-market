@@ -16,7 +16,7 @@ internal static class ReportEndpoints
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .WithTags(ModerationModule.Name);
 
-        reports.MapPut("/{id:guid}", SendAsync);
+        reports.MapPut("/{id:guid}", SendAsync).AllowWhileSuspended();
         reports.MapGet("/cases/{id:guid}", GetAsync);
     }
 

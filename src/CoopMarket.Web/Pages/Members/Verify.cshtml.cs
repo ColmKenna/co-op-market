@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Members;
 
 [Authorize]
+[NotWhileSuspended]
 [RequestSizeLimit(MaxRequestBytes)]
 public sealed class VerifyModel(CoopMarketApiClient apiClient) : PageModel
 {

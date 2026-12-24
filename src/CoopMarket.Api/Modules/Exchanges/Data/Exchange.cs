@@ -47,6 +47,12 @@ internal sealed class Exchange
     public DateTimeOffset? ClosedAtUtc { get; set; }
     public string? CloseReason { get; set; }
 
+    /// <summary>Whether it ended because one of the members was suspended.</summary>
+    public bool WasMemberUnavailable { get; set; }
+
+    /// <summary>The suspension that the other member of a loan was told about last, or null.</summary>
+    public Guid? ToldOfSuspensionId { get; set; }
+
     /// <summary>When each member confirmed that it changed hands. New terms clear both.</summary>
     public DateTimeOffset? SharerConfirmedAtUtc { get; private set; }
 
@@ -145,7 +151,7 @@ internal sealed class Exchange
         };
 
     /// <summary>Ends the exchange.</summary>
-    /// <param name="memberId">Who ends it, or null when a moderator removed the listing.</param>
+    /// <param name="memberId">Who ends it, or null when a moderator removed the listing or an administrator suspended one of the members.</param>
     /// <param name="reason">Why, or null.</param>
     /// <param name="now">The time.</param>
     public void Close(Guid? memberId, string? reason, DateTimeOffset now)

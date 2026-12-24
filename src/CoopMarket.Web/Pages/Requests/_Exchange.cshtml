@@ -24,6 +24,10 @@
         {
             <p>@(exchange.IsOverdue ? $"{who} can't ask for anything else until it is back. Write to them below to arrange it." : $"{who} returns it to you by the end of that day.")</p>
         }
+        @if (exchange.IsOtherSuspended)
+        {
+            <p><strong>@who is suspended, but this loan carries on.</strong> You can still write to each other below about getting it back.</p>
+        }
         <p>It has changed hands, so it can't be cancelled any more.@(request.IsYours ? $" Once it is back, {who} confirms that here." : "")</p>
         @if (!request.IsYours)
         {
@@ -59,6 +63,8 @@
             <h3>What you wrote about @who</h3>
             <partial name="_Review" model="@(yours with { AuthorName = "You" })" />
         }
+        @if (!Model.IsSuspended)
+        {
         <details open="@(exchange.YourReview is null || IsWrong("rating") || IsWrong("comment"))">
             <summary>@(exchange.YourReview is null ? $"Review {who}" : "Change your review")</summary>
             <form method="post" asp-page-handler="Review" asp-route-id="@request.Id" class="form-stack">
@@ -82,6 +88,7 @@
                 <div><button type="submit" class="btn btn-primary">@(exchange.YourReview is null ? "Publish review" : "Save changes")</button></div>
             </form>
         </details>
+        }
     </section>
 }
 @if (isAgreed)

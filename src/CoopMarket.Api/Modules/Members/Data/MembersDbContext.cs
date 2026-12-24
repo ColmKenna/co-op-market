@@ -20,6 +20,7 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
     public DbSet<Verification> Verifications => Set<Verification>();
     public DbSet<EvidencePicture> EvidencePictures => Set<EvidencePicture>();
     public DbSet<EvidenceView> EvidenceViews => Set<EvidenceView>();
+    public DbSet<Suspension> Suspensions => Set<Suspension>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -58,6 +59,23 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
         {
             picture.Property(x => x.Id).ValueGeneratedNever();
             picture.HasOne<Verification>().WithMany(x => x.Pictures).HasForeignKey(x => x.VerificationId);
+        });
+
+        modelBuilder.Entity<Suspension>(suspension =>
+        {
+            suspension.Property(x => x.Id).ValueGeneratedNever();
+            suspension.Property(x => x.Reason).HasMaxLength(Suspension.TextMaxLength);
+            suspension.Property(x => x.PrivateNote).HasMaxLength(Suspension.TextMaxLength);
+            suspension.Property(x => x.StartedBy).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
+            suspension.Property(x => x.EndedBy).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
+            suspension.Property(x => x.Version).IsRowVersion();
+            suspension.HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
+            // One suspension runs at a time.
+            suspension.HasIndex(x => x.MemberId).IsUnique().HasFilter("[EndedAtUtc] IS NULL")
+                .HasDatabaseName("IX_Suspensions_OneRunning");
+            suspension.HasIndex(x => new { x.MemberId, x.StartedAtUtc });
+            suspension.HasIndex(x => x.EndedAtUtc);
+            suspension.HasIndex(x => x.MustApply).HasFilter("[MustApply] = 1");
         });
 
         modelBuilder.Entity<EvidenceView>(view =>

@@ -17,12 +17,26 @@
         }
         @if (member.IsYou)
         {
-            <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
-            <partial name="_OwnVerification" model="Model.OwnVerification" />
+            @if (!member.IsSuspended)
+            {
+                <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
+            }
+            @if (!member.IsSuspended || member.IsVerificationPending)
+            {
+                <partial name="_OwnVerification" model="Model.OwnVerification" />
+            }
         }
         else
         {
             <p><a asp-page="/Reports/New" asp-route-type="Member" asp-route-about="@member.Id">Report this member</a></p>
+        }
+        @if (member is { IsSuspended: true, IsYou: false })
+        {
+            <p><strong>Suspended.</strong> Other members can't see this profile.</p>
+        }
+        @if (member.CanSuspend)
+        {
+            <p><a asp-page="/Suspensions/Member" asp-route-id="@member.Id">@(member.IsSuspended ? "Reinstate this member" : "Suspend this member")</a></p>
         }
     </section>
     @if (Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))

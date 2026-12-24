@@ -31,11 +31,13 @@
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.OnLoan } => request.IsYours ? $"You borrowed this from {who}." : $"You lent this to {who}.",
                         RequestStatus.Accepted when Model.Exchange is { ReturnedAtUtc: { } returned } => $"{(request.IsYours ? "You" : who)} returned this. It was confirmed on {IrishTime.Describe(returned)}.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Completed } => request.IsYours ? "You collected this." : $"{who} collected this.",
+                        RequestStatus.Accepted when Model.Exchange is { WasMemberUnavailable: true } => $"Closed, because {(Model.IsSuspended ? "your account is suspended" : "one of you was no longer available")}.",
                         RequestStatus.Accepted when Model.Exchange is { IsOpen: false } ended => ended.ClosedByYou switch { true => "You ended this.", false => $"{who} ended this.", null => "Closed, because we removed the listing." },
                         RequestStatus.Accepted => request.IsYours ? $"{who} said yes." : "You said yes.",
                         RequestStatus.Declined => request.IsYours ? $"{who} said no this time." : "You said no.",
                         RequestStatus.Expired => "Closed without an answer.",
                         RequestStatus.ListingClosed => "Closed, because someone else collected it.",
+                        RequestStatus.MemberUnavailable => $"Closed, because {(Model.IsSuspended ? "your account is suspended" : "one of you was no longer available")}.",
                         RequestStatus.ListingRemoved => "Closed, because the listing was deleted.",
                         _ => request.IsYours ? $"Waiting for {who} to answer." : "Waiting for your answer."
                     })</strong>
@@ -63,14 +65,14 @@
                 <p>The reason given: <span class="multiline">@reason</span></p>
             }
         }
-        @if (request is { IsYours: true, CanExtend: true })
+        @if (!Model.IsSuspended && request is { IsYours: true, CanExtend: true })
         {
             <form method="post" asp-page-handler="Extend" asp-route-id="@request.Id">
                 <p>Do you still want this? You can wait for another week.</p>
                 <button type="submit" class="btn btn-primary">Keep it open for another week</button>
             </form>
         }
-        @if (request.Status != RequestStatus.ListingRemoved)
+        @if (request.Status != RequestStatus.ListingRemoved && (!request.IsYours || request.MemberId is not null))
         {
             <p><a asp-page="/Listings/Details" asp-route-id="@request.ListingId">See the listing</a></p>
         }
@@ -86,7 +88,7 @@
         {
             <p>@who</p>
         }
-        @if (request is { IsYours: false, Status: RequestStatus.Open })
+        @if (!Model.IsSuspended && request is { IsYours: false, Status: RequestStatus.Open })
         {
             <form method="post" asp-page-handler="Answer" asp-route-id="@request.Id" class="actions">
                 <button type="submit" name="accept" value="true" class="btn btn-primary">Say yes</button>

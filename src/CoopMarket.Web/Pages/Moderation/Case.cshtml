@@ -128,6 +128,34 @@
             </form>
         </section>
     }
+    @if (current.Review is { } review)
+    {
+        <section class="card">
+            <h2>What an administrator decided</h2>
+            <p>@(review == ReviewOutcome.Suspended ? "The member was suspended." : "The member wasn't suspended.")</p>
+            @if (current.ReviewNote is not null)
+            {
+                <p>The reason given: <span class="multiline">@current.ReviewNote</span></p>
+            }
+        </section>
+    }
+    else if (reported.Outcome == CaseOutcome.Escalated && Model.IsAdministrator)
+    {
+        <section class="card">
+            <h2>Suspend @who?</h2>
+            <p>A moderator passed this on for you to decide.</p>
+            <p><a class="btn btn-primary" asp-page="/Suspensions/Member" asp-route-id="@reported.MemberId" asp-route-case="@reported.Id">Suspend, or see earlier suspensions</a></p>
+            <form method="post" asp-page-handler="Decline" asp-route-id="@reported.Id" class="form-stack">
+                <div class="field">
+                    <label for="note">Why not?</label>
+                    <textarea id="note" name="note" rows="3" maxlength="1000" required aria-describedby="note-hint note-error">@Model.Note</textarea>
+                    <span id="note-hint" class="hint">Only moderators and administrators read this.</span>
+                    <span id="note-error" asp-validation-for="Note"></span>
+                </div>
+                <div><button type="submit" class="btn btn-secondary">Close without suspending</button></div>
+            </form>
+        </section>
+    }
     @if (current.Events.Count > 0)
     {
         <section class="card">
@@ -140,6 +168,7 @@
                         {
                             CaseEventKind.Ranked => $"Severity set to {step.Detail?.ToLowerInvariant()}",
                             CaseEventKind.ConversationRead => "Conversation read",
+                            CaseEventKind.Reviewed => step.Detail == nameof(ReviewOutcome.Suspended) ? "Member suspended" : "Member not suspended",
                             _ => "Closed"
                         })
                         <div class="hint">@IrishTime.Describe(step.AtUtc), by account @step.AccountId</div>

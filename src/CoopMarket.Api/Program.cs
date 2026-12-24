@@ -74,6 +74,7 @@ app.UseDefaultSecurityHeaders(includeFrameOptions: false);
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseSuspensionGate();
 
 if (app.Environment.IsDevelopment())
     app.MapOpenApi().AllowAnonymous();
@@ -106,6 +107,7 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
 app.MapPlacesEndpoints();
 app.MapMembersEndpoints();
 app.MapVerificationEndpoints();
+app.MapSuspensionEndpoints();
 app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();

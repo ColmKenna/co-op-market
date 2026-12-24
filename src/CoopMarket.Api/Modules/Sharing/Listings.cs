@@ -11,9 +11,11 @@ namespace CoopMarket.Api.Modules.Sharing;
 /// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
 /// <param name="IsPromised">Whether two members agreed on it.</param>
 /// <param name="IsOnLoan">Whether it also changed hands.</param>
+/// <param name="IsHidden">Whether its owner is suspended, so that nobody else may see it.</param>
 internal sealed record ListingDetails(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
-    string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds);
+    string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
+    bool IsHidden);
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
@@ -44,7 +46,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         Details(db.Listings.Where(listing => listing.Id == id)).SingleOrDefaultAsync(cancellationToken);
 
     async Task<ListingOffer?> IListingDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
-        await FindAsync(id, cancellationToken) is { } listing
+        await FindAsync(id, cancellationToken) is { IsHidden: false } listing
             ? new ListingOffer(
                 listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.IsAvailable && !(listing.UseBy < Today))
             : null;
@@ -71,6 +73,15 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     Task IListingDirectory.TakeDownAsync(Guid id, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.Id == id).ExecuteDeleteAsync(cancellationToken);
 
+    Task IListingDirectory.SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.MemberId == memberId && listing.IsHidden != isHidden)
+            .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsHidden, isHidden), cancellationToken);
+
+    /// <returns>Who owns a hidden listing, or null when it isn't hidden.</returns>
+    public Task<Guid?> FindHiddenOwnerAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Listings.Where(listing => listing.Id == id && listing.IsHidden)
+            .Select(listing => (Guid?)listing.MemberId).SingleOrDefaultAsync(cancellationToken);
+
     /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
     public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
         Details(db.Listings.Where(listing => listing.MemberId == memberId)
@@ -78,7 +89,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked
-    ///     unavailable, what is promised but not yet handed over, and produce that is past its date.
+    ///     unavailable, what is promised but not yet handed over, produce that is past its date, and what a suspension hides.
     /// </summary>
     /// <param name="centre">The middle of the search.</param>
     /// <param name="radiusKm">How far to look.</param>
@@ -95,7 +106,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
 
         // The haversine formula, which SQL Server works out.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable && (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
+            .Where(listing => listing.IsAvailable && !listing.IsHidden && (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
                               (listing.UseBy == null || listing.UseBy >= today) &&
                               (kind == null || listing.Kind == kind))
             .Select(listing => new
@@ -217,5 +228,5 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         listings.Select(listing => new ListingDetails(
             listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
             listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.IsOnLoan, listing.PublishedAtUtc,
-            listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList()));
+            listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList(), listing.IsHidden));
 }

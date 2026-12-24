@@ -1,0 +1,32 @@
+@page
+@model SuspensionModel
+@{
+    ViewData["Title"] = Model.Notice is null ? "Your account" : "Your account is suspended";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+else if (Model.Notice is { } notice)
+{
+    <section class="card">
+        <h1>Your account is suspended</h1>
+        <p>An administrator suspended it on @IrishTime.Describe(notice.StartedAtUtc). It stays suspended until an administrator ends that.</p>
+        <h2>Why</h2>
+        <p class="multiline">@notice.Reason</p>
+        <h2>What it means</h2>
+        <p>Other members can't find your profile or your listings. You can't list or ask for anything, agree terms or write reviews. Requests and arrangements where nothing had changed hands were closed.</p>
+        <p>Anything on loan still has to go back to its owner. You can write to the other member about it, and an owner still confirms the return, in <a asp-page="/Activity">your activity</a>.</p>
+        <h2>If you think this is wrong</h2>
+        <p>Write to <a href="mailto:@notice.ContactEmail">@notice.ContactEmail</a> and say why. You can also take it to a court.</p>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h1>Your account</h1>
+        <p>Your account isn't suspended. You can take part as usual.</p>
+        <p><a asp-page="/Activity">Your activity</a></p>
+    </section>
+}

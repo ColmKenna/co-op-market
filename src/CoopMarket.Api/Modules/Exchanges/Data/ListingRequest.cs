@@ -20,7 +20,10 @@ public enum RequestStatus
     ListingRemoved = 4,
 
     /// <summary>Someone else collected the produce before the owner answered.</summary>
-    ListingClosed = 5
+    ListingClosed = 5,
+
+    /// <summary>One of the two members was suspended before the owner answered.</summary>
+    MemberUnavailable = 6
 }
 
 /// <summary>A member asks for something that another member offers.</summary>

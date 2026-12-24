@@ -21,7 +21,7 @@ internal static class VerificationEndpoints
         own.MapPut("/{id:guid}", SendAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .DisableAntiforgery(); // callers send a token, not a cookie
-        own.MapDelete("/{id:guid}", WithdrawAsync);
+        own.MapDelete("/{id:guid}", WithdrawAsync).AllowWhileSuspended();
 
         RouteGroupBuilder all = app.MapGroup("/api/v1/verifications")
             .RequireAuthorization(CoopMarketAuthPolicies.AdminApiScopePolicy)

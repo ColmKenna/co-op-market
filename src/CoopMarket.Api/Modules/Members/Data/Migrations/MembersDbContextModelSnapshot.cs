@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224221315_AddVerifications";
+    public override string LastMigrationId => "20261224225410_AddSuspensions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -166,6 +166,69 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Members", "members");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Suspension", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("CaseId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("EndedBy")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("MustApply")
+                    .HasColumnType("bit");
+
+                b.Property<string>("PrivateNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<DateTimeOffset>("StartedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("StartedBy")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)")
+                    .UseCollation("Latin1_General_100_BIN2");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndedAtUtc");
+
+                b.HasIndex("MemberId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_Suspensions_OneRunning")
+                    .HasFilter("[EndedAtUtc] IS NULL");
+
+                b.HasIndex("MustApply")
+                    .HasFilter("[MustApply] = 1");
+
+                b.HasIndex("MemberId", "StartedAtUtc");
+
+                b.ToTable("Suspensions", "members");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Verification", b =>
             {
                 b.Property<Guid>("Id")
@@ -233,6 +296,15 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Members.Data.Verification", null)
                     .WithMany("Pictures")
                     .HasForeignKey("VerificationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Suspension", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Members.Data.Member", null)
+                    .WithMany()
+                    .HasForeignKey("MemberId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

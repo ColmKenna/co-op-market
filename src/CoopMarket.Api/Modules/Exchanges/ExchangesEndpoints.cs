@@ -58,7 +58,7 @@ internal static class ExchangesEndpoints
         return Results.Ok(new RequestResponse(
             request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
             request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
-            status == RequestStatus.Open && request.RemindAtUtc is null, other?.Id, other?.DisplayName, other?.DistanceKmFrom(viewer),
+            status == RequestStatus.Open && request.RemindAtUtc is null, other is { IsSuspended: false } ? otherId : null, other?.DisplayName, other?.DistanceKmFrom(viewer),
             other is null ? null : reviews,
             (await verifications.FindAsync([otherId], cancellationToken)).GetValueOrDefault(otherId)));
     }
@@ -171,8 +171,8 @@ internal sealed record RequestSummaryResponse(
 /// <param name="ExpiresAtUtc">When it closes without an answer.</param>
 /// <param name="IsYours">Whether whoever asks made the request. Otherwise they received it.</param>
 /// <param name="CanExtend">Whether it is about to expire, so that the seeker may keep it open.</param>
-/// <param name="MemberId">The other member, or null when they left.</param>
-/// <param name="MemberName">The other member's name.</param>
+/// <param name="MemberId">The other member, or null when their profile can't be seen.</param>
+/// <param name="MemberName">The other member's name, or null when they left.</param>
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
 /// <param name="Reviews">How the other member was reviewed, or null when nobody has.</param>
 /// <param name="Verification">What was checked about the other member, or null.</param>

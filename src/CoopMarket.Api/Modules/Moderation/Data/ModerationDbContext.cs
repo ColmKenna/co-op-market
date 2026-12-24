@@ -37,6 +37,9 @@ internal sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> 
             moderated.HasIndex(x => new { x.SubjectType, x.SubjectId, x.MemberId }).IsUnique().HasFilter("[Outcome] IS NULL");
             moderated.HasIndex(x => x.ClosedAtUtc);
             moderated.HasIndex(x => x.MemberId);
+            moderated.Property(x => x.ReviewNote).HasMaxLength(ModerationCase.NoteMaxLength);
+            moderated.HasIndex(x => x.ClosedAtUtc, "IX_Cases_Escalated")
+                .HasFilter($"[Outcome] = {(int)CaseOutcome.Escalated} AND [Review] IS NULL");
             moderated.HasIndex(x => x.MustRemoveListing).HasFilter("[MustRemoveListing] = 1");
             moderated.HasMany(x => x.Reports).WithOne().HasForeignKey(x => x.CaseId);
             moderated.HasMany(x => x.Events).WithOne().HasForeignKey(x => x.CaseId);

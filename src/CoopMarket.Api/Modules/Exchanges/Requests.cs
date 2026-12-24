@@ -135,6 +135,39 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                 cancellationToken);
     }
 
+    /// <summary>
+    ///     Closes everything a suspended member asked for or was asked for, except what changed hands, and tells the
+    ///     other members. Safe to repeat.
+    /// </summary>
+    public async Task CloseForSuspendedAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        List<Guid> open = await db.Requests
+            .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
+                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
+                               request.Exchange.Status == ExchangeStatus.Agreed))
+            .Select(request => request.Id).ToListAsync(cancellationToken);
+        foreach (Guid id in open)
+            await ChangeAsync(
+                id,
+                request =>
+                {
+                    if (request.Exchange is { IsBeforeHandover: true } exchange)
+                    {
+                        exchange.Close(memberId: null, reason: null, clock.GetUtcNow());
+                        exchange.WasMemberUnavailable = true;
+                    }
+                    else if (IsOpen(request))
+                        request.Status = RequestStatus.MemberUnavailable;
+                    else
+                        return false;
+
+                    Alert(request, request.OtherMember(memberId), AlertKind.MemberUnavailable, memberId);
+                    Alert(request, memberId, kind: null, actorId: null);
+                    return true;
+                },
+                cancellationToken);
+    }
+
     /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>
     public async Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken)
     {

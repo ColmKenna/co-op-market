@@ -9,7 +9,7 @@ namespace CoopMarket.Web.Pages.Requests;
 
 /// <summary>One request, for the member who made it and the one who answers it.</summary>
 [Authorize]
-public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing) : PageModel
 {
     public RequestDto? Current { get; private set; }
     public bool ApiFailed { get; private set; }
@@ -18,11 +18,14 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What the members arrange, once the request is accepted.</summary>
     public ExchangeDto? Exchange { get; private set; }
 
+    /// <summary>Whether the member is suspended, and so can only see to a loan.</summary>
+    public bool IsSuspended { get; private set; }
+
     /// <summary>Whether to offer the form for messages.</summary>
-    public bool CanTalk => Exchange is { IsOpen: true };
+    public bool CanTalk => Exchange is { IsOpen: true } && (!IsSuspended || Exchange.Status == ExchangeStatus.OnLoan);
 
     /// <summary>Whether to offer the forms for terms and for ending the exchange.</summary>
-    public bool CanChange => Exchange is { IsBeforeHandover: true };
+    public bool CanChange => !IsSuspended && Exchange is { IsBeforeHandover: true };
 
     /// <summary>Made with each form, so that sending it twice sends one message.</summary>
     public Guid NextMessageId { get; } = Guid.NewGuid();
@@ -55,6 +58,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
         Current = result.Value;
         if (Current is not null)
         {
+            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
             if (Current.Status == RequestStatus.Accepted)
             {
                 Exchange = (await apiClient.GetExchangeAsync(id, cancellationToken)).Value;

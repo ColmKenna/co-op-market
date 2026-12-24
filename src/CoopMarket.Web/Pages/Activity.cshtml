@@ -16,9 +16,10 @@
 {
     <p><a asp-page="/Moderation/Index">Reports to review</a></p>
 }
-@if (Model.CanVerify)
+@if (Model.IsAdministrator)
 {
     <p><a asp-page="/Verifications/Index">Members to verify</a></p>
+    <p><a asp-page="/Suspensions/Index">Members to review</a></p>
 }
 @if (Model.Activity is { Urgent.Count: > 0 } activity)
 {

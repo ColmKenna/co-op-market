@@ -37,7 +37,9 @@ public sealed class CoopMarketWebIntegrationTests
         using var api = new StubApi(HttpStatusCode.OK, Profile);
         string html = await GetHomePageAsync(api, Alice);
 
-        Assert.Equal(["PUT /api/v1/members/me {\"displayName\":\"Ally\"}", "GET /api/v1/alerts/unseen"], api.Requests);
+        Assert.Equal(
+            ["PUT /api/v1/members/me {\"displayName\":\"Ally\"}", $"GET {SuspensionAddress}", "GET /api/v1/alerts/unseen"],
+            api.Requests);
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
@@ -936,6 +938,142 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain(api.Requests, request => request.Contains("/conversation"));
     }
 
+    private const string SuspensionAddress = "/api/v1/members/me/suspension";
+
+    private const string Suspended =
+        """{"current":{"reason":"You sold <b> a drill","startedAtUtc":"2026-07-01T23:30:00+00:00","contactEmail":"help@example.com"}}""";
+
+    [Theory]
+    [InlineData("/", "Mark it")]
+    [InlineData("/Activity", "Mark it")]
+    [InlineData("/Suspension", "Your account isn't")]
+    public async Task Should_TellASuspendedMemberOnEveryPage(string path, string otherwise)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                [SuspensionAddress] = Suspended,
+                ["/api/v1/me"] = """{"roles":[]}""",
+                ["/api/v1/requests"] = """[{"id":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","status":"Accepted","exchangeStatus":"OnLoan","isYours":true,"memberName":"Ally"}]""",
+                ["/api/v1/alerts"] = """{"urgent":[],"alerts":[],"hasMore":false}""",
+                ["/api/v1/alerts/unseen"] = """{"count":0}"""
+            }
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, path, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Your account is suspended.", html);
+        Assert.Contains("You still have to return this:", html);
+        Assert.DoesNotContain(otherwise, WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain(">Lend an item</a>", html);
+        Assert.Equal(path == "/Suspension", html.Contains("You sold &lt;b&gt; a drill"));
+        Assert.Equal(path == "/Suspension", html.Contains("mailto:help@example.com"));
+        Assert.DoesNotContain("Your account is suspended", (await GetAsync(api, path == "/" ? "/" : "/listings", user: null)).Html);
+    }
+
+    [Theory]
+    [InlineData("/listings/new")]
+    [InlineData("/listings/11111111-1111-1111-1111-111111111111/edit")]
+    [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111")]
+    [InlineData("/members/location")]
+    [InlineData("/members/verify")]
+    public async Task Should_ExplainInPlaceOfAFormThatIsClosedToThem(string path)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing) { Others = { [SuspensionAddress] = Suspended } };
+
+        Assert.Equal(HttpStatusCode.Redirect, (await GetAsync(api, path, Alice)).Status);
+        Assert.DoesNotContain(api.Requests, request => !request.EndsWith(SuspensionAddress));
+    }
+
+    [Fact]
+    public async Task Should_LetASuspendedMemberOnlyDeleteAListing()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing)
+        {
+            Others = { [SuspensionAddress] = Suspended, ["/api/v1/requests"] = "[]" }
+        };
+        (_, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Contains("Nobody else can see it while your account is suspended.", html);
+        Assert.Contains("Delete for good", html);
+        Assert.DoesNotContain(">Edit</a>", html);
+        Assert.DoesNotContain("Mark unavailable", html);
+    }
+
+    [Fact]
+    public async Task Should_NameAMemberWhoIsNoLongerAvailableWithoutTheirProfile()
+    {
+        string closed = Request.Replace("\"status\":\"Open\"", "\"status\":\"MemberUnavailable\"")
+            .Replace("\"memberId\":\"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77\"", "\"memberId\":null")
+            .Replace("\"isYours\":false", "\"isYours\":true");
+        using var api = new StubApi(HttpStatusCode.OK, closed) { Others = { ["/api/v1/requests"] = "[]" } };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains("Closed, because one of you was no longer available.", html);
+        Assert.Contains("Ally", html);
+        Assert.DoesNotContain("/members/0b7f3c52", html);
+        Assert.DoesNotContain("href=\"" + ListingPath, html);
+        Assert.DoesNotContain("suspended", html);
+    }
+
+    [Theory]
+    [InlineData(false, false, ">Suspend Ally</button>")]
+    [InlineData(true, false, ">Reinstate Ally</button>")]
+    [InlineData(true, true, "Only another administrator can")]
+    public async Task Should_LetAdministratorsSuspendOrReinstate(bool isSuspended, bool isYou, string expected)
+    {
+        string ended = isSuspended ? "null" : "\"2026-07-02T10:00:00+00:00\"";
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"memberName":"Ally","isYou":{{Json(isYou)}},"suspensions":[{"id":"{{CaseId}}","reason":"Sold <b>","privateNote":"Third time","caseId":null,"startedBy":"root","startedAtUtc":"2026-07-01T10:00:00+00:00","endedBy":"root","endedAtUtc":{{ended}}}]}""");
+        (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/suspension", Alice);
+
+        Assert.Contains(expected, html);
+        Assert.Equal(!isYou, html.Contains("<button type=\"submit\" class=\"btn btn-primary\">"));
+        Assert.Contains("Sold &lt;b&gt;", html);
+        Assert.Contains("Third time", html);
+    }
+
+    [Theory]
+    [InlineData("/suspensions")]
+    [InlineData("/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/suspension")]
+    public async Task Should_RefuseSuspensions_When_TheApiDoes(string path)
+    {
+        using var api = new StubApi(HttpStatusCode.Forbidden, "");
+
+        Assert.Equal(HttpStatusCode.Redirect, (await GetAsync(api, path, Alice)).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(api, path, user: null)).Status);
+    }
+
+    [Theory]
+    [InlineData("SysAdmin", "null", true)]
+    [InlineData("Moderator", "null", false)]
+    [InlineData("SysAdmin", "\"NotSuspended\"", false)]
+    public async Task Should_OfferADecisionOnlyToAdministratorsOnce(string role, string review, bool isOffered)
+    {
+        string reported = Case.Replace("\"outcome\":null,\"closedAtUtc\":null", "\"outcome\":\"Escalated\",\"closedAtUtc\":\"2020-07-03T10:00:00+00:00\"");
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            $$"""{"case":{{reported}},"description":"Six metres","note":"Look","review":{{review}},"reviewNote":{{(review == "null" ? "null" : "\"Not so bad\"")}},"earlierCases":0,"events":[]}""")
+        {
+            Others =
+            {
+                ["/api/v1/me"] = $$"""{"sub":"alice","roles":["{{role}}"]}""",
+                ["/api/v1/moderation/escalations"] = $$"""{"cases":[{{reported}}],"hasMore":true}""",
+                ["/api/v1/suspensions"] = $$"""{"running":[{"memberId":"{{CaseId}}","memberName":"Caz","startedAtUtc":"2020-07-03T10:00:00+00:00"}],"hasMore":false}"""
+            }
+        };
+        (_, string html) = await GetAsync(api, $"/moderation/{CaseId}", Alice);
+        (_, string queue) = await GetAsync(api, "/suspensions", Alice);
+
+        Assert.Equal(isOffered, html.Contains(">Close without suspending</button>"));
+        Assert.Equal(review != "null", html.Contains("Not so bad"));
+        Assert.Contains($"href=\"/members/{CaseId}/suspension\"", queue);
+        Assert.Contains("Ladder &lt;b&gt;", queue);
+        Assert.Contains("pageNumber=2", queue);
+    }
+
     [Fact]
     public async Task Should_NotShowAProfile_When_VisitorIsNotSignedIn()
     {
@@ -1008,7 +1146,11 @@ public sealed class CoopMarketWebIntegrationTests
         public List<string> Requests { get; } = [];
 
         /// <summary>Answers to particular addresses, without their queries.</summary>
-        public Dictionary<string, string> Others { get; init; } = new() { ["/api/v1/loans"] = "[]" };
+        public Dictionary<string, string> Others { get; init; } = new()
+        {
+            ["/api/v1/loans"] = "[]",
+            [SuspensionAddress] = """{"current":null}"""
+        };
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

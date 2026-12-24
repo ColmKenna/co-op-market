@@ -18,7 +18,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
     public IReadOnlyList<RequestSummaryDto> Requests { get; private set; } = [];
     public bool ApiFailed { get; private set; }
     public bool CanModerate { get; private set; }
-    public bool CanVerify { get; private set; }
+    public bool IsAdministrator { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -34,7 +34,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         ApiFailed = Activity is null || requests is null;
         AccountDto? account = (await apiClient.GetAccountAsync(cancellationToken)).Value;
         CanModerate = account is { CanModerate: true };
-        CanVerify = account is { IsAdministrator: true };
+        IsAdministrator = account is { IsAdministrator: true };
 
         Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
@@ -77,6 +77,10 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.VerificationApproved => "You are verified now",
             AlertKind.VerificationRejected => "We couldn't verify you. See why",
             AlertKind.VerificationExpired => "We deleted your evidence before anyone checked it. Please send it again",
+            AlertKind.MemberSuspended => $"{who} was suspended, but your loan carries on: {alert.Title}",
+            AlertKind.MemberUnavailable => $"This closed, because {who} is no longer available: {alert.Title}",
+            AlertKind.AccountSuspended => "Your account was suspended. See why",
+            AlertKind.AccountReinstated => "Your account is no longer suspended",
             _ => alert.Title
         };
     }
@@ -109,6 +113,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
                 "/Reports/Details",
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired => "/Members/Profile",
+            AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
             _ => "/Requests/Details"
         };
 }

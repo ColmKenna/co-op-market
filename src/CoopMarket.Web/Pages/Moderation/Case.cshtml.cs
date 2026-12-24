@@ -15,6 +15,9 @@ public sealed class CaseModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>The reported conversation, once the moderator opened it.</summary>
     public IReadOnlyList<ReadMessageDto>? Messages { get; private set; }
 
+    /// <summary>Whether they may decide about a suspension.</summary>
+    public bool IsAdministrator { get; private set; }
+
     public bool ApiFailed { get; private set; }
 
     /// <summary>Whether someone reported it again or decided on it before the moderator's click.</summary>
@@ -49,6 +52,8 @@ public sealed class CaseModel(CoopMarketApiClient apiClient) : PageModel
             ApiFailed = result.Status != HttpStatusCode.NotFound;
             Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
         }
+        else if (Current is { Case.Outcome: CaseOutcome.Escalated, Review: null })
+            IsAdministrator = (await apiClient.GetAccountAsync(cancellationToken)).Value is { IsAdministrator: true };
 
         return Page();
     }
@@ -59,6 +64,10 @@ public sealed class CaseModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnPostCloseAsync(Guid id, int reportCount, CancellationToken cancellationToken) =>
         await FinishAsync(
             id, await apiClient.CloseCaseAsync(id, Outcome, Note, reportCount, cancellationToken), cancellationToken);
+
+    /// <summary>Leaves the member as they are. Suspending them has its own page.</summary>
+    public async Task<IActionResult> OnPostDeclineAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.DeclineSuspensionAsync(id, Note, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostConversationAsync(Guid id, CancellationToken cancellationToken)
     {

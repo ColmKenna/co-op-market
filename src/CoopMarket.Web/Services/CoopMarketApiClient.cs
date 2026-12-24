@@ -7,8 +7,38 @@ using Polly;
 namespace CoopMarket.Web.Services;
 
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
+/// <param name="IsSuspended">Whether an administrator suspended them. Only they and the staff still see the profile.</param>
+/// <param name="CanSuspend">Whether the member who asks may suspend or reinstate them.</param>
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
-    int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false);
+    int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false,
+    bool IsSuspended = false, bool CanSuspend = false);
+
+/// <summary>Why the member can't take part at the moment.</summary>
+/// <param name="ContactEmail">Where they can object.</param>
+public sealed record SuspensionNoticeDto(string Reason, DateTimeOffset StartedAtUtc, string ContactEmail);
+
+/// <param name="Current">Null when the member isn't suspended.</param>
+public sealed record OwnSuspensionDto(SuspensionNoticeDto? Current);
+
+public sealed record RunningSuspensionDto(Guid MemberId, string MemberName, DateTimeOffset StartedAtUtc);
+
+public sealed record RunningSuspensionsDto(IReadOnlyList<RunningSuspensionDto> Running, bool HasMore);
+
+/// <param name="Reason">What the member reads.</param>
+/// <param name="PrivateNote">What only administrators read, or null.</param>
+/// <param name="CaseId">The report that led to it, or null.</param>
+/// <param name="StartedBy">The administrator's account.</param>
+/// <param name="EndedAtUtc">Null while it runs.</param>
+public sealed record SuspensionDto(
+    Guid Id, string Reason, string? PrivateNote, Guid? CaseId, string StartedBy, DateTimeOffset StartedAtUtc,
+    string? EndedBy, DateTimeOffset? EndedAtUtc);
+
+/// <param name="IsYou">Whether it is the administrator's own record, which they can't change.</param>
+/// <param name="Suspensions">Latest first.</param>
+public sealed record SuspensionHistoryDto(string MemberName, bool IsYou, IReadOnlyList<SuspensionDto> Suspensions)
+{
+    public SuspensionDto? Running => Suspensions.FirstOrDefault(suspension => suspension.EndedAtUtc is null);
+}
 
 /// <summary>What an administrator checked about a member.</summary>
 /// <param name="IdentityAtUtc">When their identity was approved, or null.</param>
@@ -117,7 +147,8 @@ public enum RequestStatus
     Declined,
     Expired,
     ListingRemoved,
-    ListingClosed
+    ListingClosed,
+    MemberUnavailable
 }
 
 /// <param name="IsYours">Whether the member made the request. Otherwise they received it.</param>
@@ -156,7 +187,7 @@ public sealed record MessageDto(
 
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null.</param>
-/// <param name="ClosedByYou">Whether the member ended it, or null when it is open or the listing was removed.</param>
+/// <param name="ClosedByYou">Whether the member ended it, or null when it is open or the site ended it.</param>
 /// <param name="Messages">Oldest first.</param>
 /// <param name="YouConfirmed">Whether the member said that it changed hands.</param>
 /// <param name="OtherConfirmed">Whether the other member said so.</param>
@@ -165,11 +196,14 @@ public sealed record MessageDto(
 /// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
 /// <param name="YourReview">What the member wrote about the other one.</param>
 /// <param name="TheirReview">What the other one wrote about the member.</param>
+/// <param name="WasMemberUnavailable">Whether it ended because one of the members was suspended.</param>
+/// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
     bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false,
-    DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null)
+    DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
+    bool WasMemberUnavailable = false, bool IsOtherSuspended = false)
 {
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
@@ -179,6 +213,8 @@ public sealed record ExchangeDto(
 }
 
 /// <param name="CanExtend">Whether it is about to expire, so that the member who made it may keep it open.</param>
+/// <param name="MemberId">The other member, or null when their profile can't be seen.</param>
+/// <param name="MemberName">The other member's name, or null when they left.</param>
 public sealed record RequestDto(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
@@ -217,7 +253,11 @@ public enum AlertKind
     WarningReceived,
     VerificationApproved,
     VerificationRejected,
-    VerificationExpired
+    VerificationExpired,
+    MemberSuspended,
+    MemberUnavailable,
+    AccountSuspended,
+    AccountReinstated
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,
@@ -292,6 +332,14 @@ public enum CaseOutcome
     Escalated
 }
 
+/// <summary>What an administrator decided about a report that a moderator passed on.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReviewOutcome>))]
+public enum ReviewOutcome
+{
+    NotSuspended,
+    Suspended
+}
+
 /// <param name="ReporterName">Who reported it, or null when they left.</param>
 public sealed record CaseReportDto(string? ReporterName, ReportReason Reason, string Details, DateTimeOffset ReportedAtUtc);
 
@@ -309,15 +357,19 @@ public enum CaseEventKind
 {
     Ranked,
     ConversationRead,
-    Closed
+    Closed,
+    Reviewed
 }
 
 public sealed record CaseEventDto(CaseEventKind Kind, string? Detail, string AccountId, DateTimeOffset AtUtc);
 
 /// <param name="Description">The listing's description at the first report, or null.</param>
+/// <param name="Review">What an administrator decided once a moderator passed it on, or null.</param>
+/// <param name="ReviewNote">Why they didn't suspend the member, or null.</param>
 /// <param name="EarlierCases">How often a moderator already acted on reports about this member.</param>
 public sealed record CaseDto(
-    CaseSummaryDto Case, string? Description, string? Note, int EarlierCases, IReadOnlyList<CaseEventDto> Events);
+    CaseSummaryDto Case, string? Description, string? Note, int EarlierCases, IReadOnlyList<CaseEventDto> Events,
+    ReviewOutcome? Review = null, string? ReviewNote = null);
 
 /// <summary>A message in a conversation that a moderator opened.</summary>
 public sealed record ReadMessageDto(
@@ -600,6 +652,40 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
             token => httpClient.PostAsJsonAsync(
                 $"/api/v1/moderation/cases/{id}/closing", new { outcome = outcome?.ToString(), note, reportCount }, token),
             Nothing, cancellationToken);
+
+    /// <summary>What moderators passed on for an administrator to decide, longest waiting first.</summary>
+    public Task<ApiResult<QueueDto>> GetEscalationsAsync(int page, CancellationToken cancellationToken) =>
+        SendAsync<QueueDto>(
+            token => httpClient.GetAsync($"/api/v1/moderation/escalations?page={page}", token), cancellationToken);
+
+    /// <summary>Closes a case that a moderator passed on, without suspending the member.</summary>
+    public Task<ApiResult<Done>> DeclineSuspensionAsync(Guid caseId, string? note, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/moderation/cases/{caseId}/review", new { note }, token), Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<OwnSuspensionDto>> GetOwnSuspensionAsync(CancellationToken cancellationToken) =>
+        SendAsync<OwnSuspensionDto>(token => httpClient.GetAsync("/api/v1/members/me/suspension", token), cancellationToken);
+
+    public Task<ApiResult<RunningSuspensionsDto>> GetSuspensionsAsync(int page, CancellationToken cancellationToken) =>
+        SendAsync<RunningSuspensionsDto>(
+            token => httpClient.GetAsync($"/api/v1/suspensions?page={page}", token), cancellationToken);
+
+    public Task<ApiResult<SuspensionHistoryDto>> GetSuspensionHistoryAsync(Guid memberId, CancellationToken cancellationToken) =>
+        SendAsync<SuspensionHistoryDto>(
+            token => httpClient.GetAsync($"/api/v1/members/{memberId}/suspensions", token), cancellationToken);
+
+    /// <summary>Suspends a member. Safe to repeat with the same ID.</summary>
+    /// <param name="caseId">The report that led to it, or null.</param>
+    public Task<ApiResult<Done>> SuspendAsync(
+        Guid id, Guid memberId, string? reason, string? privateNote, Guid? caseId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/suspensions/{id}", new { memberId, reason, privateNote, caseId }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> ReinstateAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/suspensions/{id}/ending", content: null, token), Nothing, cancellationToken);
 
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,
