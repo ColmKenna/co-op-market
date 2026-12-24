@@ -75,13 +75,24 @@ public enum AlertKind
 
     WarningReceived = 26,
 
-    /// <summary>This kind and the later ones are about the member's own profile.</summary>
+    /// <summary>This kind and the next two are about the member's own profile.</summary>
     VerificationApproved = 27,
 
     VerificationRejected = 28,
 
     /// <summary>Nobody decided in time, so the evidence was deleted.</summary>
-    VerificationExpired = 29
+    VerificationExpired = 29,
+
+    /// <summary>For the other member of a loan. The loan carries on. This kind and the next are about the request again.</summary>
+    MemberSuspended = 30,
+
+    /// <summary>A request or arrangement closed, because the actor was suspended. It doesn't say so.</summary>
+    MemberUnavailable = 31,
+
+    /// <summary>For the member who was suspended.</summary>
+    AccountSuspended = 32,
+
+    AccountReinstated = 33
 }
 
 /// <summary>Something a member should know about.</summary>

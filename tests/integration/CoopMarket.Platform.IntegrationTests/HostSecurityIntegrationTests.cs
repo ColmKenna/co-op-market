@@ -66,6 +66,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Development");
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 builder.ConfigureServices(services =>
                 {
@@ -108,6 +109,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment(environmentName);
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 if (allowedHosts is not null)
                     builder.UseSetting("AllowedHosts", allowedHosts);
@@ -133,6 +135,7 @@ public sealed class HostSecurityIntegrationTests
             {
                 builder.UseEnvironment("Production");
                 builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
+                builder.UseSetting("Suspension:ContactEmail", "help@example.com");
                 builder.WithoutModuleDatabases();
                 builder.UseSetting("AllowedHosts", allowedHost);
                 builder.ConfigureServices(services =>

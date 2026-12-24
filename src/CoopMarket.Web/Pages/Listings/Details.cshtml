@@ -94,7 +94,10 @@
         <section class="card">
             <h2>Your listing</h2>
             <p>Someone has it on loan, so you can't delete it or change whether it is available. See the loan in <a asp-page="/Activity">your activity</a>.</p>
-            <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
+            @if (!Model.IsSuspended)
+            {
+                <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
+            }
         </section>
     }
     else if (listing.IsYours && listing.IsPromised)
@@ -109,14 +112,18 @@
     {
         <section class="card">
             <h2>Your listing</h2>
-            <p>@(!listing.IsAvailable ? "People browsing don't see it, but it stays on your profile. Mark it available when you have it again."
+            <p>@(Model.IsSuspended ? "Nobody else can see it while your account is suspended."
+                   : !listing.IsAvailable ? "People browsing don't see it, but it stays on your profile. Mark it available when you have it again."
                    : listing.HasExpired ? "People browsing don't see it any more, because it is past its date. If it is still good, edit the date."
                    : "If you can't offer it for a while, mark it unavailable. It stays on your profile.")</p>
-            <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
-            <form method="post" asp-page-handler="Availability" asp-route-id="@listing.Id">
-                <input type="hidden" name="isAvailable" value="@(listing.IsAvailable ? "false" : "true")" />
-                <button type="submit" class="btn btn-secondary">@(listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>
-            </form>
+            @if (!Model.IsSuspended)
+            {
+                <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
+                <form method="post" asp-page-handler="Availability" asp-route-id="@listing.Id">
+                    <input type="hidden" name="isAvailable" value="@(listing.IsAvailable ? "false" : "true")" />
+                    <button type="submit" class="btn btn-secondary">@(listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>
+                </form>
+            }
             <details>
                 <summary>Delete this listing</summary>
                 <p>This removes the listing and its photos for good.</p>

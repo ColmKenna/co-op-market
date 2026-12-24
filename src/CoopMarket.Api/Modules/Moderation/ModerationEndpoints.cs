@@ -22,10 +22,26 @@ internal static class ModerationEndpoints
         cases.MapPut("/{id:guid}/severity", RankAsync);
         cases.MapPost("/{id:guid}/conversation", OpenConversationAsync);
         cases.MapPost("/{id:guid}/closing", CloseAsync);
+        cases.MapPost("/{id:guid}/review", DeclineAsync).RequireAuthorization(CoopMarketAuthPolicies.AdminApiScopePolicy);
+        app.MapGet("/api/v1/moderation/escalations", GetEscalatedAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.AdminApiScopePolicy)
+            .WithTags(ModerationModule.Name);
     }
 
     private static async Task<IResult> GetQueueAsync(
-        bool? closed, int? page, ClaimsPrincipal user, Cases cases, IMemberDirectory members, CancellationToken cancellationToken)
+        bool? closed, int? page, ClaimsPrincipal user, Cases cases, IMemberDirectory members, CancellationToken cancellationToken) =>
+        await AnswerPageAsync(
+            page, user, members, (own, wanted) => cases.FindAsync(closed == true, own, wanted, cancellationToken), cancellationToken);
+
+    /// <summary>What moderators passed on, for administrators to decide.</summary>
+    private static async Task<IResult> GetEscalatedAsync(
+        int? page, ClaimsPrincipal user, Cases cases, IMemberDirectory members, CancellationToken cancellationToken) =>
+        await AnswerPageAsync(
+            page, user, members, (own, wanted) => cases.FindEscalatedAsync(own, wanted, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> AnswerPageAsync(
+        int? page, ClaimsPrincipal user, IMemberDirectory members,
+        Func<Guid?, int, Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)>> find, CancellationToken cancellationToken)
     {
         if (page is < 1 or > MaxPage)
             return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -33,8 +49,7 @@ internal static class ModerationEndpoints
                 ["page"] = [$"Choose a page from 1 to {MaxPage}."]
             });
 
-        (IReadOnlyList<ModerationCase> found, bool hasMore) = await cases.FindAsync(
-            closed == true, (await members.FindAsync(user, cancellationToken))?.Id, page ?? 1, cancellationToken);
+        (IReadOnlyList<ModerationCase> found, bool hasMore) = await find((await members.FindAsync(user, cancellationToken))?.Id, page ?? 1);
         Dictionary<Guid, string> names = await FindNamesAsync(found, members, cancellationToken);
         return Results.Ok(new QueueResponse([.. found.Select(moderated => CaseSummaryResponse.From(moderated, names))], hasMore));
     }
@@ -45,7 +60,7 @@ internal static class ModerationEndpoints
             id, user, cases, members,
             async (moderated, _) => Results.Ok(new CaseResponse(
                 CaseSummaryResponse.From(moderated, await FindNamesAsync([moderated], members, cancellationToken)),
-                moderated.Description, moderated.Note,
+                moderated.Description, moderated.Note, moderated.Review, moderated.ReviewNote,
                 await cases.CountEarlierAsync(moderated.MemberId, cancellationToken),
                 [.. moderated.Events.Select(step => new CaseEventResponse(step.Kind, step.Detail, step.AccountId, step.AtUtc))])),
             cancellationToken);
@@ -104,6 +119,20 @@ internal static class ModerationEndpoints
             },
             cancellationToken);
 
+    /// <summary>Settles an escalated case without a suspension. Suspending the member settles it otherwise.</summary>
+    private static Task<IResult> DeclineAsync(
+        Guid id, ReviewRequest form, ClaimsPrincipal user, Cases cases, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsModeratorAsync(
+            id, user, cases, members,
+            async (_, accountId) => form.Note?.Trim() is { Length: > 0 and <= ModerationCase.NoteMaxLength } note
+                ? Answer(await cases.DeclineAsync(id, note, accountId, cancellationToken))
+                : Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["note"] = [$"Give the reason, in up to {ModerationCase.NoteMaxLength} characters."]
+                }),
+            cancellationToken);
+
     private static async Task<IResult> AsModeratorAsync(
         Guid id, ClaimsPrincipal user, Cases cases, IMemberDirectory members,
         Func<ModerationCase, string, Task<IResult>> action, CancellationToken cancellationToken)
@@ -127,6 +156,9 @@ internal static class ModerationEndpoints
 
     private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }
+
+/// <param name="Note">Why the member isn't suspended. Only the staff read it.</param>
+internal sealed record ReviewRequest(string? Note);
 
 internal sealed record SeverityRequest(Severity? Severity);
 
@@ -163,10 +195,12 @@ internal sealed record CaseEventResponse(CaseEventKind Kind, string? Detail, str
 
 /// <param name="Description">The listing's description at the first report, or null.</param>
 /// <param name="Note">What the moderator wrote with the decision, or null.</param>
+/// <param name="Review">What an administrator decided once it was escalated, or null.</param>
+/// <param name="ReviewNote">Why they didn't suspend the member, or null.</param>
 /// <param name="EarlierCases">How often a moderator already acted on reports about this member.</param>
 /// <param name="Events">What moderators did, oldest first.</param>
 internal sealed record CaseResponse(
-    CaseSummaryResponse Case, string? Description, string? Note, int EarlierCases, IReadOnlyList<CaseEventResponse> Events);
+    CaseSummaryResponse Case, string? Description, string? Note, ReviewOutcome? Review, string? ReviewNote, int EarlierCases, IReadOnlyList<CaseEventResponse> Events);
 
 /// <param name="AuthorName">Who wrote it, or null when they left.</param>
 internal sealed record ReadMessageResponse(

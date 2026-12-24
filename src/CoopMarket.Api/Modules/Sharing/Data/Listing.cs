@@ -49,6 +49,9 @@ internal sealed class Listing
     /// <summary>Whether that exchange's members confirmed that it changed hands.</summary>
     public bool IsOnLoan { get; init; }
 
+    /// <summary>Whether its owner is suspended. Kept apart from <see cref="IsAvailable" />, so that reinstating them brings back what was there.</summary>
+    public bool IsHidden { get; init; }
+
     public required DateTimeOffset PublishedAtUtc { get; init; }
     public List<ListingPhoto> Photos { get; init; } = [];
 }

@@ -49,6 +49,14 @@ public enum CaseOutcome
     Escalated = 3
 }
 
+/// <summary>What an administrator decided about an escalated case. The numbers are stored, so don't change them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReviewOutcome>))]
+public enum ReviewOutcome
+{
+    NotSuspended = 0,
+    Suspended = 1
+}
+
 /// <summary>Every report about the same thing, until a moderator decides on them together.</summary>
 internal sealed class ModerationCase
 {
@@ -87,6 +95,12 @@ internal sealed class ModerationCase
 
     public DateTimeOffset? ClosedAtUtc { get; private set; }
 
+    /// <summary>What an administrator decided, or null when none has or the case wasn't escalated.</summary>
+    public ReviewOutcome? Review { get; private set; }
+
+    /// <summary>Why the administrator didn't suspend the member. Only for the staff.</summary>
+    public string? ReviewNote { get; private set; }
+
     /// <summary>Whether the listing still has to go. Saved with the decision, so it can't be forgotten.</summary>
     public bool MustRemoveListing { get; private set; }
 
@@ -123,6 +137,14 @@ internal sealed class ModerationCase
         MustRemoveListing = outcome == CaseOutcome.ListingRemoved;
         Events.Add(new CaseEvent { AccountId = accountId, AtUtc = now, Kind = CaseEventKind.Closed, Detail = outcome.ToString() });
     }
+
+    /// <summary>Records an administrator's decision about an escalated case.</summary>
+    public void Settle(ReviewOutcome review, string? note, string accountId, DateTimeOffset now)
+    {
+        Review = review;
+        ReviewNote = note;
+        Events.Add(new CaseEvent { AccountId = accountId, AtUtc = now, Kind = CaseEventKind.Reviewed, Detail = review.ToString() });
+    }
 }
 
 /// <summary>What one member said was wrong.</summary>
@@ -146,7 +168,10 @@ public enum CaseEventKind
 {
     Ranked = 0,
     ConversationRead = 1,
-    Closed = 2
+    Closed = 2,
+
+    /// <summary>An administrator decided whether to suspend the member.</summary>
+    Reviewed = 3
 }
 
 /// <summary>One step in a case's history.</summary>

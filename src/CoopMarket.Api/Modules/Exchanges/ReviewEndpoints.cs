@@ -43,14 +43,14 @@ internal static class ReviewEndpoints
             cancellationToken);
 
     private static async Task<IResult> GetAboutAsync(
-        Guid id, int? page, Reviews reviews, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid id, int? page, ClaimsPrincipal user, Reviews reviews, IMemberDirectory members, CancellationToken cancellationToken)
     {
         if (page is < 1 or > MaxPage)
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
                 ["page"] = [$"Choose a page from 1 to {MaxPage}."]
             });
-        if (await members.FindAsync(id, cancellationToken) is null)
+        if (await members.FindVisibleAsync(id, user, cancellationToken) is null)
             return Results.NotFound();
 
         (IReadOnlyList<Review> found, bool hasMore) = await reviews.FindAboutAsync(id, page ?? 1, cancellationToken);

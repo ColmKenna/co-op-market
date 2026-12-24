@@ -14,6 +14,10 @@ public static class CoopMarketAuthPolicies
     public const string SysAdminRole = "SysAdmin";
     public const string ModeratorRole = "Moderator";
 
+    /// <summary>Whether someone moderates or runs the site, and so sees what a suspension hides.</summary>
+    public static bool IsStaff(ClaimsPrincipal user) =>
+        user.HasClaim("role", ModeratorRole) || user.HasClaim("role", SysAdminRole);
+
     public static bool HasRequiredScope(ClaimsPrincipal user) =>
         user.FindAll("scope").Any(claim =>
             claim.Value

@@ -13,9 +13,9 @@ internal static class MembersEndpoints
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .WithTags(MembersModule.Name);
 
-        members.MapPut("/me", CreateOwnProfileAsync);
+        members.MapPut("/me", CreateOwnProfileAsync).AllowWhileSuspended(); // it never changes a profile
         members.MapPut("/me/area", SetAreaAsync);
-        members.MapPost("/me/area-prompt", TakeAreaPromptAsync);
+        members.MapPost("/me/area-prompt", TakeAreaPromptAsync).AllowWhileSuspended();
         members.MapGet("/{id:guid}", GetProfileAsync);
     }
 
@@ -61,15 +61,18 @@ internal static class MembersEndpoints
         Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
         CancellationToken cancellationToken)
     {
-        if (await profiles.FindAsync(id, cancellationToken) is not { } member)
+        if (await profiles.FindAsync(id, cancellationToken) is not { } member ||
+            await directory.FindVisibleAsync(id, user, cancellationToken) is not { } summary)
             return Results.NotFound();
 
         MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
         return Results.Ok(MemberResponse.From(member, user) with
         {
-            DistanceKm = viewer?.DistanceKmFrom(new MemberSummary(member.Id, member.DisplayName, member.Area)),
+            DistanceKm = viewer?.DistanceKmFrom(summary),
             Verification = (await verifications.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
-            IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null
+            IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null,
+            IsSuspended = summary.IsSuspended,
+            CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id
         });
     }
 }
@@ -95,6 +98,12 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
     public VerificationSummary? Verification { get; init; }
 
     public bool IsVerificationPending { get; init; }
+
+    /// <summary>Whether an administrator suspended them. Everyone but themselves and the staff gets no profile then.</summary>
+    public bool IsSuspended { get; init; }
+
+    /// <summary>Whether whoever asks may suspend or reinstate them.</summary>
+    public bool CanSuspend { get; init; }
 
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,

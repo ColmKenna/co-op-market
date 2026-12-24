@@ -1,0 +1,104 @@
+@page "/members/{id:guid}/suspension"
+@using CoopMarket.Web.Services
+@model MemberModel
+@{
+    ViewData["Title"] = Model.History is { } shown ? $"Suspension: {shown.MemberName}" : "Suspension";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">This changed before your click, so nothing was done. This is how it stands now.</div>
+}
+<p><a asp-page="/Suspensions/Index">Members to review</a></p>
+@if (Model.History is { } history)
+{
+    <section class="card">
+        <h1>@history.MemberName</h1>
+        <p><strong>@(history.Running is null ? "Not suspended." : "Suspended now.")</strong></p>
+        <p>
+            <a asp-page="/Members/Profile" asp-route-id="@Model.Id">See their profile</a>
+            @if (Model.Case is { } from)
+            {
+                <a asp-page="/Moderation/Case" asp-route-id="@from">See the report</a>
+            }
+        </p>
+    </section>
+    @if (history.IsYou)
+    {
+        <section class="card">
+            <p>This is you. Only another administrator can suspend or reinstate you.</p>
+        </section>
+    }
+    else if (history.Running is { } running)
+    {
+        <section class="card">
+            <h2>Reinstate</h2>
+            <p>Their listings come back as they were, and they can take part again. Requests and arrangements that were closed stay closed. This record is kept for 6 years.</p>
+            <form method="post" asp-page-handler="Reinstate" asp-route-id="@Model.Id">
+                <input type="hidden" name="suspension" value="@running.Id" />
+                <button type="submit" class="btn btn-primary">Reinstate @history.MemberName</button>
+            </form>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <h2>Suspend</h2>
+            <p>This hides their profile and listings, and closes their requests and arrangements where nothing has changed hands. Loans carry on until the item is back. The other members are told.</p>
+            <form method="post" asp-page-handler="Suspend" asp-route-id="@Model.Id" asp-route-case="@Model.Case" class="form-stack">
+                <input type="hidden" name="suspension" value="@Model.NextId" />
+                <div class="field">
+                    <label for="reason">Why?</label>
+                    <textarea id="reason" name="reason" rows="4" maxlength="1000" required aria-describedby="reason-hint reason-error">@Model.Reason</textarea>
+                    <span id="reason-hint" class="hint">@history.MemberName reads this. Say what they did and which rule it broke, but not who reported it.</span>
+                    <span id="reason-error" asp-validation-for="Reason"></span>
+                </div>
+                <div class="field">
+                    <label for="privateNote">Private note (optional)</label>
+                    <textarea id="privateNote" name="privateNote" rows="3" maxlength="1000" aria-describedby="privateNote-hint privateNote-error">@Model.PrivateNote</textarea>
+                    <span id="privateNote-hint" class="hint">Only administrators read this.</span>
+                    <span id="privateNote-error" asp-validation-for="PrivateNote"></span>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Suspend @history.MemberName</button></div>
+            </form>
+        </section>
+    }
+    @if (history.Suspensions.Count > 0)
+    {
+        <section class="card">
+            <h2>History</h2>
+            <ul class="activity">
+                @foreach (SuspensionDto suspension in history.Suspensions)
+                {
+                    <li>
+                        <p class="multiline">@suspension.Reason</p>
+                        @if (suspension.PrivateNote is not null)
+                        {
+                            <p>Private note: <span class="multiline">@suspension.PrivateNote</span></p>
+                        }
+                        @if (suspension.CaseId is { } reported)
+                        {
+                            <p><a asp-page="/Moderation/Case" asp-route-id="@reported">The report that led to it</a></p>
+                        }
+                        <div class="hint">Suspended @IrishTime.Describe(suspension.StartedAtUtc), by account @suspension.StartedBy</div>
+                        @if (suspension.EndedAtUtc is { } ended)
+                        {
+                            <div class="hint">Reinstated @IrishTime.Describe(ended), by account @suspension.EndedBy</div>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Member not found</h1>
+        <p>Check the link, or go back to the list.</p>
+    </section>
+}

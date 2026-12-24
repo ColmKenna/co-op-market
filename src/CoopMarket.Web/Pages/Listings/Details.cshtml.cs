@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Listings;
 
 [AllowAnonymous]
-public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration configuration) : PageModel
+public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing, IConfiguration configuration) : PageModel
 {
     /// <summary>Matches the sign-in server's setting, so the button never leads to a page that is turned off.</summary>
     public bool AllowRegistration { get; } = configuration.GetValue<bool>("Accounts:AllowRegistration");
@@ -36,6 +36,9 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
     /// <summary>What the member has borrowed, when that matters because they would like to ask.</summary>
     public IReadOnlyList<LoanDto> Loans { get; private set; } = [];
 
+    /// <summary>Whether the member is suspended, and so can only delete a listing of theirs.</summary>
+    public bool IsSuspended { get; private set; }
+
     public bool AskForLocation { get; private set; }
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
@@ -44,13 +47,14 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, IConfiguration c
         Listing = result.Value;
         if (Listing is not null)
         {
+            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
             // An account without a public name has no profile to ask from.
             if (User.FindFirstValue("nickname") is { Length: > 0 } && !Listing.IsYours)
             {
                 RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(id, cancellationToken)).Value;
                 ApiFailed = requests is null;
                 OwnRequest = requests?.FirstOrDefault(request => request.IsYours);
-                CanAsk = requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
+                CanAsk = !IsSuspended && requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
                 if (CanAsk)
                 {
                     LoanDto[]? loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;

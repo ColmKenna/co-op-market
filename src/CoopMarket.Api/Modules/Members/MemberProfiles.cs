@@ -9,20 +9,24 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
 {
     private const int DuplicateIndexKey = 2601;
 
-    async Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
-        await FindAsync(id, cancellationToken) is { } member ? Summarise(member) : null;
+    Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
+        SummariseAsync(db.Members.Where(member => member.Id == id), cancellationToken);
 
     Task<Dictionary<Guid, string>> IMemberDirectory.FindNamesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         db.Members.Where(member => ids.Contains(member.Id))
             .ToDictionaryAsync(member => member.Id, member => member.DisplayName, cancellationToken);
 
-    async Task<MemberSummary?> IMemberDirectory.FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
-        await FindByAccountAsync(accountId, cancellationToken) is { } member ? Summarise(member) : null;
+    Task<MemberSummary?> IMemberDirectory.FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
+        SummariseAsync(db.Members.Where(member => member.AccountId == accountId), cancellationToken);
 
-    /// <summary>Whether to ask the member for their location. The answer is yes only once, and never when they have one.</summary>
+    /// <summary>
+    ///     Whether to ask the member for their location. The answer is yes only once, and never when they have one or
+    ///     can't set one because they are suspended.
+    /// </summary>
     public async Task<bool> TakeAreaPromptAsync(string accountId, CancellationToken cancellationToken) =>
-        await db.Members.Where(member => member.AccountId == accountId && !member.WasAskedForArea && member.Area == null)
+        await db.Members.Where(member => member.AccountId == accountId && !member.WasAskedForArea && member.Area == null &&
+                                         !db.Suspensions.Any(suspension => suspension.MemberId == member.Id && suspension.EndedAtUtc == null))
             .ExecuteUpdateAsync(update => update.SetProperty(member => member.WasAskedForArea, true), cancellationToken) == 1;
 
     /// <summary>Moves a member. A check of their old address then says so.</summary>
@@ -84,7 +88,16 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
         }
     }
 
-    private static MemberSummary Summarise(Member member) => new(member.Id, member.DisplayName, member.Area);
+    private async Task<MemberSummary?> SummariseAsync(IQueryable<Member> found, CancellationToken cancellationToken) =>
+        await found.AsNoTracking()
+            .Select(member => new
+            {
+                Member = member,
+                IsSuspended = db.Suspensions.Any(suspension => suspension.MemberId == member.Id && suspension.EndedAtUtc == null)
+            })
+            .SingleOrDefaultAsync(cancellationToken) is { Member: var member, IsSuspended: var isSuspended }
+            ? new MemberSummary(member.Id, member.DisplayName, member.Area, isSuspended)
+            : null;
 
     private Task<Member?> FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
         db.Members.AsNoTracking().SingleOrDefaultAsync(member => member.AccountId == accountId, cancellationToken);

@@ -1,6 +1,7 @@
 @page "/listings"
 @using System.Globalization
 @using CoopMarket.Web.Services
+@inject MemberStanding Standing
 @model CoopMarket.Web.Pages.Listings.IndexModel
 @{
     ViewData["Title"] = "Near you";
@@ -99,7 +100,11 @@ else if (Model.Found is { } nothing)
         }
         else
         {
-            <p>There is nothing here at the moment. <a asp-page="/Listings/New" asp-route-kind="@Model.Kind">Be the first to offer something</a>.</p>
+            <p>There is nothing here at the moment.</p>
+            @if (await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
+            {
+                <p><a asp-page="/Listings/New" asp-route-kind="@Model.Kind">Be the first to offer something</a>.</p>
+            }
         }
     </section>
 }

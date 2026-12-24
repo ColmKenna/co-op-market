@@ -18,7 +18,7 @@ internal static class AlertsEndpoints
 
         alerts.MapGet("/", GetAsync);
         alerts.MapGet("/unseen", CountUnseenAsync);
-        alerts.MapPost("/seen", MarkSeenAsync);
+        alerts.MapPost("/seen", MarkSeenAsync).AllowWhileSuspended();
     }
 
     private static async Task<IResult> GetAsync(

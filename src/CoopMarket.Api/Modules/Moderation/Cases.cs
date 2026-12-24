@@ -26,7 +26,7 @@ internal sealed record ReportedSubject(ReportSubject Type, Guid Id, Guid MemberI
 /// <summary>Reports, and what moderators decide about them.</summary>
 internal sealed class Cases(
     ModerationDbContext db, IListingDirectory listings, IOpenRequests requests, AlertSender<ModerationDbContext> alerts,
-    IOptions<ModerationOptions> options, TimeProvider clock, ILogger<Cases> logger)
+    IOptions<ModerationOptions> options, TimeProvider clock, ILogger<Cases> logger) : IEscalations
 {
     public const int PageSize = 20;
 
@@ -110,6 +110,60 @@ internal sealed class Cases(
             : found.OrderByDescending(moderated => moderated.Severity).ThenBy(moderated => moderated.OpenedAtUtc).ThenBy(moderated => moderated.Id);
         List<ModerationCase> cases = await found.Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
         return ([.. cases.Take(PageSize)], cases.Count > PageSize);
+    }
+
+    /// <summary>One page of the escalated cases that wait for an administrator, longest waiting first.</summary>
+    /// <param name="administratorId">The administrator's own profile, if any. Cases they are part of are left out.</param>
+    /// <param name="page">Counted from 1.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    public async Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)> FindEscalatedAsync(
+        Guid? administratorId, int page, CancellationToken cancellationToken)
+    {
+        IQueryable<ModerationCase> found = Escalated().AsNoTracking().AsSplitQuery()
+            .Include(moderated => moderated.Reports.OrderBy(report => report.ReportedAtUtc));
+        if (administratorId is { } own)
+            found = found.Where(moderated => moderated.MemberId != own && moderated.Reports.All(report => report.ReporterId != own));
+        List<ModerationCase> cases = await found.OrderBy(moderated => moderated.ClosedAtUtc).ThenBy(moderated => moderated.Id)
+            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
+        return ([.. cases.Take(PageSize)], cases.Count > PageSize);
+    }
+
+    /// <summary>Records that an administrator won't suspend the member of an escalated case.</summary>
+    /// <returns>Whether the decision counts. It doesn't when the case no longer waited for one.</returns>
+    public async Task<bool> DeclineAsync(Guid id, string note, string accountId, CancellationToken cancellationToken) =>
+        await Escalated().SingleOrDefaultAsync(moderated => moderated.Id == id, cancellationToken) is { } moderated &&
+        await SettleAsync(moderated, ReviewOutcome.NotSuspended, note, accountId, cancellationToken);
+
+    public Task<bool> IsWaitingAsync(Guid caseId, Guid memberId, Guid? administratorId, CancellationToken cancellationToken) =>
+        Escalated().AnyAsync(
+            moderated => moderated.Id == caseId && moderated.MemberId == memberId &&
+                         moderated.Reports.All(report => report.ReporterId != administratorId),
+            cancellationToken);
+
+    public async Task SettleForSuspendedAsync(Guid memberId, string accountId, CancellationToken cancellationToken)
+    {
+        foreach (ModerationCase moderated in await Escalated().Where(moderated => moderated.MemberId == memberId).ToListAsync(cancellationToken))
+            await SettleAsync(moderated, ReviewOutcome.Suspended, note: null, accountId, cancellationToken);
+    }
+
+    private IQueryable<ModerationCase> Escalated() =>
+        db.Cases.Where(moderated => moderated.Outcome == CaseOutcome.Escalated && moderated.Review == null);
+
+    private async Task<bool> SettleAsync(
+        ModerationCase moderated, ReviewOutcome review, string? note, string accountId, CancellationToken cancellationToken)
+    {
+        moderated.Settle(review, note, accountId, clock.GetUtcNow());
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another administrator decided at the same moment.
+            db.ChangeTracker.Clear();
+            return false;
+        }
     }
 
     /// <summary>How often a moderator has already acted on reports about a member.</summary>

@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224192431_AddIsOnLoan";
+    public override string LastMigrationId => "20261224225411_HideListings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -76,6 +76,9 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(2000)");
 
                 b.Property<bool>("IsAvailable")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("IsHidden")
                     .HasColumnType("bit");
 
                 b.Property<bool>("IsOnLoan")

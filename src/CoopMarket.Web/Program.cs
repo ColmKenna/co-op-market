@@ -18,6 +18,8 @@ builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 })
 .AddUserAccessTokenHandler();
 
+builder.Services.AddScoped<MemberStanding>();
+
 // A page is public only when it says so with [AllowAnonymous], so forgetting to mark one can't expose it.
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());

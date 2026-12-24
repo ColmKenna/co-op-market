@@ -22,6 +22,9 @@ internal interface IListingDirectory
 
     /// <summary>Deletes a listing and its photos for good, even when it is promised or on loan. Safe to repeat.</summary>
     Task TakeDownAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Hides everything a member offers while they are suspended, or shows it again as it was. Safe to repeat.</summary>
+    Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken);
 }
 
 /// <param name="Id">The listing.</param>

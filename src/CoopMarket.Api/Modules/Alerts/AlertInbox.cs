@@ -11,11 +11,11 @@ internal sealed class AlertInbox(AlertsDbContext db)
 
     private const int DuplicatePrimaryKey = 2627;
 
-    /// <summary>Stores an alert. Unless it is only a message, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
+    /// <summary>Stores an alert. Unless it is only a message or a suspension, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
     public async Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken)
     {
-        // A message about an overdue item doesn't bring it back.
-        if (message.Kind != AlertKind.MessageReceived)
+        // Neither a message about an overdue item nor a suspension brings it back.
+        if (message.Kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended))
             await db.Alerts
                 .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
                                 alert.CreatedAtUtc < message.CreatedAtUtc)

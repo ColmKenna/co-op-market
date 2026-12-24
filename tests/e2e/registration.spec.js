@@ -292,7 +292,53 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await lending.getByLabel('New due date').fill(new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
   await lending.getByRole('button', { name: 'Change the due date' }).click();
   await expect(lending.getByLabel('New due date')).toBeHidden();
+
+  // The owner reports the borrower. A moderator passes it on, and an administrator suspends them while the loan runs.
+  await lending.getByRole('link', { name: 'Bríd', exact: true }).click();
+  await lending.getByRole('link', { name: 'Report this member' }).click();
+  await lending.getByLabel('What is wrong?').selectOption('It is dishonest');
+  await lending.getByLabel('What happened?').fill(`Offered to sell it. ${title}`);
+  await lending.getByRole('button', { name: 'Send report' }).click();
+  await expect(lending.getByText('We received your report.')).toBeVisible();
+  const board = await browser.newContext({ baseURL, ignoreHTTPSErrors: true });
+  const judge = await board.newPage();
+  await judge.goto('/activity');
+  await authenticate(judge, true);
+  await judge.getByRole('link', { name: 'Reports to review' }).click();
+  await judge.getByRole('link', { name: /Bríd/ }).last().click();
+  await expect(judge.getByText(`Offered to sell it. ${title}`)).toBeVisible();
+  await judge.getByLabel('What should happen?').selectOption('Ask an administrator to suspend the member');
+  await judge.getByLabel('Why?').fill('Please suspend them.');
+  await judge.getByRole('button', { name: 'Close the case' }).click();
+  const decision = judge.url();
+  await judge.goto('/activity');
+  await judge.getByRole('link', { name: 'Members to review' }).click();
+  await judge.locator(`a[href="${new URL(decision).pathname}"]`).click();
+  await judge.getByRole('link', { name: /^Suspend, or see/ }).click();
+  await judge.getByLabel('Why?').fill('You offered to sell an item that you borrowed.');
+  await judge.getByLabel('Private note (optional)').fill('Seen in a second report.');
+  await judge.getByRole('button', { name: 'Suspend Bríd' }).click();
+  await expect(judge.getByText('Suspended now.')).toBeVisible();
+
+  // The borrower is told why, and can only see to the loan. The owner confirms the return.
+  await other.goto('/');
+  await expect(other.getByRole('link', { name: 'Lend an item' })).toHaveCount(0);
+  await other.goto('/listings/new');
+  await expect(other.getByRole('heading', { name: 'Your account is suspended' })).toBeVisible();
+  await expect(other.getByText('You offered to sell an item that you borrowed.')).toBeVisible();
+  await expect(other.getByText('Seen in a second report.')).toHaveCount(0);
+  await other.getByRole('link', { name: title }).click();
+  await other.getByLabel(/^Write to /).fill('I can bring it back on Friday.');
+  await other.getByRole('button', { name: 'Send message' }).click();
+  await expect(other.getByText('I can bring it back on Friday.')).toBeVisible();
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: `Bríd was suspended, but your loan carries on: ${title}` }).click();
+  await expect(lending.getByText('Bríd is suspended, but this loan carries on.')).toBeVisible();
   await lending.getByRole('button', { name: 'It\'s back' }).click();
+  await judge.getByRole('button', { name: 'Reinstate Bríd' }).click();
+  await expect(judge.getByText('Not suspended.')).toBeVisible();
+  await expect(judge.getByText('Seen in a second report.')).toBeVisible();
+  await board.close();
   await expect(lending.getByText('Bríd returned this.')).toBeVisible();
   await page.reload();
   await expect(page.getByRole('link', { name: title })).toBeVisible();

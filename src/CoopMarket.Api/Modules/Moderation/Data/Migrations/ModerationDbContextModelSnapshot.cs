@@ -16,7 +16,7 @@ partial class ModerationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224215647_AddModeration";
+    public override string LastMigrationId => "20261224225616_ReviewEscalations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -167,6 +167,13 @@ partial class ModerationDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("ReportCount")
                     .HasColumnType("int");
 
+                b.Property<int?>("Review")
+                    .HasColumnType("int");
+
+                b.Property<string>("ReviewNote")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
                 b.Property<int>("Severity")
                     .HasColumnType("int");
 
@@ -199,6 +206,9 @@ partial class ModerationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("SubjectType", "SubjectId", "MemberId")
                     .IsUnique()
                     .HasFilter("[Outcome] IS NULL");
+
+                b.HasIndex(new[] { "ClosedAtUtc" }, "IX_Cases_Escalated")
+                    .HasFilter("[Outcome] = 3 AND [Review] IS NULL");
 
                 b.ToTable("Cases", "moderation");
             });

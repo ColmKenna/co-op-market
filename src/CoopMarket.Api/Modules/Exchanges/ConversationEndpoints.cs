@@ -18,14 +18,14 @@ internal static class ConversationEndpoints
             .WithTags(ExchangesModule.Name);
 
         exchanges.MapGet("/", GetAsync);
-        exchanges.MapPut("/messages/{messageId:guid}", SendMessageAsync);
+        exchanges.MapPut("/messages/{messageId:guid}", SendMessageAsync).AllowWhileSuspended();
         exchanges.MapPut("/proposals/{messageId:guid}", ProposeAsync);
         exchanges.MapPost("/proposals/{messageId:guid}/acceptance", AgreeAsync);
         exchanges.MapPost("/closing", CloseAsync);
         exchanges.MapPut("/handover", ConfirmHandoverAsync);
         exchanges.MapDelete("/handover", TakeBackHandoverAsync);
-        exchanges.MapPost("/return", ReturnAsync);
-        exchanges.MapPut("/due-date", ExtendAsync);
+        exchanges.MapPost("/return", ReturnAsync).AllowWhileSuspended();
+        exchanges.MapPut("/due-date", ExtendAsync).AllowWhileSuspended();
 
         app.MapGet("/api/v1/loans", GetBorrowedAsync)
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
@@ -52,6 +52,9 @@ internal static class ConversationEndpoints
                     exchange.ConfirmedAtUtc(exchange.Request.OtherMember(member.Id)) is not null,
                     exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
                     exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc,
+                    exchange.WasMemberUnavailable,
+                    exchange.Status == ExchangeStatus.OnLoan &&
+                    await members.FindAsync(exchange.Request.OtherMember(member.Id), cancellationToken) is { IsSuspended: true },
                     DescribeReview(isYours: true), DescribeReview(isYours: false),
                     [
                         .. messages.Select(message => new MessageResponse(
@@ -78,8 +81,12 @@ internal static class ConversationEndpoints
         TimeProvider clock, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) =>
+            async (exchange, member) =>
             {
+                // A suspended member can only arrange how an item gets back to its owner.
+                if (member.IsSuspended && exchange.Status != ExchangeStatus.OnLoan)
+                    return Results.Forbid();
+
                 string text = form.Text?.Trim() ?? "";
                 if (text.Length is 0 or > ExchangeMessage.TextMaxLength)
                     return Results.ValidationProblem(new Dictionary<string, string[]>
@@ -291,7 +298,7 @@ internal sealed record MessageResponse(
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="AgreedAtUtc">When both had accepted them.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null. Until then, the agreed ones apply.</param>
-/// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open or a moderator removed the listing.</param>
+/// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open or the site ended it.</param>
 /// <param name="ClosedAtUtc">When it ended.</param>
 /// <param name="CloseReason">Why it ended, if the member said.</param>
 /// <param name="YouConfirmed">Whether whoever asks said that it changed hands.</param>
@@ -300,11 +307,13 @@ internal sealed record MessageResponse(
 /// <param name="DueOn">The last day of the loan, once it changed hands.</param>
 /// <param name="IsOverdue">Whether that day has passed.</param>
 /// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
+/// <param name="WasMemberUnavailable">Whether it ended because one of the members was suspended.</param>
+/// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
 /// <param name="YourReview">What whoever asks wrote about the other member, or null.</param>
 /// <param name="TheirReview">What the other member wrote about them, or null.</param>
 /// <param name="Messages">Oldest first.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
-    DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, ReviewResponse? YourReview, ReviewResponse? TheirReview,
+    DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
     IReadOnlyList<MessageResponse> Messages);

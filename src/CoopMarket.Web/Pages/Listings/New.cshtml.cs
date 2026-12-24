@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CoopMarket.Web.Pages.Listings;
 
 [Authorize]
+[NotWhileSuspended]
 [RequestSizeLimit(MaxRequestBytes)]
 public sealed class NewModel(CoopMarketApiClient apiClient) : ListingFormModel(apiClient)
 {
