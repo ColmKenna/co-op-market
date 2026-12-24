@@ -53,7 +53,7 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
 
     context.Response.Headers.CacheControl = "private, max-age=86400";
     return Results.Bytes(photo, "image/jpeg");
-});
+}).AllowAnonymous();
 
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();
 app.MapDefaultEndpoints();

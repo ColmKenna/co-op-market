@@ -9,6 +9,14 @@ public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset Joine
 
 public sealed record ListingSummaryDto(Guid Id, string Title, string Area, bool IsAvailable, Guid PhotoId);
 
+public sealed record NearbyListingDto(
+    Guid Id, string Title, string Area, int DistanceKm, Guid PhotoId, string MemberName);
+
+/// <param name="Place">The place's full name, however it was typed.</param>
+/// <param name="Listings">One page, nearest first.</param>
+/// <param name="HasMore">Whether another page follows.</param>
+public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Listings, bool HasMore);
+
 public sealed record ListingDto(
     Guid Id, string Title, string Description, string Area, bool IsAvailable, DateTimeOffset PublishedAtUtc,
     IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours);
@@ -25,7 +33,7 @@ public sealed record Done
 public sealed record ApiResult<T>(
     HttpStatusCode? Status, T? Value, IReadOnlyDictionary<string, string[]>? Errors = null) where T : class;
 
-/// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user.</summary>
+/// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user, or as nobody for a visitor.</summary>
 public sealed class CoopMarketApiClient(HttpClient httpClient)
 {
     /// <summary>Creates the signed-in member's profile the first time, and returns it unchanged after that.</summary>
@@ -47,6 +55,13 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<ListingSummaryDto[]>> GetListingsAsync(Guid memberId, CancellationToken cancellationToken) =>
         SendAsync<ListingSummaryDto[]>(
             token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}", token), cancellationToken);
+
+    public Task<ApiResult<NearbyDto>> GetNearbyAsync(
+        string place, int radiusKm, int page, CancellationToken cancellationToken) =>
+        SendAsync<NearbyDto>(
+            token => httpClient.GetAsync(
+                $"/api/v1/listings/nearby?place={Uri.EscapeDataString(place)}&radiusKm={radiusKm}&page={page}", token),
+            cancellationToken);
 
     public Task<ApiResult<ListingDto>> GetListingAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<ListingDto>(token => httpClient.GetAsync($"/api/v1/listings/{id}", token), cancellationToken);

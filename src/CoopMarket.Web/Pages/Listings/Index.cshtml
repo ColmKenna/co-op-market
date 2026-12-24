@@ -1,0 +1,83 @@
+@page "/listings"
+@model CoopMarket.Web.Pages.Listings.IndexModel
+@{
+    ViewData["Title"] = "Items near you";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Items near you</h1>
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="place">Town or village</label>
+            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="off" required
+                   aria-describedby="place-hint place-error" />
+            <span id="place-hint" class="hint">Start typing, then choose from the list.</span>
+            <span id="place-error" asp-validation-for="Place"></span>
+        </div>
+        <div class="field">
+            <label for="radius">Distance</label>
+            <select id="radius" name="radius">
+                @foreach (int radius in CoopMarket.Web.Pages.Listings.IndexModel.Radii)
+                {
+                    <option value="@radius" selected="@(radius == Model.Radius)">@CoopMarket.Web.Pages.Listings.IndexModel.Describe(radius)</option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+    <partial name="_PlaceOptions" model="Model.Places" />
+    <partial name="_PlaceCredit" />
+</section>
+
+@if (Model.Found is { Listings.Count: > 0 } found)
+{
+    <section class="card">
+        <h2>Nearest to @found.Place first</h2>
+        <ul class="listings">
+            @foreach (var listing in found.Listings)
+            {
+                <li>
+                    <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
+                    <div>
+                        <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
+                        <div class="hint">@listing.Area@(listing.DistanceKm == 0 ? "" : $", about {listing.DistanceKm} km away")</div>
+                        <div class="hint">Lent by @listing.MemberName</div>
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || found.HasMore)
+        {
+            <nav class="pages" aria-label="Result pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer items</a>
+                }
+                @if (found.HasMore)
+                {
+                    <a asp-page="/Listings/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-pageNumber="@(Model.PageNumber + 1)">More items</a>
+                }
+            </nav>
+        }
+    </section>
+}
+else if (Model.Found is { } nothing)
+{
+    <section class="card">
+        <h2>It's quiet around @nothing.Place</h2>
+        @if (Model.WiderRadius is > 0 and var wider)
+        {
+            <p>Nobody within @Model.Radius km is lending anything at the moment.</p>
+            <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
+        }
+        else
+        {
+            <p>Nobody is lending anything at the moment. <a asp-page="/Listings/New">Lend the first item</a>.</p>
+        }
+    </section>
+}

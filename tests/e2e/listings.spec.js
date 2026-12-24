@@ -15,7 +15,7 @@ async function photo(page, name, colour) {
   return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
 }
 
-test('a member sets a location, lends an item, marks it unavailable and deletes it', async ({ page }) => {
+test('a member lends an item, a visitor finds it nearby, and it goes when marked unavailable', async ({ page, browser }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Sign in' }).click();
   await authenticate(page);
@@ -46,9 +46,36 @@ test('a member sets a location, lends an item, marks it unavailable and deletes 
   for (const image of await page.getByRole('img').all())
     await expect.poll(() => image.evaluate(element => element.naturalWidth)).toBe(640);
 
+  const listing = page.url();
+
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  await visitor.goto('/');
+  await visitor.getByRole('link', { name: 'Browse items near you' }).click();
+  await visitor.getByLabel('Town or village').fill('mullingar, co. westmeath');
+  await visitor.getByLabel('Distance').selectOption('Within 10 km');
+  await visitor.getByRole('button', { name: 'Search' }).click();
+  await expect(visitor.getByRole('heading', { name: 'Mullingar, Co. Westmeath' })).toBeVisible();
+  await expect(visitor.getByRole('link', { name: title })).toHaveCount(0);
+  await visitor.getByLabel('Distance').selectOption('Within 50 km');
+  await visitor.getByRole('button', { name: 'Search' }).click();
+  const search = visitor.url();
+  await expect(visitor.getByRole('listitem').filter({ hasText: title })).toContainText('Athlone, Co. Westmeath, about');
+  await visitor.getByRole('link', { name: title }).click();
+  await expect(visitor.getByRole('heading', { name: title })).toBeVisible();
+  await expect.poll(() => visitor.getByRole('img').first().evaluate(element => element.naturalWidth)).toBe(640);
+  await expect(visitor.getByRole('button', { name: 'Mark unavailable' })).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Mark unavailable' }).click();
   await expect(page.getByText('Not available at the moment')).toBeVisible();
-  const listing = page.url();
+  await visitor.goto(search);
+  await expect(visitor.getByRole('heading', { name: 'Mullingar, Co. Westmeath' })).toBeVisible();
+  await expect(visitor.getByRole('link', { name: title })).toHaveCount(0);
+
+  await visitor.getByRole('link', { name: 'Sign in' }).click();
+  await authenticate(visitor);
+  await expect(visitor).toHaveURL(search);
+  await visitorContext.close();
   await page.goto(profile);
   await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Not available at the moment');
 
