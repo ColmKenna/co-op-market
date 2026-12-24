@@ -531,10 +531,68 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         Assert.Equal(expectedCorsRows, rowCounts[corsIndex]);
     }
 
-    [Fact]
-    public async Task Should_UseSingleReadCommandAndPreserveChildCollections_When_UpdateClientBasicsWithExistingClient()
+    internal static void AssertSplitScalarUpdateQueries(
+        ConfigurationDbCommandCounter counter,
+        int expectedGrantTypeRows,
+        int expectedRedirectUriRows,
+        int expectedSecretRows)
     {
-        string clientId = "basics-single-read-" + Guid.NewGuid().ToString("N");
+        string[] selectCommands = counter.Commands
+            .Where(c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        IReadOnlyList<int> rowCounts = counter.SelectRowCounts;
+
+        Assert.True(
+            counter.ReadCount == 4 && selectCommands.Length == 4,
+            $"Expected 4 SELECT commands, got {selectCommands.Length} with row counts [{string.Join(", ", rowCounts)}].\nSQL:\n{string.Join("\n---\n", selectCommands)}");
+
+        foreach (string sql in selectCommands)
+        {
+            Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
+            Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+        }
+
+        string rootSql = selectCommands[0];
+        Assert.DoesNotContain("ClientGrantTypes", rootSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientRedirectUris", rootSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientSecrets", rootSql, StringComparison.Ordinal);
+        Assert.Equal(1, rowCounts[0]);
+
+        int grantTypesIndex = Array.FindIndex(selectCommands,
+            sql => sql.Contains("ClientGrantTypes", StringComparison.Ordinal));
+        Assert.True(grantTypesIndex > 0, "Expected a dedicated SELECT for ClientGrantTypes.");
+        Assert.DoesNotContain("ClientRedirectUris", selectCommands[grantTypesIndex], StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientSecrets", selectCommands[grantTypesIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedGrantTypeRows, rowCounts[grantTypesIndex]);
+
+        int redirectUrisIndex = Array.FindIndex(selectCommands,
+            sql => sql.Contains("ClientRedirectUris", StringComparison.Ordinal));
+        Assert.True(redirectUrisIndex > 0, "Expected a dedicated SELECT for ClientRedirectUris.");
+        Assert.DoesNotContain("ClientGrantTypes", selectCommands[redirectUrisIndex], StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientSecrets", selectCommands[redirectUrisIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedRedirectUriRows, rowCounts[redirectUrisIndex]);
+
+        int secretsIndex = Array.FindIndex(selectCommands,
+            sql => sql.Contains("ClientSecrets", StringComparison.Ordinal));
+        Assert.True(secretsIndex > 0, "Expected a dedicated SELECT for ClientSecrets.");
+        Assert.DoesNotContain("ClientGrantTypes", selectCommands[secretsIndex], StringComparison.Ordinal);
+        Assert.DoesNotContain("ClientRedirectUris", selectCommands[secretsIndex], StringComparison.Ordinal);
+        Assert.Equal(expectedSecretRows, rowCounts[secretsIndex]);
+
+        Assert.NotEqual(grantTypesIndex, redirectUrisIndex);
+        Assert.NotEqual(grantTypesIndex, secretsIndex);
+        Assert.NotEqual(redirectUrisIndex, secretsIndex);
+        Assert.Equal(1 + expectedGrantTypeRows + expectedRedirectUriRows + expectedSecretRows, rowCounts.Sum());
+    }
+
+    [Fact]
+    public async Task Should_UseSplitReadCommandsAndPreserveChildCollections_When_UpdateClientBasicsWithExistingClient()
+    {
+        string clientId = "basics-split-read-" + Guid.NewGuid().ToString("N");
         Client model = MakeClient(clientId, "Original Basics Name", "Original Basics Description");
         model.PostLogoutRedirectUris = new List<string> { "https://localhost:5001/signout-callback-oidc" };
         model.AllowedCorsOrigins = new List<string> { "https://localhost:5001" };
@@ -554,15 +612,11 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.True(result.Succeeded, result.ErrorMessage);
-        Assert.Equal(1, capture.ReadCount);
-        string sql = Assert.Single(capture.Commands,
-            c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+        AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 1,
+            expectedRedirectUriRows: 2,
+            expectedSecretRows: 1);
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -592,6 +646,40 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task Should_AvoidCartesianProduct_When_UpdateClientBasicsWithMultipleChildCollections()
+    {
+        string clientId = "basics-cartesian-" + Guid.NewGuid().ToString("N");
+        Client model = MakeClient(clientId, "Cartesian Basics Name", "Cartesian Basics Description");
+        model.AllowedGrantTypes = new List<string> { "authorization_code", "client_credentials" };
+        model.RedirectUris = Enumerable.Range(1, 5)
+            .Select(i => $"https://localhost:5001/callback-{i}")
+            .ToList();
+        model.ClientSecrets = Enumerable.Range(1, 4)
+            .Select(i => new Secret($"hashed_secret_{i}"))
+            .ToList();
+        await SeedAsync(model);
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult result = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
+            result = await service.UpdateClientBasicsAsync(
+                ClientId.Create(clientId),
+                "Updated Cartesian Basics Name",
+                "Updated Cartesian Basics Description");
+        });
+
+        Assert.True(result.Succeeded, result.ErrorMessage);
+        AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 2,
+            expectedRedirectUriRows: 5,
+            expectedSecretRows: 4);
+    }
+
+    [Fact]
     public async Task Should_PreserveErrorWithoutMutating_When_UpdateClientBasicsInvalidDuendeConfiguration()
     {
         string clientId = "basics-invalid-config-" + Guid.NewGuid().ToString("N");
@@ -614,7 +702,11 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
 
         Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
         Assert.True(result.Errors.ContainsKey("Input.ClientName"));
-        Assert.Equal(1, capture.ReadCount);
+        AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 1,
+            expectedRedirectUriRows: 2,
+            expectedSecretRows: 0);
         Assert.DoesNotContain(capture.Commands,
             c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
 

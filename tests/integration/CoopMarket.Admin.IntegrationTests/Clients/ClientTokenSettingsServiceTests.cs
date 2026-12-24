@@ -243,9 +243,9 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
-    public async Task Should_UseSingleReadCommandAndPreserveChildCollections_When_UpdateClientTokenSettingsWithConfidentialClient()
+    public async Task Should_UseSplitReadCommandsAndPreserveChildCollections_When_UpdateClientTokenSettingsWithConfidentialClient()
     {
-        string clientId = "token-settings-single-read-" + Guid.NewGuid().ToString("N");
+        string clientId = "token-settings-split-read-" + Guid.NewGuid().ToString("N");
         await SeedClientAsync(new Client
         {
             ClientId = clientId,
@@ -294,15 +294,11 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
         });
 
         Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
-        Assert.Equal(1, capture.ReadCount);
-        string sql = Assert.Single(capture.Commands,
-            c => c.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain("ClientScopes", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientCorsOrigins", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientPostLogoutRedirectUris", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("\"ClientClaims\"", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientIdPRestrictions", sql, StringComparison.Ordinal);
-        Assert.DoesNotContain("ClientProperties", sql, StringComparison.Ordinal);
+        ClientDetailsServiceTests.AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 1,
+            expectedRedirectUriRows: 1,
+            expectedSecretRows: 1);
 
         await _factory.RunInScopeAsync(async sp =>
         {
@@ -336,6 +332,54 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
             Assert.Single(persisted.ClientSecrets);
             Assert.Contains(persisted.Properties, p => p.Key == "custom:tag" && p.Value == "keep-me");
         });
+    }
+
+    [Fact]
+    public async Task Should_AvoidCartesianProduct_When_UpdateClientTokenSettingsWithMultipleChildCollections()
+    {
+        string clientId = "token-settings-cartesian-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Cartesian Token Settings Client",
+            RequireClientSecret = true,
+            RequirePkce = true,
+            AllowedGrantTypes = new[] { "authorization_code", "client_credentials" },
+            RedirectUris = Enumerable.Range(1, 5)
+                .Select(i => $"https://example.test/callback-{i}")
+                .ToArray(),
+            ClientSecrets = Enumerable.Range(1, 4)
+                .Select(i => new Secret($"hashed_secret_{i}"))
+                .ToArray(),
+            AccessTokenLifetime = 3600,
+            IdentityTokenLifetime = 300,
+            RequireConsent = false,
+            AllowOfflineAccess = false
+        });
+
+        var capture = _factory.ConfigurationCommands.BeginCapture();
+
+        AdminMutationResult updateResult = default!;
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientTokenSettingsService service = sp.GetRequiredService<IClientTokenSettingsService>();
+            updateResult = await service.UpdateClientTokenSettingsAsync(
+                ClientId.Create(clientId),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(7200),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(600),
+                    RequireConsent = true,
+                    AllowOfflineAccess = false
+                });
+        });
+
+        Assert.True(updateResult.Succeeded, updateResult.ErrorMessage);
+        ClientDetailsServiceTests.AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 2,
+            expectedRedirectUriRows: 5,
+            expectedSecretRows: 4);
     }
 
     [Fact]
@@ -375,7 +419,11 @@ public class ClientTokenSettingsServiceTests : IClassFixture<AdminWebFactory>
 
         Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
         Assert.True(result.Errors.ContainsKey("Input.AccessTokenLifetime"));
-        Assert.Equal(1, capture.ReadCount);
+        ClientDetailsServiceTests.AssertSplitScalarUpdateQueries(
+            capture,
+            expectedGrantTypeRows: 1,
+            expectedRedirectUriRows: 1,
+            expectedSecretRows: 0);
         Assert.DoesNotContain(capture.Commands,
             c => c.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
 
