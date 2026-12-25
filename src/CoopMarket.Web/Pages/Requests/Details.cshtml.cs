@@ -67,10 +67,21 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         Current = result.Value;
         if (Current is not null)
         {
-            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
-            if (Current.Status == RequestStatus.Accepted)
+            Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
+            Task<ApiResult<ExchangeDto>>? exchangeTask = Current.Status == RequestStatus.Accepted
+                ? apiClient.GetExchangeAsync(id, cancellationToken)
+                : null;
+            Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+
+            await Task.WhenAll(
+                suspensionTask,
+                exchangeTask ?? Task.CompletedTask,
+                askForLocationTask);
+
+            IsSuspended = await suspensionTask is not null;
+            if (exchangeTask is not null)
             {
-                Exchange = (await apiClient.GetExchangeAsync(id, cancellationToken)).Value;
+                Exchange = (await exchangeTask).Value;
                 ApiFailed = Exchange is null;
                 TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
                 InReturn ??= terms?.InReturn;
@@ -79,7 +90,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
                 ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
 
-            AskForLocation = await apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+            AskForLocation = await askForLocationTask;
             return Page();
         }
 

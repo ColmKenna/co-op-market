@@ -1753,6 +1753,8 @@ public sealed class CoopMarketWebIntegrationTests
     /// </summary>
     private sealed class StubApi(HttpStatusCode? status, string json) : HttpMessageHandler
     {
+        private readonly Lock _requestsLock = new();
+
         public List<string> Requests { get; } = [];
 
         /// <summary>Answers to particular addresses, without their queries.</summary>
@@ -1768,7 +1770,8 @@ public sealed class CoopMarketWebIntegrationTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
+            lock (_requestsLock)
+                Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
             HttpStatusCode? responseStatus = Statuses.TryGetValue(request.RequestUri!.AbsolutePath, out HttpStatusCode? overrideStatus)
                 ? overrideStatus
                 : status;
