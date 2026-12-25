@@ -1,15 +1,12 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
 internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IOpenRequests
 {
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
     private const int MaxListed = 100;
 
     private static readonly TimeSpan Extension = TimeSpan.FromDays(7);
@@ -51,7 +48,7 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (IsDuplicate(error))
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
         {
             // The same form may have been sent twice.
             db.ChangeTracker.Clear();
@@ -270,9 +267,6 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         await alerts.DeliverAsync(cancellationToken);
     }
 
-    private static bool IsDuplicate(DbUpdateException error) =>
-        error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey };
-
     private bool IsOpen(ListingRequest request) => request.StatusAt(clock.GetUtcNow()) == RequestStatus.Open;
 
     /// <summary>Saves a change together with its alert.</summary>
@@ -291,7 +285,7 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || IsDuplicate(error))
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlErrorChecks.IsDuplicateKey(error))
         {
             // Someone else changed it first, so nothing was saved, not even the alert. Two acceptances at once
             // both add the exchange, which only one can.
