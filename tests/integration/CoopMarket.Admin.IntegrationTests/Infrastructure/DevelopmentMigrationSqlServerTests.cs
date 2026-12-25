@@ -3,6 +3,7 @@ using Duende.IdentityServer.EntityFramework.Options;
 using CoopMarket.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -54,6 +55,7 @@ public sealed class DevelopmentMigrationSqlServerTests(Task02SqlServerFactory sq
         {
             builder.UseEnvironment("Development");
             builder.ConfigureLogging(logging => logging.ClearProviders());
+            builder.ConfigureTestServices(services => services.RemoveTokenCleanupHost());
             builder.UseSetting("ConnectionStrings:IdentityDb", databases.IdentityConnectionString);
             builder.UseSetting("ConnectionStrings:IdentityConfigDb", databases.ConfigurationConnectionString);
             builder.UseSetting("ConnectionStrings:IdentityOperationalDb", databases.OperationalConnectionString);
