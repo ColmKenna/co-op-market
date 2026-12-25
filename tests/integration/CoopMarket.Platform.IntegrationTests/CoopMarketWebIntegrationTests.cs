@@ -1192,6 +1192,184 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_BorrowedCannotBeShown(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Borrowed", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Borrowed items unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Borrowed items unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/\">Return to the home page</a>", html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Listing not found", "It may have been deleted.")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "Listing unavailable", "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "Listing unavailable", "role=\"alert\"")]
+    public async Task Should_ExplainWithHeadingAndTitle_When_ListingCannotBeShown(
+        HttpStatusCode? answer, HttpStatusCode expected, string expectedHeading, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains(message, html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_ListingEditCannotBeLoaded(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath + "/edit", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Listing unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Listing unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/\">Return to the home page</a>", html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Request not found", "Check the link")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "Request unavailable", "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "Request unavailable", "role=\"alert\"")]
+    public async Task Should_ExplainWithHeadingAndTitle_When_RequestCannotBeShown(
+        HttpStatusCode? answer, HttpStatusCode expected, string expectedHeading, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains(message, html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_NewRequestCannotBeShown(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Request unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Request unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/listings\">Browse listings</a>", html);
+    }
+
+    [Theory]
+    [InlineData("available-item", "Ask to borrow: Ladder")]
+    [InlineData("available-produce", "Ask for some: Apples")]
+    [InlineData("unavailable", "No longer available")]
+    [InlineData("not-found", "No longer available")]
+    [InlineData("overdue", "Return overdue items first")]
+    public async Task Should_SetStateSpecificHeadingAndTitle_When_OpeningNewRequest(string scenario, string expectedHeading)
+    {
+        string listingJson = scenario switch
+        {
+            "available-produce" => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+                .Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\"")
+                .Replace("\"title\":\"Ladder\"", "\"title\":\"Apples\""),
+            "unavailable" => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+                .Replace("\"isAvailable\":true", "\"isAvailable\":false"),
+            _ => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+        };
+        using var api = new StubApi(HttpStatusCode.OK, listingJson)
+        {
+            Others =
+            {
+                ["/api/v1/loans"] = scenario == "overdue" ? Loans : "[]"
+            },
+            Statuses = scenario == "not-found"
+                ? new() { ["/api/v1/listings/11111111-1111-1111-1111-111111111111"] = HttpStatusCode.NotFound }
+                : []
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_KeepPrimaryHeadingAndShowInlineAlert_When_SecondaryApiFails()
+    {
+        // 1. Listings/Details: listing loads, secondary requests call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"))
+        {
+            Statuses = { ["/api/v1/requests"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 2. Listings/Edit: listing loads, secondary places call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing)
+        {
+            Statuses = { ["/api/v1/places"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, ListingPath + "/edit", Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Edit your listing - coop-market</title>", html);
+            Assert.Contains("<h1>Edit your listing</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 3. Requests/Details: accepted request loads, secondary exchange call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Statuses = { [ExchangeAddress] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Request: Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Request from Ally: Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 4. Requests/New: listing loads, secondary loans call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"))
+        {
+            Statuses = { ["/api/v1/loans"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Ask to borrow: Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Ask to borrow: Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+    }
+
     private const string Alice = "alice|api||Ally";
 
     private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
@@ -1247,13 +1425,19 @@ public sealed class CoopMarketWebIntegrationTests
             [SuspensionAddress] = """{"current":null}"""
         };
 
+        /// <summary>Optional status overrides for particular addresses, without their queries.</summary>
+        public Dictionary<string, HttpStatusCode?> Statuses { get; init; } = [];
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
-            return status is null
+            HttpStatusCode? responseStatus = Statuses.TryGetValue(request.RequestUri!.AbsolutePath, out HttpStatusCode? overrideStatus)
+                ? overrideStatus
+                : status;
+            return responseStatus is null
                 ? throw new HttpRequestException()
-                : new HttpResponseMessage(status.Value)
+                : new HttpResponseMessage(responseStatus.Value)
                 {
                     Content = new StringContent(
                         Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json), System.Text.Encoding.UTF8, "application/json")
