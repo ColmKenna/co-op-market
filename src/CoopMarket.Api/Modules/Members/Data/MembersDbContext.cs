@@ -21,6 +21,8 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
     public DbSet<EvidencePicture> EvidencePictures => Set<EvidencePicture>();
     public DbSet<EvidenceView> EvidenceViews => Set<EvidenceView>();
     public DbSet<Suspension> Suspensions => Set<Suspension>();
+    public DbSet<Vouch> Vouches => Set<Vouch>();
+    public DbSet<Block> Blocks => Set<Block>();
     public DbSet<Departure> Departures => Set<Departure>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
@@ -60,6 +62,24 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
         {
             picture.Property(x => x.Id).ValueGeneratedNever();
             picture.HasOne<Verification>().WithMany(x => x.Pictures).HasForeignKey(x => x.VerificationId);
+        });
+
+        modelBuilder.Entity<Vouch>(vouch =>
+        {
+            vouch.ToTable(table => table.HasCheckConstraint("CK_Vouches_NotOneself", "[AuthorId] <> [SubjectId]"));
+            vouch.HasKey(x => new { x.SubjectId, x.AuthorId });
+            // SQL Server allows only one path that deletes by itself, so the code deletes them when a member leaves.
+            vouch.HasOne<Member>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+            vouch.HasOne<Member>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Block>(block =>
+        {
+            block.ToTable(table => table.HasCheckConstraint("CK_Blocks_NotOneself", "[BlockerId] <> [BlockedId]"));
+            block.HasKey(x => new { x.BlockerId, x.BlockedId });
+            // The code deletes them when a member leaves, as it does vouches.
+            block.HasOne<Member>().WithMany().HasForeignKey(x => x.BlockerId).OnDelete(DeleteBehavior.Restrict);
+            block.HasOne<Member>().WithMany().HasForeignKey(x => x.BlockedId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Departure>(departure =>

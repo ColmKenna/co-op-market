@@ -35,6 +35,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
         ["exchanges.Requests"] = "Stay without what they wrote",
         ["exchanges.Reviews"] = "Stay",
+        ["members.Blocks"] = "Deleted, of and by the member",
         ["members.Departures"] = "Deleted a day later. Holds only IDs",
         ["members.EvidencePictures"] = "Deleted",
         ["members.EvidenceViews"] = "Stay. Hold only IDs",
@@ -42,6 +43,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["members.OutgoingAlerts"] = "Delivered within a minute",
         ["members.Suspensions"] = "Stay for 6 years after they left",
         ["members.Verifications"] = "Deleted",
+        ["members.Vouches"] = "Deleted, given and received",
         ["moderation.CaseEvents"] = "Stay with the case",
         ["moderation.Cases"] = "Stay for 6 years after the decision",
         ["moderation.ConversationAccesses"] = "Stay. Hold only IDs",
@@ -79,6 +81,14 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         await ReviewAsync(leaving, 4, "Easy to deal with");
         await ReviewAsync(other, 2, "Rather late");
         Guid leavingId = await MemberIdAsync(leaving), otherId = await MemberIdAsync(other);
+        await WithAsync<MembersDbContext, int>(db =>
+        {
+            db.Vouches.Add(new Vouch { AuthorId = leavingId, SubjectId = otherId, CreatedAtUtc = Clock.GetUtcNow() });
+            db.Vouches.Add(new Vouch { AuthorId = otherId, SubjectId = leavingId, CreatedAtUtc = Clock.GetUtcNow() });
+            db.Blocks.Add(new Block { BlockerId = leavingId, BlockedId = otherId, CreatedAtUtc = Clock.GetUtcNow() });
+            db.Blocks.Add(new Block { BlockerId = otherId, BlockedId = leavingId, CreatedAtUtc = Clock.GetUtcNow() });
+            return db.SaveChangesAsync();
+        });
         Assert.NotEmpty(await FindAsync(name));
         Assert.NotEmpty(await FindAsync(Secret));
 

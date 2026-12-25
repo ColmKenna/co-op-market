@@ -21,6 +21,9 @@ internal interface IMemberExchanges
     /// <returns>Whether nothing is left to finish. Otherwise nothing changed.</returns>
     Task<bool> TryLeaveAsync(Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Closes the requests between two members that nobody accepted yet. What they arrange carries on. Safe to repeat.</summary>
+    Task CloseForBlockAsync(Guid blockerId, Guid blockedId, CancellationToken cancellationToken);
+
     /// <summary>
     ///     Deletes what a member who left wrote to others. Finished exchanges, agreed terms, how claims were settled and reviews stay. Safe to repeat.
     /// </summary>
@@ -53,6 +56,9 @@ internal sealed class MemberExchanges(
                 cancellationToken);
         await listingUpdates.ApplyAsync(cancellationToken);
     }
+
+    public Task CloseForBlockAsync(Guid blockerId, Guid blockedId, CancellationToken cancellationToken) =>
+        requests.CloseForBlockAsync(blockerId, blockedId, cancellationToken);
 
     public Task<bool> TryLeaveAsync(Guid memberId, CancellationToken cancellationToken) =>
         requests.TryCloseForLeavingAsync(memberId, cancellationToken);

@@ -1941,6 +1941,119 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain("Delete my account for good", html);
     }
 
+    [Theory]
+    [InlineData(0, "None", null)]
+    [InlineData(0, "Possible", ">Vouch for Ally</button>")]
+    [InlineData(1, "Given", ">Withdraw your vouch</button>")]
+    [InlineData(3, "NeedsVerification", "href=\"/members/verify\">Get verified</a>")]
+    public async Task Should_ShowWhoVouches_And_OfferWhatTheViewerCanDo(int count, string yours, string? offer)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, ProfileWithVouches(count, yours));
+        (_, string html) = await GetAsync(api, ProfilePath, "bob|api||Bobby");
+
+        Assert.Equal(offer is not null, html.Contains("<h2>Vouches</h2>"));
+        if (offer is not null)
+            Assert.Contains(offer, html, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(count > 0, html.Contains(">Bobby &lt;b&gt;</a>, since 12 July 2026"));
+        Assert.Equal(count == 3, html.Contains("And 2 more."));
+        Assert.Equal(count == 0, html.Contains("No reviews or vouches yet."));
+        Assert.Equal(count == 1, html.Contains("No reviews yet. 1 member vouches for them."));
+        Assert.Equal(count == 3, html.Contains("No reviews yet. 3 members vouch for them."));
+    }
+
+    [Theory]
+    [InlineData("Vouch", HttpStatusCode.NoContent, HttpStatusCode.Redirect, null)]
+    [InlineData("WithdrawVouch", HttpStatusCode.NoContent, HttpStatusCode.Redirect, null)]
+    [InlineData("Vouch", HttpStatusCode.Forbidden, HttpStatusCode.Redirect, null)]
+    [InlineData("Vouch", HttpStatusCode.Conflict, HttpStatusCode.OK, "until an administrator has verified your identity or address")]
+    [InlineData("Vouch", HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK, "role=\"alert\"")]
+    public async Task Should_VouchOrWithdraw_And_ExplainARefusal(
+        string handler, HttpStatusCode answer, HttpStatusCode expected, string? message)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, ProfileWithVouches(1, handler == "Vouch" ? "Possible" : "Given"))
+        {
+            Statuses = { [$"/api/v1{ProfilePath}/vouch"] = answer }
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api, ProfilePath, $"{ProfilePath}?handler={handler}", [], "bob|api||Bobby");
+
+        Assert.Equal(expected, status);
+        Assert.Contains($"{(handler == "Vouch" ? "PUT" : "DELETE")} /api/v1{ProfilePath}/vouch", api.Requests);
+        if (message is not null)
+            Assert.Contains(message, html);
+    }
+
+    private static string ProfileWithVouches(int count, string yours)
+    {
+        const string vouch = """{"authorId":"44444444-4444-4444-4444-444444444444","authorName":"Bobby <b>","createdAtUtc":"2026-07-12T10:00:00+00:00"}""";
+        return Profile.TrimEnd('}') + $$""","vouches":{"count":{{count}},"shown":[{{(count == 0 ? "" : vouch)}}],"yours":"{{yours}}"} }""";
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Should_OfferToBlockOrUnblockAnotherMember(bool isYou, bool isBlocked)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK, Profile.Replace("}", $",\"isYou\":{Json(isYou)},\"isBlockedByYou\":{Json(isBlocked)}}}"));
+        (_, string html) = await GetAsync(api, ProfilePath, "bob|api||Bobby");
+
+        Assert.Equal(!isYou && !isBlocked, html.Contains(">Block Ally</button>"));
+        Assert.Equal(isBlocked, html.Contains(">Unblock Ally</button>"));
+        Assert.Equal(isYou, html.Contains("href=\"/members/blocked\">Members you blocked</a>"));
+    }
+
+    [Theory]
+    [InlineData("Block", "PUT")]
+    [InlineData("Unblock", "DELETE")]
+    public async Task Should_BlockOrUnblockFromAProfile(string handler, string method)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile.Replace("}", $",\"isBlockedByYou\":{Json(handler == "Unblock")}}}"))
+        {
+            Statuses = { [$"/api/v1{ProfilePath}/block"] = HttpStatusCode.NoContent }
+        };
+        (HttpStatusCode status, _) = await PostFormAsync(api, ProfilePath, $"{ProfilePath}?handler={handler}", [], "bob|api||Bobby");
+
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains($"{method} /api/v1{ProfilePath}/block", api.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, HttpStatusCode.Redirect)]
+    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Redirect)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK)]
+    public async Task Should_ListBlockedMembers_And_UnblockThem(HttpStatusCode answer, HttpStatusCode expected)
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK,
+            """[{"memberId":"44444444-4444-4444-4444-444444444444","memberName":"Bobby <b>","createdAtUtc":"2026-07-12T10:00:00+00:00"}]""")
+        {
+            Statuses = { ["/api/v1/members/44444444-4444-4444-4444-444444444444/block"] = answer }
+        };
+        (_, string html) = await GetAsync(api, "/members/blocked", Alice);
+        Assert.Contains(">Bobby &lt;b&gt;</a>", html);
+        Assert.Contains("Since 12 July 2026", html);
+
+        (HttpStatusCode status, string after) = await PostFormAsync(
+            api, "/members/blocked", "/members/blocked?handler=Unblock",
+            new() { ["memberId"] = "44444444-4444-4444-4444-444444444444" }, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains("DELETE /api/v1/members/44444444-4444-4444-4444-444444444444/block", api.Requests);
+        Assert.Equal(expected == HttpStatusCode.OK, after.Contains("role=\"alert\""));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "[]", "You haven't blocked anyone.")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "", "role=\"alert\"")]
+    public async Task Should_ExplainAnEmptyOrMissingListOfBlockedMembers(HttpStatusCode answer, string blocks, string expected)
+    {
+        using var api = new StubApi(answer, blocks);
+        (_, string html) = await GetAsync(api, "/members/blocked", Alice);
+        Assert.Contains(expected, html);
+    }
+
     [Fact]
     public async Task Should_LinkToDeletingTheAccountOnlyFromTheOwnProfile()
     {

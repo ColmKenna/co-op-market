@@ -43,7 +43,7 @@ internal static class ExchangesEndpoints
 
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Requests requests, IReputation reputation, IVerifications verifications,
-        IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
+        IVouches vouches, IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
         Task<ListingRequest?> requestTask = requests.FindAsync(id, cancellationToken);
         Task<MemberSummary?> viewerTask = members.FindAsync(user, cancellationToken);
@@ -56,11 +56,11 @@ internal static class ExchangesEndpoints
             return Results.Forbid();
 
         Guid otherId = request.OtherMember(viewer.Id);
-        Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified)> otherTask = LoadOtherAsync();
+        Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> otherTask = LoadOtherAsync();
         Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync([otherId], cancellationToken);
         await Task.WhenAll(otherTask, reviewsTask);
 
-        (MemberSummary? other, Dictionary<Guid, VerificationSummary> verified) = await otherTask;
+        (MemberSummary? other, Dictionary<Guid, VerificationSummary> verified, int vouchCount) = await otherTask;
         ReviewSummary? reviews = (await reviewsTask).GetValueOrDefault(otherId);
         RequestStatus status = request.StatusAt(clock.GetUtcNow());
         return Results.Ok(new RequestResponse(
@@ -68,15 +68,16 @@ internal static class ExchangesEndpoints
             request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
             status == RequestStatus.Open && request.RemindAtUtc is null, other is { IsSuspended: false } ? otherId : null, other?.DisplayName, other?.DistanceKmFrom(viewer),
             other is null ? null : reviews,
-            verified.GetValueOrDefault(otherId)));
+            verified.GetValueOrDefault(otherId), vouchCount));
 
-        async Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified)> LoadOtherAsync() =>
-            (await members.FindAsync(otherId, cancellationToken), await verifications.FindAsync([otherId], cancellationToken));
+        async Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> LoadOtherAsync() =>
+            (await members.FindAsync(otherId, cancellationToken), await verifications.FindAsync([otherId], cancellationToken),
+                await vouches.CountAsync(otherId, cancellationToken));
     }
 
     private static async Task<IResult> SendAsync(
         Guid id, SendRequest form, ClaimsPrincipal user, Requests requests, Loans loans, IListingDirectory listings, IMemberDirectory members,
-        TimeProvider clock, CancellationToken cancellationToken)
+        IBlocks blocks, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
@@ -89,6 +90,9 @@ internal static class ExchangesEndpoints
             return Results.NotFound();
         if (listing.MemberId == member.Id)
             return Results.Forbid();
+        // The same answer as for something that is no longer available, so that nobody learns who blocked them.
+        if ((await blocks.FindForAsync(member.Id, cancellationToken)).Contains(listing.MemberId))
+            listing = listing with { CanBeAskedFor = false };
 
         return Answer(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
     }
@@ -212,7 +216,8 @@ internal sealed record RequestSummaryResponse(
 /// <param name="DistanceKm">Roughly how far away they are, or null when that isn't known.</param>
 /// <param name="Reviews">How the other member was reviewed, or null when nobody has.</param>
 /// <param name="Verification">What was checked about the other member, or null.</param>
+/// <param name="VouchCount">How many members vouch for the other member.</param>
 internal sealed record RequestResponse(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm, ReviewSummary? Reviews, VerificationSummary? Verification);
+    int? DistanceKm, ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount);

@@ -38,4 +38,8 @@
                  CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\Shared\SqlServerContainers.cs" Link="Shared\SqlServerContainers.cs" />
+    </ItemGroup>
+
 </Project>

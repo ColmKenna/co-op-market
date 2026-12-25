@@ -48,6 +48,26 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
     public Task<ApiResult<MemberDto>> GetMemberAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(token => httpClient.GetAsync($"/api/v1/members/{id}", token), cancellationToken);
 
+    /// <summary>Vouches for a member. The answer is 409 when the signed-in member isn't verified. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> VouchAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PutAsync($"/api/v1/members/{id}/vouch", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Safe to repeat.</summary>
+    public Task<ApiResult<Done>> WithdrawVouchAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync($"/api/v1/members/{id}/vouch", token), Nothing, cancellationToken);
+
+    /// <summary>Everyone the signed-in member blocked.</summary>
+    public Task<ApiResult<BlockDto[]>> GetBlocksAsync(CancellationToken cancellationToken) =>
+        SendAsync<BlockDto[]>(token => httpClient.GetAsync("/api/v1/members/me/blocks", token), cancellationToken);
+
+    /// <summary>Blocks a member, who isn't told. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> BlockAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PutAsync($"/api/v1/members/{id}/block", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Safe to repeat.</summary>
+    public Task<ApiResult<Done>> UnblockAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync($"/api/v1/members/{id}/block", token), Nothing, cancellationToken);
+
     public Task<ApiResult<MemberDto>> SetAreaAsync(string? place, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/members/me/area", new { place }, token), cancellationToken);

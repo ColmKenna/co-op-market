@@ -84,6 +84,14 @@ internal sealed partial class Requests
             now => request => request.ListingId == listingId && request.Status == RequestStatus.Open && request.ExpiresAtUtc > now,
             BatchSize, CloseUnanswered, cancellationToken);
 
+    /// <summary>Closes the requests between two members that nobody accepted yet, without telling the blocked one why. Safe to repeat.</summary>
+    public Task CloseForBlockAsync(Guid blockerId, Guid blockedId, CancellationToken cancellationToken) =>
+        CloseManyAsync(
+            now => request => request.Status == RequestStatus.Open && request.ExpiresAtUtc > now &&
+                              ((request.SharerId == blockerId && request.SeekerId == blockedId) ||
+                               (request.SharerId == blockedId && request.SeekerId == blockerId)),
+            BatchSize, request => CloseForBlock(request, blockerId), cancellationToken);
+
     /// <param name="matching">What to close, given the time. A closed request must no longer match.</param>
     /// <param name="batchSize">How many to load and save together.</param>
     /// <param name="apply">Closes one, or returns false when it no longer applies.</param>
@@ -148,6 +156,26 @@ internal sealed partial class Requests
 
         Alert(request, request.OtherMember(memberId), AlertKind.MemberUnavailable, memberId);
         Alert(request, memberId, kind: null, actorId: null);
+        return true;
+    }
+
+    private bool CloseForBlock(ListingRequest request, Guid blockerId)
+    {
+        if (!IsOpen(request))
+            return false;
+
+        if (request.SharerId == blockerId)
+        {
+            // To the blocked member it looks like any other no.
+            request.Status = RequestStatus.Declined;
+            Alert(request, request.SeekerId, AlertKind.RequestDeclined, blockerId);
+        }
+        else
+        {
+            request.Status = RequestStatus.MemberUnavailable;
+            Alert(request, blockerId, kind: null, actorId: null);
+        }
+
         return true;
     }
 

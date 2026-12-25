@@ -8,7 +8,29 @@ namespace CoopMarket.Web.Services;
 /// <param name="CanSuspend">Whether the member who asks may suspend or reinstate them.</param>
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
     int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false,
-    bool IsSuspended = false, bool CanSuspend = false);
+    bool IsSuspended = false, bool CanSuspend = false, VouchesDto? Vouches = null, bool IsBlockedByYou = false);
+
+/// <summary>Someone whom the member blocked.</summary>
+public sealed record BlockDto(Guid MemberId, string MemberName, DateTimeOffset CreatedAtUtc);
+
+/// <summary>What the viewer may do about vouching for someone.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<VouchState>))]
+public enum VouchState
+{
+    None,
+
+    /// <summary>They have to get verified first.</summary>
+    NeedsVerification,
+
+    Possible,
+    Given
+}
+
+public sealed record VouchDto(Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc);
+
+/// <param name="Count">How many members vouch.</param>
+/// <param name="Shown">The first of them. The viewer comes before the others.</param>
+public sealed record VouchesDto(int Count, IReadOnlyList<VouchDto> Shown, VouchState Yours);
 
 /// <summary>Why the member can't take part at the moment.</summary>
 /// <param name="ContactEmail">Where they can object.</param>
@@ -144,7 +166,7 @@ public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
     int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false,
-    ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
+    ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null, int VouchCount = 0);
 
 /// <summary>How a request stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<RequestStatus>))]
@@ -329,7 +351,7 @@ public sealed record ClaimDto(
 public sealed record RequestDto(
     Guid Id, Guid ListingId, ListingKind ListingKind, string ListingTitle, string Purpose, string Timing, RequestStatus Status,
     DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc, bool IsYours, bool CanExtend, Guid? MemberId, string? MemberName,
-    int? DistanceKm, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
+    int? DistanceKm, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null, int VouchCount = 0);
 
 /// <summary>What an alert is about.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertKind>))]
@@ -380,10 +402,11 @@ public enum AlertKind
     MoreTimeAsked,
     MoreTimeDeclined,
     HandoverPlanned,
-    HandoverPlanAgreed
+    HandoverPlanAgreed,
+    VouchReceived
 }
 
-/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,
+/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification or a vouch,
 /// and otherwise the request.</param>
 /// <param name="ActorName">Who did it, or null when nobody did or they left.</param>
 public sealed record AlertDto(

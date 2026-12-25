@@ -278,8 +278,33 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await other.goto('/activity');
   await other.getByRole('link', { name: 'You are verified now' }).click();
   await expect(other.getByText(/Identity verified on/)).toBeVisible();
-  await lending.goto(other.url());
+  const borrower = other.url();
+  await lending.goto(borrower);
   await expect(lending.getByText(/Identity verified on/)).toBeVisible();
+  await expect(lending.getByText('you need to have your own identity or address verified first')).toBeVisible();
+
+  // Now that they are verified, they can vouch for the owner, and take that back.
+  await other.goto(item);
+  await other.getByRole('link', { name: 'Test User' }).click();
+  await other.getByRole('button', { name: 'Vouch for Test User' }).click();
+  await expect(other.getByText(/vouch(es)? for them\./)).toBeVisible();
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: 'Bríd vouches for you' }).first().click();
+  await expect(lending.getByRole('link', { name: 'Bríd' }).first()).toBeVisible();
+  await other.getByRole('button', { name: 'Withdraw your vouch' }).click();
+  await expect(other.getByRole('button', { name: 'Vouch for Test User' })).toBeVisible();
+
+  // While the owner blocks them, the item looks unavailable to them.
+  await lending.goto(borrower);
+  await lending.getByText('Block this member').click();
+  await lending.getByRole('button', { name: 'Block Bríd' }).click();
+  await expect(lending.getByText('You blocked Bríd')).toBeVisible();
+  await other.goto(item);
+  await expect(other.getByText('Not available at the moment')).toBeVisible();
+  await expect(other.getByRole('link', { name: 'Ask to borrow' })).toHaveCount(0);
+  await lending.goto('/members/blocked');
+  await lending.getByRole('button', { name: 'Unblock Bríd' }).first().click();
+  await expect(lending.getByText("You haven't blocked anyone.")).toBeVisible();
 
   // They try again. Once both confirm the handover, the item is on loan.
   await other.goto(item);

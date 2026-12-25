@@ -1,5 +1,6 @@
 @page "/members/{id:guid}"
 @using System.Globalization
+@using CoopMarket.Web.Services
 @model CoopMarket.Web.Pages.Members.ProfileModel
 @{
     ViewData["Title"] = Model.Member?.DisplayName ?? (Model.ApiFailed ? "Member profile unavailable" : "Member not found");
@@ -10,7 +11,7 @@
     <section class="card">
         <h1>@member.DisplayName</h1>
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
-        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending, Model.Reviews?.Disputes)" />
+        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending, Model.Reviews?.Disputes, member.Vouches?.Count ?? 0)" />
         @if (member.Area is not null)
         {
             <p>Near @member.Area</p>
@@ -25,11 +26,30 @@
             {
                 <partial name="_OwnVerification" model="Model.OwnVerification" />
             }
+            <p><a asp-page="/Members/Blocked">Members you blocked</a></p>
             <p><a asp-page="/Account/Delete">Delete my account</a></p>
         }
         else
         {
             <p><a asp-page="/Reports/New" asp-route-type="Member" asp-route-about="@member.Id">Report this member</a></p>
+            @if (member.IsBlockedByYou)
+            {
+                <p>You blocked @member.DisplayName, so the two of you can't ask for each other's listings.</p>
+                <form method="post" asp-page-handler="Unblock" asp-route-id="@member.Id">
+                    <button type="submit" class="btn btn-secondary">Unblock @member.DisplayName</button>
+                </form>
+            }
+            else
+            {
+                <details>
+                    <summary>Block this member</summary>
+                    <p>The two of you can no longer ask for each other's listings. Requests that nobody has accepted yet are closed. Anything you already arranged stays open, with its messages, until it is finished.</p>
+                    <p>We don't tell @member.DisplayName that you blocked them. You can unblock them at any time.</p>
+                    <form method="post" asp-page-handler="Block" asp-route-id="@member.Id">
+                        <button type="submit" class="btn btn-secondary">Block @member.DisplayName</button>
+                    </form>
+                </details>
+            }
         }
         @if (member is { IsSuspended: true, IsYou: false })
         {
@@ -40,7 +60,47 @@
             <p><a asp-page="/Suspensions/Member" asp-route-id="@member.Id">@(member.IsSuspended ? "Reinstate this member" : "Suspend this member")</a></p>
         }
     </section>
-    @if (Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
+    @if (member.Vouches is { } vouches && (vouches.Count > 0 || vouches.Yours != VouchState.None))
+    {
+        <section class="card" id="vouches">
+            <h2>Vouches</h2>
+            @if (Model.CannotVouch)
+            {
+                <div class="alert alert-error" role="alert">You can't vouch for anyone until an administrator has verified your identity or address.</div>
+            }
+            @if (vouches.Count > 0)
+            {
+                <ul>
+                    @foreach (var vouch in vouches.Shown)
+                    {
+                        <li><a asp-page="/Members/Profile" asp-route-id="@vouch.AuthorId">@vouch.AuthorName</a>, since @IrishTime.DescribeDay(vouch.CreatedAtUtc)</li>
+                    }
+                </ul>
+                @if (vouches.Count > vouches.Shown.Count)
+                {
+                    <p>And @(vouches.Count - vouches.Shown.Count) more.</p>
+                }
+            }
+            @switch (vouches.Yours)
+            {
+                case VouchState.Possible:
+                    <p>If you know @member.DisplayName and trust them, you can say so. Members will see your name here.</p>
+                    <form method="post" asp-page-handler="Vouch" asp-route-id="@member.Id">
+                        <button type="submit" class="btn btn-secondary">Vouch for @member.DisplayName</button>
+                    </form>
+                    break;
+                case VouchState.Given:
+                    <form method="post" asp-page-handler="WithdrawVouch" asp-route-id="@member.Id">
+                        <button type="submit" class="btn btn-secondary">Withdraw your vouch</button>
+                    </form>
+                    break;
+                case VouchState.NeedsVerification:
+                    <p>To vouch for @member.DisplayName, you need to have your own identity or address verified first. <a asp-page="/Members/Verify">Get verified</a></p>
+                    break;
+            }
+        </section>
+    }
+    @if (Model.ChangeFailed || Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
     {
         <partial name="_ApiFailed" />
     }

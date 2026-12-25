@@ -74,6 +74,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "DELETE /api/v1/listings/{id:guid}",
             "DELETE /api/v1/members/me",
             "DELETE /api/v1/members/me/verifications/{id:guid}",
+            "DELETE /api/v1/members/{id:guid}/block",
+            "DELETE /api/v1/members/{id:guid}/vouch",
             "POST /api/v1/alerts/seen",
             "POST /api/v1/claims/{id:guid}/acceptance",
             "POST /api/v1/claims/{id:guid}/withdrawal",
@@ -88,6 +90,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/exchanges/{id:guid}/messages/{messageId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/more-time",
             "PUT /api/v1/members/me",
+            "PUT /api/v1/members/{id:guid}/block",
             "PUT /api/v1/reports/{id:guid}"
         ];
         string[] blocked =
@@ -114,6 +117,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/listings/{id:guid}/details",
             "PUT /api/v1/members/me/area",
             "PUT /api/v1/members/me/verifications/{id:guid}",
+            "PUT /api/v1/members/{id:guid}/vouch",
             "PUT /api/v1/moderation/cases/{id:guid}/severity",
             "PUT /api/v1/moderation/claims/{id:guid}/questions/{questionId:guid}",
             "PUT /api/v1/requests/{id:guid}",

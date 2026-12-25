@@ -26,4 +26,8 @@
         <ProjectReference Include="..\..\..\src\CoopMarket.Web\CoopMarket.Web.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <Compile Include="..\Shared\SqlServerContainers.cs" Link="Shared\SqlServerContainers.cs" />
+    </ItemGroup>
+
 </Project>
