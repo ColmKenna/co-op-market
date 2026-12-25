@@ -94,10 +94,17 @@
         }
         @if (!Model.IsSuspended && request is { IsYours: false, Status: RequestStatus.Open })
         {
-            <form method="post" asp-page-handler="Answer" asp-route-id="@request.Id" class="actions">
+            <form method="post" asp-page-handler="Answer" asp-route-id="@request.Id">
                 <button type="submit" name="accept" value="true" class="btn btn-primary">Say yes</button>
-                <button type="submit" name="accept" value="false" class="btn btn-secondary">Say no</button>
             </form>
+            <details>
+                <summary>Say no</summary>
+                <p>This closes the request for good and lets @who know.</p>
+                <form method="post" asp-page-handler="Answer" asp-route-id="@request.Id">
+                    <input type="hidden" name="accept" value="false" />
+                    <button type="submit" class="btn btn-secondary">Say no for good</button>
+                </form>
+            </details>
         }
     </section>
     @if (Model.Exchange is not null)
