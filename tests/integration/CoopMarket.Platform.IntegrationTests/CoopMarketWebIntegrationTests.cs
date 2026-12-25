@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -423,6 +425,28 @@ public sealed class CoopMarketWebIntegrationTests
             Assert.DoesNotContain("<form method=\"post\" class=\"form-stack\"", html);
             Assert.DoesNotContain("Send proposal", html);
         }
+    }
+
+    [Theory]
+    [InlineData("Item", true)]
+    [InlineData("Produce", false)]
+    public async Task Should_ShowReturnDateHintAndIrishBoundsOnlyForItemRequests(string listingKind, bool hasReturnBy)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"listingKind\":\"Item\"", $"\"listingKind\":\"{listingKind}\"");
+        using var api = new StubApi(HttpStatusCode.OK, request)
+        {
+            Others = { [ExchangeAddress] = Exchange }
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(hasReturnBy, html.Contains("id=\"returnBy\""));
+        Assert.Equal(hasReturnBy, html.Contains("<span id=\"returnBy-hint\" class=\"hint\">Choose a date from today to a year from now.</span>"));
+        Assert.Equal(hasReturnBy, html.Contains("aria-describedby=\"returnBy-hint returnBy-error\""));
+        Assert.Equal(hasReturnBy, html.Contains("min=\"2026-07-02\""));
+        Assert.Equal(hasReturnBy, html.Contains("max=\"2027-07-02\""));
     }
 
     private const string Loans =
@@ -1237,7 +1261,7 @@ public sealed class CoopMarketWebIntegrationTests
     /// <param name="user">See <see cref="TestAuthHandler" />, or null for a visitor.</param>
     /// <param name="allowRegistration">The website's setting.</param>
     private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
-        StubApi api, string path, string? user, bool allowRegistration = true)
+        StubApi api, string path, string? user, bool allowRegistration = true, TimeProvider? clock = null)
     {
         await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
             new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
@@ -1246,10 +1270,15 @@ public sealed class CoopMarketWebIntegrationTests
                 builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
                 builder.WithoutModuleDatabases();
                 builder.UseTestAuthentication();
-                builder.ConfigureTestServices(services => services
-                    .AddHttpClient<CoopMarketApiClient>()
-                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                    .ConfigurePrimaryHttpMessageHandler(() => api));
+                builder.ConfigureTestServices(services =>
+                {
+                    if (clock is not null)
+                        services.Replace(ServiceDescriptor.Singleton(clock));
+                    services
+                        .AddHttpClient<CoopMarketApiClient>()
+                        .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                        .ConfigurePrimaryHttpMessageHandler(() => api);
+                });
             });
         using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {

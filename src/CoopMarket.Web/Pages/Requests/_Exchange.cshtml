@@ -178,7 +178,8 @@
                 {
                     <div class="field">
                         <label for="returnBy">Back by</label>
-                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" required aria-describedby="returnBy-error" />
+                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="returnBy-hint returnBy-error" />
+                        <span id="returnBy-hint" class="hint">Choose a date from today to a year from now.</span>
                         <span id="returnBy-error" asp-validation-for="ReturnBy"></span>
                     </div>
                 }
