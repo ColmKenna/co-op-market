@@ -10,8 +10,6 @@ namespace CoopMarket.Web.Pages.Suspensions;
 [Authorize]
 public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 {
-    private const int LastPage = 1000;
-
     /// <summary>The page of cases that wait.</summary>
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -23,8 +21,8 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        PageNumber = Math.Clamp(PageNumber, 1, LastPage);
-        SuspendedPage = Math.Clamp(SuspendedPage, 1, LastPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
+        SuspendedPage = PageNumberClamp.Clamp(SuspendedPage);
         ApiResult<QueueDto> result = await apiClient.GetEscalationsAsync(PageNumber, cancellationToken);
         if (result.Status == HttpStatusCode.Forbidden)
             return RedirectToPage("/Account/AccessDenied");

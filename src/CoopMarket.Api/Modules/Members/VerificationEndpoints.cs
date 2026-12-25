@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,7 +10,6 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>For members who send evidence, and for administrators who check it. Nobody can check their own.</summary>
 internal static class VerificationEndpoints
 {
-    private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Verification.MaxPictures * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
 
     public static void MapVerificationEndpoints(this IEndpointRouteBuilder app)
@@ -93,11 +93,8 @@ internal static class VerificationEndpoints
         int? page, ClaimsPrincipal user, Verifications verifications, IMemberDirectory members, TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
 
         (IReadOnlyList<WaitingVerification> waiting, bool hasMore) = await verifications.FindWaitingAsync(
             (await members.FindAsync(user, cancellationToken))?.Id, page ?? 1, cancellationToken);

@@ -9,8 +9,6 @@ namespace CoopMarket.Web.Pages.Members;
 [Authorize]
 public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 {
-    private const int LastPage = 1000;
-
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
     public bool ApiFailed { get; private set; }
@@ -34,7 +32,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             ListingSummaryDto[]? listings = (await apiClient.GetListingsAsync(id, cancellationToken)).Value;
             ListingsFailed = listings is null;
             Listings = listings ?? [];
-            PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+            PageNumber = PageNumberClamp.Clamp(PageNumber);
             Reviews = (await apiClient.GetReviewsAsync(id, PageNumber, cancellationToken)).Value;
             if (Member.IsYou)
                 OwnVerification = (await apiClient.GetOwnVerificationAsync(cancellationToken)).Value;
