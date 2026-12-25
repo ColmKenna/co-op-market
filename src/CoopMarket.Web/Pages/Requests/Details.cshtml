@@ -21,6 +21,7 @@
     {
         <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
     }
+    <partial name="_ValidationAlert" />
     string who = request.MemberName ?? "A former member";
     string until = IrishTime.Describe(request.ExpiresAtUtc);
     bool isProduce = request.ListingKind == ListingKind.Produce;

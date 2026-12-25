@@ -1,0 +1,7 @@
+@if (!ViewData.ModelState.IsValid)
+{
+    string message = Model is string text && !string.IsNullOrWhiteSpace(text)
+        ? text
+        : "Correct the fields below and try again.";
+    <div class="alert alert-error" role="alert">@message</div>
+}

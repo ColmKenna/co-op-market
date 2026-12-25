@@ -28,6 +28,7 @@ else if (Model.Listing is { } listing && Model.IsAvailable)
     <section class="card">
         <h1>@ViewData["Title"]</h1>
         <p>@listing.MemberName gets your request and answers yes or no. <a asp-page="/Listings/Details" asp-route-id="@listing.Id">Back to the listing</a></p>
+        <partial name="_ValidationAlert" />
         <form method="post" class="form-stack">
             <input type="hidden" name="id" value="@Model.Id" />
             <input type="hidden" name="listing" value="@listing.Id" />
