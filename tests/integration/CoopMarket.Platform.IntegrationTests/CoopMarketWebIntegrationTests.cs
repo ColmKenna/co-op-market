@@ -1338,6 +1338,63 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_CachePlacesAcrossPages_When_PlacesAreLoaded()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork, Co. Cork","Dublin, Co. Dublin"]""",
+                ["/api/v1/listings/nearby"] = NearbyListings,
+                [$"/api/v1{ListingPath}"] = Listing,
+                ["/api/v1/alerts/unseen"] = """{"count":0}"""
+            }
+        };
+
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
+            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.WithoutModuleDatabases();
+                builder.UseTestAuthentication();
+                builder.ConfigureTestServices(services => services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api));
+            });
+
+        using HttpClient visitor = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        using HttpClient member = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        member.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, Alice);
+
+        foreach ((HttpClient client, string path) in new[]
+                 {
+                     (visitor, "/listings"),
+                     (visitor, "/listings?place=Cork"),
+                     (member, "/listings/new"),
+                     (member, $"{ListingPath}/edit"),
+                     (member, "/Members/Location")
+                 })
+        {
+            using HttpResponseMessage response = await client.GetAsync(path);
+            string html = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("Cork, Co. Cork", html);
+            Assert.Contains("Dublin, Co. Dublin", html);
+        }
+
+        Assert.Single(api.Requests, request => request == "GET /api/v1/places");
+    }
+
+    [Fact]
     public async Task Should_IdentifyInputPurposeOnMemberLocationOnly_When_RenderingPlaceInputs()
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile)

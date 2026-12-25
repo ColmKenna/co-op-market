@@ -6,7 +6,7 @@ using Polly;
 namespace CoopMarket.Web.Services;
 
 /// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user, or as nobody for a visitor.</summary>
-public sealed class CoopMarketApiClient(HttpClient httpClient)
+public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? placesCache = null)
 {
     /// <summary>Creates the signed-in member's profile the first time, and returns it unchanged after that.</summary>
     public Task<ApiResult<MemberDto>> EnsureOwnProfileAsync(string displayName, CancellationToken cancellationToken) =>
@@ -33,6 +33,11 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
 
     /// <summary>The names of the places people can choose from.</summary>
     public Task<ApiResult<string[]>> GetPlacesAsync(CancellationToken cancellationToken) =>
+        placesCache is null
+            ? FetchPlacesAsync(cancellationToken)
+            : placesCache.GetOrFetchAsync(FetchPlacesAsync, cancellationToken);
+
+    private Task<ApiResult<string[]>> FetchPlacesAsync(CancellationToken cancellationToken) =>
         SendAsync<string[]>(token => httpClient.GetAsync("/api/v1/places", token), cancellationToken);
 
     public Task<ApiResult<ListingSummaryDto[]>> GetListingsAsync(Guid memberId, CancellationToken cancellationToken) =>

@@ -19,7 +19,11 @@ internal sealed class EveryMinute(
                 await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
                 await job(scope.ServiceProvider, stoppingToken);
             }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception error)
             {
                 logger.LogError(error, "A job failed and runs again in a minute");
             }

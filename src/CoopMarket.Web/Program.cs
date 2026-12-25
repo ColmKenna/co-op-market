@@ -12,6 +12,7 @@ builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth", Web
 builder.AddWebsiteSessions();
 builder.AddRefusalLog();
 
+builder.Services.AddSingleton<PlacesCache>();
 builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 {
     client.BaseAddress = new Uri("https+http://coopmarket-api");
