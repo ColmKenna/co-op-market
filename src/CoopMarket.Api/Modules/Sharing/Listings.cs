@@ -2,7 +2,6 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Sharing;
@@ -44,7 +43,6 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     public const int MemberPageSize = 20;
     public const int NearbyPageSize = 20;
 
-    private const int DuplicatePrimaryKey = 2627;
     private const double EarthDiameterKm = 2 * 6371;
     private const double Radian = Math.PI / 180;
 
@@ -195,7 +193,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
         {
             // The same form was sent twice.
         }

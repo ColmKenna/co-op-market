@@ -6,6 +6,10 @@ internal static class IrishTime
 {
     private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
 
+    /// <summary>Today's date in Ireland, where every member is.</summary>
+    public static DateOnly Today(TimeProvider clock) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Ireland).DateTime);
+
     /// <summary>Such as "24 December 2026".</summary>
     public static string Describe(DateOnly day) => day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 

@@ -62,40 +62,10 @@ public sealed class LoginModel(
         UserManager<ApplicationUser> users = _signInManager.UserManager;
         ApplicationUser? user = await users.FindByEmailAsync(Input.Username) ?? await users.FindByNameAsync(Input.Username);
 
-        if (user is not null)
-        {
-            bool rememberMe = Input.RememberMe && await users.CanRememberAsync(user);
-            SignInResult result = await _signInManager.PasswordSignInAsync(
-                user, Input.Password, rememberMe, true);
-
-            if (result.Succeeded)
-            {
-                await _events.RaiseAsync(new UserLoginSuccessEvent(Input.Username, user.Id, Input.Username),
-                    HttpContext.RequestAborted);
-                return this.RedirectAfterSignIn(_interaction, returnUrl);
-            }
-
-            if (result.RequiresTwoFactor)
-                return RedirectToPage("./TwoFactor", new { returnUrl, rememberMe });
-
-            // Identity refuses an unconfirmed account without looking at the password.
-            if (result.IsNotAllowed && !await users.IsLockedOutAsync(user))
-            {
-                if (await users.CheckPasswordAsync(user, Input.Password))
-                {
-                    await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "email address not confirmed"),
-                        HttpContext.RequestAborted);
-                    UnconfirmedEmail = user.Email;
-                    return Page();
-                }
-
-                await users.AccessFailedAsync(user);
-            }
-            else if (result.IsLockedOut)
-                TakeAsLongAsAPasswordCheck();
-        }
-        else
+        if (user is null)
             TakeAsLongAsAPasswordCheck();
+        else if (await TrySignInUserAsync(users, user, returnUrl) is { } signInResult)
+            return signInResult;
 
         await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "invalid credentials"),
             HttpContext.RequestAborted);
@@ -103,6 +73,48 @@ public sealed class LoginModel(
         // The same words whatever went wrong, so they don't show whether an account exists.
         ErrorMessage = "Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.";
         return Page();
+    }
+
+    private async Task<IActionResult?> TrySignInUserAsync(
+        UserManager<ApplicationUser> users, ApplicationUser user, string? returnUrl)
+    {
+        bool rememberMe = Input.RememberMe && await users.CanRememberAsync(user);
+        SignInResult result = await _signInManager.PasswordSignInAsync(
+            user, Input.Password, rememberMe, true);
+
+        if (result.Succeeded)
+        {
+            await _events.RaiseAsync(new UserLoginSuccessEvent(Input.Username, user.Id, Input.Username),
+                HttpContext.RequestAborted);
+            return this.RedirectAfterSignIn(_interaction, returnUrl);
+        }
+
+        if (result.RequiresTwoFactor)
+            return RedirectToPage("./TwoFactor", new { returnUrl, rememberMe });
+
+        // Identity refuses an unconfirmed account without looking at the password.
+        if (result.IsNotAllowed && !await users.IsLockedOutAsync(user))
+            return await HandleNotAllowedSignInAsync(users, user);
+
+        if (result.IsLockedOut)
+            TakeAsLongAsAPasswordCheck();
+
+        return null;
+    }
+
+    private async Task<IActionResult?> HandleNotAllowedSignInAsync(
+        UserManager<ApplicationUser> users, ApplicationUser user)
+    {
+        if (await users.CheckPasswordAsync(user, Input.Password))
+        {
+            await _events.RaiseAsync(new UserLoginFailureEvent(Input.Username, "email address not confirmed"),
+                HttpContext.RequestAborted);
+            UnconfirmedEmail = user.Email;
+            return Page();
+        }
+
+        await users.AccessFailedAsync(user);
+        return null;
     }
 
     private async Task LoadAsync(string? returnUrl)

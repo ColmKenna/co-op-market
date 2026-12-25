@@ -5,6 +5,7 @@ using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
+using CoopMarket.Api.Validation;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
@@ -124,11 +125,10 @@ internal static class ConversationEndpoints
                 if (exchange.Request.ListingKind == ListingKind.Item)
                 {
                     DateOnly today = Ireland.Today(clock);
-                    if (DateOnly.TryParseExact(form.ReturnBy, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date) &&
-                        date >= today && date <= today.AddYears(1))
+                    if (DateRangeParser.TryParseWithinOneYear(form.ReturnBy, today, out DateOnly date))
                         returnBy = date;
                     else
-                        errors["returnBy"] = ["Choose a date from today to a year from now."];
+                        errors["returnBy"] = [DateRangeParser.WithinOneYearError];
                 }
 
                 if (errors.Count > 0)
