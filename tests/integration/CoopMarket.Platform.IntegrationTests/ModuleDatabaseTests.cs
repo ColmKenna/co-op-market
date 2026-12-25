@@ -9,6 +9,8 @@ using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -82,6 +84,41 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
     {
         using MembersDbContext db = CreateContext();
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public async Task Should_ApplyAndRollBackIndexMigrationsCleanly_When_MigratingOnSqlServer()
+    {
+        await VerifyMigrationRoundTripAsync<AlertsDbContext>(
+            AlertsDbContext.Schema,
+            options => new AlertsDbContext(options),
+            previousMigration: "20261224174735_AddAlerts");
+        await VerifyMigrationRoundTripAsync<ExchangesDbContext>(
+            ExchangesDbContext.Schema,
+            options => new ExchangesDbContext(options),
+            previousMigration: "20261224233447_DeleteAccounts");
+    }
+
+    private async Task VerifyMigrationRoundTripAsync<TContext>(
+        string schema,
+        Func<DbContextOptions<TContext>, TContext> create,
+        string previousMigration)
+        where TContext : DbContext
+    {
+        var options = new DbContextOptionsBuilder<TContext>();
+        options.UseSqlServer(_connectionString).UseModuleMigrationsHistory(schema);
+        await using TContext db = create(options.Options);
+
+        Assert.False(db.Database.HasPendingModelChanges());
+        await db.Database.MigrateAsync();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+
+        IMigrator migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(previousMigration);
+        Assert.NotEmpty(await db.Database.GetPendingMigrationsAsync());
+
+        await db.Database.MigrateAsync();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
     private async Task MigrateAsync<TContext>(string schema, Func<DbContextOptions<TContext>, TContext> create)

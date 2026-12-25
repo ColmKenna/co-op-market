@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224233447_DeleteAccounts";
+    public override string LastMigrationId => "20261225005134_AddExchangeQueryIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -127,10 +127,13 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("DueOn")
-                    .HasFilter("[Status] = 4");
+                    .HasFilter("[Status] = 4 AND [IsOverdueAlertSent] = 0");
 
                 b.HasIndex("MustUpdateListing")
                     .HasFilter("[MustUpdateListing] = 1");
+
+                b.HasIndex("RemindOn")
+                    .HasFilter("[Status] = 4 AND [RemindOn] IS NOT NULL");
 
                 b.ToTable("Exchanges", "exchanges");
             });
@@ -232,13 +235,24 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAtUtc")
                     .HasFilter("[Status] = 0");
 
-                b.HasIndex("SeekerId");
-
-                b.HasIndex("SharerId");
+                b.HasIndex("RemindAtUtc")
+                    .HasFilter("[Status] = 0 AND [RemindAtUtc] IS NOT NULL");
 
                 b.HasIndex("ListingId", "SeekerId")
                     .IsUnique()
                     .HasFilter("[Status] = 0");
+
+                b.HasIndex("ListingId", "Status");
+
+                var index = b.HasIndex("SeekerId", "Status", "CreatedAtUtc")
+                    .IsDescending(false, false, true);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "ListingId", "ExpiresAtUtc" });
+
+                var index0 = b.HasIndex("SharerId", "Status", "CreatedAtUtc")
+                    .IsDescending(false, false, true);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "ListingId", "ExpiresAtUtc" });
 
                 b.ToTable("Requests", "exchanges");
             });

@@ -1,0 +1,104 @@
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace CoopMarket.Api.UnitTests;
+
+public sealed class QueryIndexSchemaTests
+{
+    private const string DummyConnectionString = "Server=.;Database=CoopMarketSchemaTest;Trusted_Connection=True;";
+
+    [Fact]
+    public void Should_DeclareExpectedIndexes_When_BuildingAlertsModel()
+    {
+        var options = new DbContextOptionsBuilder<AlertsDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new AlertsDbContext(options);
+
+        IEntityType alert = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Alert))!;
+        Dictionary<string, IIndex> indexes = alert.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        Assert.DoesNotContain("IX_Alerts_MemberId_CreatedAtUtc", indexes.Keys);
+
+        IIndex urgent = Assert.Contains("IX_Alerts_Urgent", indexes);
+        Assert.Equal(["MemberId", "CreatedAtUtc", "Id"], urgent.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([false, true, false], urgent.IsDescending);
+        Assert.Equal("[IsUrgent] = 1", urgent.GetFilter());
+        Assert.Equal(["SubjectId"], urgent.GetIncludeProperties());
+        Assert.False(urgent.IsUnique);
+
+        IIndex paged = Assert.Contains("IX_Alerts_MemberId_IsUrgent_CreatedAtUtc_Id", indexes);
+        Assert.Equal(["MemberId", "IsUrgent", "CreatedAtUtc", "Id"], paged.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([false, false, true, false], paged.IsDescending);
+        Assert.Null(paged.GetFilter());
+        Assert.False(paged.IsUnique);
+
+        IIndex unseen = Assert.Contains("IX_Alerts_Unseen", indexes);
+        Assert.Equal(["MemberId"], unseen.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[IsSeen] = 0", unseen.GetFilter());
+    }
+
+    [Fact]
+    public void Should_DeclareExpectedIndexes_When_BuildingExchangesModel()
+    {
+        var options = new DbContextOptionsBuilder<ExchangesDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new ExchangesDbContext(options);
+
+        IModel model = db.GetService<IDesignTimeModel>().Model;
+        IEntityType request = model.FindEntityType(typeof(ListingRequest))!;
+        Dictionary<string, IIndex> requestIndexes = request.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        Assert.DoesNotContain("IX_Requests_SeekerId", requestIndexes.Keys);
+        Assert.DoesNotContain("IX_Requests_SharerId", requestIndexes.Keys);
+
+        IIndex uniqueOpen = Assert.Contains("IX_Requests_ListingId_SeekerId", requestIndexes);
+        Assert.Equal(["ListingId", "SeekerId"], uniqueOpen.Properties.Select(p => p.Name).ToArray());
+        Assert.True(uniqueOpen.IsUnique);
+        Assert.Equal("[Status] = 0", uniqueOpen.GetFilter());
+
+        IIndex listingStatus = Assert.Contains("IX_Requests_ListingId_Status", requestIndexes);
+        Assert.Equal(["ListingId", "Status"], listingStatus.Properties.Select(p => p.Name).ToArray());
+        Assert.False(listingStatus.IsUnique);
+        Assert.Null(listingStatus.GetFilter());
+
+        IIndex expires = Assert.Contains("IX_Requests_ExpiresAtUtc", requestIndexes);
+        Assert.Equal(["ExpiresAtUtc"], expires.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[Status] = 0", expires.GetFilter());
+
+        IIndex remindAt = Assert.Contains("IX_Requests_RemindAtUtc", requestIndexes);
+        Assert.Equal(["RemindAtUtc"], remindAt.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[Status] = 0 AND [RemindAtUtc] IS NOT NULL", remindAt.GetFilter());
+
+        IIndex seeker = Assert.Contains("IX_Requests_SeekerId_Status_CreatedAtUtc", requestIndexes);
+        Assert.Equal(["SeekerId", "Status", "CreatedAtUtc"], seeker.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([false, false, true], seeker.IsDescending);
+        Assert.Equal(["ListingId", "ExpiresAtUtc"], seeker.GetIncludeProperties());
+        Assert.Null(seeker.GetFilter());
+
+        IIndex sharer = Assert.Contains("IX_Requests_SharerId_Status_CreatedAtUtc", requestIndexes);
+        Assert.Equal(["SharerId", "Status", "CreatedAtUtc"], sharer.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([false, false, true], sharer.IsDescending);
+        Assert.Equal(["ListingId", "ExpiresAtUtc"], sharer.GetIncludeProperties());
+        Assert.Null(sharer.GetFilter());
+
+        IEntityType exchange = model.FindEntityType(typeof(Exchange))!;
+        Dictionary<string, IIndex> exchangeIndexes = exchange.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex mustUpdate = Assert.Contains("IX_Exchanges_MustUpdateListing", exchangeIndexes);
+        Assert.Equal(["MustUpdateListing"], mustUpdate.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[MustUpdateListing] = 1", mustUpdate.GetFilter());
+
+        IIndex dueOn = Assert.Contains("IX_Exchanges_DueOn", exchangeIndexes);
+        Assert.Equal(["DueOn"], dueOn.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[Status] = 4 AND [IsOverdueAlertSent] = 0", dueOn.GetFilter());
+
+        IIndex remindOn = Assert.Contains("IX_Exchanges_RemindOn", exchangeIndexes);
+        Assert.Equal(["RemindOn"], remindOn.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[Status] = 4 AND [RemindOn] IS NOT NULL", remindOn.GetFilter());
+    }
+}
