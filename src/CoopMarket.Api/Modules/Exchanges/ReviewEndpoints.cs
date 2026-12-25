@@ -2,13 +2,12 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
 internal static class ReviewEndpoints
 {
-    private const int MaxPage = 1000;
-
     public static void MapReviewEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPut("/api/v1/exchanges/{id:guid}/review", SaveAsync)
@@ -45,11 +44,8 @@ internal static class ReviewEndpoints
     private static async Task<IResult> GetAboutAsync(
         Guid id, int? page, ClaimsPrincipal user, Reviews reviews, IMemberDirectory members, CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
         if (await members.FindVisibleAsync(id, user, cancellationToken) is null)
             return Results.NotFound();
 

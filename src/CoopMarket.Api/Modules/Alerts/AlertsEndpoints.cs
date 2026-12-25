@@ -2,12 +2,12 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Alerts;
 
 internal static class AlertsEndpoints
 {
-    private const int MaxPage = 1000;
     private const int MaxSeenAtOnce = 1000;
 
     public static void MapAlertsEndpoints(this IEndpointRouteBuilder app)
@@ -24,11 +24,8 @@ internal static class AlertsEndpoints
     private static async Task<IResult> GetAsync(
         int? page, ClaimsPrincipal user, AlertInbox inbox, IMemberDirectory members, CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 

@@ -10,8 +10,6 @@ namespace CoopMarket.Web.Pages;
 [Authorize]
 public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
 {
-    private const int LastPage = 1000;
-
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public AlertsDto? Activity { get; private set; }
@@ -25,7 +23,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
             return RedirectToPage("/Index");
 
-        PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
         // Someone may arrive here straight after joining, before they have a profile.
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
         Activity = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;

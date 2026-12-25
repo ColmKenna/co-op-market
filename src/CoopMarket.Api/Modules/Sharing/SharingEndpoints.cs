@@ -3,6 +3,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using CoopMarket.Api.Validation;
@@ -15,7 +16,6 @@ internal static class SharingEndpoints
     /// <summary>Reaches from any place on the island to any other.</summary>
     internal const int MaxRadiusKm = 500;
 
-    private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
 
     public static void MapSharingEndpoints(this IEndpointRouteBuilder app)
@@ -67,8 +67,7 @@ internal static class SharingEndpoints
             errors["radiusKm"] = [$"Choose a distance of 1 to {MaxRadiusKm} km."];
         if (kind is { } wanted && !Enum.IsDefined(wanted))
             errors["kind"] = ["Choose Item or Produce."];
-        if (page is < 1 or > MaxPage)
-            errors["page"] = [$"Choose a page from 1 to {MaxPage}."];
+        PageNumberValidation.AddErrorIfInvalid(page, errors);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 

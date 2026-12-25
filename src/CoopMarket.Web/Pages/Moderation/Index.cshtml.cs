@@ -10,8 +10,6 @@ namespace CoopMarket.Web.Pages.Moderation;
 [Authorize]
 public sealed class IndexModel(CoopMarketApiClient apiClient, TimeProvider clock) : PageModel
 {
-    private const int LastPage = 1000;
-
     [BindProperty(SupportsGet = true)] public bool Closed { get; set; }
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -19,7 +17,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, TimeProvider clock
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
         ApiResult<QueueDto> result = await apiClient.GetCasesAsync(Closed, PageNumber, cancellationToken);
         Queue = result.Value;
         return result.Status == HttpStatusCode.Forbidden ? RedirectToPage("/Account/AccessDenied") : Page();

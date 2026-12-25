@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
+using CoopMarket.Api.Pagination;
 using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Members;
@@ -9,8 +10,6 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>For administrators, and for the member they suspended.</summary>
 internal static class SuspensionEndpoints
 {
-    private const int MaxPage = 1000;
-
     public static void MapSuspensionEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/members/me/suspension", GetOwnAsync)
@@ -37,11 +36,8 @@ internal static class SuspensionEndpoints
 
     private static async Task<IResult> GetRunningAsync(int? page, Suspensions suspensions, CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
 
         (IReadOnlyList<RunningSuspension> running, bool hasMore) = await suspensions.FindRunningAsync(page ?? 1, cancellationToken);
         return Results.Ok(new RunningSuspensionsResponse(running, hasMore));
