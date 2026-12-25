@@ -326,12 +326,13 @@ test('shared.css sets :root font-size using a relative percentage for WCAG SC 1.
     );
 });
 
-test('first-party stylesheets and identity-resource-create.js contain no px font-size declarations', async () => {
+test('first-party stylesheets, identity-resource-create.js, and locally patched ck-tabs contain no px font-size declarations', async () => {
     const files = [
         'src/CoopMarket/wwwroot/css/shared.css',
         'src/CoopMarket/wwwroot/css/public.css',
         'src/CoopMarket/wwwroot/css/admin.css',
-        'src/CoopMarket/wwwroot/js/identity-resource-create.js'
+        'src/CoopMarket/wwwroot/js/identity-resource-create.js',
+        'src/CoopMarket/wwwroot/lib/ck-tabs-webcomponent/index.esm.js'
     ];
 
     for (const relativePath of files) {
