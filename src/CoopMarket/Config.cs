@@ -26,7 +26,7 @@ public sealed record SeedClientSpec(string ClientId, string ClientName, Absolute
 }
 
 /// <summary>
-///     A development registration of a server that calls this one as itself, to delete accounts. Read from
+///     A development registration of a server that calls this one as itself, to read and delete accounts. Read from
 ///     <c>Seed:AccountDeletionClients:{clientId}</c>.
 /// </summary>
 public sealed record SeedServiceSpec(string ClientId, string Secret)
@@ -45,7 +45,7 @@ public sealed record SeedServiceSpec(string ClientId, string Secret)
         ClientName = ClientId,
         AllowedGrantTypes = GrantTypes.ClientCredentials,
         ClientSecrets = { new Secret(Secret.Sha256()) },
-        AllowedScopes = { AccountDeletionEndpoint.Scope }
+        AllowedScopes = { AccountDeletionEndpoint.Scope, AccountDetailsEndpoint.Scope }
     };
 }
 
@@ -102,7 +102,8 @@ public static class Config
     public static IEnumerable<ApiScope> ApiScopes =>
     [
         new ApiScope(ApiScopeName, "Default API Scope"),
-        new ApiScope(AccountDeletionEndpoint.Scope, "Delete an account at its owner's request")
+        new ApiScope(AccountDeletionEndpoint.Scope, "Delete an account at its owner's request"),
+        new ApiScope(AccountDetailsEndpoint.Scope, "Read account details for the copy that its owner asked for")
     ];
 
     public static IEnumerable<ApiResource> ApiResources =>

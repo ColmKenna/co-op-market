@@ -299,7 +299,7 @@ Start the server the usual way for your platform, sign in at `/Admin`, then:
 
 4. Under **Roles**, create `Moderator`, and give it to the people who handle what members report. They find the reports from their activity page on the website. Administrators can handle them too.
 
-5. Let the API delete accounts, when members ask for it on the website. Create the API scope `accounts.delete`, and a machine-to-machine client that may use only that scope. A token with it can delete any account except those of administrators and moderators, so keep the client's secret in the API's secret store, as `AccountDeletion:ClientSecret`. If its client ID isn't `coopmarket-api`, set `AccountDeletion:ClientId` too.
+5. Let the API delete accounts, and add account details to the copy of their data that members can download. Create the API scopes `accounts.delete` and `accounts.read`, and a machine-to-machine client that may use only those two. Its tokens can delete any account except those of administrators and moderators, and read any account's name and email address, so keep the client's secret in the API's secret store, as `AccountDeletion:ClientSecret`. If its client ID isn't `coopmarket-api`, set `AccountDeletion:ClientId` too.
 
 To stop a member from taking part, suspend them on the website: open **Members to review** from your activity page, or the member's profile. That hides their listings, closes what hasn't changed hands and tells the people affected, while anything on loan can still be returned. **Suspend User** in the admin console is different. It only stops the account from signing in, so a borrower couldn't arrange a return. Use it for a stolen account.
 
