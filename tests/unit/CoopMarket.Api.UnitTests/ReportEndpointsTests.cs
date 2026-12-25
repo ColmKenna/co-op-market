@@ -8,6 +8,8 @@ using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.UnitTests;
 
@@ -167,6 +169,83 @@ public sealed class ReportEndpointsTests
             moderated.Close(decided, "Note", "mod", DateTimeOffset.UnixEpoch);
 
         Assert.Equal(expectedIsKnownToMember, moderated.IsKnownToMember);
+    }
+
+    [Theory]
+    [InlineData(null, false, nameof(ReportProgress.Waiting))]
+    [InlineData(null, true, nameof(ReportProgress.Waiting))]
+    [InlineData(CaseOutcome.Dismissed, false, nameof(ReportProgress.Dismissed))]
+    [InlineData(CaseOutcome.Dismissed, true, nameof(ReportProgress.Dismissed))]
+    [InlineData(CaseOutcome.ListingRemoved, false, nameof(ReportProgress.ListingRemoved))]
+    [InlineData(CaseOutcome.ListingRemoved, true, nameof(ReportProgress.ListingRemoved))]
+    [InlineData(CaseOutcome.Warned, false, nameof(ReportProgress.Upheld))]
+    [InlineData(CaseOutcome.Warned, true, nameof(ReportProgress.Warned))]
+    [InlineData(CaseOutcome.Escalated, false, nameof(ReportProgress.Upheld))]
+    [InlineData(CaseOutcome.Escalated, true, nameof(ReportProgress.Warned))]
+    public void Should_MapReportProgress_When_OutcomeAndAudienceVary(CaseOutcome? outcome, bool isAboutYou, string expected) =>
+        Assert.Equal(Enum.Parse<ReportProgress>(expected), ReportEndpoints.MapProgress(outcome, isAboutYou));
+
+    [Fact]
+    public void Should_TrimDetailsAndReturnNoErrors_When_ValidateReportRequestReceivesValidInput()
+    {
+        SendReportRequest form = new(ReportSubject.Conversation, SubjectId, ReportReason.Inappropriate, "  Rude message  ");
+
+        Dictionary<string, string[]> errors = ReportEndpoints.ValidateReportRequest(form, out string details);
+
+        Assert.Empty(errors);
+        Assert.Equal("Rude message", details);
+    }
+
+    [Fact]
+    public void Should_TreatConcurrencyExceptionAsRetryable_When_ReportingCase() =>
+        Assert.True(Cases.IsRetryableReportError(new DbUpdateConcurrencyException("Concurrent update")));
+
+    [Theory]
+    [InlineData(2627, true)]
+    [InlineData(2601, true)]
+    [InlineData(547, false)]
+    [InlineData(1205, false)]
+    public void Should_TreatOnlyDuplicateKeySqlErrorsAsRetryable_When_ReportingCase(int errorNumber, bool expected)
+    {
+        DbUpdateException error = new("Save failed", CreateSqlException(errorNumber));
+
+        Assert.Equal(expected, Cases.IsRetryableReportError(error));
+    }
+
+    [Fact]
+    public void Should_ReturnFalse_When_ReportErrorHasNoSqlException() =>
+        Assert.False(Cases.IsRetryableReportError(new DbUpdateException("Save failed", new InvalidOperationException())));
+
+    private static SqlException CreateSqlException(int errorNumber)
+    {
+        ConstructorInfo sqlErrorCtor = typeof(SqlError)
+            .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)
+            .OrderBy(ctor => ctor.GetParameters().Length)
+            .First(ctor => ctor.GetParameters() is [{ ParameterType: var first }, ..] && first == typeof(int));
+
+        ParameterInfo[] parameters = sqlErrorCtor.GetParameters();
+        object?[] args = new object?[parameters.Length];
+        args[0] = errorNumber;
+        for (int index = 1; index < parameters.Length; index++)
+        {
+            Type parameterType = parameters[index].ParameterType;
+            args[index] = parameterType == typeof(string)
+                ? string.Empty
+                : parameterType.IsValueType
+                    ? Activator.CreateInstance(parameterType)
+                    : null;
+        }
+
+        SqlError sqlError = (SqlError)sqlErrorCtor.Invoke(args);
+        SqlErrorCollection errorCollection = (SqlErrorCollection)Activator.CreateInstance(typeof(SqlErrorCollection), nonPublic: true)!;
+        MethodInfo addMethod = typeof(SqlErrorCollection).GetMethod("Add", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        addMethod.Invoke(errorCollection, [sqlError]);
+
+        MethodInfo createException = typeof(SqlException).GetMethod(
+            "CreateException",
+            BindingFlags.Static | BindingFlags.NonPublic,
+            [typeof(SqlErrorCollection), typeof(string)])!;
+        return (SqlException)createException.Invoke(null, [errorCollection, "16.0.0"])!;
     }
 
     private static async Task<IResult> InvokeSendAsync(
