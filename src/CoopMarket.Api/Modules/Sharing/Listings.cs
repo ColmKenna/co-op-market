@@ -104,10 +104,14 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     {
         DateOnly today = Today;
         double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
+        BoundingBox bounds = centre.BoundingBoxFor(radiusKm);
 
-        // The haversine formula, which SQL Server works out.
+        // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable && !listing.IsHidden && (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
+            .Where(listing => listing.IsAvailable && !listing.IsHidden &&
+                              listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
+                              listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
+                              (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
                               (listing.UseBy == null || listing.UseBy >= today) &&
                               (kind == null || listing.Kind == kind))
             .Select(listing => new

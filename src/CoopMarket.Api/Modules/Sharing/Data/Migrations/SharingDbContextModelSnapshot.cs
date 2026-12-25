@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224225411_HideListings";
+    public override string LastMigrationId => "20261225005356_AddNearbySearchIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -128,6 +128,12 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MemberId", "PublishedAtUtc");
 
+                var index = b.HasIndex("IsHidden", "Area.Latitude", "Area.Longitude")
+                    .HasDatabaseName("IX_Listings_NearbyAvailable")
+                    .HasFilter("[IsAvailable] = 1");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "MemberId", "Kind", "Title", "Quantity", "UseBy", "Area.Name", "PromisedTo", "IsOnLoan", "PublishedAtUtc" });
+
                 b.ToTable("Listings", "sharing");
             });
 
@@ -148,7 +154,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("ListingId");
+                b.HasIndex("ListingId", "Position");
 
                 b.ToTable("Photos", "sharing");
             });

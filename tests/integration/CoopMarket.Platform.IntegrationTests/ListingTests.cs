@@ -1,13 +1,21 @@
+using System.Data;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using CoopMarket.Api;
+using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Places;
 using CoopMarket.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
@@ -420,6 +428,260 @@ public sealed class ListingTests : IAsyncLifetime
     {
         using HttpClient visitor = ClientFor(null);
         Assert.Contains("Mullingar, Co. Westmeath", (await visitor.GetFromJsonAsync<string[]>("/api/v1/places"))!);
+    }
+
+    [Fact]
+    public async Task Should_MatchHaversineAtRadiusBoundariesAndSeekIndexes_When_HistoricalListingsAccumulate()
+    {
+        // Publish one listing through the API so Alice's member ID is known.
+        Assert.Equal(HttpStatusCode.NoContent, await PublishAsync(_alice, title: "Cork Seed", place: "Cork"));
+        JsonElement seed = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
+        Guid aliceId = seed.GetProperty("memberId").GetGuid();
+
+        PlaceDirectory places = _factory.Services.GetRequiredService<PlaceDirectory>();
+        Area cork = places.Find("Cork")!;
+        Area dublin = places.Find("Dublin")!;
+        Area galway = places.Find("Galway")!;
+        Area carndonagh = places.Find("Carndonagh, Co. Donegal")!;
+
+        const int radiusKm = 25;
+        const double earthRadiusKm = 6371;
+        const double radian = Math.PI / 180;
+        double latPerKm = 1.0 / (earthRadiusKm * radian);
+        double lonPerKm = latPerKm / Math.Cos(cork.Latitude * radian);
+
+        // Place boundary listings in all four cardinal directions: just inside (24.9 km) and just outside (25.1 km).
+        (string Title, double Lat, double Lon, bool ExpectedInside)[] boundaryCases =
+        [
+            ("North Inside", cork.Latitude + (24.9 * latPerKm), cork.Longitude, true),
+            ("North Outside", cork.Latitude + (25.1 * latPerKm), cork.Longitude, false),
+            ("South Inside", cork.Latitude - (24.9 * latPerKm), cork.Longitude, true),
+            ("South Outside", cork.Latitude - (25.1 * latPerKm), cork.Longitude, false),
+            ("East Inside", cork.Latitude, cork.Longitude + (24.9 * lonPerKm), true),
+            ("East Outside", cork.Latitude, cork.Longitude + (25.1 * lonPerKm), false),
+            ("West Inside", cork.Latitude, cork.Longitude - (24.9 * lonPerKm), true),
+            ("West Outside", cork.Latitude, cork.Longitude - (25.1 * lonPerKm), false)
+        ];
+
+        string connectionString = await WithDatabaseAsync(db => Task.FromResult(db.Database.GetConnectionString()!));
+        Dictionary<string, Guid> expectedFirstPhotoByTitle = [];
+        DateTimeOffset baseTime = Clock.GetUtcNow().AddMinutes(-30);
+        byte[] dummyPhotoBytes = new byte[8192];
+        Random.Shared.NextBytes(dummyPhotoBytes);
+
+        // Bulk-seed 4,000 historical unavailable + out-of-radius listings with 3 photos each, plus boundary listings.
+        await using (var connection = new SqlConnection(connectionString))
+        {
+            await connection.OpenAsync();
+            using DataTable listingsTable = CreateListingsTable();
+            using DataTable photosTable = CreatePhotosTable();
+
+            void AddListing(
+                Guid listingId, string title, string areaName, double lat, double lon, bool isAvailable, DateTimeOffset publishedAt)
+            {
+                listingsTable.Rows.Add(
+                    listingId, aliceId, (int)ListingKind.Item, title, "Seeded description for performance regression test.",
+                    DBNull.Value, DBNull.Value, areaName, lat, lon, isAvailable, DBNull.Value, false, false, publishedAt);
+
+                // Insert photos in non-sorted position order (2, 0, 1) to verify Position ordering via index.
+                Guid firstPhotoId = Guid.NewGuid();
+                expectedFirstPhotoByTitle[title] = firstPhotoId;
+                photosTable.Rows.Add(Guid.NewGuid(), listingId, 2, dummyPhotoBytes);
+                photosTable.Rows.Add(firstPhotoId, listingId, 0, dummyPhotoBytes);
+                photosTable.Rows.Add(Guid.NewGuid(), listingId, 1, dummyPhotoBytes);
+            }
+
+            foreach ((string title, double lat, double lon, _) in boundaryCases)
+                AddListing(Guid.NewGuid(), title, "Boundary", lat, lon, isAvailable: true, baseTime.AddSeconds(1));
+
+            AddListing(Guid.NewGuid(), "Carndonagh Far", carndonagh.Name, carndonagh.Latitude, carndonagh.Longitude, isAvailable: true, baseTime);
+
+            Area[] farAreas = [dublin, galway, carndonagh];
+            for (int i = 0; i < 4000; i++)
+            {
+                // Half historical unavailable in Cork (filtered out by [IsAvailable] = 1), half available far away.
+                bool historicalUnavailable = i % 2 == 0;
+                Area area = historicalUnavailable ? cork : farAreas[i % farAreas.Length];
+                AddListing(
+                    Guid.NewGuid(),
+                    $"Seeded {i}",
+                    area.Name,
+                    area.Latitude,
+                    area.Longitude,
+                    isAvailable: !historicalUnavailable,
+                    baseTime.AddSeconds(-i));
+            }
+
+            using (var bulkListings = new SqlBulkCopy(connection))
+            {
+                bulkListings.DestinationTableName = "[sharing].[Listings]";
+                foreach (DataColumn column in listingsTable.Columns)
+                    bulkListings.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+                await bulkListings.WriteToServerAsync(listingsTable);
+            }
+
+            using (var bulkPhotos = new SqlBulkCopy(connection))
+            {
+                bulkPhotos.DestinationTableName = "[sharing].[Photos]";
+                foreach (DataColumn column in photosTable.Columns)
+                    bulkPhotos.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+                await bulkPhotos.WriteToServerAsync(photosTable);
+            }
+
+            await using var statsCommand = new SqlCommand(
+                "UPDATE STATISTICS [sharing].[Listings] WITH FULLSCAN; UPDATE STATISTICS [sharing].[Photos] WITH FULLSCAN;",
+                connection);
+            await statsCommand.ExecuteNonQueryAsync();
+        }
+
+        // 1. Verify exact boundary-radius parity and first-photo selection via the HTTP API.
+        using HttpClient visitor = ClientFor(null);
+        JsonElement near25 = await visitor.GetFromJsonAsync<JsonElement>($"/api/v1/listings/nearby?place=Cork&radiusKm={radiusKm}");
+        JsonElement[] nearListings = [.. near25.GetProperty("listings").EnumerateArray()];
+        string[] foundTitles = [.. nearListings.Select(x => x.GetProperty("title").GetString()!)];
+
+        Assert.Contains("Cork Seed", foundTitles);
+        foreach ((string title, _, _, bool expectedInside) in boundaryCases)
+        {
+            if (expectedInside)
+            {
+                Assert.Contains(title, foundTitles);
+                JsonElement item = nearListings.Single(x => x.GetProperty("title").GetString() == title);
+                Assert.Equal(25, item.GetProperty("distanceKm").GetInt32());
+                Assert.Equal(expectedFirstPhotoByTitle[title], item.GetProperty("photoId").GetGuid());
+            }
+            else
+                Assert.DoesNotContain(title, foundTitles);
+        }
+
+        // 2. Verify max 500 km radius still includes Malin, Co. Donegal at the far north of the island.
+        JsonElement near500 = await visitor.GetFromJsonAsync<JsonElement>("/api/v1/listings/nearby?place=Cork&radiusKm=500");
+        Assert.True(near500.GetProperty("hasMore").GetBoolean());
+
+        // 3. Capture the exact SQL generated by Listings.FindNearbyAsync and verify the SQL Server execution plan & logical reads.
+        var capture = new QueryCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<SharingDbContext>()
+            .UseSqlServer(connectionString)
+            .AddInterceptors(capture)
+            .Options;
+        await using (var capturingDb = new SharingDbContext(options))
+        {
+            var listings = new Listings(capturingDb, null!, Clock);
+            (IReadOnlyList<NearbyListing> results, _) = await listings.FindNearbyAsync(
+                cork, radiusKm, kind: null, availableOnly: false, page: 1, CancellationToken.None);
+            Assert.Equal(5, results.Count);
+        }
+
+        Assert.NotNull(capture.CommandText);
+        (XDocument planXml, Dictionary<string, int> logicalReads) = await CapturePlanAndIoAsync(
+            connectionString, capture.CommandText!, capture.Parameters);
+
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        XElement[] relOps = [.. planXml.Descendants(ns + "RelOp")];
+
+        Assert.Contains(relOps, op =>
+            op.Attribute("PhysicalOp")?.Value == "Index Seek" &&
+            op.Descendants(ns + "Object").Any(obj => obj.Attribute("Index")?.Value == "[IX_Listings_NearbyAvailable]"));
+        Assert.DoesNotContain(relOps, op =>
+            op.Attribute("PhysicalOp")?.Value is "Clustered Index Scan" or "Table Scan" &&
+            op.Descendants(ns + "Object").Any(obj => obj.Attribute("Table")?.Value == "[Listings]"));
+
+        Assert.Contains(relOps, op =>
+            op.Attribute("PhysicalOp")?.Value == "Index Seek" &&
+            op.Descendants(ns + "Object").Any(obj => obj.Attribute("Index")?.Value == "[IX_Photos_ListingId_Position]"));
+        Assert.DoesNotContain(relOps, op =>
+            op.Attribute("PhysicalOp")?.Value is "Key Lookup" or "Clustered Index Seek" or "Clustered Index Scan" &&
+            op.Descendants(ns + "Object").Any(obj => obj.Attribute("Table")?.Value == "[Photos]"));
+
+        Assert.InRange(logicalReads.GetValueOrDefault("Listings"), 1, 50);
+        Assert.InRange(logicalReads.GetValueOrDefault("Photos"), 1, 50);
+    }
+
+    private static DataTable CreateListingsTable()
+    {
+        var table = new DataTable();
+        table.Columns.Add("Id", typeof(Guid));
+        table.Columns.Add("MemberId", typeof(Guid));
+        table.Columns.Add("Kind", typeof(int));
+        table.Columns.Add("Title", typeof(string));
+        table.Columns.Add("Description", typeof(string));
+        table.Columns.Add("Quantity", typeof(string));
+        table.Columns.Add("UseBy", typeof(DateTime));
+        table.Columns.Add("Area_Name", typeof(string));
+        table.Columns.Add("Area_Latitude", typeof(double));
+        table.Columns.Add("Area_Longitude", typeof(double));
+        table.Columns.Add("IsAvailable", typeof(bool));
+        table.Columns.Add("PromisedTo", typeof(Guid));
+        table.Columns.Add("IsOnLoan", typeof(bool));
+        table.Columns.Add("IsHidden", typeof(bool));
+        table.Columns.Add("PublishedAtUtc", typeof(DateTimeOffset));
+        return table;
+    }
+
+    private static DataTable CreatePhotosTable()
+    {
+        var table = new DataTable();
+        table.Columns.Add("Id", typeof(Guid));
+        table.Columns.Add("ListingId", typeof(Guid));
+        table.Columns.Add("Position", typeof(int));
+        table.Columns.Add("Content", typeof(byte[]));
+        return table;
+    }
+
+    private static async Task<(XDocument PlanXml, Dictionary<string, int> LogicalReads)> CapturePlanAndIoAsync(
+        string connectionString, string sql, IReadOnlyList<(string Name, object? Value, SqlDbType DbType)> parameters)
+    {
+        Dictionary<string, int> logicalReads = new(StringComparer.OrdinalIgnoreCase);
+        XDocument? planXml = null;
+
+        await using var connection = new SqlConnection(connectionString);
+        connection.InfoMessage += (_, args) =>
+        {
+            foreach (Match match in Regex.Matches(args.Message, @"Table '([^']+)'\. Scan count \d+, logical reads (\d+)"))
+                logicalReads[match.Groups[1].Value] = logicalReads.GetValueOrDefault(match.Groups[1].Value) + int.Parse(match.Groups[2].Value);
+        };
+        await connection.OpenAsync();
+
+        await using (var setup = new SqlCommand("SET STATISTICS IO ON; SET STATISTICS XML ON;", connection))
+            await setup.ExecuteNonQueryAsync();
+
+        await using (var command = new SqlCommand(sql, connection))
+        {
+            foreach ((string name, object? value, SqlDbType dbType) in parameters)
+                command.Parameters.Add(new SqlParameter(name, dbType) { Value = value ?? DBNull.Value });
+
+            await using SqlDataReader reader = await command.ExecuteReaderAsync();
+            do
+            {
+                while (await reader.ReadAsync())
+                    if (reader.FieldCount == 1 && reader.GetValue(0) is string xml && xml.Contains("<ShowPlanXML", StringComparison.Ordinal))
+                        planXml = XDocument.Parse(xml);
+            }
+            while (await reader.NextResultAsync());
+        }
+
+        Assert.NotNull(planXml);
+        return (planXml, logicalReads);
+    }
+
+    private sealed class QueryCaptureInterceptor : DbCommandInterceptor
+    {
+        public string? CommandText { get; private set; }
+        public List<(string Name, object? Value, SqlDbType DbType)> Parameters { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("[sharing].[Listings]", StringComparison.Ordinal))
+            {
+                CommandText = command.CommandText;
+                Parameters.Clear();
+                foreach (SqlParameter parameter in command.Parameters)
+                    Parameters.Add((parameter.ParameterName, parameter.Value, parameter.SqlDbType));
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private async Task<HttpStatusCode> PublishAsync(
