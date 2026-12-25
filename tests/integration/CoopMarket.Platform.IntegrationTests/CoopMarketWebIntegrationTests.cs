@@ -369,7 +369,12 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("2 July at 00:30", html); // Irish time
         Assert.Equal(status == "Open", html.Contains("It closes on 9 July at 00:30."));
         Assert.Contains("About 14 km from you.", html);
-        Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>") && html.Contains(">Say no</button>"));
+        Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>"));
+        Assert.DoesNotContain(">Say no</button>", html);
+        Assert.Equal(button == "Say yes", html.Contains("<summary>Say no</summary>")
+            && html.Contains("This closes the request for good and lets Ally know.")
+            && html.Contains("name=\"accept\" value=\"false\"")
+            && html.Contains(">Say no for good</button>"));
         Assert.Equal(button?.StartsWith("Keep") == true, html.Contains(">Keep it open for another week</button>"));
         Assert.Equal(status != "ListingRemoved", html.Contains(">See the listing</a>"));
     }
@@ -429,11 +434,12 @@ public sealed class CoopMarketWebIntegrationTests
         """[{"id":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","memberName":"Ally","dueOn":"2026-07-10","isOverdue":true},{"id":"77777777-7777-7777-7777-777777777777","listingTitle":"Drill","memberName":null,"dueOn":"2026-07-20","isOverdue":false}]""";
 
     [Theory]
-    [InlineData(false, false, true, "Once Ally has it, both of you confirm it here.", "It changed hands")]
-    [InlineData(false, true, true, "Ally says that it changed hands. Waiting for you to confirm.", "It changed hands")]
-    [InlineData(true, false, true, "You said that it changed hands. Waiting for Ally to confirm.", "It hasn't changed hands yet")]
-    [InlineData(false, true, false, "The return date has passed.", null)]
-    public async Task Should_ShowWhoseConfirmationIsMissing(bool you, bool other, bool canConfirm, string message, string? button)
+    [InlineData(false, false, true, "Once Ally has it, both of you confirm it here.", "It changed hands", false)]
+    [InlineData(false, true, true, "Ally says that it changed hands. Waiting for you to confirm.", "Confirm it changed hands", true)]
+    [InlineData(true, false, true, "You said that it changed hands. Waiting for Ally to confirm.", "It hasn't changed hands yet", false)]
+    [InlineData(false, true, false, "The return date has passed.", null, false)]
+    public async Task Should_ShowWhoseConfirmationIsMissing(
+        bool you, bool other, bool canConfirm, string message, string? button, bool requiresConfirmation)
     {
         using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
         {
@@ -446,8 +452,32 @@ public sealed class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Contains(message, html);
-        foreach (string name in new[] { "It changed hands", "It hasn't changed hands yet" })
+        foreach (string name in new[] { "It changed hands", "Confirm it changed hands", "It hasn't changed hands yet" })
             Assert.Equal(name == button, html.Contains($">{name}</button>"));
+        Assert.Equal(requiresConfirmation, html.Contains("<details class=\"prompt\">")
+            && html.Contains("<summary class=\"btn btn-primary\">It changed hands</summary>")
+            && html.Contains("This starts the loan until 10 July 2026, and it can't be cancelled any more."));
+    }
+
+    [Fact]
+    public async Task Should_ExplainFinalHandoverCompletesProduceExchange_When_OtherMemberConfirmed()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"").Replace("Item", "Produce"))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover("Agreed", "\"youConfirmed\":false,\"otherConfirmed\":true,\"canConfirm\":true")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains("<details class=\"prompt\">", html);
+        Assert.Contains("<summary class=\"btn btn-primary\">It changed hands</summary>", html);
+        Assert.Contains("This completes the exchange for good, and it can't be cancelled any more.", html);
+        Assert.DoesNotContain("starts the loan", html);
+        Assert.Contains(">Confirm it changed hands</button>", html);
+        Assert.DoesNotContain(">It changed hands</button>", html);
     }
 
     [Theory]
