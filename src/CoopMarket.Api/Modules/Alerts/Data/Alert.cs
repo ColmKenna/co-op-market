@@ -141,7 +141,7 @@ internal sealed class Alert
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
     /// <summary>Whether it stays at the top of the list until something is done about it.</summary>
-    public bool IsUrgent { get; init; }
+    public bool IsUrgent { get; set; }
 
     public bool IsSeen { get; init; }
 }

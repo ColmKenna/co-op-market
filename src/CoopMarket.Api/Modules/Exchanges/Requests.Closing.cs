@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using Microsoft.EntityFrameworkCore;
@@ -6,38 +7,32 @@ namespace CoopMarket.Api.Modules.Exchanges;
 
 internal sealed partial class Requests
 {
-    public async Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        await CloseManyAsync(open, CloseForDeletedListing, cancellationToken);
-    }
+    public Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken) =>
+        CloseManyAsync(
+            now => request => request.ListingId == listingId &&
+                              ((request.Status == RequestStatus.Open && request.ExpiresAtUtc > now) ||
+                               request.Exchange!.Status == ExchangeStatus.Arranging),
+            BatchSize, CloseForDeletedListing, cancellationToken);
 
-    public async Task CloseForRemovedListingAsync(Guid listingId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               request.Exchange.Status == ExchangeStatus.Agreed))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        await CloseManyAsync(open, CloseForModeratedListing, cancellationToken);
-    }
+    public Task CloseForRemovedListingAsync(Guid listingId, CancellationToken cancellationToken) =>
+        CloseManyAsync(
+            now => request => request.ListingId == listingId &&
+                              ((request.Status == RequestStatus.Open && request.ExpiresAtUtc > now) ||
+                               request.Exchange!.Status == ExchangeStatus.Arranging ||
+                               request.Exchange.Status == ExchangeStatus.Agreed),
+            BatchSize, CloseForModeratedListing, cancellationToken);
 
     /// <summary>
     ///     Closes everything that a suspended or former member asked for or was asked for, except what changed hands, and
     ///     tells the other members. Safe to repeat.
     /// </summary>
-    public async Task CloseForUnavailableAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               request.Exchange.Status == ExchangeStatus.Agreed))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        await CloseManyAsync(open, request => CloseForUnavailableMember(request, memberId), cancellationToken);
-    }
+    public Task CloseForUnavailableAsync(Guid memberId, CancellationToken cancellationToken) =>
+        CloseManyAsync(
+            now => request => (request.SeekerId == memberId || request.SharerId == memberId) &&
+                              ((request.Status == RequestStatus.Open && request.ExpiresAtUtc > now) ||
+                               request.Exchange!.Status == ExchangeStatus.Arranging ||
+                               request.Exchange.Status == ExchangeStatus.Agreed),
+            UnavailableBatchSize, request => CloseForUnavailableMember(request, memberId), cancellationToken);
 
     /// <summary>
     ///     Closes every open request of a member who is leaving in one step, and tells the other members. Someone who
@@ -84,18 +79,33 @@ internal sealed partial class Requests
     }
 
     /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>
-    public async Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open)
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        await CloseManyAsync(open, CloseUnanswered, cancellationToken);
-    }
+    public Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken) =>
+        CloseManyAsync(
+            now => request => request.ListingId == listingId && request.Status == RequestStatus.Open && request.ExpiresAtUtc > now,
+            BatchSize, CloseUnanswered, cancellationToken);
 
-    private async Task CloseManyAsync(List<Guid> requestIds, Func<ListingRequest, bool> apply, CancellationToken cancellationToken)
+    /// <param name="matching">What to close, given the time. A closed request must no longer match.</param>
+    /// <param name="batchSize">How many to load and save together.</param>
+    /// <param name="apply">Closes one, or returns false when it no longer applies.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    private async Task CloseManyAsync(
+        Func<DateTimeOffset, Expression<Func<ListingRequest, bool>>> matching, int batchSize, Func<ListingRequest, bool> apply,
+        CancellationToken cancellationToken)
     {
-        foreach (Guid id in requestIds)
-            await ChangeAsync(id, apply, cancellationToken);
+        while (true)
+        {
+            List<ListingRequest> batch = await db.Requests.Include(request => request.Exchange)
+                .Where(matching(clock.GetUtcNow()))
+                .OrderBy(request => request.Id)
+                .Take(batchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
+                return;
+
+            int saved = await ChangeBatchAsync(batch, apply, cancellationToken);
+            if (batch.Count < batchSize || saved == 0)
+                return;
+        }
     }
 
     private bool CloseForDeletedListing(ListingRequest request)

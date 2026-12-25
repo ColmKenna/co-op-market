@@ -15,6 +15,56 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
     /// <returns>Whether it was saved.</returns>
     public async Task<bool> ChangeAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
     {
+        if (!await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Changes a batch of open exchanges in one save, falling back per item on concurrency conflicts.</summary>
+    /// <returns>How many exchanges were saved.</returns>
+    public async Task<int> ChangeBatchAsync(
+        IReadOnlyList<Exchange> batch, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    {
+        int changed = 0;
+        foreach (Exchange exchange in batch)
+        {
+            if (exchange is { IsOpen: true } && change(exchange))
+                changed++;
+        }
+
+        if (changed == 0)
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            await alerts.DeliverAsync(cancellationToken);
+            return changed;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            int saved = 0;
+            foreach (Guid id in batch.Select(exchange => exchange.Id))
+            {
+                if (await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+                    saved++;
+            }
+
+            if (saved > 0)
+                await alerts.DeliverAsync(cancellationToken);
+            return saved;
+        }
+    }
+
+    private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    {
         Exchange? exchange = await db.Exchanges.Include(exchange => exchange.Request)
             .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
         if (exchange is null || !change(exchange))
@@ -31,7 +81,6 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
             return false;
         }
 
-        await alerts.DeliverAsync(cancellationToken);
         return true;
     }
 

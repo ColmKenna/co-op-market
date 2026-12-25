@@ -18,11 +18,12 @@ internal sealed class AlertSender<TContext>(TContext db, AlertInbox inbox, ILogg
         {
             List<OutgoingAlert> waiting = await db.Set<OutgoingAlert>().AsNoTracking()
                 .OrderBy(alert => alert.Id).Take(BatchSize).ToListAsync(cancellationToken);
-            foreach (OutgoingAlert alert in waiting)
-            {
-                await inbox.ReceiveAsync(alert, cancellationToken);
-                await db.Set<OutgoingAlert>().Where(sent => sent.Id == alert.Id).ExecuteDeleteAsync(cancellationToken);
-            }
+            if (waiting.Count == 0)
+                return;
+
+            await inbox.ReceiveAsync(waiting, cancellationToken);
+            long[] deliveredIds = [.. waiting.Select(alert => alert.Id)];
+            await db.Set<OutgoingAlert>().Where(sent => deliveredIds.Contains(sent.Id)).ExecuteDeleteAsync(cancellationToken);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
