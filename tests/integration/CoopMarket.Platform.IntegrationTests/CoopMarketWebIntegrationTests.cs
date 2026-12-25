@@ -1192,6 +1192,37 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
     }
 
+    [Fact]
+    public async Task Should_IdentifyInputPurposeOnMemberLocationOnly_When_RenderingPlaceInputs()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork","Dublin"]""",
+                ["/api/v1/alerts/unseen"] = """{"count":0}""",
+                [SuspensionAddress] = """{"current":null}"""
+            }
+        };
+
+        (HttpStatusCode locationStatus, string locationHtml) = await GetAsync(api, "/Members/Location", Alice);
+        Assert.Equal(HttpStatusCode.OK, locationStatus);
+        var locationPlaceInput = System.Text.RegularExpressions.Regex.Match(locationHtml, "<input\\b[^>]*\\bid=\"place\"[^>]*>");
+        Assert.True(locationPlaceInput.Success);
+        Assert.Contains("autocomplete=\"address-level2\"", locationPlaceInput.Value);
+        Assert.Contains("list=\"places\"", locationPlaceInput.Value);
+        Assert.DoesNotContain("autocomplete=\"off\"", locationPlaceInput.Value);
+        Assert.Contains("<datalist id=\"places\">", locationHtml);
+
+        (HttpStatusCode listingsStatus, string listingsHtml) = await GetAsync(api, "/listings", user: null);
+        Assert.Equal(HttpStatusCode.OK, listingsStatus);
+        var searchPlaceInput = System.Text.RegularExpressions.Regex.Match(listingsHtml, "<input\\b[^>]*\\bid=\"place\"[^>]*>");
+        Assert.True(searchPlaceInput.Success);
+        Assert.Contains("autocomplete=\"off\"", searchPlaceInput.Value);
+        Assert.Contains("list=\"places\"", searchPlaceInput.Value);
+        Assert.DoesNotContain("autocomplete=\"address-level2\"", searchPlaceInput.Value);
+    }
+
     private const string Alice = "alice|api||Ally";
 
     private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
