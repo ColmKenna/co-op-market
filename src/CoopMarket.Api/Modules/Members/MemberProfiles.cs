@@ -1,14 +1,11 @@
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Places;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Members;
 
 internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvider) : IMemberDirectory
 {
-    private const int DuplicateIndexKey = 2601;
-
     Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
         SummariseAsync(Present().Where(member => member.Id == id), cancellationToken);
 
@@ -80,7 +77,7 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
             await db.SaveChangesAsync(cancellationToken);
             return member;
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicateIndexKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
         {
             // Another request for this account created the profile first.
             db.ChangeTracker.Clear();

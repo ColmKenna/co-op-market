@@ -9,14 +9,22 @@ namespace CoopMarket.Web.Pages.Requests;
 
 /// <summary>One request, for the member who made it and the one who answers it.</summary>
 [Authorize]
-public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing) : PageModel
+public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing, TimeProvider clock) : PageModel
 {
+    private readonly DateOnly _today = IrishTime.Today(clock);
+
     public RequestDto? Current { get; private set; }
     public bool ApiFailed { get; private set; }
     public bool AskForLocation { get; private set; }
 
     /// <summary>What the members arrange, once the request is accepted.</summary>
     public ExchangeDto? Exchange { get; private set; }
+
+    /// <summary>The earliest return date a member can propose, in HTML date format.</summary>
+    public string ReturnByMin => _today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>The latest return date a member can propose, in HTML date format.</summary>
+    public string ReturnByMax => _today.AddYears(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Whether the member is suspended, and so can only see to a loan.</summary>
     public bool IsSuspended { get; private set; }

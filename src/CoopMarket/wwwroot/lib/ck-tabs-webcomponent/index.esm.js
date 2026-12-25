@@ -9,6 +9,9 @@
  *     with fallbacks to --primary-hover, --text-light, and --primary-color to maintain WCAG AA contrast.
  *  5. Expose --tab-panel-padding on .panel-content (default 20px 30px 30px) so host pages can reduce
  *     nested panel padding at narrow viewports (320px / 400% zoom) for WCAG SC 1.4.10 Reflow.
+ *  6. Convert Shadow DOM font-size declarations to rem units with custom property overrides
+ *     (--tab-font-size: 1.2rem, --tab-panel-heading-font-size: 2.4rem, --tab-panel-font-size: 1.33rem)
+ *     so tab labels and panel text scale up to 200% with browser font settings for WCAG SC 1.4.4 Resize Text.
  * Based on @colmkenna/ck-tabs 1.0.4. Preserve these changes when updating the vendored file.
  */
 /**
@@ -142,7 +145,7 @@ class CKTabs extends HTMLElement {
         background: var(--tab-bg, #ffffff);
         cursor: pointer;
         font-weight: bold;
-        font-size: 18px;
+        font-size: var(--tab-font-size, 1.2rem);
         color: var(--tab-text, #333333);
         transition: background 0.1s, color 0.1s;
         border: none;
@@ -197,7 +200,7 @@ class CKTabs extends HTMLElement {
       .panel-content h1 {
         margin: 0;
         font-family: var(--heading-font-family, serif);
-        font-size: 36px;
+        font-size: var(--tab-panel-heading-font-size, 2.4rem);
         color: var(--tab-content-text, #333333);
       }
 
@@ -206,7 +209,7 @@ class CKTabs extends HTMLElement {
         margin-top: 20px;
         margin-bottom: 0;
         padding: 0;
-        font-size: 20px;
+        font-size: var(--tab-panel-font-size, 1.33rem);
         line-height: 1.5;
         color: var(--tab-content-text, #333333);
       }
