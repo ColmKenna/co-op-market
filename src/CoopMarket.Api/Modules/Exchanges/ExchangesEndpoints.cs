@@ -70,6 +70,20 @@ internal static class ExchangesEndpoints
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 
+        (CheckedSendRequest? details, Dictionary<string, string[]> errors) = CheckSendRequest(form);
+        if (details is null)
+            return Results.ValidationProblem(errors);
+
+        if (await listings.FindAsync(form.ListingId, cancellationToken) is not { } listing)
+            return Results.NotFound();
+        if (listing.MemberId == member.Id)
+            return Results.Forbid();
+
+        return Answer(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
+    }
+
+    private static (CheckedSendRequest? Details, Dictionary<string, string[]> Errors) CheckSendRequest(SendRequest form)
+    {
         string purpose = form.Purpose?.Trim() ?? "", timing = form.Timing?.Trim() ?? "";
         int daysOpen = form.DaysOpen ?? ListingRequest.DefaultDaysOpen;
         var errors = new Dictionary<string, string[]>();
@@ -79,37 +93,41 @@ internal static class ExchangesEndpoints
             errors["timing"] = [$"Say when would suit you, in up to {ListingRequest.TimingMaxLength} characters."];
         if (daysOpen is < 1 or > ListingRequest.MaxDaysOpen)
             errors["daysOpen"] = [$"Choose 1 to {ListingRequest.MaxDaysOpen} days."];
-        if (errors.Count > 0)
-            return Results.ValidationProblem(errors);
-
-        if (await listings.FindAsync(form.ListingId, cancellationToken) is not { } listing)
-            return Results.NotFound();
-        if (listing.MemberId == member.Id)
-            return Results.Forbid();
-
-        // A repeat of a request that was already sent still succeeds when that is no longer possible.
-        DateTimeOffset now = clock.GetUtcNow(), expires = now.AddDays(daysOpen);
-        if (!listing.CanBeAskedFor || await loans.HasOverdueAsync(member.Id, cancellationToken))
-            return (await requests.FindAsync(id, cancellationToken))?.SeekerId == member.Id ? Results.NoContent() : Results.Conflict();
-
-        bool sent = await requests.SendAsync(
-            new ListingRequest
-            {
-                Id = id,
-                ListingId = listing.Id,
-                ListingKind = listing.Kind,
-                ListingTitle = listing.Title,
-                SharerId = listing.MemberId,
-                SeekerId = member.Id,
-                Purpose = purpose,
-                Timing = timing,
-                CreatedAtUtc = now,
-                ExpiresAtUtc = expires,
-                RemindAtUtc = ListingRequest.ReminderFor(now, expires)
-            },
-            cancellationToken);
-        return sent ? Results.NoContent() : Results.Conflict();
+        return (errors.Count == 0 ? new CheckedSendRequest(purpose, timing, daysOpen) : null, errors);
     }
+
+    private static async Task<bool> SendOrConfirmExistingAsync(
+        Guid id, ListingOffer listing, Guid seekerId, CheckedSendRequest details, Requests requests, Loans loans,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        // A repeat of a request that was already sent still succeeds when that is no longer possible.
+        if (!listing.CanBeAskedFor || await loans.HasOverdueAsync(seekerId, cancellationToken))
+            return (await requests.FindAsync(id, cancellationToken))?.SeekerId == seekerId;
+
+        return await requests.SendAsync(CreateListingRequest(id, listing, seekerId, details, clock.GetUtcNow()), cancellationToken);
+    }
+
+    private static ListingRequest CreateListingRequest(
+        Guid id, ListingOffer listing, Guid seekerId, CheckedSendRequest details, DateTimeOffset now)
+    {
+        DateTimeOffset expires = now.AddDays(details.DaysOpen);
+        return new ListingRequest
+        {
+            Id = id,
+            ListingId = listing.Id,
+            ListingKind = listing.Kind,
+            ListingTitle = listing.Title,
+            SharerId = listing.MemberId,
+            SeekerId = seekerId,
+            Purpose = details.Purpose,
+            Timing = details.Timing,
+            CreatedAtUtc = now,
+            ExpiresAtUtc = expires,
+            RemindAtUtc = ListingRequest.ReminderFor(now, expires)
+        };
+    }
+
+    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 
     /// <summary>Says yes or no. Only the listing's owner may.</summary>
     private static async Task<IResult> AnswerAsync(
@@ -144,6 +162,8 @@ internal static class ExchangesEndpoints
 /// <param name="Timing">When it would suit them.</param>
 /// <param name="DaysOpen">How long to wait for an answer, or null for a week.</param>
 internal sealed record SendRequest(Guid ListingId, string? Purpose, string? Timing, int? DaysOpen);
+
+internal sealed record CheckedSendRequest(string Purpose, string Timing, int DaysOpen);
 
 internal sealed record AnswerRequest(bool Accept);
 
