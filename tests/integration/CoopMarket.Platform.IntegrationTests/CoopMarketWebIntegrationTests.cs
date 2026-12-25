@@ -912,13 +912,61 @@ public sealed class CoopMarketWebIntegrationTests
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile)
         {
-            Others = { ["/api/v1/listings"] = "[]", ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews }
+            Others = { ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""", ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews }
         };
         (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77", "bob|api||Bobby");
 
         Assert.Contains(summary, html);
         Assert.Equal(summary.StartsWith("Rated"), html.Contains("Kind &lt;b&gt;") && html.Contains("Bobby, 12 July at 11:00") && html.Contains(">Older</a>"));
         Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_PaginateListingsIndependentlyFromReviews_When_ViewingAProfile()
+    {
+        const string listings =
+            """{"listings":[{"id":"11111111-1111-1111-1111-111111111111","kind":"Item","title":"Ladder","area":"Cork","isAvailable":true,"isOnLoan":false,"hasExpired":false,"photoId":"22222222-2222-2222-2222-222222222222"}],"hasMore":true}""";
+        string reviews = $$"""{"summary":{"count":12,"average":4},"reviews":[{{Review}}],"hasMore":true}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = listings,
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews
+            }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, $"{ProfilePath}?listingsPage=2&pageNumber=3", "bob|api||Bobby");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("GET /api/v1/listings?memberId=0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77&page=2", api.Requests);
+        Assert.Contains("GET /api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews?page=3", api.Requests);
+        Assert.Contains("aria-label=\"Listing pages\"", html);
+        Assert.Contains($"href=\"{ProfilePath}?listingsPage=1&amp;pageNumber=3\">Newer</a>", html);
+        Assert.Contains($"href=\"{ProfilePath}?listingsPage=3&amp;pageNumber=3\">Older</a>", html);
+        Assert.Contains("aria-label=\"Review pages\"", html);
+        Assert.Contains($"href=\"{ProfilePath}?pageNumber=2&amp;listingsPage=2\">Newer</a>", html);
+        Assert.Contains($"href=\"{ProfilePath}?pageNumber=4&amp;listingsPage=2\">Older</a>", html);
+    }
+
+    [Theory]
+    [InlineData("?listingsPage=0", 1)]
+    [InlineData("?listingsPage=5000", 1000)]
+    public async Task Should_ClampListingsPage_When_OutOfRangeOnProfile(string query, int expectedPage)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""",
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = """{"summary":null,"reviews":[],"hasMore":false}"""
+            }
+        };
+
+        (HttpStatusCode status, _) = await GetAsync(api, ProfilePath + query, "bob|api||Bobby");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"GET /api/v1/listings?memberId=0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77&page={expectedPage}", api.Requests);
     }
 
     [Fact]
@@ -1375,7 +1423,7 @@ public sealed class CoopMarketWebIntegrationTests
         {
             Others =
             {
-                ["/api/v1/listings"] = "[]",
+                ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""",
                 ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = """{"summary":null,"reviews":[],"hasMore":false}""",
                 ["/api/v1/members/me/verifications"] = $$"""{"summary":{{summary}},"area":"Cork, Co. Cork","latest":{{latest}}}"""
             }

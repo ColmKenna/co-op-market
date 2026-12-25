@@ -17,6 +17,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using SkiaSharp;
 
@@ -46,9 +47,14 @@ public sealed class ListingTests : IAsyncLifetime
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
                 _connectionString);
             builder.UseTestAuthentication();
-            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
+            builder.ConfigureTestServices(services => services
+                .AddSingleton<TimeProvider>(Clock)
+                .AddSingleton<SqlCaptureLoggerProvider>()
+                .AddSingleton<ILoggerProvider>(sp => sp.GetRequiredService<SqlCaptureLoggerProvider>()));
         });
     }
+
+    private SqlCaptureLoggerProvider SqlLog => _factory.Services.GetRequiredService<SqlCaptureLoggerProvider>();
 
     private readonly Guid _id = Guid.NewGuid();
     private HttpClient _alice = null!;
@@ -158,7 +164,8 @@ public sealed class ListingTests : IAsyncLifetime
         Assert.True(listing.GetProperty("isYours").GetBoolean());
         JsonElement listings = await _bob.GetFromJsonAsync<JsonElement>(
             $"/api/v1/listings?memberId={listing.GetProperty("memberId").GetGuid()}");
-        Assert.False(Assert.Single(listings.EnumerateArray()).GetProperty("isAvailable").GetBoolean());
+        Assert.False(listings.GetProperty("hasMore").GetBoolean());
+        Assert.False(Assert.Single(listings.GetProperty("listings").EnumerateArray()).GetProperty("isAvailable").GetBoolean());
     }
 
     [Fact]
@@ -314,7 +321,7 @@ public sealed class ListingTests : IAsyncLifetime
             Assert.True(listing.GetProperty("hasExpired").GetBoolean());
             JsonElement onProfile = await _bob.GetFromJsonAsync<JsonElement>(
                 $"/api/v1/listings?memberId={listing.GetProperty("memberId").GetGuid()}");
-            Assert.Equal([false, true], onProfile.EnumerateArray().Select(x => x.GetProperty("hasExpired").GetBoolean()).Order());
+            Assert.Equal([false, true], onProfile.GetProperty("listings").EnumerateArray().Select(x => x.GetProperty("hasExpired").GetBoolean()).Order());
         }
         finally
         {
@@ -421,6 +428,95 @@ public sealed class ListingTests : IAsyncLifetime
         using HttpClient visitor = ClientFor(null);
         using HttpResponseMessage response = await visitor.GetAsync($"/api/v1/listings?memberId={Guid.NewGuid()}");
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_PaginateMemberListingsWithoutDuplicates_When_MemberHasSeveralPages()
+    {
+        Guid[] ids = [.. Enumerable.Range(0, 25).Select(_ => Guid.NewGuid())];
+        for (int i = 0; i < ids.Length; i++)
+            await PublishAsync(_alice, title: $"Item {i}", photos: [Photo(SKColors.Red), Photo(SKColors.Blue)], id: ids[i]);
+
+        // Give two listings the same timestamp to verify deterministic tie-breaking by Id ascending.
+        Guid firstTied = ids[23];
+        Guid secondTied = ids[24];
+        DateTimeOffset sharedTimestamp = await WithDatabaseAsync(db =>
+            db.Listings.Where(listing => listing.Id == secondTied).Select(listing => listing.PublishedAtUtc).SingleAsync());
+        await WithDatabaseAsync(db =>
+            db.Listings.Where(listing => listing.Id == firstTied)
+                .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.PublishedAtUtc, sharedTimestamp)));
+
+        JsonElement firstListing = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{ids[0]}");
+        Guid memberId = firstListing.GetProperty("memberId").GetGuid();
+        Guid expectedCoverPhotoId = firstListing.GetProperty("photoIds")[0].GetGuid();
+
+        JsonElement page1 = await _bob.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={memberId}");
+        JsonElement page2 = await _bob.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={memberId}&page=2");
+        JsonElement page3 = await _bob.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={memberId}&page=3");
+
+        Assert.True(page1.GetProperty("hasMore").GetBoolean());
+        Assert.False(page2.GetProperty("hasMore").GetBoolean());
+        Assert.False(page3.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(20, page1.GetProperty("listings").GetArrayLength());
+        Assert.Equal(5, page2.GetProperty("listings").GetArrayLength());
+        Assert.Equal(0, page3.GetProperty("listings").GetArrayLength());
+
+        JsonElement[] allItems =
+        [
+            .. page1.GetProperty("listings").EnumerateArray(),
+            .. page2.GetProperty("listings").EnumerateArray()
+        ];
+        Guid[] returnedIds = [.. allItems.Select(item => item.GetProperty("id").GetGuid())];
+        Assert.Equal(25, returnedIds.Distinct().Count());
+
+        Guid[] expectedOrder =
+        [
+            .. new[] { firstTied, secondTied }.OrderBy(id => new System.Data.SqlTypes.SqlGuid(id)),
+            .. ids.Take(23).Reverse()
+        ];
+        Assert.Equal(expectedOrder, returnedIds);
+
+        // Verify exact 8 summary fields and cover photo selection (lowest Position).
+        JsonElement oldest = allItems.Last();
+        Assert.Equal(
+            ["area", "hasExpired", "id", "isAvailable", "isOnLoan", "kind", "photoId", "title"],
+            oldest.EnumerateObject().Select(property => property.Name).Order());
+        Assert.Equal(expectedCoverPhotoId, oldest.GetProperty("photoId").GetGuid());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1001)]
+    public async Task Should_RejectInvalidPage_When_ListingMemberListings(int page)
+    {
+        using HttpResponseMessage response = await _bob.GetAsync($"/api/v1/listings?memberId={Guid.NewGuid()}&page={page}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["page"], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+    }
+
+    [Fact]
+    public async Task Should_ProjectOnlySummaryColumnsAndBoundQuery_When_ListingMemberListings()
+    {
+        await PublishAsync(_alice, photos: [Photo(SKColors.Red), Photo(SKColors.Blue)]);
+        JsonElement listing = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/listings/{_id}");
+        Guid memberId = listing.GetProperty("memberId").GetGuid();
+
+        SqlLog.Clear();
+        JsonElement page = await _bob.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={memberId}&page=1");
+        Assert.Single(page.GetProperty("listings").EnumerateArray());
+
+        string sql = Assert.Single(SqlLog.Commands, command => command.Contains("[sharing].[Listings]", StringComparison.Ordinal));
+        Assert.DoesNotContain("[Description]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[Quantity]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("LEFT JOIN [sharing].[Photos]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("TOP(1)", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ORDER BY [l].[PublishedAtUtc] DESC, [l].[Id]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("OFFSET", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("FETCH NEXT", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ROWS ONLY", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -751,5 +847,42 @@ public sealed class ListingTests : IAsyncLifetime
     {
         await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<SharingDbContext>());
+    }
+
+    private sealed class SqlCaptureLoggerProvider : ILoggerProvider
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _commands = new();
+
+        public IReadOnlyList<string> Commands => [.. _commands];
+
+        public void Clear() => _commands.Clear();
+
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName == DbLoggerCategory.Database.Command.Name
+                ? new CommandLogger(_commands)
+                : NullLogger.Instance;
+
+        public void Dispose() { }
+
+        private sealed class CommandLogger(System.Collections.Concurrent.ConcurrentQueue<string> commands) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (eventId.Id == Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted.Id)
+                    commands.Enqueue(formatter(state, exception));
+            }
+        }
+
+        private sealed class NullLogger : ILogger
+        {
+            public static readonly NullLogger Instance = new();
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => false;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { }
+        }
     }
 }

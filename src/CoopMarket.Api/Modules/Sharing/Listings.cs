@@ -30,8 +30,17 @@ internal sealed record NearbyListing(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
     bool IsOnLoan, int DistanceKm);
 
+/// <summary>One listing on a member's profile.</summary>
+/// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
+/// <param name="IsOnLoan">Whether someone has it.</param>
+/// <param name="UseBy">The last day the produce is good, or null for an item.</param>
+/// <param name="PhotoId">Its first photo.</param>
+internal sealed record ListingSummary(
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, DateOnly? UseBy, Guid PhotoId);
+
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
+    public const int MemberPageSize = 20;
     public const int NearbyPageSize = 20;
 
     private const double EarthDiameterKm = 2 * 6371;
@@ -83,10 +92,34 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         db.Listings.Where(listing => listing.Id == id && listing.IsHidden)
             .Select(listing => (Guid?)listing.MemberId).SingleOrDefaultAsync(cancellationToken);
 
-    /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
-    public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
-        Details(db.Listings.Where(listing => listing.MemberId == memberId)
-            .OrderByDescending(listing => listing.PublishedAtUtc)).ToListAsync(cancellationToken);
+    /// <summary>One page of the member's listings, newest first, including any they marked unavailable.</summary>
+    /// <param name="memberId">Whose listings to read.</param>
+    /// <param name="page">Counted from 1.</param>
+    /// <param name="includeHidden">Whether to include listings hidden by a suspension.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    /// <returns>One page, and whether another one follows.</returns>
+    public async Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
+        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken)
+    {
+        List<ListingSummary> found = await db.Listings
+            .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
+            .OrderByDescending(listing => listing.PublishedAtUtc)
+            .ThenBy(listing => listing.Id)
+            .Skip((page - 1) * MemberPageSize)
+            .Take(MemberPageSize + 1)
+            .Select(listing => new ListingSummary(
+                listing.Id,
+                listing.Kind,
+                listing.Title,
+                listing.Area.Name,
+                listing.IsAvailable && listing.PromisedTo == null,
+                listing.IsOnLoan,
+                listing.UseBy,
+                listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
+            .ToListAsync(cancellationToken);
+
+        return ([.. found.Take(MemberPageSize)], found.Count > MemberPageSize);
+    }
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked

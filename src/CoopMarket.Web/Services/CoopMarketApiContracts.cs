@@ -117,6 +117,10 @@ public sealed record ListingSummaryDto(
     Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool HasExpired, Guid PhotoId,
     bool IsOnLoan = false);
 
+/// <param name="Listings">One page, newest first.</param>
+/// <param name="HasMore">Whether another page follows.</param>
+public sealed record MemberListingsDto(IReadOnlyList<ListingSummaryDto> Listings, bool HasMore);
+
 /// <summary>What a member typed about a listing.</summary>
 public sealed record ListingInput(
     string? Title, string? Description, string? Quantity, string? UseBy, string? Place, IReadOnlyList<IFormFile> Photos,

@@ -65,9 +65,9 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
     private Task<ApiResult<string[]>> FetchPlacesAsync(CancellationToken cancellationToken) =>
         SendAsync<string[]>(token => httpClient.GetAsync("/api/v1/places", token), cancellationToken);
 
-    public Task<ApiResult<ListingSummaryDto[]>> GetListingsAsync(Guid memberId, CancellationToken cancellationToken) =>
-        SendAsync<ListingSummaryDto[]>(
-            token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}", token), cancellationToken);
+    public Task<ApiResult<MemberListingsDto>> GetListingsAsync(Guid memberId, int page, CancellationToken cancellationToken) =>
+        SendAsync<MemberListingsDto>(
+            token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}&page={page}", token), cancellationToken);
 
     public Task<ApiResult<NearbyDto>> GetNearbyAsync(
         string place, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken) =>

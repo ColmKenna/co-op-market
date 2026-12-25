@@ -41,14 +41,21 @@ internal static class SharingEndpoints
     }
 
     private static async Task<IResult> GetByMemberAsync(
-        Guid memberId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid memberId, int? page, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
     {
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
+
         bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
-        return Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
-            .Where(listing => !listing.IsHidden || seesHidden)
-            .Select(listing => new ListingSummaryResponse(
-                listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan, listing.UseBy < listings.Today,
-                listing.PhotoIds[0])));
+        (IReadOnlyList<ListingSummary> found, bool hasMore) =
+            await listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
+        return Results.Ok(new MemberListingsResponse(
+            [
+                .. found.Select(listing => new ListingSummaryResponse(
+                    listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan,
+                    listing.UseBy < listings.Today, listing.PhotoId))
+            ],
+            hasMore));
     }
 
     /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
@@ -319,6 +326,8 @@ internal sealed record CheckedForm(
 
 internal sealed record ListingSummaryResponse(
     Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, bool HasExpired, Guid PhotoId);
+
+internal sealed record MemberListingsResponse(IReadOnlyList<ListingSummaryResponse> Listings, bool HasMore);
 
 internal sealed record NearbyListingResponse(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,

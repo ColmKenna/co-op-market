@@ -11,6 +11,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 {
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
+    public bool HasMoreListings { get; private set; }
     public bool ApiFailed { get; private set; }
     public bool AskForLocation { get; private set; }
     public bool ListingsFailed { get; private set; }
@@ -21,6 +22,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What became of the evidence they sent, on their own profile. Null when that couldn't be read.</summary>
     public OwnVerificationDto? OwnVerification { get; private set; }
 
+    [BindProperty(SupportsGet = true)] public int ListingsPage { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
@@ -29,8 +31,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
         Member = result.Value;
         if (Member is not null)
         {
+            ListingsPage = PageNumberClamp.Clamp(ListingsPage);
             PageNumber = PageNumberClamp.Clamp(PageNumber);
-            Task<ApiResult<ListingSummaryDto[]>> listingsTask = apiClient.GetListingsAsync(id, cancellationToken);
+            Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
             Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
             Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
                 ? apiClient.GetOwnVerificationAsync(cancellationToken)
@@ -45,9 +48,10 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
                 ownVerificationTask ?? Task.CompletedTask,
                 askForLocationTask);
 
-            ListingSummaryDto[]? listings = (await listingsTask).Value;
+            MemberListingsDto? listings = (await listingsTask).Value;
             ListingsFailed = listings is null;
-            Listings = listings ?? [];
+            Listings = listings?.Listings ?? [];
+            HasMoreListings = listings?.HasMore == true;
             Reviews = (await reviewsTask).Value;
             OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
             AskForLocation = await askForLocationTask;
