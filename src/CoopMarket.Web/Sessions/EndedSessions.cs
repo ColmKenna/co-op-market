@@ -34,55 +34,14 @@ internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCac
     /// </summary>
     public async Task<bool> HasEndedAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sid") is not { } sessionId ||
-            user.FindFirstValue("sub") is not { } accountId ||
-            SignedInAt(user) is not { } signedInAtUtc)
+        if (!TryGetSessionClaims(user, out string session, out string account, out DateTimeOffset signedInAtUtc))
             return true;
 
-        string session = SessionKey(sessionId);
-        string account = AccountKey(accountId);
-        DateTimeOffset now = timeProvider.GetUtcNow();
+        CacheLookupResult cached = CheckCache(session, account, signedInAtUtc);
+        if (cached.HasEnded is { } hasEnded)
+            return hasEnded;
 
-        bool hasSession = TryGetCached(session, now, out DateTimeOffset? sessionEndedAtUtc);
-        if (hasSession && sessionEndedAtUtc >= signedInAtUtc)
-            return true;
-
-        bool hasAccount = TryGetCached(account, now, out DateTimeOffset? accountEndedAtUtc);
-        if (hasAccount && accountEndedAtUtc >= signedInAtUtc)
-            return true;
-
-        if (hasSession && hasAccount)
-            return false;
-
-        long generation = Volatile.Read(ref _generation);
-        List<EndedSession> rows = (!hasSession, !hasAccount) switch
-        {
-            (true, true) => await db.EndedSessions.AsNoTracking()
-                .Where(ended => ended.Key == session || ended.Key == account)
-                .ToListAsync(cancellationToken),
-            (true, false) => await db.EndedSessions.AsNoTracking()
-                .Where(ended => ended.Key == session)
-                .ToListAsync(cancellationToken),
-            (false, true) => await db.EndedSessions.AsNoTracking()
-                .Where(ended => ended.Key == account)
-                .ToListAsync(cancellationToken),
-            _ => []
-        };
-
-        DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
-        if (!hasSession)
-        {
-            sessionEndedAtUtc = FindEndedAt(rows, session);
-            SetCached(generation, session, sessionEndedAtUtc, expiresAtUtc);
-        }
-
-        if (!hasAccount)
-        {
-            accountEndedAtUtc = FindEndedAt(rows, account);
-            SetCached(generation, account, accountEndedAtUtc, expiresAtUtc);
-        }
-
-        return sessionEndedAtUtc >= signedInAtUtc || accountEndedAtUtc >= signedInAtUtc;
+        return await LoadAndCacheMissingAsync(session, account, signedInAtUtc, cached, cancellationToken);
     }
 
     /// <summary>Ends the session that a signed-in person is using.</summary>
@@ -128,6 +87,97 @@ internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCac
             .ExecuteDeleteAsync(cancellationToken);
     }
 
+    private static bool TryGetSessionClaims(
+        ClaimsPrincipal user,
+        out string session,
+        out string account,
+        out DateTimeOffset signedInAtUtc)
+    {
+        if (user.FindFirstValue("sid") is not { } sessionId ||
+            user.FindFirstValue("sub") is not { } accountId ||
+            SignedInAt(user) is not { } signedInAt)
+        {
+            session = "";
+            account = "";
+            signedInAtUtc = default;
+            return false;
+        }
+
+        session = SessionKey(sessionId);
+        account = AccountKey(accountId);
+        signedInAtUtc = signedInAt;
+        return true;
+    }
+
+    private CacheLookupResult CheckCache(string session, string account, DateTimeOffset signedInAtUtc)
+    {
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        bool hasSession = TryGetCached(session, now, out DateTimeOffset? sessionEndedAtUtc);
+        if (sessionEndedAtUtc >= signedInAtUtc)
+            return CacheLookupResult.Ended;
+
+        bool hasAccount = TryGetCached(account, now, out DateTimeOffset? accountEndedAtUtc);
+        if (accountEndedAtUtc >= signedInAtUtc)
+            return CacheLookupResult.Ended;
+
+        if (hasSession && hasAccount)
+            return CacheLookupResult.Active;
+
+        return new(HasEnded: null, hasSession, sessionEndedAtUtc, hasAccount, accountEndedAtUtc);
+    }
+
+    private async Task<bool> LoadAndCacheMissingAsync(
+        string session,
+        string account,
+        DateTimeOffset signedInAtUtc,
+        CacheLookupResult cached,
+        CancellationToken cancellationToken)
+    {
+        long generation = Volatile.Read(ref _generation);
+        List<EndedSession> rows = await QueryMissingEndedSessionsAsync(
+            session, account, cached.HasSession, cached.HasAccount, cancellationToken);
+
+        DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
+        DateTimeOffset? sessionEndedAtUtc = cached.HasSession
+            ? cached.SessionEndedAtUtc
+            : CacheEndedAt(generation, rows, session, expiresAtUtc);
+        DateTimeOffset? accountEndedAtUtc = cached.HasAccount
+            ? cached.AccountEndedAtUtc
+            : CacheEndedAt(generation, rows, account, expiresAtUtc);
+
+        return sessionEndedAtUtc >= signedInAtUtc || accountEndedAtUtc >= signedInAtUtc;
+    }
+
+    private Task<List<EndedSession>> QueryMissingEndedSessionsAsync(
+        string session,
+        string account,
+        bool hasSession,
+        bool hasAccount,
+        CancellationToken cancellationToken)
+    {
+        IQueryable<EndedSession> query = db.EndedSessions.AsNoTracking();
+
+        if (!hasSession && !hasAccount)
+            return query.Where(ended => ended.Key == session || ended.Key == account).ToListAsync(cancellationToken);
+
+        if (!hasSession)
+            return query.Where(ended => ended.Key == session).ToListAsync(cancellationToken);
+
+        return query.Where(ended => ended.Key == account).ToListAsync(cancellationToken);
+    }
+
+    private DateTimeOffset? CacheEndedAt(
+        long generation,
+        List<EndedSession> rows,
+        string key,
+        DateTimeOffset expiresAtUtc)
+    {
+        DateTimeOffset? endedAtUtc = FindEndedAt(rows, key);
+        SetCached(generation, key, endedAtUtc, expiresAtUtc);
+        return endedAtUtc;
+    }
+
     private static DateTimeOffset? SignedInAt(ClaimsPrincipal user) =>
         long.TryParse(user.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long seconds)
             ? DateTimeOffset.FromUnixTimeSeconds(seconds)
@@ -169,6 +219,17 @@ internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCac
             if (generation == _generation)
                 memoryCache.Set(CacheKey(key), new CachedEndedSession(endedAtUtc, expiresAtUtc), CacheDuration);
         }
+    }
+
+    private readonly record struct CacheLookupResult(
+        bool? HasEnded,
+        bool HasSession,
+        DateTimeOffset? SessionEndedAtUtc,
+        bool HasAccount,
+        DateTimeOffset? AccountEndedAtUtc)
+    {
+        public static readonly CacheLookupResult Ended = new(true, false, null, false, null);
+        public static readonly CacheLookupResult Active = new(false, true, null, true, null);
     }
 
     private sealed record CachedEndedSession(DateTimeOffset? EndedAtUtc, DateTimeOffset ExpiresAtUtc);
