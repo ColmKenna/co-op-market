@@ -84,9 +84,7 @@ internal sealed class Conversations(
     /// </returns>
     public async Task<bool> AgreeAsync(Guid id, Guid proposalId, Guid memberId, DateOnly today, CancellationToken cancellationToken)
     {
-        if (await FindAsync(id, cancellationToken) is not { IsBeforeHandover: true } exchange ||
-            await FindMessageAsync(proposalId, cancellationToken) is not { } proposal ||
-            proposal.ExchangeId != id || proposal.AuthorId == memberId || proposal.ReturnBy < today)
+        if (await LoadAgreementTargetAsync(id, proposalId, memberId, today, cancellationToken) is not { } exchange)
             return false;
         if (exchange.AgreedId == proposalId)
             return true; // the same click, sent twice
@@ -97,21 +95,11 @@ internal sealed class Conversations(
 
         bool agreed = await exchanges.ChangeAsync(
             id,
-            current =>
-            {
-                if (current.ProposalId != proposalId)
-                    return false;
-
-                current.Agree(proposalId, clock.GetUtcNow());
-                exchanges.AlertOther(current, memberId, AlertKind.TermsAgreed);
-                return true;
-            },
+            current => TryApplyAgreement(current, proposalId, memberId),
             cancellationToken);
 
-        // Unless earlier terms still apply, the item is free again.
-        if (!agreed && isLent &&
-            await FindAsync(id, cancellationToken) is not { Status: ExchangeStatus.Agreed or ExchangeStatus.OnLoan })
-            await listings.ReleaseAsync(exchange.Request.ListingId, id, cancellationToken);
+        if (!agreed && isLent)
+            await ReleaseListingIfUnpromisedAsync(id, exchange.Request.ListingId, cancellationToken);
         return agreed;
     }
 
@@ -140,5 +128,36 @@ internal sealed class Conversations(
         if (closed)
             await listingUpdates.ApplyAsync(cancellationToken);
         return closed;
+    }
+
+    private async Task<Exchange?> LoadAgreementTargetAsync(
+        Guid id, Guid proposalId, Guid memberId, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(id, cancellationToken) is not { IsBeforeHandover: true } exchange)
+            return null;
+        if (await FindMessageAsync(proposalId, cancellationToken) is not { } proposal || !CanAcceptProposal(proposal, id, memberId, today))
+            return null;
+
+        return exchange;
+    }
+
+    private static bool CanAcceptProposal(ExchangeMessage proposal, Guid exchangeId, Guid memberId, DateOnly today) =>
+        proposal.ExchangeId == exchangeId && proposal.AuthorId != memberId && !(proposal.ReturnBy < today);
+
+    private bool TryApplyAgreement(Exchange current, Guid proposalId, Guid memberId)
+    {
+        if (current.ProposalId != proposalId)
+            return false;
+
+        current.Agree(proposalId, clock.GetUtcNow());
+        exchanges.AlertOther(current, memberId, AlertKind.TermsAgreed);
+        return true;
+    }
+
+    private async Task ReleaseListingIfUnpromisedAsync(Guid exchangeId, Guid listingId, CancellationToken cancellationToken)
+    {
+        // Unless earlier terms still apply, the item is free again.
+        if (await FindAsync(exchangeId, cancellationToken) is not { Status: ExchangeStatus.Agreed or ExchangeStatus.OnLoan })
+            await listings.ReleaseAsync(listingId, exchangeId, cancellationToken);
     }
 }

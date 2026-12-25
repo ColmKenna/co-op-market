@@ -30,36 +30,13 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
         // Both members often confirm at the same moment, so whoever comes second tries again.
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            Exchange? exchange = await db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
-                .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-            if (exchange is null || exchange.AgreedId != termsId)
-                return false;
-            if (exchange.ConfirmedAtUtc(memberId) is not null)
-                return true; // the same click, sent twice
-
-            DateOnly today = Today;
-            DateOnly? returnBy = await db.Messages.Where(message => message.Id == termsId)
-                .Select(message => message.ReturnBy).SingleAsync(cancellationToken);
-            if (exchange.Status != ExchangeStatus.Agreed || returnBy < today)
-                return false;
+            HandoverCheck check = await CheckHandoverAsync(id, termsId, memberId, cancellationToken);
+            if (check.State != HandoverState.Ready)
+                return check.State == HandoverState.AlreadyConfirmed;
 
             if (await exchanges.ChangeAsync(
                     id,
-                    current =>
-                    {
-                        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId)
-                            return false;
-
-                        AlertKind alert = AlertKind.HandoverConfirmed;
-                        if (current.Confirm(memberId, clock.GetUtcNow()))
-                        {
-                            current.HandOver(returnBy, today);
-                            alert = returnBy is null ? AlertKind.ProduceCollected : AlertKind.LoanStarted;
-                        }
-
-                        exchanges.AlertOther(current, memberId, alert);
-                        return true;
-                    },
+                    current => TryApplyHandover(current, termsId, memberId, check.ReturnBy, check.Today),
                     cancellationToken))
             {
                 await listingUpdates.ApplyAsync(cancellationToken);
@@ -183,4 +160,47 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
                 },
                 cancellationToken);
     }
+
+    private async Task<HandoverCheck> CheckHandoverAsync(Guid id, Guid termsId, Guid memberId, CancellationToken cancellationToken)
+    {
+        Exchange? exchange = await db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
+            .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
+        if (exchange is null || exchange.AgreedId != termsId)
+            return new(HandoverState.Rejected, default, null);
+        if (exchange.ConfirmedAtUtc(memberId) is not null)
+            return new(HandoverState.AlreadyConfirmed, default, null); // the same click, sent twice
+
+        DateOnly today = Today;
+        DateOnly? returnBy = await db.Messages.Where(message => message.Id == termsId)
+            .Select(message => message.ReturnBy).SingleAsync(cancellationToken);
+        if (exchange.Status != ExchangeStatus.Agreed || returnBy < today)
+            return new(HandoverState.Rejected, default, null);
+
+        return new(HandoverState.Ready, today, returnBy);
+    }
+
+    private bool TryApplyHandover(Exchange current, Guid termsId, Guid memberId, DateOnly? returnBy, DateOnly today)
+    {
+        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId)
+            return false;
+
+        AlertKind alert = AlertKind.HandoverConfirmed;
+        if (current.Confirm(memberId, clock.GetUtcNow()))
+        {
+            current.HandOver(returnBy, today);
+            alert = returnBy is null ? AlertKind.ProduceCollected : AlertKind.LoanStarted;
+        }
+
+        exchanges.AlertOther(current, memberId, alert);
+        return true;
+    }
+
+    private enum HandoverState
+    {
+        Rejected,
+        AlreadyConfirmed,
+        Ready
+    }
+
+    private readonly record struct HandoverCheck(HandoverState State, DateOnly Today, DateOnly? ReturnBy);
 }
