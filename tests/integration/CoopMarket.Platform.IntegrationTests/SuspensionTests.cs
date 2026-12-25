@@ -317,6 +317,20 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public async Task Should_RejectOutOfRangePage_When_ListingRunningSuspensions(int page)
+    {
+        using HttpResponseMessage response = await _administrator.GetAsync($"/api/v1/suspensions?page={page}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal(["page"], errors.EnumerateObject().Select(error => error.Name));
+        Assert.Equal(
+            ["Choose a page from 1 to 1000."],
+            errors.GetProperty("page").EnumerateArray().Select(message => message.GetString()));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Should_DecideAboutWhatAModeratorPassedOn(bool isSuspended)
