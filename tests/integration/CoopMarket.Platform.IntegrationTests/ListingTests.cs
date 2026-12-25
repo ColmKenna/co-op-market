@@ -79,6 +79,57 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Should_CachePhotosImmutablyAndRevalidateWithETag_When_Requested()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await PublishAsync(_alice, photos: [Photo(SKColors.Red)]));
+        Guid photoId = Assert.Single(await PhotoIdsAsync());
+        string path = $"/api/v1/listings/{_id}/photos/{photoId}";
+        string expectedETag = $"\"{photoId:N}\"";
+        using HttpClient visitor = ClientFor(null);
+
+        using HttpResponseMessage first = await visitor.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal("image/jpeg", first.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("public, max-age=31536000, immutable", first.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, first.Headers.ETag?.ToString());
+        Assert.NotEmpty(await first.Content.ReadAsByteArrayAsync());
+
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
+        conditional.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
+        using HttpResponseMessage notModified = await visitor.SendAsync(conditional);
+        Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+        Assert.Equal("public, max-age=31536000, immutable", notModified.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, notModified.Headers.ETag?.ToString());
+        Assert.Empty(await notModified.Content.ReadAsByteArrayAsync());
+
+        using var mismatched = new HttpRequestMessage(HttpMethod.Get, path);
+        mismatched.Headers.TryAddWithoutValidation("If-None-Match", "\"00000000000000000000000000000000\"");
+        using HttpResponseMessage refreshed = await visitor.SendAsync(mismatched);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        Assert.Equal(expectedETag, refreshed.Headers.ETag?.ToString());
+        Assert.NotEmpty(await refreshed.Content.ReadAsByteArrayAsync());
+
+        // Missing photos never receive cache headers, even when If-None-Match matches the requested ID.
+        Guid missingId = Guid.NewGuid();
+        using var missingRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/listings/{_id}/photos/{missingId}");
+        missingRequest.Headers.TryAddWithoutValidation("If-None-Match", $"\"{missingId:N}\"");
+        using HttpResponseMessage missing = await visitor.SendAsync(missingRequest);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Null(missing.Headers.CacheControl);
+        Assert.Null(missing.Headers.ETag);
+
+        // Deleting the listing removes the photo, so conditional requests return 404 instead of 304.
+        using HttpResponseMessage deleted = await _alice.DeleteAsync($"/api/v1/listings/{_id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using var afterDeleteRequest = new HttpRequestMessage(HttpMethod.Get, path);
+        afterDeleteRequest.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
+        using HttpResponseMessage afterDelete = await visitor.SendAsync(afterDeleteRequest);
+        Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
+        Assert.Null(afterDelete.Headers.CacheControl);
+        Assert.Null(afterDelete.Headers.ETag);
+    }
+
+    [Fact]
     public async Task Should_StayOnTheProfile_When_MarkedUnavailable()
     {
         await PublishAsync(_alice);

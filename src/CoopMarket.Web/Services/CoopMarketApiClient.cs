@@ -398,6 +398,31 @@ public sealed record Done
 public sealed record ApiResult<T>(
     HttpStatusCode? Status, T? Value, IReadOnlyDictionary<string, string[]>? Errors = null) where T : class;
 
+/// <summary>A streamed photo response from the API. Dispose after streaming completes.</summary>
+public sealed class PhotoResponse : IDisposable
+{
+    private readonly HttpResponseMessage? _response;
+
+    public PhotoResponse(HttpStatusCode? status, HttpResponseMessage? response = null, Stream? content = null)
+    {
+        Status = status;
+        _response = response;
+        Content = content;
+    }
+
+    public HttpStatusCode? Status { get; }
+    public Stream? Content { get; }
+    public string? ContentType => _response?.Content.Headers.ContentType?.ToString();
+    public string? ETag => _response?.Headers.ETag?.ToString();
+    public string? CacheControl => _response?.Headers.CacheControl?.ToString();
+
+    public void Dispose()
+    {
+        Content?.Dispose();
+        _response?.Dispose();
+    }
+}
+
 /// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user, or as nobody for a visitor.</summary>
 public sealed class CoopMarketApiClient(HttpClient httpClient)
 {
@@ -443,11 +468,47 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<ListingDto>> GetListingAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<ListingDto>(token => httpClient.GetAsync($"/api/v1/listings/{id}", token), cancellationToken);
 
-    /// <returns>A JPEG file.</returns>
-    public Task<ApiResult<byte[]>> GetPhotoAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
-        SendAsync<byte[]>(
-            token => httpClient.GetAsync($"/api/v1/listings/{listingId}/photos/{photoId}", token),
-            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+    /// <summary>Streams a listing photo from the API without buffering the full image in memory.</summary>
+    public async Task<PhotoResponse> GetPhotoAsync(
+        Guid listingId, Guid photoId, string? ifNoneMatch, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/listings/{listingId}/photos/{photoId}");
+        if (!string.IsNullOrWhiteSpace(ifNoneMatch))
+            request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotModified)
+                return new PhotoResponse(response.StatusCode, response);
+
+            if (response.IsSuccessStatusCode)
+            {
+                Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return new PhotoResponse(response.StatusCode, response, stream);
+            }
+
+            HttpStatusCode status = response.StatusCode;
+            response.Dispose();
+            return new PhotoResponse(status);
+        }
+        catch (Exception error) when (error is HttpRequestException or ExecutionRejectedException)
+        {
+            response?.Dispose();
+            return new PhotoResponse(null);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            response?.Dispose();
+            return new PhotoResponse(null);
+        }
+        catch
+        {
+            response?.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Publishes a listing. Sending the same ID again changes nothing, so it is safe to repeat.</summary>
     public Task<ApiResult<Done>> PublishListingAsync(

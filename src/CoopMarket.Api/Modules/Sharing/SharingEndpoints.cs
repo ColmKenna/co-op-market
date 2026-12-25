@@ -7,6 +7,7 @@ using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace CoopMarket.Api.Modules.Sharing;
 
@@ -17,6 +18,7 @@ internal static class SharingEndpoints
 
     private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private const string ImmutableCacheControl = "public, max-age=31536000, immutable";
 
     public static void MapSharingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -110,15 +112,31 @@ internal static class SharingEndpoints
     }
 
     private static async Task<IResult> GetPhotoAsync(
-        Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, HttpContext context,
+        CancellationToken cancellationToken)
     {
-        if (await listings.FindHiddenOwnerAsync(id, cancellationToken) is { } owner &&
-            !await SeesHiddenAsync(owner, user, members, cancellationToken))
+        Guid? hiddenOwner = await listings.FindHiddenOwnerAsync(id, cancellationToken);
+        if (hiddenOwner is { } owner && !await SeesHiddenAsync(owner, user, members, cancellationToken))
             return Results.NotFound();
 
-        return await listings.FindPhotoAsync(id, photoId, cancellationToken) is { } photo
-            ? Results.Bytes(photo, "image/jpeg")
-            : Results.NotFound();
+        string cacheControl = hiddenOwner is null ? ImmutableCacheControl : "no-store";
+        var etag = new EntityTagHeaderValue($"\"{photoId:N}\"");
+        IList<EntityTagHeaderValue> ifNoneMatch = context.Request.GetTypedHeaders().IfNoneMatch;
+        if (ifNoneMatch.Any(tag => tag.Equals(EntityTagHeaderValue.Any) || etag.Compare(tag, useStrongComparison: false)))
+        {
+            if (!await listings.PhotoExistsAsync(id, photoId, cancellationToken))
+                return Results.NotFound();
+
+            context.Response.Headers.CacheControl = cacheControl;
+            context.Response.Headers.ETag = etag.ToString();
+            return Results.StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        if (await listings.FindPhotoAsync(id, photoId, cancellationToken) is not { } photo)
+            return Results.NotFound();
+
+        context.Response.Headers.CacheControl = cacheControl;
+        return Results.Bytes(photo, "image/jpeg", entityTag: etag);
     }
 
     private static async Task<IResult> PublishAsync(
