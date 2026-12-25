@@ -5,6 +5,7 @@ using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
+using Claim = CoopMarket.Api.Modules.Exchanges.Data.Claim;
 using CoopMarket.Api.Validation;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -34,7 +35,7 @@ internal static class ConversationEndpoints
     }
 
     private static Task<IResult> GetAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, IMemberDirectory members, TimeProvider clock,
+        Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, Claims claims, IMemberDirectory members, TimeProvider clock,
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
@@ -43,6 +44,8 @@ internal static class ConversationEndpoints
                 DateOnly today = Ireland.Today(clock);
                 List<ExchangeMessage> messages = await conversations.FindMessagesAsync(id, cancellationToken);
                 List<Review> written = await reviews.FindForExchangeAsync(id, cancellationToken);
+                List<Claim> raised = await claims.FindForExchangeAsync(id, cancellationToken);
+                ILookup<Guid, Guid> photos = await claims.FindPhotoIdsAsync(raised, cancellationToken);
                 TermsResponse? agreed = await TermsAsync(exchange.AgreedId);
                 return Results.Ok(new ExchangeResponse(
                     exchange.Status,
@@ -63,7 +66,13 @@ internal static class ConversationEndpoints
                             : new MessageResponse(
                                 message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
                                 message.SentAtUtc, false))
-                    ]));
+                    ],
+                    [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
+                    member.Id == exchange.Request.SharerId && !member.IsSuspended &&
+                    await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is not null
+                        ? claims.FindPossible(exchange, raised)
+                        : [],
+                    member.Id == exchange.Request.SharerId && Claims.CanGiveUp(exchange, raised)));
 
                 ReviewResponse? DescribeReview(bool isYours) =>
                     written.Find(review => review.AuthorId == member.Id == isYours) is { } review
@@ -86,8 +95,8 @@ internal static class ConversationEndpoints
             id, user, conversations, members,
             async (exchange, member) =>
             {
-                // A suspended member can only arrange how an item gets back to its owner.
-                if (member.IsSuspended && exchange.Status != ExchangeStatus.OnLoan)
+                // A suspended member can only arrange how an item gets back to its owner, or settle a claim.
+                if (member.IsSuspended && exchange.Status != ExchangeStatus.OnLoan && exchange.OpenClaimId is null)
                     return Results.Forbid();
 
                 string text = form.Text?.Trim() ?? "";
@@ -315,8 +324,12 @@ internal sealed record MessageResponse(
 /// <param name="YourReview">What whoever asks wrote about the other member, or null.</param>
 /// <param name="TheirReview">What the other member wrote about them, or null.</param>
 /// <param name="Messages">Oldest first.</param>
+/// <param name="Claims">What the owner claimed about the loan, newest first.</param>
+/// <param name="PossibleClaims">What whoever asks could claim now.</param>
+/// <param name="CanGiveUp">Whether whoever asks may close the loan, because the item isn't coming back.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
     DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
-    IReadOnlyList<MessageResponse> Messages);
+    IReadOnlyList<MessageResponse> Messages, IReadOnlyList<ClaimResponse> Claims, IReadOnlyList<ClaimKind> PossibleClaims,
+    bool CanGiveUp);

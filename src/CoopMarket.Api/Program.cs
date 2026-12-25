@@ -112,6 +112,7 @@ app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
 app.MapReviewEndpoints();
+app.MapClaimEndpoints();
 app.MapAlertsEndpoints();
 app.MapReportEndpoints();
 app.MapModerationEndpoints();

@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Photos;
 using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Members;

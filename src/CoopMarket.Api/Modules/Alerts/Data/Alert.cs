@@ -17,8 +17,8 @@ public enum AlertKind
 
     /// <summary>
     ///     The only kind whose subject is a listing. The others are about a request or its exchange, which share an ID,
-    ///     a moderator's case from <see cref="ReportUpheld" /> on, or the
-    ///     member's own profile from <see cref="VerificationApproved" /> on.
+    ///     a moderator's case from <see cref="ReportUpheld" /> on, the
+    ///     member's own profile from <see cref="VerificationApproved" /> on, or a claim from <see cref="ClaimRaised" /> on.
     /// </summary>
     ListingChanged = 5,
 
@@ -92,7 +92,28 @@ public enum AlertKind
     /// <summary>For the member who was suspended.</summary>
     AccountSuspended = 32,
 
-    AccountReinstated = 33
+    AccountReinstated = 33,
+
+    /// <summary>
+    ///     For the borrower. Urgent, until they answer or the claim closes. Sent again when the owner asks for something
+    ///     else before that. This kind and the next four are about a claim.
+    /// </summary>
+    ClaimRaised = 34,
+
+    /// <summary>For the owner. The borrower accepted what they asked for, which settles the claim.</summary>
+    ClaimSettled = 35,
+
+    /// <summary>For the owner. The borrower disagrees.</summary>
+    ClaimDisputed = 36,
+
+    /// <summary>For the borrower.</summary>
+    ClaimWithdrawn = 37,
+
+    /// <summary>For the borrower, once they disagreed. The owner asks for something else.</summary>
+    ClaimChanged = 38,
+
+    /// <summary>For the borrower. The owner closed the loan, because the item isn't coming back. This is about the request again.</summary>
+    LoanGivenUp = 39
 }
 
 /// <summary>Something a member should know about.</summary>

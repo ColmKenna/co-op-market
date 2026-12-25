@@ -81,6 +81,12 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.MemberUnavailable => $"This closed, because {who} is no longer available: {alert.Title}",
             AlertKind.AccountSuspended => "Your account was suspended. See why",
             AlertKind.AccountReinstated => "Your account is no longer suspended",
+            AlertKind.ClaimRaised => $"{who} raised a claim about something you borrowed. Please answer it: {alert.Title}",
+            AlertKind.ClaimSettled => $"{who} accepted your claim, so it is settled: {alert.Title}",
+            AlertKind.ClaimDisputed => $"{who} disagrees with your claim: {alert.Title}",
+            AlertKind.ClaimWithdrawn => $"{who} withdrew the claim about: {alert.Title}",
+            AlertKind.ClaimChanged => $"{who} changed what would settle the claim about: {alert.Title}",
+            AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
             _ => alert.Title
         };
     }
@@ -97,6 +103,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
 
         return request switch
         {
+            { HasOpenClaim: true } => request.IsYours ? $"{who} raised a claim about it" : $"You raised a claim against {who}",
             { ExchangeStatus: ExchangeStatus.OnLoan, DueOn: { } due } =>
                 (request.IsYours ? $"Borrowed from {who}" : $"Lent to {who}") +
                 (request.IsOverdue ? $". Overdue since {IrishTime.Describe(due)}" : $" until {IrishTime.Describe(due)}"),
@@ -114,6 +121,8 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
                 "/Reports/Details",
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired => "/Members/Profile",
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
+            AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
+                or AlertKind.ClaimChanged => "/Claims/Details",
             _ => "/Requests/Details"
         };
 }

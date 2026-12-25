@@ -156,6 +156,71 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
             token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/due-date", new { dueOn }, token), Nothing,
             cancellationToken);
 
+    public Task<ApiResult<ClaimDto>> GetClaimAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<ClaimDto>(token => httpClient.GetAsync($"/api/v1/claims/{id}", token), cancellationToken);
+
+    /// <returns>A JPEG file.</returns>
+    public Task<ApiResult<byte[]>> GetClaimPhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
+        SendAsync<byte[]>(
+            token => httpClient.GetAsync($"/api/v1/claims/{claimId}/photos/{photoId}", token),
+            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+
+    /// <summary>Says that a lent item came back damaged or not at all. Safe to repeat with the same ID.</summary>
+    /// <param name="id">The new claim.</param>
+    /// <param name="requestId">The request that led to the loan.</param>
+    /// <param name="kind">What happened.</param>
+    /// <param name="text">The owner's account of it.</param>
+    /// <param name="wanted">What would put it right.</param>
+    /// <param name="photos">Photos of it, if any.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    public Task<ApiResult<Done>> RaiseClaimAsync(
+        Guid id, Guid requestId, ClaimKind? kind, string? text, string? wanted, IReadOnlyList<IFormFile> photos,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            async token =>
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(kind?.ToString() ?? ""), "kind");
+                form.Add(new StringContent(text ?? ""), "text");
+                form.Add(new StringContent(wanted ?? ""), "wanted");
+                await AddPhotosAsync(form, photos, token);
+                return await httpClient.PutAsync($"/api/v1/exchanges/{requestId}/claims/{id}", form, token);
+            },
+            Nothing, cancellationToken);
+
+    /// <summary>Changes what the owner of the item asks for.</summary>
+    public Task<ApiResult<Done>> ChangeClaimAsync(Guid id, string? wanted, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/claims/{id}/wanted", new { wanted }, token), Nothing, cancellationToken);
+
+    /// <summary>Accepts what the owner of the item asks for.</summary>
+    public Task<ApiResult<Done>> AcceptClaimAsync(Guid id, Guid wantedId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/claims/{id}/acceptance", new { wantedId }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Disagrees with a claim, and says why. Safe to repeat with the same statement ID.</summary>
+    public Task<ApiResult<Done>> DisputeClaimAsync(
+        Guid id, Guid statementId, string? text, IReadOnlyList<IFormFile> photos, CancellationToken cancellationToken) =>
+        SendAsync(
+            async token =>
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(text ?? ""), "text");
+                await AddPhotosAsync(form, photos, token);
+                return await httpClient.PutAsync($"/api/v1/claims/{id}/statements/{statementId}", form, token);
+            },
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> WithdrawClaimAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PostAsync($"/api/v1/claims/{id}/withdrawal", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Closes a loan, because the item isn't coming back.</summary>
+    public Task<ApiResult<Done>> GiveUpLoanAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/giving-up", content: null, token), Nothing,
+            cancellationToken);
+
     /// <summary>Publishes or changes the member's review of the other one. Safe to repeat.</summary>
     public Task<ApiResult<Done>> SaveReviewAsync(
         Guid requestId, int? rating, string? comment, CancellationToken cancellationToken) =>

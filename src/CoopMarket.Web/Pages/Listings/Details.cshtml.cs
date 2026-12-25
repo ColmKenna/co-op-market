@@ -53,7 +53,8 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
             {
                 RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(id, cancellationToken)).Value;
                 ApiFailed = requests is null;
-                OwnRequest = requests?.FirstOrDefault(request => request.IsYours);
+                OwnRequest = requests?.FirstOrDefault(request =>
+                    request is { IsYours: true, ExchangeStatus: not (ExchangeStatus.Completed or ExchangeStatus.NotReturned) });
                 CanAsk = !IsSuspended && requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
                 if (CanAsk)
                 {

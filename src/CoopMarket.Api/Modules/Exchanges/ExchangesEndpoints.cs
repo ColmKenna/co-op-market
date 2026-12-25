@@ -38,7 +38,7 @@ internal static class ExchangesEndpoints
         return Results.Ok(found.Select(request => new RequestSummaryResponse(
             request.Id, request.ListingId, request.ListingTitle, request.Status, request.Exchange?.Status, request.SeekerId == member.Id,
             names.GetValueOrDefault(request.OtherMember(member.Id)), request.Exchange?.DueOn,
-            request.Exchange?.IsOverdue(today) == true)));
+            request.Exchange?.IsOverdue(today) == true, request.Exchange?.OpenClaimId is not null)));
     }
 
     private static async Task<IResult> GetAsync(
@@ -176,9 +176,10 @@ internal sealed record AnswerRequest(bool Accept);
 /// <param name="MemberName">The other member, or null when they left.</param>
 /// <param name="DueOn">The last day of the loan, once it changed hands.</param>
 /// <param name="IsOverdue">Whether that day has passed.</param>
+/// <param name="HasOpenClaim">Whether a claim about the loan isn't settled yet.</param>
 internal sealed record RequestSummaryResponse(
     Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, ExchangeStatus? ExchangeStatus, bool IsYours,
-    string? MemberName, DateOnly? DueOn, bool IsOverdue);
+    string? MemberName, DateOnly? DueOn, bool IsOverdue, bool HasOpenClaim);
 
 /// <param name="Id">The request.</param>
 /// <param name="ListingId">What was asked for.</param>

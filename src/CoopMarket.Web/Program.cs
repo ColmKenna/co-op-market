@@ -67,6 +67,16 @@ app.MapGet("/verifications/{id:guid}/pictures/{pictureId:guid}", async (
         : Results.NotFound();
 });
 
+// The API refuses everyone but the two members of the loan.
+app.MapGet("/claims/{id:guid}/photos/{photoId:guid}", async (
+    Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return (await api.GetClaimPhotoAsync(id, photoId, cancellationToken)).Value is { } photo
+        ? Results.Bytes(photo, "image/jpeg")
+        : Results.NotFound();
+});
+
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();
 app.MapDefaultEndpoints();
 

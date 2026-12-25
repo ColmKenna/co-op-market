@@ -44,7 +44,7 @@ internal sealed class Conversations(
         db.Messages.AsNoTracking().SingleOrDefaultAsync(message => message.Id == id, cancellationToken);
 
     /// <summary>Sends a message. If it carries terms, they replace any that were waiting for an answer.</summary>
-    /// <returns>Whether it was sent. It isn't when the exchange has ended, or for terms once it changed hands.</returns>
+    /// <returns>Whether it was sent. It isn't when the exchange has ended and no claim is open, or for terms once it changed hands.</returns>
     public async Task<bool> SendAsync(ExchangeMessage message, CancellationToken cancellationToken)
     {
         try
@@ -54,7 +54,7 @@ internal sealed class Conversations(
                     exchange =>
                     {
                         bool isProposal = message.InReturn is not null;
-                        if (isProposal && !exchange.IsBeforeHandover)
+                        if (!(isProposal ? exchange.IsBeforeHandover : exchange.CanTalk))
                             return false;
                         if (isProposal)
                             exchange.ProposalId = message.Id;

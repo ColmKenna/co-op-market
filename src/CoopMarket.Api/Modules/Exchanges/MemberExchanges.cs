@@ -22,13 +22,13 @@ internal interface IMemberExchanges
     Task<bool> TryLeaveAsync(Guid memberId, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Deletes what a member who left wrote to others. Finished exchanges, agreed terms and reviews stay. Safe to repeat.
+    ///     Deletes what a member who left wrote to others. Finished exchanges, agreed terms, how claims were settled and reviews stay. Safe to repeat.
     /// </summary>
     Task EraseAsync(Guid memberId, CancellationToken cancellationToken);
 }
 
 internal sealed class MemberExchanges(
-    ExchangesDbContext db, Requests requests, ExchangeWriter exchanges, ListingUpdates listingUpdates,
+    ExchangesDbContext db, Requests requests, ExchangeWriter exchanges, ListingUpdates listingUpdates, Claims claims,
     IReportedConversations reports) : IMemberExchanges
 {
     public async Task SuspendAsync(Guid memberId, Guid suspensionId, CancellationToken cancellationToken)
@@ -62,6 +62,7 @@ internal sealed class MemberExchanges(
         // Someone may have asked at the very moment that the member left.
         await requests.CloseForUnavailableAsync(memberId, cancellationToken);
         await listingUpdates.ApplyAsync(cancellationToken);
+        await claims.EraseAsync(memberId, cancellationToken);
 
         await db.Requests.Where(request => request.SeekerId == memberId)
             .ExecuteUpdateAsync(

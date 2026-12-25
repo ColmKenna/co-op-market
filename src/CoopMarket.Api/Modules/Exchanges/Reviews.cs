@@ -48,11 +48,11 @@ internal sealed class Reviews(
     /// <param name="rating">From 1 to 5.</param>
     /// <param name="comment">What they write.</param>
     /// <param name="cancellationToken">Stops the change.</param>
-    /// <returns>Whether it was saved. It isn't unless the exchange has completed.</returns>
+    /// <returns>Whether it was saved. It isn't until the exchange has ended after a handover, or while a claim is open.</returns>
     public async Task<bool> SaveAsync(
         Exchange exchange, Guid authorId, int rating, string comment, CancellationToken cancellationToken)
     {
-        if (exchange.Status != ExchangeStatus.Completed)
+        if (!exchange.CanReview)
             return false;
         if (await EditAsync(exchange.Id, authorId, rating, comment, cancellationToken))
             return true;
