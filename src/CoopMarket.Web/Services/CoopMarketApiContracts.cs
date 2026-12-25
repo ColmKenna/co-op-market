@@ -210,13 +210,14 @@ public sealed record MessageDto(
 /// <param name="TheirReview">What the other one wrote about the member.</param>
 /// <param name="WasMemberUnavailable">Whether it ended because one of the members was suspended.</param>
 /// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
+/// <param name="AskedDueOn">The later due date that the borrower asks for, until the owner answers.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
     bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false,
     DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
     bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
-    IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false)
+    IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null)
 {
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
@@ -352,7 +353,9 @@ public enum AlertKind
     ClaimChanged,
     LoanGivenUp,
     ClaimQuestion,
-    ClaimDecided
+    ClaimDecided,
+    MoreTimeAsked,
+    MoreTimeDeclined
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,

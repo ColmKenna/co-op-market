@@ -28,6 +28,8 @@ internal static class ConversationEndpoints
         exchanges.MapDelete("/handover", TakeBackHandoverAsync);
         exchanges.MapPost("/return", ReturnAsync).AllowWhileSuspended();
         exchanges.MapPut("/due-date", ExtendAsync).AllowWhileSuspended();
+        exchanges.MapPut("/more-time", AskForTimeAsync).AllowWhileSuspended();
+        exchanges.MapPost("/more-time/refusal", DeclineTimeAsync).AllowWhileSuspended();
 
         app.MapGet("/api/v1/loans", GetBorrowedAsync)
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
@@ -195,17 +197,54 @@ internal static class ConversationEndpoints
                 if (member.Id != exchange.Request.SharerId)
                     return Results.Forbid();
 
-                DateOnly today = loans.Today;
-                if (!DateOnly.TryParseExact(form.DueOn, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly due) ||
-                    due < today || due < exchange.DueOn || due > today.AddYears(1))
-                    return Results.ValidationProblem(new Dictionary<string, string[]>
-                    {
-                        ["dueOn"] = ["Choose a later date, up to a year from now."]
-                    });
-
-                return Answer(await loans.ExtendAsync(id, due, cancellationToken));
+                return FindLaterDate(form, exchange, loans.Today) is { } due
+                    ? Answer(await loans.ExtendAsync(id, due, cancellationToken))
+                    : AskForLaterDate();
             },
             cancellationToken);
+
+    /// <summary>Asks the owner for more time. Only the borrower may.</summary>
+    private static Task<IResult> AskForTimeAsync(
+        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (exchange, member) =>
+            {
+                if (member.Id != exchange.Request.SeekerId)
+                    return Results.Forbid();
+
+                return FindLaterDate(form, exchange, loans.Today) is { } due && due != exchange.DueOn
+                    ? Answer(await loans.AskForTimeAsync(id, due, cancellationToken))
+                    : AskForLaterDate();
+            },
+            cancellationToken);
+
+    /// <summary>Says no to the day that the borrower asked for. Only the item's owner may. They say yes by choosing it as the due date.</summary>
+    private static Task<IResult> DeclineTimeAsync(
+        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (exchange, member) =>
+            {
+                if (member.Id != exchange.Request.SharerId)
+                    return Results.Forbid();
+
+                return TryReadDate(form.DueOn) is { } due
+                    ? Answer(await loans.DeclineTimeAsync(id, due, cancellationToken))
+                    : AskForLaterDate();
+            },
+            cancellationToken);
+
+    private static DateOnly? FindLaterDate(ExtensionRequest form, Exchange exchange, DateOnly today) =>
+        TryReadDate(form.DueOn) is { } due && due >= today && !(due < exchange.DueOn) && due <= today.AddYears(1) ? due : null;
+
+    private static DateOnly? TryReadDate(string? text) =>
+        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day : null;
+
+    private static IResult AskForLaterDate() =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["dueOn"] = ["Choose a later date, up to a year from now."] });
 
     /// <summary>Does something for one of the two members of an exchange, and refuses anyone else.</summary>
     internal static async Task<IResult> AsPartyAsync(
@@ -263,7 +302,8 @@ internal static class ConversationEndpoints
             [.. messages.Select(message => MapMessage(message, member.Id))],
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims,
-            isOwner && Claims.CanGiveUp(exchange, raised));
+            isOwner && Claims.CanGiveUp(exchange, raised),
+            exchange.AskedDueOn);
     }
 
     private static MessageResponse MapMessage(ExchangeMessage message, Guid memberId) =>

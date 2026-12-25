@@ -26,6 +26,22 @@
         {
             <p>@(exchange.IsOverdue ? $"Return it to {who} as soon as you can. Until then, you can't ask for anything else." : $"Return it to {who} by the end of that day.")</p>
             <p><a asp-page="/Borrowed">See everything you have borrowed</a></p>
+            @if (exchange.AskedDueOn is { } wanted)
+            {
+                <p><strong>You asked to keep it until @Day(wanted).</strong> @(Model.CanGiveAskedTime ? $"Until {who} says yes, the due date above still applies." : $"{who} didn't answer in time. You can ask for another day.")</p>
+            }
+            <details open="@IsWrong("dueOn")">
+                <summary>@(exchange.AskedDueOn is null ? "Ask for more time" : "Ask for another day")</summary>
+                <form method="post" asp-page-handler="AskForTime" asp-route-id="@request.Id" class="form-stack">
+                    <div class="field">
+                        <label for="dueOn">When can you return it?</label>
+                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-hint dueOn-error" />
+                        <span id="dueOn-hint" class="hint">@who decides. You can explain why in a message below.</span>
+                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-secondary">Ask @who</button></div>
+                </form>
+            </details>
         }
         else
         {
@@ -36,6 +52,25 @@
             <p><strong>@who is suspended, but this loan carries on.</strong> You can still write to each other below about getting it back.</p>
         }
         <p>It has changed hands, so it can't be cancelled any more.@(request.IsYours ? $" Once it is back, {who} confirms that here." : "")</p>
+        @if (!request.IsYours && exchange.AskedDueOn is { } asked)
+        {
+            string askedDay = asked.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            <h3>@who asks to keep it until @Day(asked)</h3>
+            <p>@(Model.CanGiveAskedTime ? $"If you say no, it stays due back by {Day(exchange.DueOn)}." : "That day has passed, so you can't say yes any more. You can choose another day below.")</p>
+            <div class="actions">
+                @if (Model.CanGiveAskedTime)
+                {
+                    <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id">
+                        <input type="hidden" name="dueOn" value="@askedDay" />
+                        <button type="submit" class="btn btn-primary">Yes, until @Day(asked)</button>
+                    </form>
+                }
+                <form method="post" asp-page-handler="DeclineTime" asp-route-id="@request.Id">
+                    <input type="hidden" name="dueOn" value="@askedDay" />
+                    <button type="submit" class="btn btn-secondary">No, keep the due date</button>
+                </form>
+            </div>
+        }
         @if (!request.IsYours)
         {
             <form method="post" asp-page-handler="Return" asp-route-id="@request.Id">
@@ -47,7 +82,7 @@
                 <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id" class="form-stack">
                     <div class="field">
                         <label for="dueOn">New due date</label>
-                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" required aria-describedby="dueOn-error" />
+                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-error" />
                         <span id="dueOn-error" asp-validation-for="DueOn"></span>
                     </div>
                     <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>

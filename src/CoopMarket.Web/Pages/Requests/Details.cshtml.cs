@@ -23,6 +23,13 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     /// <summary>The earliest return date a member can propose, in HTML date format.</summary>
     public string ReturnByMin => _today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>Whether the owner can still say yes to the later due date that the borrower asks for.</summary>
+    public bool CanGiveAskedTime => Exchange?.AskedDueOn >= _today;
+
+    /// <summary>The earliest new due date for a loan, in HTML date format.</summary>
+    public string DueOnMin =>
+        (Exchange?.DueOn is { } due && due >= _today ? due.AddDays(1) : _today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     /// <summary>The latest return date a member can propose, in HTML date format.</summary>
     public string ReturnByMax => _today.AddYears(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -135,6 +142,12 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
 
     public async Task<IActionResult> OnPostExtendLoanAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.ExtendLoanAsync(id, DueOn, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostAskForTimeAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.AskForMoreTimeAsync(id, DueOn, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostDeclineTimeAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.DeclineMoreTimeAsync(id, DueOn, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostReviewAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.SaveReviewAsync(id, Rating, Comment, cancellationToken), cancellationToken);

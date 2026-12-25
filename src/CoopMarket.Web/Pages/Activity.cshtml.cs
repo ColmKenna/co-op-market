@@ -80,6 +80,8 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.ListingClosed => $"Someone else collected this, so your request closed: {alert.Title}",
             AlertKind.ItemReturned => $"{who} confirmed that it is back. You can review each other now: {alert.Title}",
             AlertKind.LoanExtended => $"{who} gave you more time to return this: {alert.Title}",
+            AlertKind.MoreTimeAsked => $"{who} asks for more time to return this: {alert.Title}",
+            AlertKind.MoreTimeDeclined => $"{who} can't give you more time to return this: {alert.Title}",
             AlertKind.ReviewReceived => $"{who} reviewed you after: {alert.Title}",
             AlertKind.ListingTakenDown => $"We removed a listing you asked for: {alert.Title}",
             AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(alert)}",
