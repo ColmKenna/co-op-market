@@ -30,8 +30,17 @@ internal sealed record NearbyListing(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
     bool IsOnLoan, int DistanceKm);
 
+/// <summary>One listing on a member's profile.</summary>
+/// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
+/// <param name="IsOnLoan">Whether someone has it.</param>
+/// <param name="UseBy">The last day the produce is good, or null for an item.</param>
+/// <param name="PhotoId">Its first photo.</param>
+internal sealed record ListingSummary(
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, DateOnly? UseBy, Guid PhotoId);
+
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
+    public const int MemberPageSize = 20;
     public const int NearbyPageSize = 20;
 
     private const double EarthDiameterKm = 2 * 6371;
@@ -83,10 +92,34 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         db.Listings.Where(listing => listing.Id == id && listing.IsHidden)
             .Select(listing => (Guid?)listing.MemberId).SingleOrDefaultAsync(cancellationToken);
 
-    /// <summary>The member's listings, newest first, including any they marked unavailable.</summary>
-    public Task<List<ListingDetails>> FindByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
-        Details(db.Listings.Where(listing => listing.MemberId == memberId)
-            .OrderByDescending(listing => listing.PublishedAtUtc)).ToListAsync(cancellationToken);
+    /// <summary>One page of the member's listings, newest first, including any they marked unavailable.</summary>
+    /// <param name="memberId">Whose listings to read.</param>
+    /// <param name="page">Counted from 1.</param>
+    /// <param name="includeHidden">Whether to include listings hidden by a suspension.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    /// <returns>One page, and whether another one follows.</returns>
+    public async Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
+        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken)
+    {
+        List<ListingSummary> found = await db.Listings
+            .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
+            .OrderByDescending(listing => listing.PublishedAtUtc)
+            .ThenBy(listing => listing.Id)
+            .Skip((page - 1) * MemberPageSize)
+            .Take(MemberPageSize + 1)
+            .Select(listing => new ListingSummary(
+                listing.Id,
+                listing.Kind,
+                listing.Title,
+                listing.Area.Name,
+                listing.IsAvailable && listing.PromisedTo == null,
+                listing.IsOnLoan,
+                listing.UseBy,
+                listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
+            .ToListAsync(cancellationToken);
+
+        return ([.. found.Take(MemberPageSize)], found.Count > MemberPageSize);
+    }
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked
@@ -104,10 +137,14 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     {
         DateOnly today = Today;
         double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
+        BoundingBox bounds = centre.BoundingBoxFor(radiusKm);
 
-        // The haversine formula, which SQL Server works out.
+        // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
         var found = await db.Listings
-            .Where(listing => listing.IsAvailable && !listing.IsHidden && (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
+            .Where(listing => listing.IsAvailable && !listing.IsHidden &&
+                              listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
+                              listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
+                              (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
                               (listing.UseBy == null || listing.UseBy >= today) &&
                               (kind == null || listing.Kind == kind))
             .Select(listing => new
@@ -147,6 +184,9 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             ],
             found.Count > NearbyPageSize);
     }
+
+    public Task<bool> PhotoExistsAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
+        db.Photos.AnyAsync(photo => photo.Id == photoId && photo.ListingId == listingId, cancellationToken);
 
     public Task<byte[]?> FindPhotoAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
         db.Photos.Where(photo => photo.Id == photoId && photo.ListingId == listingId)

@@ -1,0 +1,93 @@
+@page "/claims/{id:guid}"
+@using CoopMarket.Web.Services
+@model DetailsModel
+@{
+    ViewData["Title"] = Model.Current is null ? "Claim" : $"Claim: {Model.Current.ListingTitle}";
+    bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">This claim changed before your click, so nothing was done. This is how it stands now.</div>
+}
+@if (Model.Current is { } claim)
+{
+    string who = claim.MemberName ?? "A former member";
+    <h1>@claim.ListingTitle</h1>
+    <section class="card@(claim.IsOpen ? " urgent" : "")">
+        <partial name="_Claim" model="claim" />
+        <p><a asp-page="/Requests/Details" asp-route-id="@claim.ExchangeId">See the loan@(claim.IsOpen ? $", and write to {who}" : "")</a></p>
+    </section>
+    @if (claim is { IsOpen: true, IsYours: false })
+    {
+        <section class="card">
+            <h2>@(claim.Status == ClaimStatus.Waiting ? "Your answer" : "Settle it after all?")</h2>
+            <details class="prompt">
+                <summary class="btn btn-primary">Accept</summary>
+                <p>You take responsibility and agree to this: <span class="multiline">@claim.Wanted</span></p>
+                <p>It closes the claim for good, and nothing about it appears on your profile. coop-market can't make anyone pay, so arrange the rest with @who.</p>
+                <form method="post" asp-page-handler="Accept" asp-route-id="@claim.Id">
+                    <input type="hidden" name="wantedId" value="@claim.WantedId" />
+                    <button type="submit" class="btn btn-primary">Accept for good</button>
+                </form>
+            </details>
+            @if (claim.Status == ClaimStatus.Waiting)
+            {
+                <details open="@(IsWrong("text") || IsWrong("photos"))">
+                    <summary>Disagree</summary>
+                    <form method="post" enctype="multipart/form-data" asp-page-handler="Dispute" asp-route-id="@claim.Id" class="form-stack">
+                        <input type="hidden" name="statementId" value="@Model.StatementId" />
+                        <div class="field">
+                            <label for="text">What happened?</label>
+                            <textarea id="text" name="text" rows="5" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
+                            <span id="text-hint" class="hint">@who and the moderators read this. You can send it once.</span>
+                            <span id="text-error" asp-validation-for="Text"></span>
+                        </div>
+                        <div class="field">
+                            <label for="photos">Photos (optional)</label>
+                            <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="photos-hint photos-error" />
+                            <span id="photos-hint" class="hint">Up to 3 photos, up to 10 MB each. If something else needs correcting, choose them again.</span>
+                            <span id="photos-error" asp-validation-for="Photos"></span>
+                        </div>
+                        <div><button type="submit" class="btn btn-secondary">Send your side</button></div>
+                    </form>
+                </details>
+            }
+        </section>
+    }
+    @if (claim is { IsOpen: true, IsYours: true })
+    {
+        <section class="card">
+            <h2>Change your mind?</h2>
+            <details open="@IsWrong("wanted")">
+                <summary>Ask for something else</summary>
+                <form method="post" asp-page-handler="Change" asp-route-id="@claim.Id" class="form-stack">
+                    <div class="field">
+                        <label for="wanted">What would put it right?</label>
+                        <textarea id="wanted" name="wanted" rows="2" maxlength="500" required aria-describedby="wanted-error">@(Model.Wanted ?? claim.Wanted)</textarea>
+                        <span id="wanted-error" asp-validation-for="Wanted"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-secondary">Change what you ask for</button></div>
+                </form>
+            </details>
+            <details>
+                <summary>Withdraw the claim</summary>
+                <p>This closes the claim and lets @who know.</p>
+                <form method="post" asp-page-handler="Withdraw" asp-route-id="@claim.Id">
+                    <button type="submit" class="btn btn-secondary">Withdraw it</button>
+                </form>
+            </details>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Claim not found</h1>
+        <p>Check the link, or see <a asp-page="/Activity">your activity</a>.</p>
+    </section>
+}

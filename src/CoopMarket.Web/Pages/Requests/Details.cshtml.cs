@@ -30,7 +30,8 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     public bool IsSuspended { get; private set; }
 
     /// <summary>Whether to offer the form for messages.</summary>
-    public bool CanTalk => Exchange is { IsOpen: true } && (!IsSuspended || Exchange.Status == ExchangeStatus.OnLoan);
+    public bool CanTalk => Exchange?.OpenClaim is not null ||
+                           (Exchange is { IsOpen: true } && (!IsSuspended || Exchange.Status == ExchangeStatus.OnLoan));
 
     /// <summary>Whether to offer the forms for terms and for ending the exchange.</summary>
     public bool CanChange => !IsSuspended && Exchange is { IsBeforeHandover: true };
@@ -66,10 +67,21 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         Current = result.Value;
         if (Current is not null)
         {
-            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
-            if (Current.Status == RequestStatus.Accepted)
+            Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
+            Task<ApiResult<ExchangeDto>>? exchangeTask = Current.Status == RequestStatus.Accepted
+                ? apiClient.GetExchangeAsync(id, cancellationToken)
+                : null;
+            Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+
+            await Task.WhenAll(
+                suspensionTask,
+                exchangeTask ?? Task.CompletedTask,
+                askForLocationTask);
+
+            IsSuspended = await suspensionTask is not null;
+            if (exchangeTask is not null)
             {
-                Exchange = (await apiClient.GetExchangeAsync(id, cancellationToken)).Value;
+                Exchange = (await exchangeTask).Value;
                 ApiFailed = Exchange is null;
                 TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
                 InReturn ??= terms?.InReturn;
@@ -78,7 +90,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
                 ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
 
-            AskForLocation = await apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+            AskForLocation = await askForLocationTask;
             return Page();
         }
 
@@ -126,6 +138,9 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
 
     public async Task<IActionResult> OnPostReviewAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.SaveReviewAsync(id, Rating, Comment, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostGiveUpAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.GiveUpLoanAsync(id, cancellationToken), cancellationToken);
 
     private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
     {

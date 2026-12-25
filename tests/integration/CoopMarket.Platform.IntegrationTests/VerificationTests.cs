@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Photos;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -66,7 +67,10 @@ public sealed class VerificationTests(SqlServerFixture sqlServer) : LadderTests(
         Assert.Equal(["photos"], await ErrorsAsync(TrySendAsync(Alice, photos: [picture, "%PDF-1.7"u8.ToArray()])));
         Assert.Equal(["photos"], await ErrorsAsync(TrySendAsync(Alice, photos: [new byte[(10 * 1024 * 1024) + 1]])));
         Assert.Equal(["kind"], await ErrorsAsync(TrySendAsync(Alice, kind: "Age")));
+        Assert.Equal(["kind"], await ErrorsAsync(TrySendAsync(Alice, kind: "99")));
         Assert.Equal(["fullName"], await ErrorsAsync(TrySendAsync(Alice, fullName: " ")));
+        Assert.Equal(["fullName"], await ErrorsAsync(TrySendAsync(Alice, fullName: new string('x', Verification.FullNameMaxLength + 1))));
+        Assert.Equal(["fullName", "kind", "photos"], await ErrorsAsync(TrySendAsync(Alice, kind: "99", fullName: " ", photos: [])));
         Assert.Equal(["kind"], await ErrorsAsync(TrySendAsync(Bob, kind: "Address"))); // has no town
         Assert.Equal(HttpStatusCode.Forbidden, await SendAsync(_administrator)); // has no profile
         Assert.Equal(HttpStatusCode.Unauthorized, await SendAsync(OpenVisitor()));

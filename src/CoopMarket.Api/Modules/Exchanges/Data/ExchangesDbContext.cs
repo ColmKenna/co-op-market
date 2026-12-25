@@ -12,6 +12,9 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public DbSet<Exchange> Exchanges => Set<Exchange>();
     public DbSet<ExchangeMessage> Messages => Set<ExchangeMessage>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<Claim> Claims => Set<Claim>();
+    public DbSet<ClaimStatement> ClaimStatements => Set<ClaimStatement>();
+    public DbSet<ClaimPhoto> ClaimPhotos => Set<ClaimPhoto>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -28,9 +31,15 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             request.Property(x => x.Version).IsRowVersion();
             // One open request for a listing at a time. Also finds a listing's open requests.
             request.HasIndex(x => new { x.ListingId, x.SeekerId }).IsUnique().HasFilter($"[Status] = {(int)RequestStatus.Open}");
+            request.HasIndex(x => new { x.ListingId, x.Status });
             request.HasIndex(x => x.ExpiresAtUtc).HasFilter($"[Status] = {(int)RequestStatus.Open}");
-            request.HasIndex(x => x.SeekerId);
-            request.HasIndex(x => x.SharerId);
+            request.HasIndex(x => x.RemindAtUtc).HasFilter($"[Status] = {(int)RequestStatus.Open} AND [RemindAtUtc] IS NOT NULL");
+            request.HasIndex(x => new { x.SeekerId, x.Status, x.CreatedAtUtc })
+                .IsDescending(false, false, true)
+                .IncludeProperties(x => new { x.ListingId, x.ExpiresAtUtc });
+            request.HasIndex(x => new { x.SharerId, x.Status, x.CreatedAtUtc })
+                .IsDescending(false, false, true)
+                .IncludeProperties(x => new { x.ListingId, x.ExpiresAtUtc });
             request.HasOne(x => x.Exchange).WithOne(x => x.Request).HasForeignKey<Exchange>(x => x.Id);
         });
 
@@ -40,7 +49,10 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             exchange.Property(x => x.CloseReason).HasMaxLength(Exchange.ReasonMaxLength);
             exchange.Property(x => x.Version).IsRowVersion();
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
-            exchange.HasIndex(x => x.DueOn).HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan}");
+            exchange.HasIndex(x => x.DueOn)
+                .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [IsOverdueAlertSent] = 0");
+            exchange.HasIndex(x => x.RemindOn)
+                .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [RemindOn] IS NOT NULL");
         });
 
         modelBuilder.Entity<Review>(review =>
@@ -49,6 +61,32 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             review.Property(x => x.Comment).HasMaxLength(Review.CommentMaxLength);
             review.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
             review.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<Claim>(claim =>
+        {
+            claim.Property(x => x.Id).ValueGeneratedNever();
+            claim.Property(x => x.Wanted).HasMaxLength(Claim.WantedMaxLength);
+            claim.Property(x => x.Version).IsRowVersion();
+            claim.HasOne(x => x.Exchange).WithMany().HasForeignKey(x => x.ExchangeId);
+            // One open claim about a loan at a time.
+            claim.HasIndex(x => x.ExchangeId, "IX_Claims_Open").IsUnique().HasFilter("[ClosedAtUtc] IS NULL");
+            claim.HasIndex(x => x.ExchangeId);
+            claim.HasIndex(x => x.ClosedAtUtc);
+        });
+
+        modelBuilder.Entity<ClaimStatement>(statement =>
+        {
+            statement.Property(x => x.Id).ValueGeneratedNever();
+            statement.Property(x => x.Text).HasMaxLength(ClaimStatement.TextMaxLength);
+            statement.HasOne<Claim>().WithMany(x => x.Statements).HasForeignKey(x => x.ClaimId);
+            statement.HasIndex(x => x.AuthorId);
+        });
+
+        modelBuilder.Entity<ClaimPhoto>(photo =>
+        {
+            photo.Property(x => x.Id).ValueGeneratedNever();
+            photo.HasOne<ClaimStatement>().WithMany(x => x.Photos).HasForeignKey(x => x.StatementId);
         });
 
         modelBuilder.Entity<ExchangeMessage>(message =>

@@ -2,6 +2,7 @@ using System.Text;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Photos;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +30,9 @@ internal sealed class Verifications(
     public async Task<Dictionary<Guid, VerificationSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        if (memberIds.Count == 0)
+            return [];
+
         var approved = await (
             from verification in db.Verifications
             join member in db.Members on verification.MemberId equals member.Id

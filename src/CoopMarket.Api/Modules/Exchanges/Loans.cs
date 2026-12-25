@@ -8,6 +8,8 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>What changes hands, and when it is due back.</summary>
 internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, ListingUpdates listingUpdates, TimeProvider clock)
 {
+    internal const int BatchSize = 100;
+
     private const int MaxAttempts = 5;
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
@@ -30,36 +32,13 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
         // Both members often confirm at the same moment, so whoever comes second tries again.
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            Exchange? exchange = await db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
-                .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-            if (exchange is null || exchange.AgreedId != termsId)
-                return false;
-            if (exchange.ConfirmedAtUtc(memberId) is not null)
-                return true; // the same click, sent twice
-
-            DateOnly today = Today;
-            DateOnly? returnBy = await db.Messages.Where(message => message.Id == termsId)
-                .Select(message => message.ReturnBy).SingleAsync(cancellationToken);
-            if (exchange.Status != ExchangeStatus.Agreed || returnBy < today)
-                return false;
+            HandoverCheck check = await CheckHandoverAsync(id, termsId, memberId, cancellationToken);
+            if (check.State != HandoverState.Ready)
+                return check.State == HandoverState.AlreadyConfirmed;
 
             if (await exchanges.ChangeAsync(
                     id,
-                    current =>
-                    {
-                        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId)
-                            return false;
-
-                        AlertKind alert = AlertKind.HandoverConfirmed;
-                        if (current.Confirm(memberId, clock.GetUtcNow()))
-                        {
-                            current.HandOver(returnBy, today);
-                            alert = returnBy is null ? AlertKind.ProduceCollected : AlertKind.LoanStarted;
-                        }
-
-                        exchanges.AlertOther(current, memberId, alert);
-                        return true;
-                    },
+                    current => TryApplyHandover(current, termsId, memberId, check.ReturnBy, check.Today),
                     cancellationToken))
             {
                 await listingUpdates.ApplyAsync(cancellationToken);
@@ -157,30 +136,75 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateOnly today = Today;
-        List<Guid> due = await db.Exchanges
+        List<Exchange> due = await db.Exchanges.Include(exchange => exchange.Request)
             .Where(exchange => exchange.Status == ExchangeStatus.OnLoan &&
                                (exchange.RemindOn <= today || (exchange.DueOn < today && !exchange.IsOverdueAlertSent)))
-            .Select(exchange => exchange.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in due)
-            await exchanges.ChangeAsync(
-                id,
-                exchange =>
+            .OrderBy(exchange => exchange.DueOn)
+            .ThenBy(exchange => exchange.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        await exchanges.ChangeBatchAsync(
+            due,
+            exchange =>
+            {
+                bool mustRemind = exchange.RemindOn <= today;
+                if (exchange.IsOverdue(today) && !exchange.IsOverdueAlertSent)
                 {
-                    bool mustRemind = exchange.RemindOn <= today;
-                    if (exchange.IsOverdue(today) && !exchange.IsOverdueAlertSent)
-                    {
-                        exchange.IsOverdueAlertSent = true;
-                        exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.BorrowedOverdue);
-                        exchanges.Alert(exchange, exchange.Request.SharerId, AlertKind.LentOverdue);
-                    }
-                    else if (mustRemind)
-                        exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.LoanDueSoon);
-                    else
-                        return false;
+                    exchange.IsOverdueAlertSent = true;
+                    exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.BorrowedOverdue);
+                    exchanges.Alert(exchange, exchange.Request.SharerId, AlertKind.LentOverdue);
+                }
+                else if (mustRemind)
+                    exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.LoanDueSoon);
+                else
+                    return false;
 
-                    exchange.RemindOn = null;
-                    return true;
-                },
-                cancellationToken);
+                exchange.RemindOn = null;
+                return true;
+            },
+            cancellationToken);
     }
+
+    private async Task<HandoverCheck> CheckHandoverAsync(Guid id, Guid termsId, Guid memberId, CancellationToken cancellationToken)
+    {
+        Exchange? exchange = await db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
+            .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
+        if (exchange is null || exchange.AgreedId != termsId)
+            return new(HandoverState.Rejected, default, null);
+        if (exchange.ConfirmedAtUtc(memberId) is not null)
+            return new(HandoverState.AlreadyConfirmed, default, null); // the same click, sent twice
+
+        DateOnly today = Today;
+        DateOnly? returnBy = await db.Messages.Where(message => message.Id == termsId)
+            .Select(message => message.ReturnBy).SingleAsync(cancellationToken);
+        if (exchange.Status != ExchangeStatus.Agreed || returnBy < today)
+            return new(HandoverState.Rejected, default, null);
+
+        return new(HandoverState.Ready, today, returnBy);
+    }
+
+    private bool TryApplyHandover(Exchange current, Guid termsId, Guid memberId, DateOnly? returnBy, DateOnly today)
+    {
+        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId)
+            return false;
+
+        AlertKind alert = AlertKind.HandoverConfirmed;
+        if (current.Confirm(memberId, clock.GetUtcNow()))
+        {
+            current.HandOver(returnBy, today);
+            alert = returnBy is null ? AlertKind.ProduceCollected : AlertKind.LoanStarted;
+        }
+
+        exchanges.AlertOther(current, memberId, alert);
+        return true;
+    }
+
+    private enum HandoverState
+    {
+        Rejected,
+        AlreadyConfirmed,
+        Ready
+    }
+
+    private readonly record struct HandoverCheck(HandoverState State, DateOnly Today, DateOnly? ReturnBy);
 }

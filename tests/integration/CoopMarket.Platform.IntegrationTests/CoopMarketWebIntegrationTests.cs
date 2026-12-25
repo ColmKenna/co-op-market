@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using CoopMarket.Web;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -40,8 +41,8 @@ public sealed class CoopMarketWebIntegrationTests
         string html = await GetHomePageAsync(api, Alice);
 
         Assert.Equal(
-            ["PUT /api/v1/members/me {\"displayName\":\"Ally\"}", $"GET {SuspensionAddress}", "GET /api/v1/alerts/unseen"],
-            api.Requests);
+            ["GET /api/v1/alerts/unseen", $"GET {SuspensionAddress}", "PUT /api/v1/members/me {\"displayName\":\"Ally\"}"],
+            api.Requests.Order(StringComparer.Ordinal));
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
@@ -163,6 +164,184 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_BorrowedCannotBeShown(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Borrowed", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Borrowed items unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Borrowed items unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/\">Return to the home page</a>", html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Listing not found", "It may have been deleted.")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "Listing unavailable", "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "Listing unavailable", "role=\"alert\"")]
+    public async Task Should_ExplainWithHeadingAndTitle_When_ListingCannotBeShown(
+        HttpStatusCode? answer, HttpStatusCode expected, string expectedHeading, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains(message, html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_ListingEditCannotBeLoaded(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, ListingPath + "/edit", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Listing unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Listing unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/\">Return to the home page</a>", html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Request not found", "Check the link")]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, "Request unavailable", "role=\"alert\"")]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable, "Request unavailable", "role=\"alert\"")]
+    public async Task Should_ExplainWithHeadingAndTitle_When_RequestCannotBeShown(
+        HttpStatusCode? answer, HttpStatusCode expected, string expectedHeading, string message)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Equal(expected, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains(message, html);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(null)]
+    public async Task Should_ExplainWithHeadingAndTitle_When_NewRequestCannotBeShown(HttpStatusCode? answer)
+    {
+        using var api = new StubApi(answer, "");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Request unavailable - coop-market</title>", html);
+        Assert.Contains("<h1>Request unavailable</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.Contains("role=\"alert\"", html);
+        Assert.Contains("href=\"/listings\">Browse listings</a>", html);
+    }
+
+    [Theory]
+    [InlineData("available-item", "Ask to borrow: Ladder")]
+    [InlineData("available-produce", "Ask for some: Apples")]
+    [InlineData("unavailable", "No longer available")]
+    [InlineData("not-found", "No longer available")]
+    [InlineData("overdue", "Return overdue items first")]
+    public async Task Should_SetStateSpecificHeadingAndTitle_When_OpeningNewRequest(string scenario, string expectedHeading)
+    {
+        string listingJson = scenario switch
+        {
+            "available-produce" => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+                .Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\"")
+                .Replace("\"title\":\"Ladder\"", "\"title\":\"Apples\""),
+            "unavailable" => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+                .Replace("\"isAvailable\":true", "\"isAvailable\":false"),
+            _ => Listing.Replace("\"isYours\":true", "\"isYours\":false")
+        };
+        using var api = new StubApi(HttpStatusCode.OK, listingJson)
+        {
+            Others =
+            {
+                ["/api/v1/loans"] = scenario == "overdue" ? Loans : "[]"
+            },
+            Statuses = scenario == "not-found"
+                ? new() { ["/api/v1/listings/11111111-1111-1111-1111-111111111111"] = HttpStatusCode.NotFound }
+                : []
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"<title>{expectedHeading} - coop-market</title>", html);
+        Assert.Contains($"<h1>{expectedHeading}</h1>", html);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+        Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_KeepPrimaryHeadingAndShowInlineAlert_When_SecondaryApiFails()
+    {
+        // 1. Listings/Details: listing loads, secondary requests call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"))
+        {
+            Statuses = { ["/api/v1/requests"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, ListingPath, Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 2. Listings/Edit: listing loads, secondary places call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing)
+        {
+            Statuses = { ["/api/v1/places"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, ListingPath + "/edit", Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Edit your listing - coop-market</title>", html);
+            Assert.Contains("<h1>Edit your listing</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 3. Requests/Details: accepted request loads, secondary exchange call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Statuses = { [ExchangeAddress] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Request: Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Request from Ally: Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+
+        // 4. Requests/New: listing loads, secondary loans call fails
+        using (var api = new StubApi(HttpStatusCode.OK, Listing.Replace("\"isYours\":true", "\"isYours\":false"))
+        {
+            Statuses = { ["/api/v1/loans"] = HttpStatusCode.ServiceUnavailable }
+        })
+        {
+            (HttpStatusCode status, string html) = await GetAsync(api, "/requests/new?listing=11111111-1111-1111-1111-111111111111", Alice);
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Contains("<title>Ask to borrow: Ladder - coop-market</title>", html);
+            Assert.Contains("<h1>Ask to borrow: Ladder</h1>", html);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<h1\\b"));
+            Assert.Contains("role=\"alert\"", html);
+        }
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, "Listing not found")]
     [InlineData(null, HttpStatusCode.ServiceUnavailable, "role=\"alert\"")]
     public async Task Should_Explain_When_AListingCannotBeShown(HttpStatusCode? answer, HttpStatusCode expected, string message)
@@ -172,6 +351,85 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(expected, status);
         Assert.Contains(message, html);
+    }
+
+    [Fact]
+    public async Task Should_StreamListingPhotosWithPrivateCacheHeadersAndForwardRevalidation()
+    {
+        const string photoId = "22222222-2222-2222-2222-222222222222";
+        const string expectedETag = "\"22222222222222222222222222222222\"";
+        const string expectedCacheControl = "max-age=86400, private";
+        byte[] jpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+        List<string?> forwardedIfNoneMatch = [];
+
+        using var handler = new DelegateHandler(request =>
+        {
+            string? ifNoneMatch = request.Headers.TryGetValues("If-None-Match", out IEnumerable<string>? values)
+                ? string.Join(", ", values)
+                : null;
+            forwardedIfNoneMatch.Add(ifNoneMatch);
+
+            if (ifNoneMatch == expectedETag)
+            {
+                var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+                notModified.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
+                notModified.Headers.TryAddWithoutValidation("ETag", expectedETag);
+                return notModified;
+            }
+
+            var ok = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(jpegBytes)
+            };
+            ok.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+            ok.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
+            ok.Headers.TryAddWithoutValidation("ETag", expectedETag);
+            return ok;
+        });
+
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(handler);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        string photoPath = $"{ListingPath}/photos/{photoId}";
+        using HttpResponseMessage response = await client.GetAsync(photoPath);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedCacheControl, response.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, response.Headers.ETag?.ToString());
+        Assert.Equal(jpegBytes, await response.Content.ReadAsByteArrayAsync());
+
+        using var revalidation = new HttpRequestMessage(HttpMethod.Get, photoPath);
+        revalidation.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
+        using HttpResponseMessage notModifiedResponse = await client.SendAsync(revalidation);
+        Assert.Equal(HttpStatusCode.NotModified, notModifiedResponse.StatusCode);
+        Assert.Equal(expectedCacheControl, notModifiedResponse.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, notModifiedResponse.Headers.ETag?.ToString());
+        Assert.Empty(await notModifiedResponse.Content.ReadAsByteArrayAsync());
+        Assert.Equal([null, expectedETag], forwardedIfNoneMatch);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(null)]
+    public async Task Should_NotSetCacheHeaders_When_ListingPhotoRequestFails(HttpStatusCode? upstreamStatus)
+    {
+        using var api = new StubApi(upstreamStatus, "");
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(api);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync($"{ListingPath}/photos/22222222-2222-2222-2222-222222222222");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(response.Headers.CacheControl);
+        Assert.Null(response.Headers.ETag);
     }
 
     [Fact]
@@ -654,13 +912,61 @@ public sealed class CoopMarketWebIntegrationTests
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile)
         {
-            Others = { ["/api/v1/listings"] = "[]", ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews }
+            Others = { ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""", ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews }
         };
         (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77", "bob|api||Bobby");
 
         Assert.Contains(summary, html);
         Assert.Equal(summary.StartsWith("Rated"), html.Contains("Kind &lt;b&gt;") && html.Contains("Bobby, 12 July at 11:00") && html.Contains(">Older</a>"));
         Assert.DoesNotContain("role=\"alert\"", html);
+    }
+
+    [Fact]
+    public async Task Should_PaginateListingsIndependentlyFromReviews_When_ViewingAProfile()
+    {
+        const string listings =
+            """{"listings":[{"id":"11111111-1111-1111-1111-111111111111","kind":"Item","title":"Ladder","area":"Cork","isAvailable":true,"isOnLoan":false,"hasExpired":false,"photoId":"22222222-2222-2222-2222-222222222222"}],"hasMore":true}""";
+        string reviews = $$"""{"summary":{"count":12,"average":4},"reviews":[{{Review}}],"hasMore":true}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = listings,
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews
+            }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, $"{ProfilePath}?listingsPage=2&pageNumber=3", "bob|api||Bobby");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("GET /api/v1/listings?memberId=0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77&page=2", api.Requests);
+        Assert.Contains("GET /api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews?page=3", api.Requests);
+        Assert.Contains("aria-label=\"Listing pages\"", html);
+        Assert.Contains($"href=\"{ProfilePath}?listingsPage=1&amp;pageNumber=3\">Newer</a>", html);
+        Assert.Contains($"href=\"{ProfilePath}?listingsPage=3&amp;pageNumber=3\">Older</a>", html);
+        Assert.Contains("aria-label=\"Review pages\"", html);
+        Assert.Contains($"href=\"{ProfilePath}?pageNumber=2&amp;listingsPage=2\">Newer</a>", html);
+        Assert.Contains($"href=\"{ProfilePath}?pageNumber=4&amp;listingsPage=2\">Older</a>", html);
+    }
+
+    [Theory]
+    [InlineData("?listingsPage=0", 1)]
+    [InlineData("?listingsPage=5000", 1000)]
+    public async Task Should_ClampListingsPage_When_OutOfRangeOnProfile(string query, int expectedPage)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""",
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = """{"summary":null,"reviews":[],"hasMore":false}"""
+            }
+        };
+
+        (HttpStatusCode status, _) = await GetAsync(api, ProfilePath + query, "bob|api||Bobby");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"GET /api/v1/listings?memberId=0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77&page={expectedPage}", api.Requests);
     }
 
     [Fact]
@@ -677,6 +983,97 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("Rated 4.5 out of 5 in 2 reviews.", html);
         Assert.Contains("Rated 4.5 out of 5 in 2 reviews<", search);
         Assert.DoesNotContain(api.Requests, request => request.Contains("/members/"));
+    }
+
+    private const string ClaimPath = "/claims/88888888-8888-8888-8888-888888888888";
+
+    private const string Claim =
+        """{"id":"88888888-8888-8888-8888-888888888888","exchangeId":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","isYours":false,"memberName":"Ally","kind":"Damaged","status":"Waiting","raisedAtUtc":"2026-07-01T23:30:00+00:00","answerByUtc":"2026-07-08T23:30:00+00:00","wanted":"Mend it <b>","wantedId":"99999999-9999-9999-9999-999999999999","closedAtUtc":null,"statements":[{"isYours":false,"text":"A rung broke <i>","sentAtUtc":"2026-07-01T23:30:00+00:00","isDeleted":false,"photoIds":["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}]}""";
+
+    [Theory]
+    [InlineData(false, "Waiting", "Ally is waiting for your answer.", "Accept for good,Send your side")]
+    [InlineData(false, "Disputed", "You disagreed.", "Accept for good")]
+    [InlineData(false, "Settled", "You and Ally settled this on 3 July at 11:00.", "")]
+    [InlineData(true, "Waiting", "Waiting for Ally to answer.", "Change what you ask for,Withdraw it")]
+    [InlineData(true, "Disputed", "Ally disagrees.", "Change what you ask for,Withdraw it")]
+    [InlineData(true, "Withdrawn", "You withdrew this claim on 3 July at 11:00.", "")]
+    public async Task Should_ShowHowAClaimStandsAndWhatCanBeDone(bool isYours, string status, string message, string buttons)
+    {
+        string claim = Claim.Replace("\"isYours\":false,\"memberName\"", $"\"isYours\":{Json(isYours)},\"memberName\"")
+            .Replace("\"Waiting\"", $"\"{status}\"");
+        bool isOpen = buttons.Length > 0;
+        if (!isOpen)
+            claim = claim.Replace("\"closedAtUtc\":null", "\"closedAtUtc\":\"2026-07-03T10:00:00+00:00\"");
+        using var api = new StubApi(HttpStatusCode.OK, claim);
+        (HttpStatusCode answer, string html) = await GetAsync(api, ClaimPath, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, answer);
+        Assert.Contains($"<strong>{message}</strong>", html);
+        Assert.Contains("A rung broke &lt;i&gt;", html);
+        Assert.Contains("Mend it &lt;b&gt;", html);
+        Assert.Contains($"src=\"{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
+        Assert.Equal(status == "Waiting", html.Contains("Without an answer by 9 July at 00:30, a moderator can decide."));
+        foreach (string name in new[] { "Accept for good", "Send your side", "Change what you ask for", "Withdraw it" })
+            Assert.Equal(buttons.Split(',').Contains(name), html.Contains($">{name}</button>"));
+        Assert.Equal(isOpen && !isYours, WebUtility.HtmlDecode(html).Contains("coop-market can't make anyone pay"));
+    }
+
+    [Theory]
+    [InlineData("OnLoan", true, true, true)]
+    [InlineData("OnLoan", false, false, false)]
+    [InlineData("Completed", true, false, false)]
+    [InlineData("NotReturned", false, false, false)]
+    public async Task Should_OfferAClaimBesideTheOtherChoicesForALoan(string status, bool canClaim, bool isOverdue, bool canGiveUp)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover(
+                    status, $"\"dueOn\":\"2026-07-10\",\"isOverdue\":{Json(isOverdue)},\"canGiveUp\":{Json(canGiveUp)},\"possibleClaims\":[{(canClaim ? "\"Damaged\"" : "")}]")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</button>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
+        Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
+        Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
+    }
+
+    [Fact]
+    public async Task Should_ShowAnOpenClaimWithTheLoan_And_HoldBackReviews()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("Completed", $"\"claims\":[{Claim}]") }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains($"href=\"{ClaimPath}\">Answer this claim</a>", html);
+        Assert.Contains("A rung broke &lt;i&gt;", html);
+        Assert.Contains("You can write or change a review once the claim is closed.", html);
+        Assert.DoesNotContain("Publish review", html);
+        Assert.Contains(">Send message</button>", html);
+    }
+
+    [Theory]
+    [InlineData("\"Damaged\",\"NotReturned\"", true)]
+    [InlineData("", false)]
+    public async Task Should_OfferOnlyTheClaimsThatFit(string possible, bool isOffered)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("OnLoan", $"\"possibleClaims\":[{possible}]") }
+        };
+        (_, string html) = await GetAsync(api, "/claims/new/33333333-3333-3333-3333-333333333333", Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Equal(isOffered, html.Contains("value=\"Damaged\"") && html.Contains("Ally hasn't returned it") && html.Contains("It can't make anyone pay."));
+        Assert.DoesNotContain("Ally lost it", html);
+        Assert.Equal(!isOffered, html.Contains("You can't raise a claim about this loan now."));
     }
 
     private static string WithHandover(string status, string details) =>
@@ -718,6 +1115,227 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Contains("Ladder is no longer available", html);
         Assert.DoesNotContain("Send request", html);
+    }
+
+    [Fact]
+    public async Task Should_PrefetchUnseenAlertsConcurrentlyWithPageHandler_When_CacheMisses()
+    {
+        var profileStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unseenStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/alerts/unseen"] = """{"count":2}""" },
+            OnRequestAsync = async (request, cancellationToken) =>
+            {
+                string path = request.RequestUri!.AbsolutePath;
+                if (path == "/api/v1/members/me")
+                {
+                    profileStarted.TrySetResult();
+                    await unseenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+                else if (path == "/api/v1/alerts/unseen")
+                {
+                    unseenStarted.TrySetResult();
+                    await profileStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+        };
+
+        string html = await GetHomePageAsync(api, Alice);
+
+        Assert.True(profileStarted.Task.IsCompletedSuccessfully);
+        Assert.True(unseenStarted.Task.IsCompletedSuccessfully);
+        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*<span class=\"count\">2<span class=\"sr-only\"> new</span></span>\\s*</a>", html);
+    }
+
+    [Fact]
+    public async Task Should_CacheUnseenAlertsPerMemberWithinTtl_When_NavigatingBetweenPages()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        string unseenResponse = """{"count":4}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = "[\"Cork\"]",
+                ["/api/v1/listings/nearby"] = NearbyListings
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+
+        using HttpClient aliceClient = CreateClient(factory, Alice);
+        string homeHtml = await (await aliceClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">4<span class=\"sr-only\"> new</span></span>", homeHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Second navigation within TTL reuses the cached count with zero extra unseen calls.
+        unseenResponse = """{"count":9}""";
+        string browseHtml = await (await aliceClient.GetAsync("/Listings")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">4<span class=\"sr-only\"> new</span></span>", browseHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A different authenticated member has an isolated cache key.
+        unseenResponse = """{"count":1}""";
+        using HttpClient bobClient = CreateClient(factory, "bob|api||Bob");
+        string bobHtml = await (await bobClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", bobHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Advancing past the TTL triggers a fresh fetch for Alice.
+        unseenResponse = """{"count":7}""";
+        clock.Advance(UnseenAlerts.CacheDuration + TimeSpan.FromSeconds(1));
+        string refreshedHtml = await (await aliceClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">7<span class=\"sr-only\"> new</span></span>", refreshedHtml);
+        Assert.Equal(3, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_RefreshCachedUnseenAlerts_When_BrowserReloadsPage()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        string unseenResponse = """{"count":0}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = "[\"Cork\"]",
+                ["/api/v1/listings/nearby"] = NearbyListings
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+
+        using HttpClient client = CreateClient(factory, Alice);
+        string initialHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("<span class=\"count\">", initialHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A browser reload sends Cache-Control: max-age=0 and must bypass the cached count within TTL.
+        unseenResponse = """{"count":2}""";
+        using var reloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        reloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "max-age=0");
+        string reloadedHtml = await (await client.SendAsync(reloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", reloadedHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Subsequent normal navigation within TTL reuses the refreshed count without another API call.
+        unseenResponse = """{"count":5}""";
+        string nextHtml = await (await client.GetAsync("/Listings")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", nextHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A hard reload sends Cache-Control: no-cache and also refreshes the count.
+        using var hardReloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        hardReloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
+        string hardReloadedHtml = await (await client.SendAsync(hardReloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">5<span class=\"sr-only\"> new</span></span>", hardReloadedHtml);
+        Assert.Equal(3, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_InvalidateCachedUnseenAlertsAndFetchPostSeenCount_When_ActivityMarksAlertsSeen()
+    {
+        string unseenResponse = """{"count":3}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/alerts"] =
+                    """{"urgent":[],"alerts":[{"id":"44444444-4444-4444-4444-444444444440","kind":"RequestReceived","subjectId":"33333333-3333-3333-3333-333333333333","title":"Ladder","actorName":"Bobby","createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":false}],"hasMore":false}""",
+                ["/api/v1/requests"] = "[]",
+                ["/api/v1/me"] = """{"roles":[]}"""
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        // Prime Alice's cache with count = 3.
+        string homeHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">3<span class=\"sr-only\"> new</span></span>", homeHtml);
+        int requestCountBeforeActivity = api.Requests.Count;
+
+        // Opening /Activity marks the alert seen, invalidates the cache, and fetches the post-seen count.
+        unseenResponse = """{"count":1}""";
+        string activityHtml = await (await client.GetAsync("/Activity")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", activityHtml);
+
+        List<string> activityRequests = api.Requests.Skip(requestCountBeforeActivity).ToList();
+        int seenIndex = activityRequests.FindIndex(r => r.StartsWith("POST /api/v1/alerts/seen", StringComparison.Ordinal));
+        int unseenIndex = activityRequests.FindIndex(r => r == "GET /api/v1/alerts/unseen");
+        Assert.True(seenIndex >= 0 && unseenIndex > seenIndex);
+
+        // Subsequent page renders the refreshed cached count without another unseen call.
+        int unseenCallsAfterActivity = api.Requests.Count(r => r == "GET /api/v1/alerts/unseen");
+        string nextHomeHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", nextHomeHtml);
+        Assert.Equal(unseenCallsAfterActivity, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_NotPrefetchUnseenAlerts_When_PostRequestRedirects()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/places"] = "[\"Cork\"]" }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        // Load the form to obtain a valid antiforgery cookie and token, then expire the unseen cache.
+        using HttpResponseMessage getForm = await client.GetAsync("/members/location");
+        string formHtml = await getForm.Content.ReadAsStringAsync();
+        Match tokenMatch = Regex.Match(formHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(tokenMatch.Success);
+
+        clock.Advance(UnseenAlerts.CacheDuration + TimeSpan.FromSeconds(1));
+        int requestsBeforePost = api.Requests.Count;
+
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/members/location")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["Place"] = "Cork",
+                ["__RequestVerificationToken"] = tokenMatch.Groups[1].Value
+            })
+        };
+        if (getForm.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies))
+            post.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => c.Split(';')[0])));
+
+        using HttpResponseMessage postResponse = await client.SendAsync(post);
+
+        Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
+        Assert.DoesNotContain(api.Requests.Skip(requestsBeforePost), r => r == "GET /api/v1/alerts/unseen");
+    }
+
+    [Fact]
+    public async Task Should_FallbackToNoBadgeAndNotCache_When_UnseenAlertsTimesOut()
+    {
+        bool hangUnseen = true;
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/alerts/unseen"] = """{"count":5}""" },
+            OnRequestAsync = async (request, cancellationToken) =>
+            {
+                if (hangUnseen && request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen")
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        using HttpResponseMessage first = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        string firstHtml = await first.Content.ReadAsStringAsync();
+        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*</a>", firstHtml);
+        Assert.DoesNotContain("class=\"count\"", firstHtml);
+
+        // Timeout fallback must not poison the cache with 0.
+        hangUnseen = false;
+        string secondHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">5<span class=\"sr-only\"> new</span></span>", secondHtml);
     }
 
     [Fact]
@@ -805,7 +1423,7 @@ public sealed class CoopMarketWebIntegrationTests
         {
             Others =
             {
-                ["/api/v1/listings"] = "[]",
+                ["/api/v1/listings"] = """{"listings":[],"hasMore":false}""",
                 ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = """{"summary":null,"reviews":[],"hasMore":false}""",
                 ["/api/v1/members/me/verifications"] = $$"""{"summary":{{summary}},"area":"Cork, Co. Cork","latest":{{latest}}}"""
             }
@@ -1235,6 +1853,279 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_ListingsSearchValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "[]")
+        {
+            Respond = request => request.RequestUri?.AbsolutePath == "/api/v1/listings/nearby"
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Place":["Choose a town or village from the list."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, "/listings?place=Nowhere", user: null);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+        Assert.Contains("aria-describedby=\"place-hint place-error\"", placeTag);
+
+        string radiusTag = FindControlTag(html, "radius");
+        Assert.DoesNotContain("aria-invalid", radiusTag);
+        Assert.DoesNotContain("input-validation-error", radiusTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndPhotoWarningAlert_When_NewListingValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/listings/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Title":["Give it a title."],"Place":["Choose a town or village."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            "/listings/new",
+            "/listings/new",
+            new Dictionary<string, string>
+            {
+                ["id"] = Guid.NewGuid().ToString(),
+                ["kind"] = "Item",
+                ["title"] = "",
+                ["description"] = "Six metres",
+                ["place"] = "Nowhere"
+            },
+            Alice,
+            multipart: true);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(
+            "<div class=\"alert alert-error\" role=\"alert\">Your listing isn&#x27;t published yet. Correct the fields below, and choose your photos again.</div>",
+            html);
+
+        string titleTag = FindControlTag(html, "title");
+        Assert.Contains("aria-invalid=\"true\"", titleTag);
+        Assert.Contains("input-validation-error", titleTag);
+        Assert.Contains("aria-describedby=\"title-hint title-error\"", titleTag);
+
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+
+        string descriptionTag = FindControlTag(html, "description");
+        Assert.DoesNotContain("aria-invalid", descriptionTag);
+        Assert.DoesNotContain("input-validation-error", descriptionTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndPhotoWarningAlert_When_EditListingValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Description":["Describe what you are lending."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            ListingPath + "/edit",
+            ListingPath + "/edit",
+            new Dictionary<string, string>
+            {
+                ["title"] = "Ladder",
+                ["description"] = "",
+                ["place"] = "Cork"
+            },
+            Alice,
+            multipart: true);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(
+            "<div class=\"alert alert-error\" role=\"alert\">Your changes aren&#x27;t saved yet. Correct the fields below, and choose any new photos again.</div>",
+            html);
+
+        string descriptionTag = FindControlTag(html, "description");
+        Assert.Contains("aria-invalid=\"true\"", descriptionTag);
+        Assert.Contains("input-validation-error", descriptionTag);
+        Assert.Contains("aria-describedby=\"description-hint description-error\"", descriptionTag);
+
+        string titleTag = FindControlTag(html, "title");
+        Assert.DoesNotContain("aria-invalid", titleTag);
+        Assert.DoesNotContain("input-validation-error", titleTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_MemberLocationValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.RequestUri?.AbsolutePath == "/api/v1/members/me/area"
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Place":["Choose a town or village from the list."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            "/Members/Location",
+            "/Members/Location",
+            new Dictionary<string, string> { ["place"] = "Nowhere" },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+        Assert.Contains("aria-describedby=\"place-hint place-error\"", placeTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_NewRequestValidationFails()
+    {
+        string otherListing = Listing.Replace("\"isYours\":true", "\"isYours\":false");
+        using var api = new StubApi(HttpStatusCode.OK, otherListing)
+        {
+            Others =
+            {
+                ["/api/v1/members/me"] = Profile,
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/requests/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Purpose":["Say what you need it for."],"DaysOpen":["Choose a valid wait."]}}""")
+                : null
+        };
+        const string path = "/requests/new?listing=11111111-1111-1111-1111-111111111111";
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            path,
+            path,
+            new Dictionary<string, string>
+            {
+                ["id"] = Guid.NewGuid().ToString(),
+                ["listing"] = "11111111-1111-1111-1111-111111111111",
+                ["purpose"] = "",
+                ["timing"] = "Saturday",
+                ["daysOpen"] = "99"
+            },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+
+        string purposeTag = FindControlTag(html, "purpose");
+        Assert.Contains("aria-invalid=\"true\"", purposeTag);
+        Assert.Contains("input-validation-error", purposeTag);
+        Assert.Contains("aria-describedby=\"purpose-hint purpose-error\"", purposeTag);
+
+        string daysOpenTag = FindControlTag(html, "daysOpen");
+        Assert.Contains("aria-invalid=\"true\"", daysOpenTag);
+        Assert.Contains("input-validation-error", daysOpenTag);
+
+        string timingTag = FindControlTag(html, "timing");
+        Assert.DoesNotContain("aria-invalid", timingTag);
+        Assert.DoesNotContain("input-validation-error", timingTag);
+    }
+
+    [Theory]
+    [InlineData("Propose", "InReturn", "inReturn", "text")]
+    [InlineData("Message", "Text", "text", "inReturn")]
+    [InlineData("Close", "Reason", "reason", "text")]
+    public async Task Should_EmitValidationAriaAndTopAlert_When_ExchangeFormValidationFails(
+        string handler, string errorKey, string invalidControlId, string validControlId)
+    {
+        string acceptedRequest = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"");
+        using var api = new StubApi(HttpStatusCode.OK, acceptedRequest)
+        {
+            Others =
+            {
+                [ExchangeAddress] = Exchange,
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method != HttpMethod.Get &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/exchanges/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, $$$"""{"errors":{"{{{errorKey}}}":["Enter a valid value."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            RequestPath,
+            $"{RequestPath}?handler={handler}",
+            new Dictionary<string, string>
+            {
+                ["messageId"] = Guid.NewGuid().ToString(),
+                [invalidControlId] = ""
+            },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+
+        string invalidTag = FindControlTag(html, invalidControlId);
+        Assert.Contains("aria-invalid=\"true\"", invalidTag);
+        Assert.Contains("input-validation-error", invalidTag);
+
+        string validTag = FindControlTag(html, validControlId);
+        Assert.DoesNotContain("aria-invalid", validTag);
+        Assert.DoesNotContain("input-validation-error", validTag);
+    }
+
+    [Theory]
+    [InlineData("/listings/new")]
+    [InlineData(ListingPath + "/edit")]
+    [InlineData("/listings")]
+    [InlineData("/Members/Location")]
+    [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111")]
+    [InlineData(RequestPath)]
+    public async Task Should_OmitValidationAlertAndAriaInvalid_When_StorefrontFormIsValid(string path)
+    {
+        string body = path.StartsWith("/requests/new", StringComparison.Ordinal)
+            ? Listing.Replace("\"isYours\":true", "\"isYours\":false")
+            : path == RequestPath
+                ? Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+                : path.EndsWith("/edit", StringComparison.Ordinal)
+                    ? Listing
+                    : Profile;
+        using var api = new StubApi(HttpStatusCode.OK, body)
+        {
+            Others =
+            {
+                [ExchangeAddress] = Exchange,
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            }
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, path, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.DoesNotContain("role=\"alert\"", html);
+        Assert.DoesNotContain("aria-invalid=\"true\"", html);
+        Assert.DoesNotContain("input-validation-error", html);
+    }
+
+    [Fact]
     public async Task Should_RenderAccessibilityPrimitives_When_HomePage()
     {
         using var api = new StubApi(HttpStatusCode.OK, "{}");
@@ -1244,6 +2135,63 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("<main id=\"main-content\" class=\"container main-content\" tabindex=\"-1\">", html);
         Assert.Contains("<nav class=\"nav-links\" aria-label=\"Primary\">", html);
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
+    }
+
+    [Fact]
+    public async Task Should_CachePlacesAcrossPages_When_PlacesAreLoaded()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork, Co. Cork","Dublin, Co. Dublin"]""",
+                ["/api/v1/listings/nearby"] = NearbyListings,
+                [$"/api/v1{ListingPath}"] = Listing,
+                ["/api/v1/alerts/unseen"] = """{"count":0}"""
+            }
+        };
+
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
+            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.WithoutModuleDatabases();
+                builder.UseTestAuthentication();
+                builder.ConfigureTestServices(services => services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api));
+            });
+
+        using HttpClient visitor = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        using HttpClient member = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        member.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, Alice);
+
+        foreach ((HttpClient client, string path) in new[]
+                 {
+                     (visitor, "/listings"),
+                     (visitor, "/listings?place=Cork"),
+                     (member, "/listings/new"),
+                     (member, $"{ListingPath}/edit"),
+                     (member, "/Members/Location")
+                 })
+        {
+            using HttpResponseMessage response = await client.GetAsync(path);
+            string html = await response.Content.ReadAsStringAsync();
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("Cork, Co. Cork", html);
+            Assert.Contains("Dublin, Co. Dublin", html);
+        }
+
+        Assert.Single(api.Requests, request => request == "GET /api/v1/places");
     }
 
     [Fact]
@@ -1279,11 +2227,108 @@ public sealed class CoopMarketWebIntegrationTests
 
     private const string Alice = "alice|api||Ally";
 
+    private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
+        new(status) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+
+    private static string FindControlTag(string html, string id)
+    {
+        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $@"<(?:input|textarea|select)\b[^>]*\bid=""{System.Text.RegularExpressions.Regex.Escape(id)}""[^>]*>");
+        Assert.True(match.Success, $"Expected form control with id=\"{id}\" in rendered HTML.");
+        return match.Value;
+    }
+
+    private static async Task<(HttpStatusCode Status, string Html)> PostFormAsync(
+        StubApi api,
+        string getPath,
+        string postPath,
+        Dictionary<string, string> formFields,
+        string user,
+        bool multipart = false)
+    {
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
+            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.WithoutModuleDatabases();
+                builder.UseTestAuthentication();
+                builder.ConfigureTestServices(services => services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api));
+            });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+
+        string getHtml = await client.GetStringAsync(getPath);
+        System.Text.RegularExpressions.Match tokenMatch = System.Text.RegularExpressions.Regex.Match(
+            getHtml,
+            @"<input name=""__RequestVerificationToken"" type=""hidden"" value=""([^""]+)""");
+        Assert.True(tokenMatch.Success, "Expected antiforgery token on GET response.");
+
+        var payload = new Dictionary<string, string>(formFields)
+        {
+            ["__RequestVerificationToken"] = tokenMatch.Groups[1].Value
+        };
+
+        using HttpContent content = multipart
+            ? CreateMultipartContent(payload)
+            : new FormUrlEncodedContent(payload);
+        using HttpResponseMessage response = await client.PostAsync(postPath, content);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static MultipartFormDataContent CreateMultipartContent(Dictionary<string, string> fields)
+    {
+        var form = new MultipartFormDataContent();
+        foreach ((string key, string value) in fields)
+            form.Add(new StringContent(value), key);
+        return form;
+    }
+
     private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
     {
         (HttpStatusCode status, string html) = await GetAsync(api, "/", user, allowRegistration);
         Assert.Equal(HttpStatusCode.OK, status);
         return html;
+    }
+
+    private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(
+        StubApi api, TimeProvider? clock = null, bool allowRegistration = true) =>
+        new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
+            builder.WithoutModuleDatabases();
+            builder.UseTestAuthentication();
+            builder.ConfigureTestServices(services =>
+            {
+                if (clock is not null)
+                    services.Replace(ServiceDescriptor.Singleton(clock));
+
+                services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api);
+            });
+        });
+
+    private static HttpClient CreateClient(WebApplicationFactory<CoopMarketWebEntryPoint> factory, string? user)
+    {
+        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        if (user is not null)
+            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+
+        return client;
     }
 
     /// <param name="api">Answers the website's calls.</param>
@@ -1293,33 +2338,31 @@ public sealed class CoopMarketWebIntegrationTests
     private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
         StubApi api, string path, string? user, bool allowRegistration = true, TimeProvider? clock = null)
     {
-        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
-            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
-                builder.WithoutModuleDatabases();
-                builder.UseTestAuthentication();
-                builder.ConfigureTestServices(services =>
-                {
-                    if (clock is not null)
-                        services.Replace(ServiceDescriptor.Singleton(clock));
-                    services
-                        .AddHttpClient<CoopMarketApiClient>()
-                        .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                        .ConfigurePrimaryHttpMessageHandler(() => api);
-                });
-            });
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7203"),
-            AllowAutoRedirect = false
-        });
-        if (user is not null)
-            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock, allowRegistration);
+        using HttpClient client = CreateClient(factory, user);
 
         using HttpResponseMessage response = await client.GetAsync(path);
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateWebFactory(
+        HttpMessageHandler handler, bool allowRegistration = true) =>
+        new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
+            builder.WithoutModuleDatabases();
+            builder.UseTestAuthentication();
+            builder.ConfigureTestServices(services => services
+                .AddHttpClient<CoopMarketApiClient>()
+                .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                .ConfigurePrimaryHttpMessageHandler(() => handler));
+        });
+
+    private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     /// <summary>
@@ -1328,6 +2371,8 @@ public sealed class CoopMarketWebIntegrationTests
     /// </summary>
     private sealed class StubApi(HttpStatusCode? status, string json) : HttpMessageHandler
     {
+        private readonly Lock _requestsLock = new();
+
         public List<string> Requests { get; } = [];
 
         /// <summary>Answers to particular addresses, without their queries.</summary>
@@ -1337,16 +2382,35 @@ public sealed class CoopMarketWebIntegrationTests
             [SuspensionAddress] = """{"current":null}"""
         };
 
+        /// <summary>Optional status overrides for particular addresses, without their queries.</summary>
+        public Dictionary<string, HttpStatusCode?> Statuses { get; init; } = [];
+
+        /// <summary>Optional custom response per request, falling back to <see cref="Others" /> and <paramref name="status" />.</summary>
+        public Func<HttpRequestMessage, HttpResponseMessage?>? Respond { get; init; }
+
+        public Func<HttpRequestMessage, CancellationToken, Task>? OnRequestAsync { get; init; }
+
+        public Func<HttpRequestMessage, string?>? ResponseFor { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
-            return status is null
+            lock (_requestsLock)
+                Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
+            if (OnRequestAsync is not null)
+                await OnRequestAsync(request, cancellationToken);
+            if (Respond?.Invoke(request) is { } custom)
+                return custom;
+            HttpStatusCode? responseStatus = Statuses.TryGetValue(request.RequestUri!.AbsolutePath, out HttpStatusCode? overrideStatus)
+                ? overrideStatus
+                : status;
+            return responseStatus is null
                 ? throw new HttpRequestException()
-                : new HttpResponseMessage(status.Value)
+                : new HttpResponseMessage(responseStatus.Value)
                 {
                     Content = new StringContent(
-                        Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json), System.Text.Encoding.UTF8, "application/json")
+                        ResponseFor?.Invoke(request) ?? Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json),
+                        System.Text.Encoding.UTF8, "application/json")
                 };
         }
     }

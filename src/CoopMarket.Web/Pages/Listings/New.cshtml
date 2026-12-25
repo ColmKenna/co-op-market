@@ -21,10 +21,7 @@
     {
         <p>For something you want back. To give away home-grown food, <a asp-page="/Listings/New" asp-route-kind="@ListingKind.Produce">share produce</a>.</p>
     }
-    @if (!ModelState.IsValid)
-    {
-        <div class="alert alert-error" role="alert">Your listing isn't published yet. Correct the fields below, and choose your photos again.</div>
-    }
+    <partial name="_ValidationAlert" model="@("Your listing isn't published yet. Correct the fields below, and choose your photos again.")" />
     <form method="post" enctype="multipart/form-data" class="form-stack">
         <input type="hidden" name="id" value="@Model.Id" />
         <input type="hidden" name="kind" value="@Model.OfferedKind" />

@@ -57,7 +57,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddSingleton<PlaceDirectory>();
-builder.Services.AddSingleton<PhotoCleaner>();
+builder.Services.AddPhotoCleaner();
 builder.AddMembersModule(authority);
 builder.AddSharingModule();
 builder.AddExchangesModule();
@@ -112,6 +112,7 @@ app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
 app.MapReviewEndpoints();
+app.MapClaimEndpoints();
 app.MapAlertsEndpoints();
 app.MapReportEndpoints();
 app.MapModerationEndpoints();

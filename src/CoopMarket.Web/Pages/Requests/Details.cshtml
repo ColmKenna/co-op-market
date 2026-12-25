@@ -2,23 +2,26 @@
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
-    ViewData["Title"] = Model.Current is null ? "Request" : $"Request: {Model.Current.ListingTitle}";
+    ViewData["Title"] = Model.Current is { } current
+        ? $"Request: {current.ListingTitle}"
+        : Model.ApiFailed ? "Request unavailable" : "Request not found";
 }
 
-@if (Model.ApiFailed)
-{
-    <partial name="_ApiFailed" />
-}
-@if (Model.WasTooLate)
-{
-    <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
-}
-@if (Model.CannotAgree)
-{
-    <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
-}
 @if (Model.Current is { } request)
 {
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
+    @if (Model.WasTooLate)
+    {
+        <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
+    }
+    @if (Model.CannotAgree)
+    {
+        <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
+    }
+    <partial name="_ValidationAlert" />
     string who = request.MemberName ?? "A former member";
     string until = IrishTime.Describe(request.ExpiresAtUtc);
     bool isProduce = request.ListingKind == ListingKind.Produce;
@@ -29,6 +32,7 @@
                     {
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Agreed } => $"You and {who} agreed terms.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.OnLoan } => request.IsYours ? $"You borrowed this from {who}." : $"You lent this to {who}.",
+                        RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.NotReturned } => request.IsYours ? $"You borrowed this from {who}, and it wasn't returned." : $"You lent this to {who}, and it wasn't returned.",
                         RequestStatus.Accepted when Model.Exchange is { ReturnedAtUtc: { } returned } => $"{(request.IsYours ? "You" : who)} returned this. It was confirmed on {IrishTime.Describe(returned)}.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Completed } => request.IsYours ? "You collected this." : $"{who} collected this.",
                         RequestStatus.Accepted when Model.Exchange is { WasMemberUnavailable: true } => $"Closed, because {(Model.IsSuspended ? "your account is suspended" : "one of you was no longer available")}.",
@@ -113,7 +117,11 @@
         <p><a asp-page="/Reports/New" asp-route-type="Conversation" asp-route-about="@request.Id">Report this conversation</a></p>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Request unavailable", "/Activity", "See your activity")' />
+}
+else
 {
     <section class="card">
         <h1>Request not found</h1>

@@ -3,14 +3,13 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Moderation;
 
 /// <summary>For moderators. Nobody can handle a case that they are part of.</summary>
 internal static class ModerationEndpoints
 {
-    private const int MaxPage = 1000;
-
     public static void MapModerationEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder cases = app.MapGroup("/api/v1/moderation/cases")
@@ -43,11 +42,8 @@ internal static class ModerationEndpoints
         int? page, ClaimsPrincipal user, IMemberDirectory members,
         Func<Guid?, int, Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)>> find, CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
 
         (IReadOnlyList<ModerationCase> found, bool hasMore) = await find((await members.FindAsync(user, cancellationToken))?.Id, page ?? 1);
         Dictionary<Guid, string> names = await FindNamesAsync(found, members, cancellationToken);

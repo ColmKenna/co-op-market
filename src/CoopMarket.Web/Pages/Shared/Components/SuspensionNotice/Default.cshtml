@@ -4,6 +4,6 @@
     <p><strong>Your account is suspended.</strong> <a asp-page="/Suspension">See why, and how to object</a>.</p>
     @foreach (RequestSummaryDto loan in Model.Loans)
     {
-        <p>@(loan.IsYours ? "You still have to return this:" : "You are still waiting to get this back:") <a asp-page="/Requests/Details" asp-route-id="@loan.Id">@loan.ListingTitle</a></p>
+        <p>@(loan.HasOpenClaim ? "There is an open claim about this:" : loan.IsYours ? "You still have to return this:" : "You are still waiting to get this back:") <a asp-page="/Requests/Details" asp-route-id="@loan.Id">@loan.ListingTitle</a></p>
     }
 </section>

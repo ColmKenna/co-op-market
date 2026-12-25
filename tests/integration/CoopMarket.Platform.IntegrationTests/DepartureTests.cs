@@ -26,6 +26,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
+        ["exchanges.ClaimPhotos"] = "Deleted",
+        ["exchanges.ClaimStatements"] = "Stay without what they wrote",
+        ["exchanges.Claims"] = "Stay for 6 years after they closed. Without what they asked for, unless it was agreed",
         ["exchanges.Exchanges"] = "Stay without the reason that they gave",
         ["exchanges.Messages"] = "Stay without what they wrote, except agreed terms",
         ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
@@ -137,6 +140,63 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
         Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(Alice, "I am still here"));
         Assert.Equal(0, await WithAsync<MembersDbContext, int>(db => db.Departures.CountAsync()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_WaitForAClaimToClose_And_ThenDeleteWhatTheMemberSaidInIt(bool isSharer)
+    {
+        (string account, HttpClient leaving, HttpClient other) = isSharer ? ("alice", Alice, Bob) : ("bob", Bob, Alice);
+        await AskAsync(Bob);
+        await AnswerAsync(Alice, accept: true);
+        await HandOverAsync();
+        await ReturnAsync(Alice);
+        var claim = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await SayAsync(Alice, $"exchanges/{RequestId}/claims/{claim}"));
+        Assert.Equal(HttpStatusCode.NoContent, await SayAsync(Bob, $"claims/{claim}/statements/{Guid.NewGuid()}"));
+        foreach (string either in new[] { "alice", "bob" })
+            Assert.Equal(HttpStatusCode.Conflict, await DeleteAsync(either));
+
+        Guid wantedId = (await ClaimAsync()).GetProperty("wantedId").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"/api/v1/claims/{claim}/acceptance", new { wantedId })));
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync(account));
+        await FinishAsync(account);
+
+        JsonElement left = await ClaimAsync();
+        Assert.Equal("Settled", left.GetProperty("status").GetString());
+        Assert.Equal("Mend it", left.GetProperty("wanted").GetString());
+        Assert.Equal(JsonValueKind.Null, left.GetProperty("memberName").ValueKind);
+        Assert.Collection(
+            left.GetProperty("statements").EnumerateArray().OrderByDescending(said => said.GetProperty("isYours").GetBoolean()),
+            kept =>
+            {
+                Assert.Equal(Secret, kept.GetProperty("text").GetString());
+                Assert.Single(kept.GetProperty("photoIds").EnumerateArray());
+            },
+            erased =>
+            {
+                Assert.True(erased.GetProperty("isDeleted").GetBoolean());
+                Assert.Equal("", erased.GetProperty("text").GetString());
+                Assert.Empty(erased.GetProperty("photoIds").EnumerateArray());
+            });
+        Assert.Equal(1, await WithAsync<ExchangesDbContext, int>(db => db.ClaimPhotos.CountAsync()));
+
+        Task<JsonElement> ClaimAsync() => other.GetFromJsonAsync<JsonElement>($"/api/v1/claims/{claim}");
+
+        static async Task<HttpStatusCode> SayAsync(HttpClient client, string address)
+        {
+            using var bitmap = new SKBitmap(20, 10);
+            using SKData photo = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using var form = new MultipartFormDataContent
+            {
+                { new StringContent("Damaged"), "kind" },
+                { new StringContent(Secret), "text" },
+                { new StringContent("Mend it"), "wanted" },
+                { new ByteArrayContent(photo.ToArray()), "photos", "photo.png" }
+            };
+            return await StatusOfAsync(client.PutAsync("/api/v1/" + address, form));
+        }
     }
 
     [Fact]

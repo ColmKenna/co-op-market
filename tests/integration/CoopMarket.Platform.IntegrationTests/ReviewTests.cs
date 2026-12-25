@@ -115,6 +115,20 @@ public sealed class ReviewTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
         Assert.Equal((1, 3.0), Summary((await RequestAsync(Alice)).GetProperty("reviews")));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public async Task Should_RejectOutOfRangePage_When_ListingReviews(int page)
+    {
+        using HttpResponseMessage response = await Carol.GetAsync($"/api/v1/members/{_aliceId}/reviews?page={page}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal(["page"], errors.EnumerateObject().Select(error => error.Name));
+        Assert.Equal(
+            ["Choose a page from 1 to 1000."],
+            errors.GetProperty("page").EnumerateArray().Select(message => message.GetString()));
+    }
+
     private async Task CompleteAsync()
     {
         await HandOverAsync();

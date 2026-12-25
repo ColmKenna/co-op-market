@@ -24,6 +24,7 @@ public abstract class LadderTests : IAsyncLifetime
     };
 
     private protected FakeAccounts SignInServer { get; } = new();
+    private readonly string _connectionString;
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
     protected virtual bool IsProduce => false;
     protected Guid ListingId { get; } = Guid.NewGuid();
@@ -32,7 +33,9 @@ public abstract class LadderTests : IAsyncLifetime
     protected HttpClient Bob { get; private set; } = null!;
     protected HttpClient Carol { get; private set; } = null!;
 
-    protected LadderTests(SqlServerFixture sqlServer) =>
+    protected LadderTests(SqlServerFixture sqlServer)
+    {
+        _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
         _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -40,7 +43,7 @@ public abstract class LadderTests : IAsyncLifetime
             builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
-                sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
+                _connectionString);
             builder.UseTestAuthentication();
             builder.ConfigureTestServices(services =>
             {
@@ -48,6 +51,7 @@ public abstract class LadderTests : IAsyncLifetime
                 services.AddSingleton<ISignInAccounts>(SignInServer);
             });
         });
+    }
 
     public virtual async Task InitializeAsync()
     {
@@ -60,8 +64,10 @@ public abstract class LadderTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        await WithAsync<ExchangesDbContext, bool>(db => db.Database.EnsureDeletedAsync());
         await _factory.DisposeAsync();
+        await using var db = new ExchangesDbContext(
+            new DbContextOptionsBuilder<ExchangesDbContext>().UseSqlServer(_connectionString).Options);
+        await db.Database.EnsureDeletedAsync();
     }
 
     protected static (string?, Guid, string?, string?) Read(JsonElement alert) => (

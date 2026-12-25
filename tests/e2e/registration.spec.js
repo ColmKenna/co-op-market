@@ -371,6 +371,42 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(lending.getByText('Bríd returned this.')).toBeVisible();
   await page.reload();
   await expect(page.getByRole('link', { name: title })).toBeVisible();
+
+  // It came back broken. The owner raises a claim, and reviews wait until the borrower has answered it.
+  await lending.getByRole('link', { name: 'Raise a claim' }).click();
+  await lending.getByLabel('It is damaged, or part of it is missing').check();
+  await lending.getByLabel('Tell us more').fill('Two of the ribs are bent.');
+  await lending.getByLabel('What would put it right?').fill('Mend the ribs');
+  await lending.getByLabel('Photos (optional)').setInputFiles({
+    name: 'ribs.png', mimeType: 'image/png', buffer: await lending.screenshot()
+  });
+  await lending.getByRole('button', { name: 'Raise the claim' }).click();
+  await expect(lending.getByText('Waiting for Bríd to answer.')).toBeVisible();
+  await expect.poll(() => lending.getByRole('img', { name: 'Photo 1 of 1' }).evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await lending.getByRole('link', { name: 'See the loan, and write to Bríd' }).click();
+  await expect(lending.getByText('You can write or change a review once the claim is closed.')).toBeVisible();
+  await expect(lending.getByRole('button', { name: 'Publish review' })).toHaveCount(0);
+
+  await other.getByRole('link', { name: /^Activity/ }).click();
+  await other.getByRole('link', { name: new RegExp(`raised a claim .*${title}`) }).click();
+  await expect.poll(() => other.getByRole('img', { name: 'Photo 1 of 1' }).evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await other.getByText('Disagree', { exact: true }).click();
+  await other.getByLabel('What happened?').fill('One of them was bent before.');
+  await other.getByRole('button', { name: 'Send your side' }).click();
+  await expect(other.getByText('You disagreed.')).toBeVisible();
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: `Bríd disagrees with your claim: ${title}` }).click();
+  await expect(lending.getByText('One of them was bent before.')).toBeVisible();
+  await lending.getByText('Ask for something else').click();
+  await lending.getByLabel('What would put it right?').fill('Mend one rib');
+  await lending.getByRole('button', { name: 'Change what you ask for' }).click();
+  await expect(lending.getByRole('definition').filter({ hasText: 'Mend one rib' })).toBeVisible();
+  await other.reload();
+  await other.getByText('Accept', { exact: true }).click();
+  await other.getByRole('button', { name: 'Accept for good' }).click();
+  await expect(other.getByText(/settled this on/)).toBeVisible();
+  await lending.getByRole('link', { name: /^See the loan/ }).click();
+  await expect(lending.getByText(/settled this on/)).toBeVisible();
   await lending.getByLabel('How did it go with Bríd?').selectOption('5');
   await lending.getByLabel('What should others know?').fill('It came back clean and dry.');
   await lending.getByRole('button', { name: 'Publish review' }).click();

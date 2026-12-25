@@ -8,16 +8,69 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>Saves each change to an exchange together with its alerts.</summary>
 internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock)
 {
-    /// <summary>Changes an exchange that is still open.</summary>
+    /// <summary>Changes an exchange, which may have ended.</summary>
     /// <param name="id">The exchange.</param>
     /// <param name="change">Makes the change, or returns false when it doesn't apply.</param>
     /// <param name="cancellationToken">Stops the change.</param>
     /// <returns>Whether it was saved.</returns>
     public async Task<bool> ChangeAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
     {
+        if (!await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>Changes a batch of open exchanges in one save, falling back per item on concurrency conflicts.</summary>
+    /// <returns>How many exchanges were saved.</returns>
+    public async Task<int> ChangeBatchAsync(
+        IReadOnlyList<Exchange> batch, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    {
+        int changed = 0;
+        foreach (Exchange exchange in batch)
+        {
+            if (ChangeIfOpen(exchange))
+                changed++;
+        }
+
+        if (changed == 0)
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            await alerts.DeliverAsync(cancellationToken);
+            return changed;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            int saved = 0;
+            foreach (Guid id in batch.Select(exchange => exchange.Id))
+            {
+                if (await ChangeWithoutDeliveryAsync(id, ChangeIfOpen, cancellationToken))
+                    saved++;
+            }
+
+            if (saved > 0)
+                await alerts.DeliverAsync(cancellationToken);
+            return saved;
+        }
+
+        // Someone may have ended one since the batch was loaded.
+        bool ChangeIfOpen(Exchange exchange) => exchange.IsOpen && change(exchange);
+    }
+
+    private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    {
         Exchange? exchange = await db.Exchanges.Include(exchange => exchange.Request)
             .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-        if (exchange is not { IsOpen: true } || !change(exchange))
+        if (exchange is null || !change(exchange))
             return false;
 
         try
@@ -31,7 +84,6 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
             return false;
         }
 
-        await alerts.DeliverAsync(cancellationToken);
         return true;
     }
 

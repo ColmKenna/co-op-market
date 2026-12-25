@@ -3,10 +3,12 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using CoopMarket.Api.Validation;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace CoopMarket.Api.Modules.Sharing;
 
@@ -15,8 +17,9 @@ internal static class SharingEndpoints
     /// <summary>Reaches from any place on the island to any other.</summary>
     internal const int MaxRadiusKm = 500;
 
-    private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    // A photo never changes, but it can be removed or hidden, so shared caches must not keep it.
+    private const string PhotoCacheControl = "private, max-age=86400";
 
     public static void MapSharingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -39,14 +42,21 @@ internal static class SharingEndpoints
     }
 
     private static async Task<IResult> GetByMemberAsync(
-        Guid memberId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid memberId, int? page, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
     {
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
+
         bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
-        return Results.Ok((await listings.FindByMemberAsync(memberId, cancellationToken))
-            .Where(listing => !listing.IsHidden || seesHidden)
-            .Select(listing => new ListingSummaryResponse(
-                listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan, listing.UseBy < listings.Today,
-                listing.PhotoIds[0])));
+        (IReadOnlyList<ListingSummary> found, bool hasMore) =
+            await listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
+        return Results.Ok(new MemberListingsResponse(
+            [
+                .. found.Select(listing => new ListingSummaryResponse(
+                    listing.Id, listing.Kind, listing.Title, listing.Area, listing.IsAvailable, listing.IsOnLoan,
+                    listing.UseBy < listings.Today, listing.PhotoId))
+            ],
+            hasMore));
     }
 
     /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
@@ -67,17 +77,19 @@ internal static class SharingEndpoints
             errors["radiusKm"] = [$"Choose a distance of 1 to {MaxRadiusKm} km."];
         if (kind is { } wanted && !Enum.IsDefined(wanted))
             errors["kind"] = ["Choose Item or Produce."];
-        if (page is < 1 or > MaxPage)
-            errors["page"] = [$"Choose a page from 1 to {MaxPage}."];
+        PageNumberValidation.AddErrorIfInvalid(page, errors);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
         (IReadOnlyList<NearbyListing> found, bool hasMore) =
             await listings.FindNearbyAsync(centre!, radiusKm, kind, availableOnly == true, page ?? 1, cancellationToken);
         Guid[] owners = [.. found.Select(listing => listing.MemberId).Distinct()];
-        Dictionary<Guid, string> names = await members.FindNamesAsync(owners, cancellationToken);
-        Dictionary<Guid, ReviewSummary> reviews = await reputation.FindAsync(owners, cancellationToken);
-        Dictionary<Guid, VerificationSummary> verified = await verifications.FindAsync(owners, cancellationToken);
+        Task<(Dictionary<Guid, string> Names, Dictionary<Guid, VerificationSummary> Verified)> membersTask = LoadMembersAsync();
+        Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync(owners, cancellationToken);
+        await Task.WhenAll(membersTask, reviewsTask);
+
+        (Dictionary<Guid, string> names, Dictionary<Guid, VerificationSummary> verified) = await membersTask;
+        Dictionary<Guid, ReviewSummary> reviews = await reviewsTask;
 
         return Results.Ok(new NearbyResponse(
             centre!.Name,
@@ -88,37 +100,81 @@ internal static class SharingEndpoints
                     verified.GetValueOrDefault(listing.MemberId)))
             ],
             hasMore));
+
+        async Task<(Dictionary<Guid, string> Names, Dictionary<Guid, VerificationSummary> Verified)> LoadMembersAsync() =>
+            (await members.FindNamesAsync(owners, cancellationToken), await verifications.FindAsync(owners, cancellationToken));
     }
 
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, IReputation reputation,
         IVerifications verifications, CancellationToken cancellationToken)
     {
-        if (await listings.FindAsync(id, cancellationToken) is not { } listing ||
-            await members.FindAsync(listing.MemberId, cancellationToken) is not { } member ||
-            (listing.IsHidden && !await SeesHiddenAsync(member.Id, user, members, cancellationToken)))
+        Task<ListingDetails?> listingTask = listings.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> viewerTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(listingTask, viewerTask);
+
+        if (await listingTask is not { } listing)
             return Results.NotFound();
 
-        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
+        MemberSummary? viewer = await viewerTask;
+        if (listing.IsHidden && !CoopMarketAuthPolicies.IsStaff(user) && viewer?.Id != listing.MemberId)
+            return Results.NotFound();
+
+        Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified)> ownerTask = LoadOwnerAsync();
+        Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync([listing.MemberId], cancellationToken);
+        await Task.WhenAll(ownerTask, reviewsTask);
+
+        (MemberSummary? member, Dictionary<Guid, VerificationSummary> verified) = await ownerTask;
+        if (member is null)
+            return Results.NotFound();
+
+        Dictionary<Guid, ReviewSummary> reviews = await reviewsTask;
         return Results.Ok(new ListingResponse(
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
             listing.IsAvailable, listing.IsPromised, listing.IsOnLoan, listing.UseBy < listings.Today, listing.PublishedAtUtc,
             listing.PhotoIds, member.Id, member.DisplayName,
             viewer?.Id == member.Id, member.DistanceKmFrom(viewer),
-            (await reputation.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id),
-            (await verifications.FindAsync([member.Id], cancellationToken)).GetValueOrDefault(member.Id)));
+            reviews.GetValueOrDefault(member.Id),
+            verified.GetValueOrDefault(member.Id)));
+
+        async Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified)> LoadOwnerAsync()
+        {
+            MemberSummary? found = viewer?.Id == listing.MemberId
+                ? viewer
+                : await members.FindAsync(listing.MemberId, cancellationToken);
+            if (found is null)
+                return (null, []);
+
+            return (found, await verifications.FindAsync([found.Id], cancellationToken));
+        }
     }
 
     private static async Task<IResult> GetPhotoAsync(
-        Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+        Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, HttpContext context,
+        CancellationToken cancellationToken)
     {
-        if (await listings.FindHiddenOwnerAsync(id, cancellationToken) is { } owner &&
-            !await SeesHiddenAsync(owner, user, members, cancellationToken))
+        Guid? hiddenOwner = await listings.FindHiddenOwnerAsync(id, cancellationToken);
+        if (hiddenOwner is { } owner && !await SeesHiddenAsync(owner, user, members, cancellationToken))
             return Results.NotFound();
 
-        return await listings.FindPhotoAsync(id, photoId, cancellationToken) is { } photo
-            ? Results.Bytes(photo, "image/jpeg")
-            : Results.NotFound();
+        string cacheControl = hiddenOwner is null ? PhotoCacheControl : "no-store";
+        var etag = new EntityTagHeaderValue($"\"{photoId:N}\"");
+        IList<EntityTagHeaderValue> ifNoneMatch = context.Request.GetTypedHeaders().IfNoneMatch;
+        if (ifNoneMatch.Any(tag => tag.Equals(EntityTagHeaderValue.Any) || etag.Compare(tag, useStrongComparison: false)))
+        {
+            if (!await listings.PhotoExistsAsync(id, photoId, cancellationToken))
+                return Results.NotFound();
+
+            context.Response.Headers.CacheControl = cacheControl;
+            context.Response.Headers.ETag = etag.ToString();
+            return Results.StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        if (await listings.FindPhotoAsync(id, photoId, cancellationToken) is not { } photo)
+            return Results.NotFound();
+
+        context.Response.Headers.CacheControl = cacheControl;
+        return Results.Bytes(photo, "image/jpeg", entityTag: etag);
     }
 
     private static async Task<IResult> PublishAsync(
@@ -162,9 +218,13 @@ internal static class SharingEndpoints
         IOpenRequests requests, IMemberDirectory members, PlaceDirectory places, PhotoCleaner cleaner,
         CancellationToken cancellationToken)
     {
-        if (await listings.FindAsync(id, cancellationToken) is not { } listing)
+        Task<ListingDetails?> listingTask = listings.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(listingTask, memberTask);
+
+        if (await listingTask is not { } listing)
             return Results.NotFound();
-        if ((await members.FindAsync(user, cancellationToken))?.Id != listing.MemberId)
+        if ((await memberTask)?.Id != listing.MemberId)
             return Results.Forbid();
 
         List<Guid> removed = [.. listing.PhotoIds.Except(keepPhotos ?? [])];
@@ -281,9 +341,13 @@ internal static class SharingEndpoints
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, Func<ListingDetails, Task<bool>> change,
         CancellationToken cancellationToken)
     {
-        if (await listings.FindAsync(id, cancellationToken) is not { } listing)
+        Task<ListingDetails?> listingTask = listings.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(listingTask, memberTask);
+
+        if (await listingTask is not { } listing)
             return Results.NotFound();
-        if ((await members.FindAsync(user, cancellationToken))?.Id != listing.MemberId)
+        if ((await memberTask)?.Id != listing.MemberId)
             return Results.Forbid();
 
         return await change(listing) ? Results.NoContent() : Results.Conflict();
@@ -302,6 +366,8 @@ internal sealed record CheckedForm(
 
 internal sealed record ListingSummaryResponse(
     Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, bool HasExpired, Guid PhotoId);
+
+internal sealed record MemberListingsResponse(IReadOnlyList<ListingSummaryResponse> Listings, bool HasMore);
 
 internal sealed record NearbyListingResponse(
     Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,

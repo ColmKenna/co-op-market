@@ -2,13 +2,12 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
 internal static class ReviewEndpoints
 {
-    private const int MaxPage = 1000;
-
     public static void MapReviewEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPut("/api/v1/exchanges/{id:guid}/review", SaveAsync)
@@ -45,19 +44,26 @@ internal static class ReviewEndpoints
     private static async Task<IResult> GetAboutAsync(
         Guid id, int? page, ClaimsPrincipal user, Reviews reviews, IMemberDirectory members, CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
-        if (await members.FindVisibleAsync(id, user, cancellationToken) is null)
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
+
+        Task<MemberSummary?> memberTask = members.FindVisibleAsync(id, user, cancellationToken);
+        Task<(IReadOnlyList<Review> Reviews, bool HasMore)> foundTask = reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
+        await Task.WhenAll(memberTask, foundTask);
+
+        if (await memberTask is null)
             return Results.NotFound();
 
-        (IReadOnlyList<Review> found, bool hasMore) = await reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
-        Dictionary<Guid, string> names = await members.FindNamesAsync(
+        (IReadOnlyList<Review> found, bool hasMore) = await foundTask;
+        Task<Dictionary<Guid, string>> namesTask = members.FindNamesAsync(
             [.. found.Select(review => review.AuthorId).Distinct()], cancellationToken);
+        Task<Dictionary<Guid, ReviewSummary>> summaryTask = reviews.FindAsync([id], cancellationToken);
+        await Task.WhenAll(namesTask, summaryTask);
+
+        Dictionary<Guid, string> names = await namesTask;
+        ReviewSummary? summary = (await summaryTask).GetValueOrDefault(id);
         return Results.Ok(new ReviewsResponse(
-            (await reviews.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
+            summary,
             [.. found.Select(review => ReviewResponse.From(review, names.GetValueOrDefault(review.AuthorId)))],
             hasMore));
     }

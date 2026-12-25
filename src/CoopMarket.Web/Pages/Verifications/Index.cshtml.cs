@@ -10,15 +10,13 @@ namespace CoopMarket.Web.Pages.Verifications;
 [Authorize]
 public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 {
-    private const int LastPage = 1000;
-
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public VerificationQueueDto? Queue { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
         ApiResult<VerificationQueueDto> result = await apiClient.GetVerificationsAsync(PageNumber, cancellationToken);
         Queue = result.Value;
         return result.Status == HttpStatusCode.Forbidden ? RedirectToPage("/Account/AccessDenied") : Page();

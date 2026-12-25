@@ -5,8 +5,33 @@ using Polly;
 
 namespace CoopMarket.Web.Services;
 
+/// <summary>A streamed photo response from the API. Dispose after streaming completes.</summary>
+public sealed class PhotoResponse : IDisposable
+{
+    private readonly HttpResponseMessage? _response;
+
+    public PhotoResponse(HttpStatusCode? status, HttpResponseMessage? response = null, Stream? content = null)
+    {
+        Status = status;
+        _response = response;
+        Content = content;
+    }
+
+    public HttpStatusCode? Status { get; }
+    public Stream? Content { get; }
+    public string? ContentType => _response?.Content.Headers.ContentType?.ToString();
+    public string? ETag => _response?.Headers.ETag?.ToString();
+    public string? CacheControl => _response?.Headers.CacheControl?.ToString();
+
+    public void Dispose()
+    {
+        Content?.Dispose();
+        _response?.Dispose();
+    }
+}
+
 /// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user, or as nobody for a visitor.</summary>
-public sealed class CoopMarketApiClient(HttpClient httpClient)
+public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? placesCache = null)
 {
     /// <summary>Creates the signed-in member's profile the first time, and returns it unchanged after that.</summary>
     public Task<ApiResult<MemberDto>> EnsureOwnProfileAsync(string displayName, CancellationToken cancellationToken) =>
@@ -33,11 +58,16 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
 
     /// <summary>The names of the places people can choose from.</summary>
     public Task<ApiResult<string[]>> GetPlacesAsync(CancellationToken cancellationToken) =>
+        placesCache is null
+            ? FetchPlacesAsync(cancellationToken)
+            : placesCache.GetOrFetchAsync(FetchPlacesAsync, cancellationToken);
+
+    private Task<ApiResult<string[]>> FetchPlacesAsync(CancellationToken cancellationToken) =>
         SendAsync<string[]>(token => httpClient.GetAsync("/api/v1/places", token), cancellationToken);
 
-    public Task<ApiResult<ListingSummaryDto[]>> GetListingsAsync(Guid memberId, CancellationToken cancellationToken) =>
-        SendAsync<ListingSummaryDto[]>(
-            token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}", token), cancellationToken);
+    public Task<ApiResult<MemberListingsDto>> GetListingsAsync(Guid memberId, int page, CancellationToken cancellationToken) =>
+        SendAsync<MemberListingsDto>(
+            token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}&page={page}", token), cancellationToken);
 
     public Task<ApiResult<NearbyDto>> GetNearbyAsync(
         string place, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken) =>
@@ -50,11 +80,47 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<ListingDto>> GetListingAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<ListingDto>(token => httpClient.GetAsync($"/api/v1/listings/{id}", token), cancellationToken);
 
-    /// <returns>A JPEG file.</returns>
-    public Task<ApiResult<byte[]>> GetPhotoAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
-        SendAsync<byte[]>(
-            token => httpClient.GetAsync($"/api/v1/listings/{listingId}/photos/{photoId}", token),
-            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+    /// <summary>Streams a listing photo from the API without buffering the full image in memory.</summary>
+    public async Task<PhotoResponse> GetPhotoAsync(
+        Guid listingId, Guid photoId, string? ifNoneMatch, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/listings/{listingId}/photos/{photoId}");
+        if (!string.IsNullOrWhiteSpace(ifNoneMatch))
+            request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotModified)
+                return new PhotoResponse(response.StatusCode, response);
+
+            if (response.IsSuccessStatusCode)
+            {
+                Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                return new PhotoResponse(response.StatusCode, response, stream);
+            }
+
+            HttpStatusCode status = response.StatusCode;
+            response.Dispose();
+            return new PhotoResponse(status);
+        }
+        catch (Exception error) when (error is HttpRequestException or ExecutionRejectedException)
+        {
+            response?.Dispose();
+            return new PhotoResponse(null);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            response?.Dispose();
+            return new PhotoResponse(null);
+        }
+        catch
+        {
+            response?.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Publishes a listing. Sending the same ID again changes nothing, so it is safe to repeat.</summary>
     public Task<ApiResult<Done>> PublishListingAsync(
@@ -154,6 +220,71 @@ public sealed class CoopMarketApiClient(HttpClient httpClient)
     public Task<ApiResult<Done>> ExtendLoanAsync(Guid requestId, string? dueOn, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/due-date", new { dueOn }, token), Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<ClaimDto>> GetClaimAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<ClaimDto>(token => httpClient.GetAsync($"/api/v1/claims/{id}", token), cancellationToken);
+
+    /// <returns>A JPEG file.</returns>
+    public Task<ApiResult<byte[]>> GetClaimPhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
+        SendAsync<byte[]>(
+            token => httpClient.GetAsync($"/api/v1/claims/{claimId}/photos/{photoId}", token),
+            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+
+    /// <summary>Says that a lent item came back damaged or not at all. Safe to repeat with the same ID.</summary>
+    /// <param name="id">The new claim.</param>
+    /// <param name="requestId">The request that led to the loan.</param>
+    /// <param name="kind">What happened.</param>
+    /// <param name="text">The owner's account of it.</param>
+    /// <param name="wanted">What would put it right.</param>
+    /// <param name="photos">Photos of it, if any.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    public Task<ApiResult<Done>> RaiseClaimAsync(
+        Guid id, Guid requestId, ClaimKind? kind, string? text, string? wanted, IReadOnlyList<IFormFile> photos,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            async token =>
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(kind?.ToString() ?? ""), "kind");
+                form.Add(new StringContent(text ?? ""), "text");
+                form.Add(new StringContent(wanted ?? ""), "wanted");
+                await AddPhotosAsync(form, photos, token);
+                return await httpClient.PutAsync($"/api/v1/exchanges/{requestId}/claims/{id}", form, token);
+            },
+            Nothing, cancellationToken);
+
+    /// <summary>Changes what the owner of the item asks for.</summary>
+    public Task<ApiResult<Done>> ChangeClaimAsync(Guid id, string? wanted, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/claims/{id}/wanted", new { wanted }, token), Nothing, cancellationToken);
+
+    /// <summary>Accepts what the owner of the item asks for.</summary>
+    public Task<ApiResult<Done>> AcceptClaimAsync(Guid id, Guid wantedId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/claims/{id}/acceptance", new { wantedId }, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Disagrees with a claim, and says why. Safe to repeat with the same statement ID.</summary>
+    public Task<ApiResult<Done>> DisputeClaimAsync(
+        Guid id, Guid statementId, string? text, IReadOnlyList<IFormFile> photos, CancellationToken cancellationToken) =>
+        SendAsync(
+            async token =>
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(text ?? ""), "text");
+                await AddPhotosAsync(form, photos, token);
+                return await httpClient.PutAsync($"/api/v1/claims/{id}/statements/{statementId}", form, token);
+            },
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> WithdrawClaimAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PostAsync($"/api/v1/claims/{id}/withdrawal", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Closes a loan, because the item isn't coming back.</summary>
+    public Task<ApiResult<Done>> GiveUpLoanAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/giving-up", content: null, token), Nothing,
             cancellationToken);
 
     /// <summary>Publishes or changes the member's review of the other one. Safe to repeat.</summary>

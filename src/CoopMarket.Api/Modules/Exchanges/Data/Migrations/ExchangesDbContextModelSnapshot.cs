@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224233447_DeleteAccounts";
+    public override string LastMigrationId => "20261225155225_AddExchangeQueryIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -64,6 +64,106 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OutgoingAlerts", "exchanges");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ClosedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("ExchangeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("RaisedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<string>("Wanted")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<Guid>("WantedId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClosedAtUtc");
+
+                b.HasIndex("ExchangeId");
+
+                b.HasIndex(new[] { "ExchangeId" }, "IX_Claims_Open")
+                    .IsUnique()
+                    .HasFilter("[ClosedAtUtc] IS NULL");
+
+                b.ToTable("Claims", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimPhoto", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<int>("Position")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("StatementId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("StatementId");
+
+                b.ToTable("ClaimPhotos", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ClaimId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorId");
+
+                b.HasIndex("ClaimId");
+
+                b.ToTable("ClaimStatements", "exchanges");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
             {
                 b.Property<Guid>("Id")
@@ -93,6 +193,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("MustUpdateListing")
                     .HasColumnType("bit");
+
+                b.Property<Guid?>("OpenClaimId")
+                    .HasColumnType("uniqueidentifier");
 
                 b.Property<Guid?>("ProposalId")
                     .HasColumnType("uniqueidentifier");
@@ -127,10 +230,13 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("DueOn")
-                    .HasFilter("[Status] = 4");
+                    .HasFilter("[Status] = 4 AND [IsOverdueAlertSent] = 0");
 
                 b.HasIndex("MustUpdateListing")
                     .HasFilter("[MustUpdateListing] = 1");
+
+                b.HasIndex("RemindOn")
+                    .HasFilter("[Status] = 4 AND [RemindOn] IS NOT NULL");
 
                 b.ToTable("Exchanges", "exchanges");
             });
@@ -232,13 +338,24 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAtUtc")
                     .HasFilter("[Status] = 0");
 
-                b.HasIndex("SeekerId");
-
-                b.HasIndex("SharerId");
+                b.HasIndex("RemindAtUtc")
+                    .HasFilter("[Status] = 0 AND [RemindAtUtc] IS NOT NULL");
 
                 b.HasIndex("ListingId", "SeekerId")
                     .IsUnique()
                     .HasFilter("[Status] = 0");
+
+                b.HasIndex("ListingId", "Status");
+
+                var index = b.HasIndex("SeekerId", "Status", "CreatedAtUtc")
+                    .IsDescending(false, false, true);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "ListingId", "ExpiresAtUtc" });
+
+                var index0 = b.HasIndex("SharerId", "Status", "CreatedAtUtc")
+                    .IsDescending(false, false, true);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "ListingId", "ExpiresAtUtc" });
 
                 b.ToTable("Requests", "exchanges");
             });
@@ -275,6 +392,35 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Reviews", "exchanges");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", "Exchange")
+                    .WithMany()
+                    .HasForeignKey("ExchangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Exchange");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimPhoto", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", null)
+                    .WithMany("Photos")
+                    .HasForeignKey("StatementId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Claim", null)
+                    .WithMany("Statements")
+                    .HasForeignKey("ClaimId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", "Request")
@@ -302,6 +448,16 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ExchangeId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
+            {
+                b.Navigation("Statements");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
+            {
+                b.Navigation("Photos");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", b =>

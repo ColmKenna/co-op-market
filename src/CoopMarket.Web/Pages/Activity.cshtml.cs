@@ -8,10 +8,8 @@ namespace CoopMarket.Web.Pages;
 
 /// <summary>Everything that needs the member's attention. Showing an alert here counts as seeing it.</summary>
 [Authorize]
-public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts unseenAlerts) : PageModel
 {
-    private const int LastPage = 1000;
-
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public AlertsDto? Activity { get; private set; }
@@ -25,21 +23,35 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
             return RedirectToPage("/Index");
 
-        PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
         // Someone may arrive here straight after joining, before they have a profile.
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        Activity = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;
-        RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(listingId: null, cancellationToken)).Value;
+        Task<AlertsDto?> alertsTask = LoadAlertsAndMarkSeenAsync(cancellationToken);
+        Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
+        Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
+
+        await Task.WhenAll(alertsTask, requestsTask, accountTask);
+
+        Activity = await alertsTask;
+        RequestSummaryDto[]? requests = (await requestsTask).Value;
         Requests = requests ?? [];
         ApiFailed = Activity is null || requests is null;
-        AccountDto? account = (await apiClient.GetAccountAsync(cancellationToken)).Value;
+        AccountDto? account = (await accountTask).Value;
         CanModerate = account is { CanModerate: true };
         IsAdministrator = account is { IsAdministrator: true };
-
-        Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
-        if (unseen.Length > 0)
-            await apiClient.MarkAlertsSeenAsync(unseen, cancellationToken);
         return Page();
+    }
+
+    private async Task<AlertsDto?> LoadAlertsAndMarkSeenAsync(CancellationToken cancellationToken)
+    {
+        AlertsDto? alerts = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;
+        Guid[] unseen = [.. (alerts?.Urgent ?? []).Concat(alerts?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
+        if (unseen.Length > 0)
+        {
+            await apiClient.MarkAlertsSeenAsync(unseen, cancellationToken);
+            unseenAlerts.Invalidate(User);
+        }
+        return alerts;
     }
 
     public static string Describe(AlertDto alert)
@@ -81,6 +93,12 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
             AlertKind.MemberUnavailable => $"This closed, because {who} is no longer available: {alert.Title}",
             AlertKind.AccountSuspended => "Your account was suspended. See why",
             AlertKind.AccountReinstated => "Your account is no longer suspended",
+            AlertKind.ClaimRaised => $"{who} raised a claim about something you borrowed. Please answer it: {alert.Title}",
+            AlertKind.ClaimSettled => $"{who} accepted your claim, so it is settled: {alert.Title}",
+            AlertKind.ClaimDisputed => $"{who} disagrees with your claim: {alert.Title}",
+            AlertKind.ClaimWithdrawn => $"{who} withdrew the claim about: {alert.Title}",
+            AlertKind.ClaimChanged => $"{who} changed what would settle the claim about: {alert.Title}",
+            AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
             _ => alert.Title
         };
     }
@@ -97,6 +115,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
 
         return request switch
         {
+            { HasOpenClaim: true } => request.IsYours ? $"{who} raised a claim about it" : $"You raised a claim against {who}",
             { ExchangeStatus: ExchangeStatus.OnLoan, DueOn: { } due } =>
                 (request.IsYours ? $"Borrowed from {who}" : $"Lent to {who}") +
                 (request.IsOverdue ? $". Overdue since {IrishTime.Describe(due)}" : $" until {IrishTime.Describe(due)}"),
@@ -114,6 +133,8 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
                 "/Reports/Details",
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired => "/Members/Profile",
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
+            AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
+                or AlertKind.ClaimChanged => "/Claims/Details",
             _ => "/Requests/Details"
         };
 }

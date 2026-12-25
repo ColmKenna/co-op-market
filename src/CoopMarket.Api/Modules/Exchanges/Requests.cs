@@ -5,16 +5,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IOpenRequests
+internal sealed partial class Requests(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IOpenRequests
 {
+    internal const int BatchSize = 200;
+
     private const int MaxListed = 100;
+    private const int UnavailableBatchSize = 100;
 
     private static readonly TimeSpan Extension = TimeSpan.FromDays(7);
 
     public Task<ListingRequest?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Requests.AsNoTracking().SingleOrDefaultAsync(request => request.Id == id, cancellationToken);
 
-    /// <summary>The requests a member made or received that are open, or accepted and not ended since, newest first.</summary>
+    /// <summary>The requests a member made or received that are open, or accepted and not ended since, or with an open claim, newest first.</summary>
     /// <param name="memberId">Either of the two members.</param>
     /// <param name="listingId">Only for this listing, or null for all.</param>
     /// <param name="cancellationToken">Stops the search.</param>
@@ -26,7 +29,8 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                               (listingId == null || request.ListingId == listingId) &&
                               ((request.Status == RequestStatus.Accepted && (request.Exchange!.Status == ExchangeStatus.Arranging ||
                                                                               request.Exchange.Status == ExchangeStatus.Agreed ||
-                                                                              request.Exchange.Status == ExchangeStatus.OnLoan)) ||
+                                                                              request.Exchange.Status == ExchangeStatus.OnLoan ||
+                                                                              request.Exchange.OpenClaimId != null)) ||
                                (request.Status == RequestStatus.Open && request.ExpiresAtUtc > now)))
             .OrderByDescending(request => request.CreatedAtUtc).Take(MaxListed).ToListAsync(cancellationToken);
     }
@@ -96,140 +100,6 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             },
             cancellationToken);
 
-    public Task CloseForListingAsync(Guid listingId, CancellationToken cancellationToken) =>
-        CloseForListingAsync(listingId, isRemovedByModerator: false, cancellationToken);
-
-    public Task CloseForRemovedListingAsync(Guid listingId, CancellationToken cancellationToken) =>
-        CloseForListingAsync(listingId, isRemovedByModerator: true, cancellationToken);
-
-    private async Task CloseForListingAsync(Guid listingId, bool isRemovedByModerator, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               (isRemovedByModerator && request.Exchange.Status == ExchangeStatus.Agreed)))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
-                request =>
-                {
-                    if (isRemovedByModerator && request.Exchange is { IsBeforeHandover: true })
-                        request.Exchange.Close(memberId: null, reason: null, clock.GetUtcNow());
-                    else if (request.Exchange is { Status: ExchangeStatus.Arranging } exchange)
-                        exchange.Close(request.SharerId, reason: null, clock.GetUtcNow());
-                    else if (IsOpen(request))
-                        request.Status = RequestStatus.ListingRemoved;
-                    else
-                        return false;
-
-                    if (isRemovedByModerator)
-                        Alert(request, request.SeekerId, AlertKind.ListingTakenDown, actorId: null);
-                    else
-                        Alert(request, request.SeekerId, AlertKind.ListingRemoved, request.SharerId);
-                    return true;
-                },
-                cancellationToken);
-    }
-
-    /// <summary>
-    ///     Closes everything that a suspended or former member asked for or was asked for, except what changed hands, and
-    ///     tells the other members. Safe to repeat.
-    /// </summary>
-    public async Task CloseForUnavailableAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               request.Exchange.Status == ExchangeStatus.Agreed))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
-                request =>
-                {
-                    if (request.Exchange is { IsBeforeHandover: true } exchange)
-                    {
-                        exchange.Close(memberId: null, reason: null, clock.GetUtcNow());
-                        exchange.WasMemberUnavailable = true;
-                    }
-                    else if (IsOpen(request))
-                        request.Status = RequestStatus.MemberUnavailable;
-                    else
-                        return false;
-
-                    Alert(request, request.OtherMember(memberId), AlertKind.MemberUnavailable, memberId);
-                    Alert(request, memberId, kind: null, actorId: null);
-                    return true;
-                },
-                cancellationToken);
-    }
-
-    /// <summary>
-    ///     Closes every open request of a member who is leaving in one step, and tells the other members. Someone who
-    ///     accepts one at the same moment either comes first, and the member can't leave, or is too late.
-    /// </summary>
-    /// <returns>Whether nothing is left to finish. Otherwise nothing changed.</returns>
-    public async Task<bool> TryCloseForLeavingAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            IQueryable<ListingRequest> own = db.Requests.Where(request => request.SeekerId == memberId || request.SharerId == memberId);
-            // Read before looking for unfinished exchanges. If one is accepted after this, saving it fails.
-            List<ListingRequest> open = await own.Where(request => request.Status == RequestStatus.Open).ToListAsync(cancellationToken);
-            if (await own.AnyAsync(
-                    request => request.Exchange!.Status == ExchangeStatus.Arranging || request.Exchange.Status == ExchangeStatus.Agreed ||
-                               request.Exchange.Status == ExchangeStatus.OnLoan,
-                    cancellationToken))
-            {
-                db.ChangeTracker.Clear();
-                return false;
-            }
-
-            foreach (ListingRequest request in open)
-            {
-                bool isOwner = request.SharerId == memberId;
-                request.Status = isOwner ? RequestStatus.ListingRemoved : RequestStatus.MemberUnavailable;
-                Alert(
-                    request, request.OtherMember(memberId), isOwner ? AlertKind.ListingRemoved : AlertKind.MemberUnavailable, memberId);
-            }
-
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                db.ChangeTracker.Clear();
-                continue;
-            }
-
-            await alerts.DeliverAsync(cancellationToken);
-            return true;
-        }
-    }
-
-    /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>
-    public async Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken)
-    {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open)
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
-                request =>
-                {
-                    if (!IsOpen(request))
-                        return false;
-
-                    request.Status = RequestStatus.ListingClosed;
-                    Alert(request, request.SeekerId, AlertKind.ListingClosed, request.SharerId);
-                    return true;
-                },
-                cancellationToken);
-    }
-
     /// <summary>
     ///     Closes the requests whose time is up, reminds members whose requests are about to close, and delivers any
     ///     alerts that are still waiting.
@@ -237,34 +107,37 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
-        List<Guid> due = await db.Requests
+        List<ListingRequest> due = await db.Requests
             .Where(request => request.Status == RequestStatus.Open && (request.ExpiresAtUtc <= now || request.RemindAtUtc <= now))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in due)
-            await ChangeAsync(
-                id,
-                request =>
+            .OrderBy(request => request.ExpiresAtUtc)
+            .ThenBy(request => request.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        int saved = await ChangeBatchAsync(
+            due,
+            request =>
+            {
+                if (request.Status != RequestStatus.Open)
+                    return false;
+
+                if (request.ExpiresAtUtc <= now)
                 {
-                    if (request.Status != RequestStatus.Open)
-                        return false;
-
-                    if (request.ExpiresAtUtc <= now)
-                    {
-                        request.Status = RequestStatus.Expired;
-                        Alert(request, request.SeekerId, AlertKind.RequestExpired, actorId: null);
-                        return true;
-                    }
-
-                    if (request.RemindAtUtc is null || request.RemindAtUtc > now)
-                        return false;
-
-                    request.RemindAtUtc = null;
-                    Alert(request, request.SeekerId, AlertKind.RequestExpiring, actorId: null);
+                    request.Status = RequestStatus.Expired;
+                    Alert(request, request.SeekerId, AlertKind.RequestExpired, actorId: null);
                     return true;
-                },
-                cancellationToken);
+                }
 
-        await alerts.DeliverAsync(cancellationToken);
+                if (request.RemindAtUtc is null || request.RemindAtUtc > now)
+                    return false;
+
+                request.RemindAtUtc = null;
+                Alert(request, request.SeekerId, AlertKind.RequestExpiring, actorId: null);
+                return true;
+            },
+            cancellationToken);
+
+        if (saved == 0)
+            await alerts.DeliverAsync(cancellationToken);
     }
 
     private bool IsOpen(ListingRequest request) => request.StatusAt(clock.GetUtcNow()) == RequestStatus.Open;
@@ -275,6 +148,54 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     /// <param name="cancellationToken">Stops the change.</param>
     /// <returns>Whether it was saved.</returns>
     private async Task<bool> ChangeAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
+    {
+        if (!await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    internal async Task<int> ChangeBatchAsync(
+        IReadOnlyList<ListingRequest> batch, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
+    {
+        int changed = 0;
+        foreach (ListingRequest request in batch)
+        {
+            if (change(request))
+                changed++;
+        }
+
+        if (changed == 0)
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            await alerts.DeliverAsync(cancellationToken);
+            return changed;
+        }
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlErrorChecks.IsDuplicateKey(error))
+        {
+            db.ChangeTracker.Clear();
+            int saved = 0;
+            foreach (Guid id in batch.Select(request => request.Id))
+            {
+                if (await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+                    saved++;
+            }
+
+            if (saved > 0)
+                await alerts.DeliverAsync(cancellationToken);
+            return saved;
+        }
+    }
+
+    private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
     {
         ListingRequest? request = await db.Requests.Include(request => request.Exchange).SingleOrDefaultAsync(
             request => request.Id == id, cancellationToken);
@@ -293,7 +214,6 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             return false;
         }
 
-        await alerts.DeliverAsync(cancellationToken);
         return true;
     }
 

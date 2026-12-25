@@ -75,8 +75,13 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "DELETE /api/v1/members/me",
             "DELETE /api/v1/members/me/verifications/{id:guid}",
             "POST /api/v1/alerts/seen",
+            "POST /api/v1/claims/{id:guid}/acceptance",
+            "POST /api/v1/claims/{id:guid}/withdrawal",
+            "POST /api/v1/exchanges/{id:guid}/giving-up",
             "POST /api/v1/exchanges/{id:guid}/return",
             "POST /api/v1/members/me/area-prompt",
+            "PUT /api/v1/claims/{id:guid}/statements/{statementId:guid}",
+            "PUT /api/v1/claims/{id:guid}/wanted",
             "PUT /api/v1/exchanges/{id:guid}/due-date",
             "PUT /api/v1/exchanges/{id:guid}/messages/{messageId:guid}",
             "PUT /api/v1/members/me",
@@ -93,6 +98,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "POST /api/v1/requests/{id:guid}/extension",
             "POST /api/v1/suspensions/{id:guid}/ending",
             "POST /api/v1/verifications/{id:guid}/decision",
+            "PUT /api/v1/exchanges/{id:guid}/claims/{claimId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/handover",
             "PUT /api/v1/exchanges/{id:guid}/proposals/{messageId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/review",
@@ -308,12 +314,36 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
     [Fact]
     public async Task Should_SayWhatIsMissing_When_ThereIsNoReason()
     {
+        Assert.Equal(HttpStatusCode.Forbidden, await TrySuspendAsync(_alice, Guid.NewGuid(), client: SignInAs("", "SysAdmin")));
         Assert.Equal(["reason"], await ErrorsAsync(SendAsync(_alice, Guid.NewGuid(), " ")));
         Assert.Equal(["privateNote", "reason"], await ErrorsAsync(
             SendAsync(_alice, Guid.NewGuid(), new string('x', 1001), new string('x', 1001))));
         Assert.Equal(HttpStatusCode.NotFound, await TrySuspendAsync(Guid.NewGuid(), Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.Conflict, await ReinstateAsync(Guid.NewGuid()));
         Assert.Empty(await HistoryAsync(_alice));
+    }
+
+    [Fact]
+    public async Task Should_NormalizeWhitespacePrivateNoteToNull_When_Suspending()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(SendAsync(_alice, Guid.NewGuid(), privateNote: "   ")));
+
+        JsonElement saved = Assert.Single(await HistoryAsync(_alice));
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("privateNote").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public async Task Should_RejectOutOfRangePage_When_ListingRunningSuspensions(int page)
+    {
+        using HttpResponseMessage response = await _administrator.GetAsync($"/api/v1/suspensions?page={page}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal(["page"], errors.EnumerateObject().Select(error => error.Name));
+        Assert.Equal(
+            ["Choose a page from 1 to 1000."],
+            errors.GetProperty("page").EnumerateArray().Select(message => message.GetString()));
     }
 
     [Theory]
@@ -375,8 +405,13 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
     private static async Task<HttpStatusCode> TryAsync(HttpClient client, string change)
     {
         string[] parts = change.Split(' ');
-        string path = parts[1].Replace("{id:guid}", Guid.NewGuid().ToString()).Replace("{messageId:guid}", Guid.NewGuid().ToString());
-        using var request = new HttpRequestMessage(new HttpMethod(parts[0]), path) { Content = JsonContent.Create(new { }) };
+        string path = System.Text.RegularExpressions.Regex.Replace(parts[1], "{\\w+:guid}", _ => Guid.NewGuid().ToString());
+        // Anything but a form for these would be refused before their own rules count.
+        bool takesForm = change.Contains("/statements/") || change.Contains("/claims/{claimId");
+        using var request = new HttpRequestMessage(new HttpMethod(parts[0]), path)
+        {
+            Content = takesForm ? new MultipartFormDataContent { { new StringContent("x"), "text" } } : JsonContent.Create(new { })
+        };
         return await StatusOfAsync(client.SendAsync(request));
     }
 
@@ -398,7 +433,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         .GetProperty("listings").EnumerateArray().Count(listing => listing.GetProperty("title").GetString() == "Ladder");
 
     private async Task<int> CountListingsAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={_alice}")).GetArrayLength();
+        (await client.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={_alice}"))
+            .GetProperty("listings").GetArrayLength();
 
     private Task<HttpResponseMessage> SendAsync(
         Guid memberId, Guid id, string reason = Reason, string privateNote = PrivateNote, Guid? caseId = null, HttpClient? client = null) =>

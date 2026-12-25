@@ -12,9 +12,9 @@ public sealed class SuspensionNoticeViewComponent(MemberStanding standing, CoopM
             return Content("");
 
         RequestSummaryDto[]? current = (await apiClient.GetRequestsAsync(listingId: null, HttpContext.RequestAborted)).Value;
-        return View(new SuspensionNotice([.. (current ?? []).Where(request => request.ExchangeStatus == ExchangeStatus.OnLoan)]));
+        return View(new SuspensionNotice([.. (current ?? []).Where(request => request.ExchangeStatus == ExchangeStatus.OnLoan || request.HasOpenClaim)]));
     }
 }
 
-/// <param name="Loans">What the member has borrowed or lent, and still has to come back.</param>
+/// <param name="Loans">What the member has borrowed or lent, and still has to come back or has an open claim.</param>
 public sealed record SuspensionNotice(IReadOnlyList<RequestSummaryDto> Loans);

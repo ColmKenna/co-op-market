@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,7 +10,6 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>For members who send evidence, and for administrators who check it. Nobody can check their own.</summary>
 internal static class VerificationEndpoints
 {
-    private const int MaxPage = 1000;
     private const long MaxRequestBytes = (Verification.MaxPictures * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
 
     public static void MapVerificationEndpoints(this IEndpointRouteBuilder app)
@@ -53,18 +53,7 @@ internal static class VerificationEndpoints
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 
-        string name = fullName?.Trim() ?? "";
-        var errors = new Dictionary<string, string[]>();
-        if (!Enum.TryParse(kind, ignoreCase: true, out VerificationKind parsed) || !Enum.IsDefined(parsed))
-            errors["kind"] = ["Choose what to verify."];
-        else if (parsed == VerificationKind.Address && member.Area is null)
-            errors["kind"] = ["Set your location before you verify your address."];
-        if (name.Length is 0 or > Verification.FullNameMaxLength)
-            errors["fullName"] = [$"Your account needs a full name of up to {Verification.FullNameMaxLength} characters."];
-        if (photos.Count is 0 or > Verification.MaxPictures)
-            errors["photos"] = [$"Send 1 to {Verification.MaxPictures} photos."];
-        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
-            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+        Dictionary<string, string[]> errors = ValidateSubmission(kind, fullName, photos, member, out VerificationKind parsed, out string name);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -93,11 +82,8 @@ internal static class VerificationEndpoints
         int? page, ClaimsPrincipal user, Verifications verifications, IMemberDirectory members, TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        if (page is < 1 or > MaxPage)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["page"] = [$"Choose a page from 1 to {MaxPage}."]
-            });
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
 
         (IReadOnlyList<WaitingVerification> waiting, bool hasMore) = await verifications.FindWaitingAsync(
             (await members.FindAsync(user, cancellationToken))?.Id, page ?? 1, cancellationToken);
@@ -179,6 +165,31 @@ internal static class VerificationEndpoints
             return Results.Forbid();
 
         return await action(verification, accountId);
+    }
+
+    private static Dictionary<string, string[]> ValidateSubmission(
+        string? kind, string? fullName, IFormFileCollection photos, MemberSummary member,
+        out VerificationKind parsed, out string name)
+    {
+        name = fullName?.Trim() ?? "";
+        var errors = new Dictionary<string, string[]>();
+        ValidateKind(kind, member, errors, out parsed);
+        if (name.Length is 0 or > Verification.FullNameMaxLength)
+            errors["fullName"] = [$"Your account needs a full name of up to {Verification.FullNameMaxLength} characters."];
+        if (photos.Count is 0 or > Verification.MaxPictures)
+            errors["photos"] = [$"Send 1 to {Verification.MaxPictures} photos."];
+        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
+            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+        return errors;
+    }
+
+    private static void ValidateKind(
+        string? kind, MemberSummary member, Dictionary<string, string[]> errors, out VerificationKind parsed)
+    {
+        if (!Enum.TryParse(kind, ignoreCase: true, out parsed) || !Enum.IsDefined(parsed))
+            errors["kind"] = ["Choose what to verify."];
+        else if (parsed == VerificationKind.Address && member.Area is null)
+            errors["kind"] = ["Set your location before you verify your address."];
     }
 }
 

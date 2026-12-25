@@ -16,7 +16,7 @@ partial class AlertsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224174735_AddAlerts";
+    public override string LastMigrationId => "20261225005128_AddAlertQueryIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -61,10 +61,17 @@ partial class AlertsDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("MemberId", "CreatedAtUtc");
+                b.HasIndex("MemberId", "IsUrgent", "CreatedAtUtc", "Id")
+                    .IsDescending(false, false, true, false);
 
                 b.HasIndex(new[] { "MemberId" }, "IX_Alerts_Unseen")
                     .HasFilter("[IsSeen] = 0");
+
+                var index = b.HasIndex(new[] { "MemberId", "CreatedAtUtc", "Id" }, "IX_Alerts_Urgent")
+                    .IsDescending(false, true, false)
+                    .HasFilter("[IsUrgent] = 1");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "SubjectId" });
 
                 b.ToTable("Alerts", "alerts");
             });
