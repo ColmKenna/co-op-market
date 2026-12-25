@@ -113,6 +113,38 @@ public sealed class SecurityStampValidatorSqlServerTests
     }
 
     [Fact]
+    public async Task Should_ExecuteSingleIdentityDbRead_When_ConcurrentAuthenticatedRequestsOnCacheMiss()
+    {
+        const int concurrency = 12;
+        string tag = Guid.NewGuid().ToString("N");
+        (string userId, HttpClient client) = await CreateSignedInAdminAsync($"burst-{tag}@example.com");
+
+        using (client)
+        {
+            await _factory.RunInScopeAsync(async services =>
+            {
+                ISecurityStampCacheInvalidator invalidator = services.GetRequiredService<ISecurityStampCacheInvalidator>();
+                await invalidator.InvalidateUserAsync(userId);
+            });
+
+            _factory.IdentityCommands.Reset();
+
+            Task<HttpResponseMessage>[] requests = Enumerable.Range(0, concurrency)
+                .Select(_ => client.GetAsync("/Admin/Clients"))
+                .ToArray();
+
+            HttpResponseMessage[] responses = await Task.WhenAll(requests);
+
+            int readCount = _factory.IdentityCommands.ReadCount;
+            _output.WriteLine(
+                $"Concurrent cold-miss burst ({concurrency} parallel GET /Admin/Clients): IdentityDb reads={readCount} (expected 1)");
+
+            Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+            Assert.Equal(1, readCount);
+        }
+    }
+
+    [Fact]
     public async Task Should_ImmediatelyRejectPreviousCookie_When_AddRole()
     {
         string tag = Guid.NewGuid().ToString("N");
