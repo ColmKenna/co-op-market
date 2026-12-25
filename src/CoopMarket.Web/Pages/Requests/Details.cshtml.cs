@@ -52,6 +52,10 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     [BindProperty] public string? ReturnBy { get; set; }
     [BindProperty] public string? Reason { get; set; }
     [BindProperty] public string? DueOn { get; set; }
+    [BindProperty] public HandoverMethod? Method { get; set; }
+    [BindProperty] public string? Day { get; set; }
+    [BindProperty] public string? Time { get; set; }
+    [BindProperty] public string? Place { get; set; }
     [BindProperty] public int? Rating { get; set; }
     [BindProperty] public string? Comment { get; set; }
 
@@ -92,6 +96,11 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
                 ApiFailed = Exchange is null;
                 TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
                 InReturn ??= terms?.InReturn;
+                HandoverPlanDto? plan = Exchange?.HandoverPlan;
+                Method ??= plan?.Method;
+                Day ??= plan?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                Time ??= plan?.Time.ToString("HH:mm", CultureInfo.InvariantCulture);
+                Place ??= plan?.Place;
                 Rating ??= Exchange?.YourReview?.Rating;
                 Comment ??= Exchange?.YourReview?.Comment;
                 ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -127,6 +136,13 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         WasTooLate &= !CannotAgree;
         return page;
     }
+
+    public async Task<IActionResult> OnPostPlanAsync(Guid id, Guid planId, CancellationToken cancellationToken) =>
+        await FinishAsync(
+            id, await apiClient.PlanHandoverAsync(id, planId, Method, Day, Time, Place, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostAcceptPlanAsync(Guid id, Guid planId, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.AcceptHandoverPlanAsync(id, planId, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostCloseAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.CloseExchangeAsync(id, Reason, cancellationToken), cancellationToken);

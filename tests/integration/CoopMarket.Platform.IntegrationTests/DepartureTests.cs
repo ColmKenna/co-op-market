@@ -30,7 +30,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["exchanges.ClaimQuestions"] = "Stay with the claim. Moderators wrote them",
         ["exchanges.ClaimStatements"] = "Stay without what they wrote",
         ["exchanges.Claims"] = "Stay for 6 years after they closed. Without what they asked for, unless it was agreed",
-        ["exchanges.Exchanges"] = "Stay without the reason that they gave",
+        ["exchanges.Exchanges"] = "Stay without the reason that they gave, and without where it was handed over",
         ["exchanges.Messages"] = "Stay without what they wrote, except agreed terms",
         ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
         ["exchanges.Requests"] = "Stay without what they wrote",
@@ -71,6 +71,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(leaving, $"Come to {Secret}"));
         Assert.Equal(HttpStatusCode.NoContent, await WriteAsync(other, "Thanks, see you there"));
         await ProposeAsync(leaving, $"Tea at {Secret}");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(leaving.PutAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/handover-plans/{Guid.NewGuid()}",
+            new { method = "Meet", day = "2026-07-02", time = "18:30", place = Secret })));
         await HandOverAsync();
         await ReturnAsync(Alice);
         await ReviewAsync(leaving, 4, "Easy to deal with");
@@ -90,7 +93,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
             Assert.Empty(await FindAsync("Painting"));
         // Nothing that is linked to them stays, except in the tables where that was decided.
         Assert.Equal(
-            ["exchanges.Messages", "exchanges.Requests", "exchanges.Reviews", "members.Departures"], await FindIdAsync(leavingId));
+            ["exchanges.Exchanges", "exchanges.Messages", "exchanges.Requests", "exchanges.Reviews", "members.Departures"],
+            await FindIdAsync(leavingId));
         Assert.Equal(isSharer ? 0 : 1, await WithAsync<SharingDbContext, int>(db => db.Photos.CountAsync()));
 
         JsonElement request = await RequestAsync(other);

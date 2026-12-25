@@ -268,6 +268,75 @@
         </details>
     }
 </section>
+@if (exchange.HandoverPlan is not null || Model.CanChange)
+{
+    // Whoever asked is the one who collects it.
+    string Describe(HandoverMethod method) => method switch
+    {
+        HandoverMethod.Collect => request.IsYours ? $"You collect it from {who}" : $"{who} collects it from you",
+        HandoverMethod.Deliver => request.IsYours ? $"{who} brings it to you" : $"You bring it to {who}",
+        _ => "You meet somewhere"
+    };
+    <section class="card">
+        <h2>When and where</h2>
+        @if (exchange.HandoverPlan is { } plan)
+        {
+            <h3>@(plan.IsAgreed ? "Agreed" : plan.IsYours ? $"Waiting for {who} to agree" : $"{who} suggests")</h3>
+            <dl class="details">
+                <dt>How</dt>
+                <dd>@Describe(plan.Method)</dd>
+                <dt>When</dt>
+                <dd>@Day(plan.Day) at @plan.Time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)</dd>
+                @if (plan.Place.Length > 0)
+                {
+                    <dt>Where</dt>
+                    <dd>@plan.Place</dd>
+                }
+            </dl>
+            @if (Model.CanChange && plan is { IsYours: false, IsAgreed: false })
+            {
+                <form method="post" asp-page-handler="AcceptPlan" asp-route-id="@request.Id">
+                    <input type="hidden" name="planId" value="@plan.Id" />
+                    <button type="submit" class="btn btn-primary">That works</button>
+                </form>
+            }
+        }
+        @if (Model.CanChange)
+        {
+            <details open="@(IsWrong("method") || IsWrong("day") || IsWrong("time") || IsWrong("place"))">
+                <summary>@(exchange.HandoverPlan is null ? "Suggest when and where" : "Suggest something else")</summary>
+                <form method="post" asp-page-handler="Plan" asp-route-id="@request.Id" class="form-stack">
+                    <input type="hidden" name="planId" value="@Model.NextMessageId" />
+                    <fieldset class="field" aria-describedby="method-error">
+                        <legend>How does it get @(request.IsYours ? "to you" : $"to {who}")?</legend>
+                        @foreach (HandoverMethod method in Enum.GetValues<HandoverMethod>())
+                        {
+                            <label class="choice"><input type="radio" name="method" value="@method" required checked="@(Model.Method == method)" /> @Describe(method)</label>
+                        }
+                        <span id="method-error" asp-validation-for="Method"></span>
+                    </fieldset>
+                    <div class="field">
+                        <label for="day">Day</label>
+                        <input id="day" name="day" type="date" value="@Model.Day" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="day-error" />
+                        <span id="day-error" asp-validation-for="Day"></span>
+                    </div>
+                    <div class="field">
+                        <label for="time">Time</label>
+                        <input id="time" name="time" type="time" value="@Model.Time" required aria-describedby="time-error" />
+                        <span id="time-error" asp-validation-for="Time"></span>
+                    </div>
+                    <div class="field">
+                        <label for="place">Where</label>
+                        <input id="place" name="place" type="text" value="@Model.Place" maxlength="200" required aria-describedby="place-hint place-error" />
+                        <span id="place-hint" class="hint">For example, "The car park behind the library". Only the two of you see this.</span>
+                        <span id="place-error" asp-validation-for="Place"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-secondary">Suggest this</button></div>
+                </form>
+            </details>
+        }
+    </section>
+}
 <section class="card">
     <h2>Messages</h2>
     <p class="hint">Other members can't see these.</p>
@@ -301,7 +370,7 @@
             <div class="field">
                 <label for="text">Write to @who</label>
                 <textarea id="text" name="text" rows="3" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
-                <span id="text-hint" class="hint">For example, @(!exchange.IsOpen ? "how to settle the claim" : "when and where to " + (exchange.Status == ExchangeStatus.OnLoan ? request.IsYours ? "return it" : "get it back" : request.IsYours ? "collect it" : "hand it over")).</span>
+                <span id="text-hint" class="hint">For example, @(!exchange.IsOpen ? "how to settle the claim" : exchange.Status == ExchangeStatus.OnLoan ? "when and where to " + (request.IsYours ? "return it" : "get it back") : "a question about it, or that you are running late").</span>
                 <span id="text-error" asp-validation-for="Text"></span>
             </div>
             <div><button type="submit" class="btn btn-secondary">Send message</button></div>

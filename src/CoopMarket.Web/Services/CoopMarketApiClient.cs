@@ -222,6 +222,20 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
             token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/due-date", new { dueOn }, token), Nothing,
             cancellationToken);
 
+    /// <summary>Suggests how to hand something over. Safe to repeat with the same plan ID.</summary>
+    public Task<ApiResult<Done>> PlanHandoverAsync(
+        Guid requestId, Guid planId, HandoverMethod? method, string? day, string? time, string? place,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync(
+                $"/api/v1/exchanges/{requestId}/handover-plans/{planId}", new { method = method?.ToString(), day, time, place }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> AcceptHandoverPlanAsync(Guid requestId, Guid planId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/handover-plans/{planId}/acceptance", content: null, token),
+            Nothing, cancellationToken);
+
     /// <summary>Asks the owner of a borrowed item for more time.</summary>
     public Task<ApiResult<Done>> AskForMoreTimeAsync(Guid requestId, string? dueOn, CancellationToken cancellationToken) =>
         SendAsync(

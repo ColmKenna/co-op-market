@@ -186,6 +186,27 @@ public enum ExchangeStatus
     NotReturned
 }
 
+/// <summary>How something gets from its owner to whoever asked for it.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<HandoverMethod>))]
+public enum HandoverMethod
+{
+    /// <summary>Whoever asked for it collects it.</summary>
+    Collect,
+
+    /// <summary>The owner brings it.</summary>
+    Deliver,
+
+    Meet
+}
+
+/// <param name="Id">The plan, to accept it by.</param>
+/// <param name="IsYours">Whether the member suggested it.</param>
+/// <param name="Day">The day in Ireland.</param>
+/// <param name="Time">The time in Ireland.</param>
+/// <param name="IsAgreed">Whether the other member accepted it.</param>
+public sealed record HandoverPlanDto(
+    Guid Id, bool IsYours, HandoverMethod Method, DateOnly Day, TimeOnly Time, string Place, bool IsAgreed);
+
 /// <param name="Id">The proposal, to accept it by.</param>
 /// <param name="IsYours">Whether the member proposed them.</param>
 /// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
@@ -211,13 +232,15 @@ public sealed record MessageDto(
 /// <param name="WasMemberUnavailable">Whether it ended because one of the members was suspended.</param>
 /// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
 /// <param name="AskedDueOn">The later due date that the borrower asks for, until the owner answers.</param>
+/// <param name="HandoverPlan">How they want to hand it over, or null.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
     bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false,
     DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
     bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
-    IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null)
+    IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null,
+    HandoverPlanDto? HandoverPlan = null)
 {
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
@@ -355,7 +378,9 @@ public enum AlertKind
     ClaimQuestion,
     ClaimDecided,
     MoreTimeAsked,
-    MoreTimeDeclined
+    MoreTimeDeclined,
+    HandoverPlanned,
+    HandoverPlanAgreed
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,

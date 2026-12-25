@@ -23,6 +23,8 @@ internal static class ConversationEndpoints
         exchanges.MapPut("/messages/{messageId:guid}", SendMessageAsync).AllowWhileSuspended();
         exchanges.MapPut("/proposals/{messageId:guid}", ProposeAsync);
         exchanges.MapPost("/proposals/{messageId:guid}/acceptance", AgreeAsync);
+        exchanges.MapPut("/handover-plans/{planId:guid}", PlanHandoverAsync);
+        exchanges.MapPost("/handover-plans/{planId:guid}/acceptance", AcceptPlanAsync);
         exchanges.MapPost("/closing", CloseAsync);
         exchanges.MapPut("/handover", ConfirmHandoverAsync);
         exchanges.MapDelete("/handover", TakeBackHandoverAsync);
@@ -122,6 +124,40 @@ internal static class ConversationEndpoints
             id, user, conversations, members,
             async (_, member) =>
                 Answer(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
+            cancellationToken);
+
+    private static Task<IResult> PlanHandoverAsync(
+        Guid id, Guid planId, HandoverPlanRequest form, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
+        TimeProvider clock, CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (_, member) =>
+            {
+                var errors = new Dictionary<string, string[]>();
+                if (!Enum.TryParse(form.Method, ignoreCase: true, out HandoverMethod method) || !Enum.IsDefined(method))
+                    errors["method"] = ["Choose how it is handed over."];
+                if (!DateRangeParser.TryParseWithinOneYear(form.Day, Ireland.Today(clock), out DateOnly day))
+                    errors["day"] = [DateRangeParser.WithinOneYearError];
+                if (!TimeOnly.TryParseExact(form.Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly time))
+                    errors["time"] = ["Choose a time."];
+                string place = form.Place?.Trim() ?? "";
+                if (place.Length is 0 or > HandoverPlan.PlaceMaxLength)
+                    errors["place"] = [$"Say where, in up to {HandoverPlan.PlaceMaxLength} characters."];
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
+
+                return Answer(await conversations.PlanHandoverAsync(
+                    id, new HandoverPlan { Id = planId, AuthorId = member.Id, Method = method, Day = day, Time = time, Place = place },
+                    cancellationToken));
+            },
+            cancellationToken);
+
+    private static Task<IResult> AcceptPlanAsync(
+        Guid id, Guid planId, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
+        CancellationToken cancellationToken) =>
+        AsPartyAsync(
+            id, user, conversations, members,
+            async (_, member) => Answer(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> CloseAsync(
@@ -303,7 +339,10 @@ internal static class ConversationEndpoints
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims,
             isOwner && Claims.CanGiveUp(exchange, raised),
-            exchange.AskedDueOn);
+            exchange.AskedDueOn,
+            exchange.HandoverPlan is { } plan
+                ? new HandoverPlanResponse(plan.Id, plan.AuthorId == member.Id, plan.Method, plan.Day, plan.Time, plan.Place, plan.IsAgreed)
+                : null);
     }
 
     private static MessageResponse MapMessage(ExchangeMessage message, Guid memberId) =>
