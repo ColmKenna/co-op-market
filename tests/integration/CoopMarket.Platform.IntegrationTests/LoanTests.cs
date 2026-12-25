@@ -356,6 +356,93 @@ public sealed class LoanTests(SqlServerFixture sqlServer) : LadderTests(sqlServe
         Assert.Equal("2026-07-10", Assert.Single(await LoansAsync(Bob)).GetProperty("dueOn").GetString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_MoveTheDueDate_When_TheOwnerSaysYesToMoreTime(bool isOverdue)
+    {
+        await HandOverAsync();
+        if (isOverdue)
+            await LetItBecomeOverdueAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await AskForTimeAsync(Bob, "2026-07-20"));
+        Assert.Equal(HttpStatusCode.NoContent, await AskForTimeAsync(Bob, "2026-07-20"));
+
+        Assert.Equal(("2026-07-10", "2026-07-20", isOverdue), Asked(await ExchangeAsync(Alice)));
+        Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("MoreTimeAsked", RequestId, "Ladder", "Bobby"));
+        // Asking brings nothing back.
+        Assert.Equal(isOverdue ? 1 : 0, (await AlertsAsync(Alice, "urgent")).Length);
+        Assert.Equal(isOverdue ? 1 : 0, (await AlertsAsync(Bob, "urgent")).Length);
+
+        Assert.Equal(HttpStatusCode.NoContent, await ExtendLoanAsync(Alice, "2026-07-20"));
+
+        foreach (HttpClient client in new[] { Alice, Bob })
+        {
+            Assert.Equal(("2026-07-20", null, false), Asked(await ExchangeAsync(client)));
+            Assert.Empty(await AlertsAsync(client, "urgent"));
+        }
+
+        Assert.Contains(("LoanExtended", RequestId, "Ladder", "Ally"), (await AlertsAsync(Bob)).Select(Read));
+        Assert.Equal(HttpStatusCode.Conflict, await DeclineTimeAsync(Alice, "2026-07-20")); // said yes already
+    }
+
+    [Fact]
+    public async Task Should_KeepTheDueDate_When_TheOwnerSaysNoToMoreTime()
+    {
+        await HandOverAsync();
+        await LetItBecomeOverdueAsync();
+        await AskForTimeAsync(Bob, "2026-07-20");
+        await AskForTimeAsync(Bob, "2026-07-15");
+        Assert.Equal(HttpStatusCode.Conflict, await DeclineTimeAsync(Alice, "2026-07-20")); // Bob asks for less now
+
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.NoContent],
+            [await DeclineTimeAsync(Alice, "2026-07-15"), await DeclineTimeAsync(Alice, "2026-07-15")]);
+
+        Assert.Equal(("2026-07-10", null, true), Asked(await ExchangeAsync(Bob)));
+        Assert.Single(await AlertsAsync(Bob), alert => Read(alert) == ("MoreTimeDeclined", RequestId, "Ladder", "Ally"));
+        Assert.Equal("BorrowedOverdue", Read(Assert.Single(await AlertsAsync(Bob, "urgent"))).Item1);
+        Assert.Equal("LentOverdue", Read(Assert.Single(await AlertsAsync(Alice, "urgent"))).Item1);
+        Assert.Equal(HttpStatusCode.NoContent, await AskForTimeAsync(Bob, "2026-07-15")); // may ask again
+    }
+
+    [Fact]
+    public async Task Should_LetOnlyTheBorrowerAskAndOnlyTheOwnerAnswer()
+    {
+        Assert.Equal(HttpStatusCode.Conflict, await AskForTimeAsync(Bob, "2026-07-20")); // not lent yet
+        await HandOverAsync();
+        foreach (HttpClient client in new[] { Alice, Carol })
+            Assert.Equal(HttpStatusCode.Forbidden, await AskForTimeAsync(client, "2026-07-20"));
+        await AskForTimeAsync(Bob, "2026-07-20");
+        foreach (HttpClient client in new[] { Bob, Carol })
+            Assert.Equal(HttpStatusCode.Forbidden, await DeclineTimeAsync(client, "2026-07-20"));
+
+        await ReturnAsync(Alice);
+        Assert.Equal(JsonValueKind.Null, (await ExchangeAsync(Bob)).GetProperty("askedDueOn").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict, await AskForTimeAsync(Bob, "2026-07-21"));
+        Assert.Equal(HttpStatusCode.Conflict, await DeclineTimeAsync(Alice, "2026-07-20"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("soon")]
+    [InlineData("2026-07-10")] // no later than agreed
+    [InlineData("2027-07-02")]
+    public async Task Should_SayWhatToCorrect_When_TheBorrowerAsksForAWrongDate(string? dueOn)
+    {
+        await HandOverAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, await AskForTimeAsync(Bob, dueOn));
+        Assert.Equal(("2026-07-10", null, false), Asked(await ExchangeAsync(Alice)));
+    }
+
+    private static (string?, string?, bool) Asked(JsonElement exchange) => (
+        exchange.GetProperty("dueOn").GetString(), exchange.GetProperty("askedDueOn").GetString(),
+        exchange.GetProperty("isOverdue").GetBoolean());
+
+    private Task<HttpStatusCode> AskForTimeAsync(HttpClient client, string? dueOn) =>
+        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/more-time", new { dueOn }));
+
+    private Task<HttpStatusCode> DeclineTimeAsync(HttpClient client, string? dueOn) =>
+        StatusOfAsync(client.PostAsJsonAsync($"/api/v1/exchanges/{RequestId}/more-time/refusal", new { dueOn }));
+
     private Task<HttpStatusCode> ExtendLoanAsync(HttpClient client, string? dueOn) =>
         StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/due-date", new { dueOn }));
 

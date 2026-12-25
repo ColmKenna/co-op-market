@@ -315,11 +315,29 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(page.getByLabel('Available now')).toBeChecked();
   await expect(page.getByRole('link', { name: title })).toHaveCount(0);
 
-  // The owner gives more time, and later has it back. It is offered again, and they review each other.
-  await lending.getByText('Give Bríd more time').click();
-  await lending.getByLabel('New due date').fill(new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
-  await lending.getByRole('button', { name: 'Change the due date' }).click();
-  await expect(lending.getByLabel('New due date')).toBeHidden();
+  // The borrower asks for more time. The owner says no to the first day, and yes to a sooner one.
+  const dayFromNow = days => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await other.goto('/borrowed');
+  await other.getByRole('link', { name: title }).click();
+  await other.getByText('Ask for more time').click();
+  await other.getByLabel('When can you return it?').fill(dayFromNow(30));
+  await other.getByRole('button', { name: /^Ask / }).click();
+  await expect(other.getByText(/^You asked to keep it until /)).toBeVisible();
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: `Bríd asks for more time to return this: ${title}` }).click();
+  await lending.getByRole('button', { name: 'No, keep the due date' }).click();
+  await expect(lending.getByRole('button', { name: 'No, keep the due date' })).toHaveCount(0);
+  await other.goto('/activity');
+  await other.getByRole('link', { name: new RegExp(`can't give you more time to return this: ${title}`) }).click();
+  await other.getByText('Ask for more time').click();
+  await other.getByLabel('When can you return it?').fill(dayFromNow(9));
+  await other.getByRole('button', { name: /^Ask / }).click();
+  await expect(other.getByText(/^You asked to keep it until /)).toBeVisible();
+  await lending.reload();
+  await lending.getByRole('button', { name: /^Yes, until / }).click();
+  await expect(lending.getByRole('button', { name: /^Yes, until / })).toHaveCount(0);
+  await other.reload();
+  await expect(other.getByText(/^You asked to keep it until /)).toHaveCount(0);
 
   // The owner reports the borrower. A moderator passes it on, and an administrator suspends them while the loan runs.
   await lending.getByRole('link', { name: 'Bríd', exact: true }).click();

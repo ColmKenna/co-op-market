@@ -763,6 +763,30 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Theory]
+    [InlineData(true, "2026-07-12T10:00:00Z", "Until Ally says yes, the due date above still applies.", false, false)]
+    [InlineData(true, "2026-07-21T10:00:00Z", "Ally didn't answer in time. You can ask for another day.", false, false)]
+    [InlineData(false, "2026-07-12T10:00:00Z", "If you say no, it stays due back by 10 July 2026.", true, true)]
+    [InlineData(false, "2026-07-21T10:00:00Z", "That day has passed, so you can't say yes any more.", false, true)]
+    public async Task Should_ShowThatTheBorrowerAsksForMoreTime(
+        bool isYours, string now, string message, bool canSayYes, bool canSayNo)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isYours)}"))
+        {
+            Others = { [ExchangeAddress] = WithHandover("OnLoan", "\"dueOn\":\"2026-07-10\",\"isOverdue\":true,\"askedDueOn\":\"2026-07-20\"") }
+        };
+        (_, string html) = await GetAsync(
+            api, RequestPath, Alice, clock: new FakeTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains(message, html);
+        Assert.Contains(isYours ? "You asked to keep it until 20 July 2026." : "Ally asks to keep it until 20 July 2026", html);
+        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</button>"));
+        Assert.Equal(canSayNo, html.Contains(">No, keep the due date</button>"));
+        Assert.Equal(isYours, html.Contains(">Ask Ally</button>"));
+    }
+
+    [Theory]
     [InlineData(true, false, "You borrowed this from Ally.", "Return it to Ally by the end of that day.")]
     [InlineData(true, true, "You borrowed this from Ally.", "Until then, you can't ask for anything else.")]
     [InlineData(false, false, "You lent this to Ally.", "Ally returns it to you by the end of that day.")]

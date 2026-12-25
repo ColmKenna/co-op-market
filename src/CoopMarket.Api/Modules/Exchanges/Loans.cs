@@ -104,6 +104,48 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
         await db.Exchanges.AnyAsync(
             exchange => exchange.Id == id && exchange.Status == ExchangeStatus.OnLoan && exchange.DueOn == due, cancellationToken);
 
+    /// <summary>Asks the owner for more time, whether or not the loan is overdue. It takes the place of what the borrower asked before.</summary>
+    /// <returns>Whether that waits for the owner's answer now. It doesn't unless it is later than the last day, or when the loan ended.</returns>
+    public async Task<bool> AskForTimeAsync(Guid id, DateOnly due, CancellationToken cancellationToken) =>
+        await exchanges.ChangeAsync(
+            id,
+            loan =>
+            {
+                if (loan.Status != ExchangeStatus.OnLoan || due <= loan.DueOn || due < Today || loan.AskedDueOn == due)
+                    return false;
+
+                loan.AskedDueOn = due;
+                exchanges.AlertOther(loan, loan.Request.SeekerId, AlertKind.MoreTimeAsked);
+                return true;
+            },
+            cancellationToken) ||
+        // The same form may have been sent twice.
+        await db.Exchanges.AnyAsync(exchange => exchange.Id == id && exchange.AskedDueOn == due, cancellationToken);
+
+    /// <summary>Says no to more time. The last day stays as it is.</summary>
+    /// <param name="id">The exchange.</param>
+    /// <param name="due">What the owner saw that the borrower asks for. They decline nothing else.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether nothing waits for an answer now, and the loan doesn't run until that day.</returns>
+    public async Task<bool> DeclineTimeAsync(Guid id, DateOnly due, CancellationToken cancellationToken) =>
+        await exchanges.ChangeAsync(
+            id,
+            loan =>
+            {
+                if (loan.AskedDueOn != due)
+                    return false;
+
+                loan.AskedDueOn = null;
+                exchanges.AlertOther(loan, loan.Request.SharerId, AlertKind.MoreTimeDeclined);
+                return true;
+            },
+            cancellationToken) ||
+        // The same click may have been sent twice.
+        await db.Exchanges.AnyAsync(
+            exchange => exchange.Id == id && exchange.Status == ExchangeStatus.OnLoan && exchange.AskedDueOn == null &&
+                        exchange.DueOn < due,
+            cancellationToken);
+
     /// <summary>Makes a change by the owner to a loan that is running, and settles what was urgent for them about it.</summary>
     private Task<bool> ChangeLoanAsync(Guid id, Func<Exchange, DateOnly, bool> change, CancellationToken cancellationToken) =>
         exchanges.ChangeAsync(

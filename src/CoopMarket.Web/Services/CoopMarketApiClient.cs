@@ -222,6 +222,20 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
             token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/due-date", new { dueOn }, token), Nothing,
             cancellationToken);
 
+    /// <summary>Asks the owner of a borrowed item for more time.</summary>
+    public Task<ApiResult<Done>> AskForMoreTimeAsync(Guid requestId, string? dueOn, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/exchanges/{requestId}/more-time", new { dueOn }, token), Nothing,
+            cancellationToken);
+
+    /// <param name="requestId">The request that led to the loan.</param>
+    /// <param name="dueOn">What the owner saw that the borrower asks for.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    public Task<ApiResult<Done>> DeclineMoreTimeAsync(Guid requestId, string? dueOn, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/exchanges/{requestId}/more-time/refusal", new { dueOn }, token), Nothing,
+            cancellationToken);
+
     public Task<ApiResult<ClaimDto>> GetClaimAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<ClaimDto>(token => httpClient.GetAsync($"/api/v1/claims/{id}", token), cancellationToken);
 

@@ -119,7 +119,13 @@ public enum AlertKind
     ClaimQuestion = 40,
 
     /// <summary>For both members. A moderator decided their claim.</summary>
-    ClaimDecided = 41
+    ClaimDecided = 41,
+
+    /// <summary>For the owner. The borrower asks for a later due date. This kind and the next are about the request again.</summary>
+    MoreTimeAsked = 42,
+
+    /// <summary>For the borrower. The due date stays as it was.</summary>
+    MoreTimeDeclined = 43
 }
 
 /// <summary>Something a member should know about.</summary>

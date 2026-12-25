@@ -163,7 +163,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 
     private async Task ReceiveOneAsync(OutgoingAlert message, CancellationToken cancellationToken)
     {
-        // Neither a message about an overdue item nor a suspension brings it back.
+        // Neither a message about an overdue item nor a suspension brings it back, and nor does asking for more time.
         if (SettlesUrgent(message.Kind))
             await db.Alerts
                 .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
@@ -199,7 +199,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
     // A claim can wait for its borrower's answer and for an answer to a question at the same time.
     private static bool SettlesUrgent(AlertKind? kind) =>
         kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended or AlertKind.ClaimQuestion or AlertKind.ClaimDisputed
-            or AlertKind.ClaimChanged);
+            or AlertKind.ClaimChanged or AlertKind.MoreTimeAsked or AlertKind.MoreTimeDeclined);
 
     private static Alert CreateAlert(OutgoingAlert message, AlertKind kind) => new()
     {

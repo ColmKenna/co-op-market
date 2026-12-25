@@ -65,6 +65,9 @@ internal sealed class Exchange
     /// <summary>The last day of the loan, in Ireland. Null until a lent item has changed hands.</summary>
     public DateOnly? DueOn { get; private set; }
 
+    /// <summary>The later last day that the seeker asks for, or null when nothing waits for the owner's answer.</summary>
+    public DateOnly? AskedDueOn { get; set; }
+
     /// <summary>The day to remind the seeker, or null once that is done or when there is no need.</summary>
     public DateOnly? RemindOn { get; set; }
 
@@ -134,12 +137,13 @@ internal sealed class Exchange
             Extend(due, today);
     }
 
-    /// <summary>Sets a loan's last day, and forgets any reminder or overdue alert for the one before.</summary>
+    /// <summary>Sets a loan's last day, and forgets what the seeker asked for, and any reminder or overdue alert for the day before.</summary>
     /// <param name="due">The new last day.</param>
     /// <param name="today">The date in Ireland.</param>
     public void Extend(DateOnly due, DateOnly today)
     {
         DueOn = due;
+        AskedDueOn = null;
         RemindOn = ReminderFor(today, due);
         IsOverdueAlertSent = false;
     }
@@ -149,6 +153,7 @@ internal sealed class Exchange
     {
         Status = ExchangeStatus.Completed;
         ReturnedAtUtc = now;
+        AskedDueOn = null;
         RemindOn = null;
         MustUpdateListing = true;
     }
@@ -158,6 +163,7 @@ internal sealed class Exchange
     {
         Status = ExchangeStatus.NotReturned;
         ClosedAtUtc = now;
+        AskedDueOn = null;
         RemindOn = null;
         MustUpdateListing = true;
     }
