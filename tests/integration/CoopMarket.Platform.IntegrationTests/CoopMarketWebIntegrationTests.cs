@@ -973,6 +973,49 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RefreshCachedUnseenAlerts_When_BrowserReloadsPage()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        string unseenResponse = """{"count":0}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = "[\"Cork\"]",
+                ["/api/v1/listings/nearby"] = NearbyListings
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+
+        using HttpClient client = CreateClient(factory, Alice);
+        string initialHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("<span class=\"count\">", initialHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A browser reload sends Cache-Control: max-age=0 and must bypass the cached count within TTL.
+        unseenResponse = """{"count":2}""";
+        using var reloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        reloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "max-age=0");
+        string reloadedHtml = await (await client.SendAsync(reloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", reloadedHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Subsequent normal navigation within TTL reuses the refreshed count without another API call.
+        unseenResponse = """{"count":5}""";
+        string nextHtml = await (await client.GetAsync("/Listings")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", nextHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A hard reload sends Cache-Control: no-cache and also refreshes the count.
+        using var hardReloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        hardReloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
+        string hardReloadedHtml = await (await client.SendAsync(hardReloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">5<span class=\"sr-only\"> new</span></span>", hardReloadedHtml);
+        Assert.Equal(3, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
     public async Task Should_InvalidateCachedUnseenAlertsAndFetchPostSeenCount_When_ActivityMarksAlertsSeen()
     {
         string unseenResponse = """{"count":3}""";

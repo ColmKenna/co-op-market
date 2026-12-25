@@ -32,7 +32,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
             return;
 
         string? subject = SubjectOf(context.User);
-        if (subject is not null && TryGetCached(subject, out _))
+        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out _))
             return;
 
         _inFlight = FetchAsync(subject, context.RequestAborted);
@@ -45,7 +45,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
             return Task.FromResult(0);
 
         string? subject = SubjectOf(context.User);
-        if (subject is not null && TryGetCached(subject, out int cached))
+        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out int cached))
             return Task.FromResult(cached);
 
         return _inFlight ??= FetchAsync(subject, context.RequestAborted);
@@ -112,6 +112,10 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
                 cache.Set(CacheKey(subject), new CachedUnseenCount(count, expiresAtUtc), CacheDuration);
         }
     }
+
+    private static bool BypassesCache(HttpRequest request) =>
+        request.GetTypedHeaders().CacheControl is { NoCache: true } or { MaxAge.Ticks: <= 0 } ||
+        request.Headers.Pragma.Any(value => string.Equals(value, "no-cache", StringComparison.OrdinalIgnoreCase));
 
     private static string? SubjectOf(ClaimsPrincipal user) =>
         user.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
