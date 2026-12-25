@@ -398,7 +398,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         .GetProperty("listings").EnumerateArray().Count(listing => listing.GetProperty("title").GetString() == "Ladder");
 
     private async Task<int> CountListingsAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={_alice}")).GetArrayLength();
+        (await client.GetFromJsonAsync<JsonElement>($"/api/v1/listings?memberId={_alice}"))
+            .GetProperty("listings").GetArrayLength();
 
     private Task<HttpResponseMessage> SendAsync(
         Guid memberId, Guid id, string reason = Reason, string privateNote = PrivateNote, Guid? caseId = null, HttpClient? client = null) =>

@@ -44,22 +44,38 @@
     {
         <partial name="_ApiFailed" />
     }
-    @if (Model.Listings.Count > 0)
+    @if (Model.Listings.Count > 0 || (!Model.ListingsFailed && Model.ListingsPage > 1))
     {
         <section class="card">
             <h2>Lending and sharing</h2>
-            <ul class="listings">
-                @foreach (var listing in Model.Listings)
-                {
-                    <li>
-                        <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
-                        <div>
-                            <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
-                            <div class="hint">@listing.Area@(listing.IsOnLoan ? ". On loan" : !listing.IsAvailable ? ". Not available at the moment" : listing.HasExpired ? ". Past its date" : "")</div>
-                        </div>
-                    </li>
-                }
-            </ul>
+            @if (Model.Listings.Count > 0)
+            {
+                <ul class="listings">
+                    @foreach (var listing in Model.Listings)
+                    {
+                        <li>
+                            <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
+                            <div>
+                                <a asp-page="/Listings/Details" asp-route-id="@listing.Id">@listing.Title</a>
+                                <div class="hint">@listing.Area@(listing.IsOnLoan ? ". On loan" : !listing.IsAvailable ? ". Not available at the moment" : listing.HasExpired ? ". Past its date" : "")</div>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (Model.ListingsPage > 1 || Model.HasMoreListings)
+            {
+                <nav class="pages" aria-label="Listing pages">
+                    @if (Model.ListingsPage > 1)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-listingsPage="@(Model.ListingsPage - 1)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">Newer</a>
+                    }
+                    @if (Model.HasMoreListings)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-listingsPage="@(Model.ListingsPage + 1)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">Older</a>
+                    }
+                </nav>
+            }
         </section>
     }
     @if (Model.Reviews is { Summary: not null } reviews)
@@ -77,11 +93,11 @@
                 <nav class="pages" aria-label="Review pages">
                     @if (Model.PageNumber > 1)
                     {
-                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber - 1)">Newer</a>
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber - 1)" asp-route-listingsPage="@(Model.ListingsPage > 1 ? Model.ListingsPage : null)">Newer</a>
                     }
                     @if (reviews.HasMore)
                     {
-                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber + 1)">Older</a>
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber + 1)" asp-route-listingsPage="@(Model.ListingsPage > 1 ? Model.ListingsPage : null)">Older</a>
                     }
                 </nav>
             }
