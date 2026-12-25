@@ -12,7 +12,7 @@ namespace CoopMarket.Api.Modules.Members;
 
 internal sealed class SuspensionOptions
 {
-    /// <summary>Where a suspended member can object.</summary>
+    /// <summary>Where a suspended member can object, and where anyone can ask what the copy of their data leaves out.</summary>
     public string ContactEmail { get; set; } = "";
 
     /// <summary>How long a suspension is kept after it ended.</summary>

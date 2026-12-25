@@ -1924,11 +1924,93 @@ public sealed class CoopMarketWebIntegrationTests
         (HttpStatusCode status, string html) = await GetAsync(api, "/Account/Delete", Alice + signedInAt);
 
         Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("href=\"/Account/Download\">download your data</a>", html);
         string[] choices = [">Delete my account for good</button>", ">Sign in again</button>", "Ask another administrator", "Finish these first"];
         Assert.Equal([expected], choices.Where(html.Contains));
         Assert.Equal(isUnfinished, html.Contains("href=\"/requests/44444444-4444-4444-4444-444444444444\">Ladder</a>"));
         Assert.DoesNotContain("Saw", html);
         Assert.DoesNotContain(api.Requests, request => request.StartsWith("DELETE"));
+    }
+
+    [Theory]
+    [InlineData(1, ">Download my data</button>")]
+    [InlineData(6, ">Sign in again</button>")]
+    [InlineData(null, ">Sign in again</button>")]
+    public async Task Should_OfferToDownloadTheirDataOnlyAfterAFreshSignIn(int? minutes, string expected)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}");
+        string signedInAt = minutes is { } ago ? "|" + DateTimeOffset.UtcNow.AddMinutes(-ago).ToUnixTimeSeconds() : "";
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Account/Download", Alice + signedInAt);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        string[] choices = [">Download my data</button>", ">Sign in again</button>"];
+        Assert.Equal([expected], choices.Where(html.Contains));
+        Assert.DoesNotContain(api.Requests, request => request.Contains("/export"));
+    }
+
+    [Fact]
+    public async Task Should_PassOnTheCopyOfTheirData_WithItsName()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}")
+        {
+            Respond = request =>
+            {
+                if (request.RequestUri?.AbsolutePath != ExportAddress)
+                    return null;
+                var content = new ByteArrayContent("PK-the-zip"u8.ToArray());
+                content.Headers.ContentType = new("application/zip");
+                content.Headers.ContentDisposition = new("attachment") { FileName = "coop-market-data-2026-07-01.zip" };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, $"{Alice}|{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+        string page = await client.GetStringAsync("/Account/Download");
+        string token = System.Text.RegularExpressions.Regex.Match(page, "__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"").Groups[1].Value;
+
+        using HttpResponseMessage response = await client.PostAsync(
+            "/Account/Download", new FormUrlEncodedContent([new("__RequestVerificationToken", token)]));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("PK-the-zip", await response.Content.ReadAsStringAsync());
+        Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("coop-market-data-2026-07-01.zip", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Contains("POST " + ExportAddress, api.Requests);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "you signed in more than 5 minutes ago", false)]
+    [InlineData(HttpStatusCode.Conflict, "Another download is still running", true)]
+    [InlineData(HttpStatusCode.InternalServerError, "role=\"alert\"", true)]
+    [InlineData(null, "role=\"alert\"", true)]
+    public async Task Should_ExplainWhyNothingWasDownloaded(HttpStatusCode? answer, string expected, bool canRetry)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}") { Statuses = { [ExportAddress] = answer } };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api, "/Account/Download", "/Account/Download", [], $"{Alice}|{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(expected, html);
+        Assert.Equal(canRetry, html.Contains(">Download my data</button>"));
+        Assert.Equal(!canRetry, html.Contains(">Sign in again</button>"));
+    }
+
+    [Fact]
+    public async Task Should_TellTheMemberThatTheirDataWasDownloaded()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "[]")
+        {
+            Others =
+            {
+                ["/api/v1/alerts"] =
+                    """{"urgent":[],"alerts":[{"id":"44444444-4444-4444-4444-444444444440","kind":"DataDownloaded","subjectId":"33333333-3333-3333-3333-333333333333","title":"","actorName":null,"createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":false}],"hasMore":false}""",
+                ["/api/v1/me"] = """{"roles":[]}"""
+            }
+        };
+        (_, string html) = await GetAsync(api, "/activity", Alice);
+
+        Assert.Matches("<a class=\"new\" href=\"/Account/Download[^\"]*\">You downloaded a copy of your data", html);
     }
 
     [Fact]
@@ -2062,6 +2144,7 @@ public sealed class CoopMarketWebIntegrationTests
             using var api = new StubApi(HttpStatusCode.OK, Profile.Replace("}", $",\"isYou\":{Json(isYou)}}}"));
             (_, string html) = await GetAsync(api, ProfilePath, Alice);
             Assert.Equal(isYou, html.Contains("href=\"/Account/Delete\">Delete my account</a>"));
+            Assert.Equal(isYou, html.Contains("href=\"/Account/Download\">Download my data</a>"));
         }
     }
 
@@ -2474,6 +2557,8 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     private const string Alice = "alice|api||Ally";
+
+    private const string ExportAddress = "/api/v1/members/me/export";
 
     private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
         new(status) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };

@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -12,6 +13,7 @@ internal static class ExchangesModule
     public static IHostApplicationBuilder AddExchangesModule(this IHostApplicationBuilder builder)
     {
         builder.Services.AddScoped<Requests>();
+        builder.Services.AddScoped<IMemberDataSource, ExchangesData>();
         builder.Services.AddScoped<ExchangeWriter>();
         builder.Services.AddScoped<ListingUpdates>();
         builder.Services.AddScoped<Conversations>();

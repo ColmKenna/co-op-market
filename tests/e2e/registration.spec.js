@@ -1,4 +1,6 @@
 const { createHmac, randomUUID } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { inflateRawSync } = require('node:zlib');
 const { test, expect } = require('@playwright/test');
 const { identity, authenticate } = require('./auth');
 
@@ -31,6 +33,19 @@ function totp(key) {
   return String(value % 1000000).padStart(6, '0');
 }
 
+/** Reads the text of one file in a ZIP file. */
+function unzip(path, name) {
+  const zip = readFileSync(path);
+  for (let at = zip.indexOf('PK\x01\x02'); at >= 0; at = zip.indexOf('PK\x01\x02', at + 4)) {
+    if (zip.toString('utf8', at + 46, at + 46 + zip.readUInt16LE(at + 28)) !== name) continue;
+    const size = zip.readUInt32LE(at + 20);
+    const header = zip.readUInt32LE(at + 42);
+    const start = header + 30 + zip.readUInt16LE(header + 26) + zip.readUInt16LE(header + 28);
+    return inflateRawSync(zip.subarray(start, start + size)).toString('utf8');
+  }
+  throw new Error(`${name} is not in the ZIP file`);
+}
+
 async function signIn(page, address, secret) {
   await page.goto(identity + '/Account/Login');
   await page.getByLabel('Email address').fill(address);
@@ -52,7 +67,7 @@ async function register(page, address, fullName, displayName) {
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
 
-test('a visitor registers, confirms in another browser, gets a member profile, resets the password and deletes the account', async ({ page, request, browser, baseURL }) => {
+test('a visitor registers, confirms in another browser, gets a member profile, resets the password, downloads their data and deletes the account', async ({ page, request, browser, baseURL }) => {
   test.setTimeout(300000);
   const address = `member-${randomUUID()}@example.com`;
   await page.goto('/');
@@ -103,6 +118,21 @@ test('a visitor registers, confirms in another browser, gets a member profile, r
   await expect(other.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
   await page.getByRole('link', { name: 'See your profile' }).click();
   const profile = page.url();
+  await page.getByRole('link', { name: 'Delete my account' }).click();
+  await page.getByRole('link', { name: 'download your data' }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download my data' }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/^coop-market-data-\d{4}-\d\d-\d\d\.zip$/);
+  const file = await download.path();
+  const data = JSON.parse(unzip(file, 'your-data.json'));
+  expect([data.account.fullName, data.account.emailAddress, data.profile.name]).toEqual(['Mary Member', address, 'Mairead']);
+  const copy = await phone.newPage();
+  await copy.setContent(unzip(file, 'your-data.html'));
+  await expect(copy.getByRole('heading', { name: 'Your coop-market data' })).toBeVisible();
+  await expect(copy.getByText('Mary Member')).toBeVisible();
+  await copy.close();
+  await page.goto(profile);
   await page.getByRole('link', { name: 'Delete my account' }).click();
   await page.getByRole('button', { name: 'Delete my account for good' }).click();
   await expect(page.getByRole('heading', { name: 'We are deleting your account' })).toBeVisible();

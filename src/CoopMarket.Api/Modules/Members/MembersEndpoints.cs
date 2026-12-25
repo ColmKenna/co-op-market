@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
@@ -8,9 +7,6 @@ namespace CoopMarket.Api.Modules.Members;
 
 internal static class MembersEndpoints
 {
-    /// <summary>How long ago someone may have signed in to delete their account.</summary>
-    private static readonly TimeSpan FreshSignIn = TimeSpan.FromMinutes(5);
-
     public static void MapMembersEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder members = app.MapGroup("/api/v1/members")
@@ -54,14 +50,8 @@ internal static class MembersEndpoints
         if (user.FindFirstValue("sub") is not { Length: > 0 } accountId || CoopMarketAuthPolicies.IsStaff(user))
             return Results.Forbid();
 
-        // Someone who finds an unlocked phone can't enter the password. RFC 9470 defines this answer.
-        if (!long.TryParse(user.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long signedInAt) ||
-            clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(signedInAt) > FreshSignIn)
-        {
-            context.Response.Headers.WWWAuthenticate =
-                $"Bearer error=\"insufficient_user_authentication\", max_age=\"{FreshSignIn.TotalSeconds}\"";
-            return Results.StatusCode(StatusCodes.Status401Unauthorized);
-        }
+        if (FreshSignIn.Require(user, context, clock) is { } signInAgain)
+            return signInAgain;
 
         return await departures.StartAsync(accountId, cancellationToken) switch
         {

@@ -1,0 +1,57 @@
+@page
+@model DownloadModel
+@{
+    ViewData["Title"] = "Download your data";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.SignInExpired)
+{
+    <div class="alert alert-error" role="alert">Nothing was downloaded, because you signed in more than 5 minutes ago. Please sign in again.</div>
+}
+@if (Model.IsRunning)
+{
+    <div class="alert alert-error" role="alert">Another download is still running. Wait until it has finished, and then try again.</div>
+}
+<section class="card">
+    <h1>Download your data</h1>
+    <p>You can download a copy of what coop-market holds about you, as often as you like.</p>
+    <h2>What you get</h2>
+    <p>One ZIP file. It holds a page to read, the same data in a form that other services can read, and your photos.</p>
+    <ul>
+        <li>Your account, your profile and what we checked to verify you</li>
+        <li>Your listings</li>
+        <li>Your requests and exchanges, with the messages and claims that belong to them</li>
+        <li>Reviews you wrote, and reviews about you</li>
+        <li>Members you vouch for, members who vouch for you and members you blocked</li>
+        <li>Reports you sent, what moderators told you about reports on you, and any suspension</li>
+        <li>Your alerts</li>
+    </ul>
+    <h2>What we leave out</h2>
+    <p>We don't include who reported you, whether someone blocked you, or our private notes, because that could harm someone else. The file lists everything it leaves out, and how to ask us about it.</p>
+    <h2>Keep it safe</h2>
+    <p>The file also holds what other members wrote to you. Don't share it, and don't leave it on a computer that others use.</p>
+</section>
+@if (Model.IsFresh)
+{
+    <section class="card">
+        <h2>Download it now</h2>
+        <p>If you have many photos, this can take a few minutes. You will also see this download in your activity.</p>
+        <form method="post">
+            <button type="submit" class="btn btn-primary">Download my data</button>
+        </form>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h2>First, sign in again</h2>
+        <p>This makes sure that it is you. You then come back to this page, and have 5 minutes to start the download.</p>
+        <form method="post" asp-page-handler="SignIn">
+            <button type="submit" class="btn btn-primary">Sign in again</button>
+        </form>
+    </section>
+}

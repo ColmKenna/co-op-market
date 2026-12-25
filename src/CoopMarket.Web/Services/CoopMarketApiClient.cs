@@ -5,12 +5,12 @@ using Polly;
 
 namespace CoopMarket.Web.Services;
 
-/// <summary>A streamed photo response from the API. Dispose after streaming completes.</summary>
-public sealed class PhotoResponse : IDisposable
+/// <summary>A file that the API is still sending. Dispose after streaming completes.</summary>
+public sealed class StreamedResponse : IDisposable
 {
     private readonly HttpResponseMessage? _response;
 
-    public PhotoResponse(HttpStatusCode? status, HttpResponseMessage? response = null, Stream? content = null)
+    public StreamedResponse(HttpStatusCode? status, HttpResponseMessage? response = null, Stream? content = null)
     {
         Status = status;
         _response = response;
@@ -20,6 +20,7 @@ public sealed class PhotoResponse : IDisposable
     public HttpStatusCode? Status { get; }
     public Stream? Content { get; }
     public string? ContentType => _response?.Content.Headers.ContentType?.ToString();
+    public string? FileName => _response?.Content.Headers.ContentDisposition?.FileName?.Trim('"');
     public string? ETag => _response?.Headers.ETag?.ToString();
     public string? CacheControl => _response?.Headers.CacheControl?.ToString();
 
@@ -44,6 +45,16 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
     /// </summary>
     public Task<ApiResult<Done>> DeleteAccountAsync(CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.DeleteAsync("/api/v1/members/me", token), Nothing, cancellationToken);
+
+    /// <summary>
+    ///     Streams a copy of the signed-in member's data, as a ZIP file. The answer is 401 when they signed in too long
+    ///     ago, and 409 while another copy is being made for them.
+    /// </summary>
+    public async Task<StreamedResponse> ExportDataAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/members/me/export");
+        return await StreamAsync(request, cancellationToken);
+    }
 
     public Task<ApiResult<MemberDto>> GetMemberAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(token => httpClient.GetAsync($"/api/v1/members/{id}", token), cancellationToken);
@@ -101,39 +112,43 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
         SendAsync<ListingDto>(token => httpClient.GetAsync($"/api/v1/listings/{id}", token), cancellationToken);
 
     /// <summary>Streams a listing photo from the API without buffering the full image in memory.</summary>
-    public async Task<PhotoResponse> GetPhotoAsync(
+    public async Task<StreamedResponse> GetPhotoAsync(
         Guid listingId, Guid photoId, string? ifNoneMatch, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/listings/{listingId}/photos/{photoId}");
         if (!string.IsNullOrWhiteSpace(ifNoneMatch))
             request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        return await StreamAsync(request, cancellationToken);
+    }
 
+    private async Task<StreamedResponse> StreamAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         HttpResponseMessage? response = null;
         try
         {
             response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (response.StatusCode == HttpStatusCode.NotModified)
-                return new PhotoResponse(response.StatusCode, response);
+                return new StreamedResponse(response.StatusCode, response);
 
             if (response.IsSuccessStatusCode)
             {
                 Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return new PhotoResponse(response.StatusCode, response, stream);
+                return new StreamedResponse(response.StatusCode, response, stream);
             }
 
             HttpStatusCode status = response.StatusCode;
             response.Dispose();
-            return new PhotoResponse(status);
+            return new StreamedResponse(status);
         }
         catch (Exception error) when (error is HttpRequestException or ExecutionRejectedException)
         {
             response?.Dispose();
-            return new PhotoResponse(null);
+            return new StreamedResponse(null);
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             response?.Dispose();
-            return new PhotoResponse(null);
+            return new StreamedResponse(null);
         }
         catch
         {

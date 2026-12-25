@@ -67,6 +67,10 @@ internal sealed class Vouches(MembersDbContext db, AlertSender<MembersDbContext>
         await alerts.DeliverAsync(cancellationToken);
     }
 
+    /// <summary>Every vouch for a member that they can see themselves, oldest first.</summary>
+    public Task<List<Vouch>> FindAllReceivedAsync(Guid memberId, CancellationToken cancellationToken) =>
+        Visible(memberId, viewerId: memberId).AsNoTracking().OrderBy(vouch => vouch.CreatedAtUtc).ToListAsync(cancellationToken);
+
     /// <summary>Safe to repeat.</summary>
     public Task WithdrawAsync(Guid authorId, Guid memberId, CancellationToken cancellationToken) =>
         db.Vouches.Where(vouch => vouch.AuthorId == authorId && vouch.SubjectId == memberId).ExecuteDeleteAsync(cancellationToken);

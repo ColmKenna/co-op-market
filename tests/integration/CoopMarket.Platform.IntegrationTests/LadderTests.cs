@@ -49,6 +49,7 @@ public abstract class LadderTests : IAsyncLifetime
             {
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<ISignInAccounts>(SignInServer);
+                services.AddSingleton<IAccountDetails>(SignInServer);
             });
         });
     }
@@ -266,8 +267,21 @@ public abstract class LadderTests : IAsyncLifetime
 }
 
 /// <summary>Stands in for the sign-in server, and remembers which accounts it was asked to delete.</summary>
-internal sealed class FakeAccounts : ISignInAccounts
+internal sealed class FakeAccounts : ISignInAccounts, IAccountDetails
 {
+    /// <summary>What reading an account waits for.</summary>
+    public Task Delay { get; set; } = Task.CompletedTask;
+
+    public async Task<AccountDetails> GetAsync(string accountId, CancellationToken cancellationToken)
+    {
+        await Delay;
+        return IsUnreachable
+            ? throw new HttpRequestException("The sign-in server can't be reached.")
+            : new AccountDetails(
+                $"{accountId} O'Néill", $"{accountId}@example.com", PhoneNumber: null, UsesSecondFactor: true,
+                [new AccountConsent("PrivacyNotice", "2026-06-01", new DateTimeOffset(2026, 6, 2, 9, 30, 0, TimeSpan.Zero))]);
+    }
+
     public List<string> Deleted { get; } = [];
     public bool IsUnreachable { get; set; }
 

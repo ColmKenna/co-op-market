@@ -75,17 +75,19 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         Assert.True(await other.IsSignedInAsync());
     }
 
-    [Fact]
-    public async Task Should_AskForThePasswordAgain_BeforeAnAccountIsDeleted()
+    [Theory]
+    [InlineData("/Account/Delete")]
+    [InlineData("/Account/Download")]
+    public async Task Should_AskForThePasswordAgain_BeforeAnAccountIsDeletedOrItsDataDownloaded(string page)
     {
         using WebsiteBrowser browser = _site.OpenBrowser();
         await browser.SignInAsync("alice", "s1");
 
-        Uri? next = await browser.SendFormAsync("/Account/Delete?handler=SignIn");
+        Uri? next = await browser.SendFormAsync(page + "?handler=SignIn");
 
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(next!.Query);
         Assert.Equal("login", query["prompt"]);
-        Assert.Equal("/Account/Delete", query["return_page"]);
+        Assert.Equal(page, query["return_page"]);
     }
 
     [Theory]

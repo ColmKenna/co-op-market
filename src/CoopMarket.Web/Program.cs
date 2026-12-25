@@ -59,7 +59,7 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
     string? ifNoneMatch = context.Request.Headers.IfNoneMatch.ToString();
-    PhotoResponse photo = await api.GetPhotoAsync(id, photoId, ifNoneMatch, cancellationToken);
+    StreamedResponse photo = await api.GetPhotoAsync(id, photoId, ifNoneMatch, cancellationToken);
     if (photo.Status == HttpStatusCode.NotModified)
     {
         using (photo)

@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Moderation;
@@ -17,6 +18,7 @@ internal static class ModerationModule
         builder.Services.AddScoped<CaseHousekeeping>();
         builder.Services.AddScoped<Cases>();
         builder.Services.AddScoped<ClaimCases>();
+        builder.Services.AddScoped<IMemberDataSource, ModerationData>();
         builder.Services.AddScoped<IEscalations>(services => services.GetRequiredService<Cases>());
         builder.Services.AddScoped<IReportedConversations>(services => services.GetRequiredService<Cases>());
         builder.AddModuleDatabase<ModerationDbContext>(ModerationDbContext.Schema, bundleName: "moderation");
