@@ -56,4 +56,19 @@ public sealed class CoopMarketApiIntegrationTests
         Assert.Equal("SysAdmin", Assert.Single(me.GetProperty("roles").EnumerateArray()).GetString());
         Assert.Equal("api", Assert.Single(me.GetProperty("scopes").EnumerateArray()).GetString());
     }
+
+    [Fact]
+    public async Task Should_ReturnPublicCacheHeaders_When_PlacesAreRequested()
+    {
+        await using WebApplicationFactory<CoopMarketApiEntryPoint> factory = ApiFactory.Create(testAuthentication: false);
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync("/api/v1/places");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("public, max-age=86400", response.Headers.CacheControl?.ToString());
+        string[]? places = await response.Content.ReadFromJsonAsync<string[]>();
+        Assert.NotNull(places);
+        Assert.Equal(675, places.Length);
+    }
 }

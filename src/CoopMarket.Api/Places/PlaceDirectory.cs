@@ -39,5 +39,9 @@ internal static class PlacesEndpoints
     public const string Unknown = "Choose a place from the list.";
 
     public static void MapPlacesEndpoints(this IEndpointRouteBuilder app) =>
-        app.MapGet("/api/v1/places", (PlaceDirectory places) => places.Names).AllowAnonymous().WithTags("Places");
+        app.MapGet("/api/v1/places", (PlaceDirectory places, HttpContext context) =>
+        {
+            context.Response.Headers.CacheControl = "public, max-age=86400";
+            return places.Names;
+        }).AllowAnonymous().WithTags("Places");
 }
