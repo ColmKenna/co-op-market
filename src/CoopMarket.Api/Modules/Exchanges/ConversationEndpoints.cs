@@ -38,45 +38,8 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (exchange, member) =>
-            {
-                DateOnly today = Ireland.Today(clock);
-                List<ExchangeMessage> messages = await conversations.FindMessagesAsync(id, cancellationToken);
-                List<Review> written = await reviews.FindForExchangeAsync(id, cancellationToken);
-                TermsResponse? agreed = await TermsAsync(exchange.AgreedId);
-                return Results.Ok(new ExchangeResponse(
-                    exchange.Status,
-                    agreed, exchange.AgreedAtUtc,
-                    await TermsAsync(exchange.ProposalId),
-                    exchange.ClosedById is { } closer ? closer == member.Id : null, exchange.ClosedAtUtc, exchange.CloseReason,
-                    exchange.ConfirmedAtUtc(member.Id) is not null,
-                    exchange.ConfirmedAtUtc(exchange.Request.OtherMember(member.Id)) is not null,
-                    exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
-                    exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc,
-                    exchange.WasMemberUnavailable,
-                    exchange.Status == ExchangeStatus.OnLoan &&
-                    await members.FindAsync(exchange.Request.OtherMember(member.Id), cancellationToken) is { IsSuspended: true },
-                    DescribeReview(isYours: true), DescribeReview(isYours: false),
-                    [
-                        .. messages.Select(message => message.IsDeleted
-                            ? new MessageResponse(message.Id, false, "", null, null, message.SentAtUtc, true)
-                            : new MessageResponse(
-                                message.Id, message.AuthorId == member.Id, message.Text, message.InReturn, message.ReturnBy,
-                                message.SentAtUtc, false))
-                    ]));
-
-                ReviewResponse? DescribeReview(bool isYours) =>
-                    written.Find(review => review.AuthorId == member.Id == isYours) is { } review
-                        ? ReviewResponse.From(review, authorName: null)
-                        : null;
-
-                async Task<TermsResponse?> TermsAsync(Guid? messageId) =>
-                    messageId is not null &&
-                    (messages.Find(message => message.Id == messageId) ??
-                     await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
-                        ? new TermsResponse(message.Id, message.AuthorId == member.Id, message.InReturn!, message.ReturnBy)
-                        : null;
-            },
+            async (exchange, member) => Results.Ok(await BuildExchangeResponseAsync(
+                exchange, member, conversations, reviews, members, clock, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> SendMessageAsync(
@@ -256,67 +219,57 @@ internal static class ConversationEndpoints
         return await action(exchange, member);
     }
 
+    private static async Task<ExchangeResponse> BuildExchangeResponseAsync(
+        Exchange exchange, MemberSummary member, Conversations conversations, Reviews reviews, IMemberDirectory members,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        DateOnly today = Ireland.Today(clock);
+        List<ExchangeMessage> messages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
+        List<Review> written = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
+        TermsResponse? agreed = await FindTermsAsync(exchange.AgreedId, member.Id, messages, conversations, cancellationToken);
+        TermsResponse? proposed = await FindTermsAsync(exchange.ProposalId, member.Id, messages, conversations, cancellationToken);
+        Guid otherMemberId = exchange.Request.OtherMember(member.Id);
+        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan &&
+            await members.FindAsync(otherMemberId, cancellationToken) is { IsSuspended: true };
+        bool? closedByYou = exchange.ClosedById is { } closer ? closer == member.Id : null;
+        bool canConfirm = exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today);
+
+        return new ExchangeResponse(
+            exchange.Status,
+            agreed, exchange.AgreedAtUtc,
+            proposed,
+            closedByYou, exchange.ClosedAtUtc, exchange.CloseReason,
+            exchange.ConfirmedAtUtc(member.Id) is not null,
+            exchange.ConfirmedAtUtc(otherMemberId) is not null,
+            canConfirm,
+            exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc,
+            exchange.WasMemberUnavailable,
+            isOtherSuspended,
+            DescribeReview(written, member.Id, isYours: true),
+            DescribeReview(written, member.Id, isYours: false),
+            [.. messages.Select(message => MapMessage(message, member.Id))]);
+    }
+
+    private static MessageResponse MapMessage(ExchangeMessage message, Guid memberId) =>
+        message.IsDeleted
+            ? new MessageResponse(message.Id, false, "", null, null, message.SentAtUtc, true)
+            : new MessageResponse(
+                message.Id, message.AuthorId == memberId, message.Text, message.InReturn, message.ReturnBy,
+                message.SentAtUtc, false);
+
+    private static ReviewResponse? DescribeReview(List<Review> written, Guid memberId, bool isYours) =>
+        written.Find(review => review.AuthorId == memberId == isYours) is { } review
+            ? ReviewResponse.From(review, authorName: null)
+            : null;
+
+    private static async Task<TermsResponse?> FindTermsAsync(
+        Guid? messageId, Guid memberId, List<ExchangeMessage> messages, Conversations conversations,
+        CancellationToken cancellationToken) =>
+        messageId is not null &&
+        (messages.Find(message => message.Id == messageId) ??
+         await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
+            ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
+            : null;
+
     private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }
-
-internal sealed record MessageRequest(string? Text);
-
-/// <param name="InReturn">What the seeker gives in return.</param>
-/// <param name="ReturnBy">The day a lent item comes back, such as 2026-12-31. Ignored for produce.</param>
-internal sealed record ProposalRequest(string? InReturn, string? ReturnBy);
-
-/// <param name="Reason">Why. Needed once terms are agreed.</param>
-internal sealed record ClosingRequest(string? Reason);
-
-/// <param name="DueOn">The new last day of the loan, such as 2026-12-31.</param>
-internal sealed record ExtensionRequest(string? DueOn);
-
-/// <param name="TermsId">The agreed terms that the member saw when they confirmed.</param>
-internal sealed record HandoverRequest(Guid TermsId);
-
-/// <param name="Id">The request that led to the loan.</param>
-/// <param name="ListingTitle">What is on loan.</param>
-/// <param name="MemberName">Who lent it, or null when they left.</param>
-/// <param name="DueOn">The last day of the loan.</param>
-/// <param name="IsOverdue">Whether that day has passed.</param>
-internal sealed record LoanResponse(Guid Id, string ListingTitle, string? MemberName, DateOnly DueOn, bool IsOverdue);
-
-/// <param name="Id">The proposal, to accept it by.</param>
-/// <param name="IsYours">Whether whoever asks proposed them.</param>
-/// <param name="InReturn">What the seeker gives in return.</param>
-/// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
-internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy);
-
-/// <param name="Id">The message.</param>
-/// <param name="IsYours">Whether whoever asks wrote it.</param>
-/// <param name="Text">What it says. Empty when it only proposes terms.</param>
-/// <param name="InReturn">Part of the terms it proposes, or null when it proposes none.</param>
-/// <param name="ReturnBy">Part of the terms it proposes.</param>
-/// <param name="SentAtUtc">When it was sent.</param>
-/// <param name="IsDeleted">Whether its author left, so that what it said is gone.</param>
-internal sealed record MessageResponse(
-    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);
-
-/// <param name="Status">How the exchange stands.</param>
-/// <param name="Agreed">The terms that apply, or null.</param>
-/// <param name="AgreedAtUtc">When both had accepted them.</param>
-/// <param name="Proposed">Terms that wait for an answer, or null. Until then, the agreed ones apply.</param>
-/// <param name="ClosedByYou">Whether whoever asks ended the exchange, or null when it is open or the site ended it.</param>
-/// <param name="ClosedAtUtc">When it ended.</param>
-/// <param name="CloseReason">Why it ended, if the member said.</param>
-/// <param name="YouConfirmed">Whether whoever asks said that it changed hands.</param>
-/// <param name="OtherConfirmed">Whether the other member said so.</param>
-/// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
-/// <param name="DueOn">The last day of the loan, once it changed hands.</param>
-/// <param name="IsOverdue">Whether that day has passed.</param>
-/// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
-/// <param name="WasMemberUnavailable">Whether it ended because one of the members was suspended.</param>
-/// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
-/// <param name="YourReview">What whoever asks wrote about the other member, or null.</param>
-/// <param name="TheirReview">What the other member wrote about them, or null.</param>
-/// <param name="Messages">Oldest first.</param>
-internal sealed record ExchangeResponse(
-    ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
-    DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
-    DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
-    IReadOnlyList<MessageResponse> Messages);
