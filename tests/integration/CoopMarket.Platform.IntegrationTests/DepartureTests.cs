@@ -35,6 +35,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
         ["exchanges.Requests"] = "Stay without what they wrote",
         ["exchanges.Reviews"] = "Stay",
+        ["members.Blocks"] = "Deleted, of and by the member",
         ["members.Departures"] = "Deleted a day later. Holds only IDs",
         ["members.EvidencePictures"] = "Deleted",
         ["members.EvidenceViews"] = "Stay. Hold only IDs",
@@ -84,6 +85,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         {
             db.Vouches.Add(new Vouch { AuthorId = leavingId, SubjectId = otherId, CreatedAtUtc = Clock.GetUtcNow() });
             db.Vouches.Add(new Vouch { AuthorId = otherId, SubjectId = leavingId, CreatedAtUtc = Clock.GetUtcNow() });
+            db.Blocks.Add(new Block { BlockerId = leavingId, BlockedId = otherId, CreatedAtUtc = Clock.GetUtcNow() });
+            db.Blocks.Add(new Block { BlockerId = otherId, BlockedId = leavingId, CreatedAtUtc = Clock.GetUtcNow() });
             return db.SaveChangesAsync();
         });
         Assert.NotEmpty(await FindAsync(name));

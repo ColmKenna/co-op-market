@@ -27,6 +27,8 @@ internal static class MembersModule
         builder.Services.AddScoped<IVerifications>(services => services.GetRequiredService<Verifications>());
         builder.Services.AddScoped<Vouches>();
         builder.Services.AddScoped<IVouches>(services => services.GetRequiredService<Vouches>());
+        builder.Services.AddScoped<Blocks>();
+        builder.Services.AddScoped<IBlocks>(services => services.GetRequiredService<Blocks>());
         builder.Services.AddOptions<SuspensionOptions>().BindConfiguration("Suspension")
             .Validate(
                 options => MailAddress.TryCreate(options.ContactEmail, out _),

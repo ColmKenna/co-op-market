@@ -13,11 +13,15 @@ internal sealed class Vouches(MembersDbContext db, AlertSender<MembersDbContext>
     public const int MaxShown = 50;
 
     public Task<int> CountAsync(Guid memberId, CancellationToken cancellationToken) =>
-        Visible(memberId).CountAsync(cancellationToken);
+        CountAsync(memberId, viewerId: null, cancellationToken);
+
+    /// <returns>How many members vouch for this one, as the viewer sees it.</returns>
+    public Task<int> CountAsync(Guid memberId, Guid? viewerId, CancellationToken cancellationToken) =>
+        Visible(memberId, viewerId).CountAsync(cancellationToken);
 
     /// <returns>The members who vouch for this one, newest first. The viewer comes before the others.</returns>
     public Task<List<VouchResponse>> FindAsync(Guid memberId, Guid? viewerId, CancellationToken cancellationToken) =>
-        (from vouch in Visible(memberId)
+        (from vouch in Visible(memberId, viewerId)
             join author in db.Members on vouch.AuthorId equals author.Id
             orderby vouch.AuthorId == viewerId descending, vouch.CreatedAtUtc descending, vouch.AuthorId
             select new VouchResponse(author.Id, author.DisplayName, vouch.CreatedAtUtc))
@@ -39,15 +43,16 @@ internal sealed class Vouches(MembersDbContext db, AlertSender<MembersDbContext>
 
         DateTimeOffset now = clock.GetUtcNow();
         db.Vouches.Add(new Vouch { AuthorId = authorId, SubjectId = memberId, CreatedAtUtc = now });
-        db.OutgoingAlerts.Add(new OutgoingAlert
-        {
-            MemberId = memberId,
-            Kind = AlertKind.VouchReceived,
-            SubjectId = memberId,
-            Title = "",
-            ActorId = authorId,
-            CreatedAtUtc = now
-        });
+        if (!await db.Blocks.AnyAsync(block => block.BlockerId == memberId && block.BlockedId == authorId, cancellationToken))
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = memberId,
+                Kind = AlertKind.VouchReceived,
+                SubjectId = memberId,
+                Title = "",
+                ActorId = authorId,
+                CreatedAtUtc = now
+            });
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -66,9 +71,14 @@ internal sealed class Vouches(MembersDbContext db, AlertSender<MembersDbContext>
     public Task WithdrawAsync(Guid authorId, Guid memberId, CancellationToken cancellationToken) =>
         db.Vouches.Where(vouch => vouch.AuthorId == authorId && vouch.SubjectId == memberId).ExecuteDeleteAsync(cancellationToken);
 
-    /// <summary>The vouches of a suspended member are back once they are reinstated.</summary>
-    private IQueryable<Vouch> Visible(Guid memberId) => db.Vouches.Where(
+    /// <summary>
+    ///     The vouches of a suspended member are back once they are reinstated. A vouch by someone whom the member blocked is
+    ///     seen only by its author, who would otherwise notice the block.
+    /// </summary>
+    private IQueryable<Vouch> Visible(Guid memberId, Guid? viewerId) => db.Vouches.Where(
         vouch => vouch.SubjectId == memberId &&
+                 (vouch.AuthorId == viewerId ||
+                  !db.Blocks.Any(block => block.BlockerId == memberId && block.BlockedId == vouch.AuthorId)) &&
                  !db.Departures.Any(departure => departure.MemberId == vouch.AuthorId && departure.ConfirmedAtUtc != null) &&
                  !db.Suspensions.Any(suspension => suspension.MemberId == vouch.AuthorId && suspension.EndedAtUtc == null));
 }

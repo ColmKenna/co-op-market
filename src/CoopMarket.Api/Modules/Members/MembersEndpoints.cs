@@ -21,6 +21,9 @@ internal static class MembersEndpoints
         members.MapDelete("/me", DeleteAsync).AllowWhileSuspended().AllowWhileLeaving();
         members.MapPut("/me/area", SetAreaAsync);
         members.MapPost("/me/area-prompt", TakeAreaPromptAsync).AllowWhileSuspended();
+        members.MapGet("/me/blocks", GetBlocksAsync);
+        members.MapPut("/{id:guid}/block", BlockAsync).AllowWhileSuspended();
+        members.MapDelete("/{id:guid}/block", UnblockAsync).AllowWhileSuspended();
         members.MapGet("/{id:guid}", GetProfileAsync);
         members.MapPut("/{id:guid}/vouch", VouchAsync);
         members.MapDelete("/{id:guid}/vouch", WithdrawVouchAsync).AllowWhileSuspended();
@@ -91,13 +94,14 @@ internal static class MembersEndpoints
 
     private static async Task<IResult> GetProfileAsync(
         Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
-        Vouches vouches, CancellationToken cancellationToken)
+        Vouches vouches, Blocks blocks, CancellationToken cancellationToken)
     {
         if (await profiles.FindAsync(id, cancellationToken) is not { } member ||
             await directory.FindVisibleAsync(id, user, cancellationToken) is not { } summary)
             return Results.NotFound();
 
         MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
+        bool isBlockedByYou = viewer is not null && await blocks.ExistsAsync(viewer.Id, id, cancellationToken);
         return Results.Ok(MemberResponse.From(member, user) with
         {
             DistanceKm = viewer?.DistanceKmFrom(summary),
@@ -106,8 +110,9 @@ internal static class MembersEndpoints
             IsSuspended = summary.IsSuspended,
             CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id,
             Vouches = new VouchesResponse(
-                await vouches.CountAsync(id, cancellationToken), await vouches.FindAsync(id, viewer?.Id, cancellationToken),
-                await FindVouchStateAsync(viewer, id, vouches, cancellationToken))
+                await vouches.CountAsync(id, viewer?.Id, cancellationToken), await vouches.FindAsync(id, viewer?.Id, cancellationToken),
+                isBlockedByYou ? VouchState.None : await FindVouchStateAsync(viewer, id, vouches, cancellationToken)),
+            IsBlockedByYou = isBlockedByYou
         });
     }
 
@@ -133,6 +138,34 @@ internal static class MembersEndpoints
             return Results.Conflict();
 
         await vouches.GiveAsync(author.Id, id, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> GetBlocksAsync(
+        ClaimsPrincipal user, IMemberDirectory directory, Blocks blocks, CancellationToken cancellationToken) =>
+        await directory.FindAsync(user, cancellationToken) is { } member
+            ? Results.Ok(await blocks.FindOwnAsync(member.Id, cancellationToken))
+            : Results.Forbid();
+
+    private static async Task<IResult> BlockAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, Blocks blocks, CancellationToken cancellationToken)
+    {
+        if (await directory.FindAsync(user, cancellationToken) is not { } member || member.Id == id)
+            return Results.Forbid();
+        if (await directory.FindVisibleAsync(id, user, cancellationToken) is null)
+            return Results.NotFound();
+
+        await blocks.BlockAsync(member.Id, id, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> UnblockAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, Blocks blocks, CancellationToken cancellationToken)
+    {
+        if (await directory.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        await blocks.UnblockAsync(member.Id, id, cancellationToken);
         return Results.NoContent();
     }
 
@@ -177,6 +210,9 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
 
     /// <summary>Who vouches for them. Only filled in when a profile is asked for.</summary>
     public VouchesResponse? Vouches { get; init; }
+
+    /// <summary>Whether whoever asks blocked them. The other way round is never told.</summary>
+    public bool IsBlockedByYou { get; init; }
 
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,

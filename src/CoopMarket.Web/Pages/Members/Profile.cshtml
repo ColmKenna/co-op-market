@@ -26,11 +26,30 @@
             {
                 <partial name="_OwnVerification" model="Model.OwnVerification" />
             }
+            <p><a asp-page="/Members/Blocked">Members you blocked</a></p>
             <p><a asp-page="/Account/Delete">Delete my account</a></p>
         }
         else
         {
             <p><a asp-page="/Reports/New" asp-route-type="Member" asp-route-about="@member.Id">Report this member</a></p>
+            @if (member.IsBlockedByYou)
+            {
+                <p>You blocked @member.DisplayName, so the two of you can't ask for each other's listings.</p>
+                <form method="post" asp-page-handler="Unblock" asp-route-id="@member.Id">
+                    <button type="submit" class="btn btn-secondary">Unblock @member.DisplayName</button>
+                </form>
+            }
+            else
+            {
+                <details>
+                    <summary>Block this member</summary>
+                    <p>The two of you can no longer ask for each other's listings. Requests that nobody has accepted yet are closed. Anything you already arranged stays open, with its messages, until it is finished.</p>
+                    <p>We don't tell @member.DisplayName that you blocked them. You can unblock them at any time.</p>
+                    <form method="post" asp-page-handler="Block" asp-route-id="@member.Id">
+                        <button type="submit" class="btn btn-secondary">Block @member.DisplayName</button>
+                    </form>
+                </details>
+            }
         }
         @if (member is { IsSuspended: true, IsYou: false })
         {
@@ -81,7 +100,7 @@
             }
         </section>
     }
-    @if (Model.VouchFailed || Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
+    @if (Model.ChangeFailed || Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
     {
         <partial name="_ApiFailed" />
     }

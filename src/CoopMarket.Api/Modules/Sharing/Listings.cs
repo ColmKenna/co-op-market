@@ -129,18 +129,20 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     /// <param name="radiusKm">How far to look.</param>
     /// <param name="kind">What to look for, or null for everything.</param>
     /// <param name="availableOnly">Whether to leave out items on loan as well.</param>
+    /// <param name="hiddenOwners">The members whose listings are left out.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
     public async Task<(IReadOnlyList<NearbyListing> Listings, bool HasMore)> FindNearbyAsync(
-        Area centre, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken)
+        Area centre, int radiusKm, ListingKind? kind, bool availableOnly, IReadOnlyCollection<Guid> hiddenOwners, int page,
+        CancellationToken cancellationToken)
     {
         DateOnly today = Today;
         double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
         BoundingBox bounds = centre.BoundingBoxFor(radiusKm);
 
         // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
-        var found = await db.Listings
+        var found = await (hiddenOwners.Count == 0 ? db.Listings : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId)))
             .Where(listing => listing.IsAvailable && !listing.IsHidden &&
                               listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
                               listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&

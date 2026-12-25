@@ -8,7 +8,10 @@ namespace CoopMarket.Web.Services;
 /// <param name="CanSuspend">Whether the member who asks may suspend or reinstate them.</param>
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
     int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false,
-    bool IsSuspended = false, bool CanSuspend = false, VouchesDto? Vouches = null);
+    bool IsSuspended = false, bool CanSuspend = false, VouchesDto? Vouches = null, bool IsBlockedByYou = false);
+
+/// <summary>Someone whom the member blocked.</summary>
+public sealed record BlockDto(Guid MemberId, string MemberName, DateTimeOffset CreatedAtUtc);
 
 /// <summary>What the viewer may do about vouching for someone.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<VouchState>))]

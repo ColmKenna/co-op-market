@@ -25,8 +25,8 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>Whether they tried to vouch for someone without being verified.</summary>
     public bool CannotVouch { get; private set; }
 
-    /// <summary>Whether giving or withdrawing a vouch went wrong.</summary>
-    public bool VouchFailed { get; private set; }
+    /// <summary>Whether what the member clicked couldn't be saved.</summary>
+    public bool ChangeFailed { get; private set; }
 
     [BindProperty(SupportsGet = true)] public int ListingsPage { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
@@ -74,6 +74,12 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnPostWithdrawVouchAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.WithdrawVouchAsync(id, cancellationToken), cancellationToken);
 
+    public async Task<IActionResult> OnPostBlockAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.BlockAsync(id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostUnblockAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.UnblockAsync(id, cancellationToken), cancellationToken);
+
     private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
     {
         if (result.Value is not null)
@@ -84,7 +90,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 
         await OnGetAsync(id, cancellationToken);
         CannotVouch = result.Status == HttpStatusCode.Conflict;
-        VouchFailed = Member is not null && !CannotVouch;
+        ChangeFailed = Member is not null && !CannotVouch;
         return Page();
     }
 }

@@ -140,6 +140,8 @@ internal sealed class Departures(
         await db.Verifications.Where(verification => verification.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
         await db.Vouches.Where(vouch => vouch.AuthorId == memberId || vouch.SubjectId == memberId)
             .ExecuteDeleteAsync(cancellationToken);
+        await db.Blocks.Where(block => block.BlockerId == memberId || block.BlockedId == memberId)
+            .ExecuteDeleteAsync(cancellationToken);
         await db.Members.Where(member => member.Id == memberId).ExecuteDeleteAsync(cancellationToken);
     }
 }

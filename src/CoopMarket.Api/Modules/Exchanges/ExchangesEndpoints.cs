@@ -77,7 +77,7 @@ internal static class ExchangesEndpoints
 
     private static async Task<IResult> SendAsync(
         Guid id, SendRequest form, ClaimsPrincipal user, Requests requests, Loans loans, IListingDirectory listings, IMemberDirectory members,
-        TimeProvider clock, CancellationToken cancellationToken)
+        IBlocks blocks, TimeProvider clock, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
@@ -90,6 +90,9 @@ internal static class ExchangesEndpoints
             return Results.NotFound();
         if (listing.MemberId == member.Id)
             return Results.Forbid();
+        // The same answer as for something that is no longer available, so that nobody learns who blocked them.
+        if ((await blocks.FindForAsync(member.Id, cancellationToken)).Contains(listing.MemberId))
+            listing = listing with { CanBeAskedFor = false };
 
         return Answer(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
     }

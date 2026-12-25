@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225180221_AddVouches";
+    public override string LastMigrationId => "20261225181949_AddBlocks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,27 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("OutgoingAlerts", "members");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Block", b =>
+            {
+                b.Property<Guid>("BlockerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BlockedId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("BlockerId", "BlockedId");
+
+                b.HasIndex("BlockedId");
+
+                b.ToTable("Blocks", "members", t =>
+                    {
+                        t.HasCheckConstraint("CK_Blocks_NotOneself", "[BlockerId] <> [BlockedId]");
+                    });
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Departure", b =>
@@ -336,6 +357,21 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_Vouches_NotOneself", "[AuthorId] <> [SubjectId]");
                     });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.Block", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Members.Data.Member", null)
+                    .WithMany()
+                    .HasForeignKey("BlockedId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("CoopMarket.Api.Modules.Members.Data.Member", null)
+                    .WithMany()
+                    .HasForeignKey("BlockerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Members.Data.EvidencePicture", b =>
