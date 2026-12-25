@@ -11,12 +11,162 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
     public const int PageSize = 20;
 
     private const int DuplicatePrimaryKey = 2627;
+    private const int MaxBatchSize = 200;
 
     /// <summary>Stores an alert. Unless it is only a message or a suspension, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
-    public async Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken)
+    public Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken) =>
+        ReceiveOneAsync(message, cancellationToken);
+
+    /// <summary>
+    ///     Stores a batch of alerts in order, settling earlier urgent ones, suppressing duplicate unseen message alerts,
+    ///     and ignoring duplicate alert IDs. Safe to repeat.
+    /// </summary>
+    public async Task ReceiveAsync(IReadOnlyList<OutgoingAlert> messages, CancellationToken cancellationToken)
+    {
+        if (messages.Count == 0)
+            return;
+
+        if (messages.Count <= MaxBatchSize)
+        {
+            await ReceiveChunkAsync(messages, cancellationToken);
+            return;
+        }
+
+        foreach (OutgoingAlert[] chunk in messages.Chunk(MaxBatchSize))
+            await ReceiveChunkAsync(chunk, cancellationToken);
+    }
+
+    private async Task ReceiveChunkAsync(IReadOnlyList<OutgoingAlert> messages, CancellationToken cancellationToken)
+    {
+        Guid[] recipientIds = [.. messages.Where(message => message.Kind is not null).Select(message => message.MemberId).Distinct()];
+        Dictionary<Guid, string> presentMembers = recipientIds.Length > 0
+            ? await members.FindNamesAsync(recipientIds, cancellationToken)
+            : [];
+
+        var maxSettlingTime = new Dictionary<(Guid MemberId, Guid SubjectId), DateTimeOffset>();
+        var messageMemberIds = new HashSet<Guid>();
+        var messageSubjectIds = new HashSet<Guid>();
+        var candidateAlertIds = new HashSet<Guid>();
+
+        foreach (OutgoingAlert message in messages)
+        {
+            if (SettlesUrgent(message.Kind))
+            {
+                var key = (message.MemberId, message.SubjectId);
+                if (!maxSettlingTime.TryGetValue(key, out DateTimeOffset latest) || message.CreatedAtUtc > latest)
+                    maxSettlingTime[key] = message.CreatedAtUtc;
+            }
+
+            if (message.Kind is not { } kind || !presentMembers.ContainsKey(message.MemberId))
+                continue;
+
+            candidateAlertIds.Add(message.AlertId);
+            if (kind == AlertKind.MessageReceived)
+            {
+                messageMemberIds.Add(message.MemberId);
+                messageSubjectIds.Add(message.SubjectId);
+            }
+        }
+
+        Guid[] settlingMembers = [.. maxSettlingTime.Keys.Select(key => key.MemberId).Distinct()];
+        Guid[] settlingSubjects = [.. maxSettlingTime.Keys.Select(key => key.SubjectId).Distinct()];
+        Guid[] messageMembers = [.. messageMemberIds];
+        Guid[] messageSubjects = [.. messageSubjectIds];
+        Guid[] alertIds = [.. candidateAlertIds];
+
+        bool hasSettling = settlingMembers.Length > 0;
+        bool hasMessages = messageMembers.Length > 0;
+        bool hasCandidates = alertIds.Length > 0;
+        if (!hasSettling && !hasMessages && !hasCandidates)
+            return;
+
+        try
+        {
+            List<Alert> existing = await db.Alerts
+                .Where(alert =>
+                    (hasSettling && alert.IsUrgent && settlingMembers.Contains(alert.MemberId) &&
+                     settlingSubjects.Contains(alert.SubjectId)) ||
+                    (hasMessages && alert.Kind == AlertKind.MessageReceived && !alert.IsSeen &&
+                     messageMembers.Contains(alert.MemberId) && messageSubjects.Contains(alert.SubjectId)) ||
+                    (hasCandidates && alertIds.Contains(alert.Id)))
+                .ToListAsync(cancellationToken);
+
+            var existingAlertIds = new HashSet<Guid>();
+            var unseenMessages = new HashSet<(Guid MemberId, Guid SubjectId)>();
+            foreach (Alert alert in existing)
+            {
+                existingAlertIds.Add(alert.Id);
+                if (alert.IsUrgent &&
+                    maxSettlingTime.TryGetValue((alert.MemberId, alert.SubjectId), out DateTimeOffset settledAt) &&
+                    alert.CreatedAtUtc < settledAt)
+                    alert.IsUrgent = false;
+
+                if (alert.Kind == AlertKind.MessageReceived && !alert.IsSeen)
+                    unseenMessages.Add((alert.MemberId, alert.SubjectId));
+            }
+
+            var toInsert = new List<Alert>(messages.Count);
+            var urgentInBatch = new Dictionary<(Guid MemberId, Guid SubjectId), List<Alert>>();
+
+            foreach (OutgoingAlert message in messages)
+            {
+                var key = (message.MemberId, message.SubjectId);
+                if (SettlesUrgent(message.Kind) && urgentInBatch.TryGetValue(key, out List<Alert>? earlierUrgent))
+                {
+                    foreach (Alert urgent in earlierUrgent)
+                    {
+                        if (urgent.IsUrgent && urgent.CreatedAtUtc < message.CreatedAtUtc)
+                            urgent.IsUrgent = false;
+                    }
+                }
+
+                if (message.Kind is not { } kind || !presentMembers.ContainsKey(message.MemberId))
+                    continue;
+
+                if (!existingAlertIds.Add(message.AlertId))
+                    continue;
+
+                if (kind == AlertKind.MessageReceived && !unseenMessages.Add(key))
+                    continue;
+
+                Alert alert = CreateAlert(message, kind);
+                toInsert.Add(alert);
+                if (alert.IsUrgent)
+                {
+                    if (!urgentInBatch.TryGetValue(key, out List<Alert>? list))
+                        urgentInBatch[key] = list = [];
+                    list.Add(alert);
+                }
+            }
+
+            if (toInsert.Count > 0)
+                db.Alerts.AddRange(toInsert);
+
+            if (!db.ChangeTracker.HasChanges())
+                return;
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+            {
+                // A concurrent worker delivered one of these alerts; fall back per item so the rest still succeed.
+                db.ChangeTracker.Clear();
+                foreach (OutgoingAlert message in messages)
+                    await ReceiveOneAsync(message, cancellationToken);
+            }
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task ReceiveOneAsync(OutgoingAlert message, CancellationToken cancellationToken)
     {
         // Neither a message about an overdue item nor a suspension brings it back.
-        if (message.Kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended))
+        if (SettlesUrgent(message.Kind))
             await db.Alerts
                 .Where(alert => alert.MemberId == message.MemberId && alert.SubjectId == message.SubjectId && alert.IsUrgent &&
                                 alert.CreatedAtUtc < message.CreatedAtUtc)
@@ -32,18 +182,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
                 cancellationToken))
             return;
 
-        var alert = new Alert
-        {
-            Id = message.AlertId,
-            MemberId = message.MemberId,
-            Kind = kind,
-            SubjectId = message.SubjectId,
-            Title = message.Title,
-            ActorId = message.ActorId,
-            CreatedAtUtc = message.CreatedAtUtc,
-            IsUrgent = kind is AlertKind.RequestExpiring or AlertKind.LoanDueSoon or AlertKind.BorrowedOverdue
-                or AlertKind.LentOverdue
-        };
+        Alert alert = CreateAlert(message, kind);
         db.Alerts.Add(alert);
         try
         {
@@ -58,6 +197,22 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
             db.Entry(alert).State = EntityState.Detached;
         }
     }
+
+    private static bool SettlesUrgent(AlertKind? kind) =>
+        kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended);
+
+    private static Alert CreateAlert(OutgoingAlert message, AlertKind kind) => new()
+    {
+        Id = message.AlertId,
+        MemberId = message.MemberId,
+        Kind = kind,
+        SubjectId = message.SubjectId,
+        Title = message.Title,
+        ActorId = message.ActorId,
+        CreatedAtUtc = message.CreatedAtUtc,
+        IsUrgent = kind is AlertKind.RequestExpiring or AlertKind.LoanDueSoon or AlertKind.BorrowedOverdue
+            or AlertKind.LentOverdue
+    };
 
     /// <summary>Deletes every alert of a member who left. Safe to repeat.</summary>
     public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) =>

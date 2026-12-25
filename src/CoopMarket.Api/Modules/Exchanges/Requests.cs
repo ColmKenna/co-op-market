@@ -8,9 +8,12 @@ namespace CoopMarket.Api.Modules.Exchanges;
 
 internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IOpenRequests
 {
+    internal const int BatchSize = 200;
+
     private const int DuplicatePrimaryKey = 2627;
     private const int DuplicateIndexKey = 2601;
     private const int MaxListed = 100;
+    private const int UnavailableBatchSize = 100;
 
     private static readonly TimeSpan Extension = TimeSpan.FromDays(7);
 
@@ -107,14 +110,22 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
 
     private async Task CloseForListingAsync(Guid listingId, bool isRemovedByModerator, CancellationToken cancellationToken)
     {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               (isRemovedByModerator && request.Exchange.Status == ExchangeStatus.Agreed)))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
+        while (true)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            List<ListingRequest> batch = await db.Requests.Include(request => request.Exchange)
+                .Where(request => request.ListingId == listingId &&
+                                  ((request.Status == RequestStatus.Open && request.ExpiresAtUtc > now) ||
+                                   request.Exchange!.Status == ExchangeStatus.Arranging ||
+                                   (isRemovedByModerator && request.Exchange.Status == ExchangeStatus.Agreed)))
+                .OrderBy(request => request.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
+                return;
+
+            int saved = await ChangeBatchAsync(
+                batch,
                 request =>
                 {
                     if (isRemovedByModerator && request.Exchange is { IsBeforeHandover: true })
@@ -133,6 +144,9 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                     return true;
                 },
                 cancellationToken);
+            if (batch.Count < BatchSize || saved == 0)
+                return;
+        }
     }
 
     /// <summary>
@@ -141,14 +155,22 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     /// </summary>
     public async Task CloseForUnavailableAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        List<Guid> open = await db.Requests
-            .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
-                              (request.Status == RequestStatus.Open || request.Exchange!.Status == ExchangeStatus.Arranging ||
-                               request.Exchange.Status == ExchangeStatus.Agreed))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
+        while (true)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            List<ListingRequest> batch = await db.Requests.Include(request => request.Exchange)
+                .Where(request => (request.SeekerId == memberId || request.SharerId == memberId) &&
+                                  ((request.Status == RequestStatus.Open && request.ExpiresAtUtc > now) ||
+                                   request.Exchange!.Status == ExchangeStatus.Arranging ||
+                                   request.Exchange.Status == ExchangeStatus.Agreed))
+                .OrderBy(request => request.Id)
+                .Take(UnavailableBatchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
+                return;
+
+            int saved = await ChangeBatchAsync(
+                batch,
                 request =>
                 {
                     if (request.Exchange is { IsBeforeHandover: true } exchange)
@@ -166,6 +188,9 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                     return true;
                 },
                 cancellationToken);
+            if (batch.Count < UnavailableBatchSize || saved == 0)
+                return;
+        }
     }
 
     /// <summary>
@@ -215,12 +240,19 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     /// <summary>Closes the requests that still wait for an answer, because someone else collected the produce. Safe to repeat.</summary>
     public async Task CloseUnansweredAsync(Guid listingId, CancellationToken cancellationToken)
     {
-        List<Guid> open = await db.Requests
-            .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open)
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await ChangeAsync(
-                id,
+        while (true)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            List<ListingRequest> batch = await db.Requests
+                .Where(request => request.ListingId == listingId && request.Status == RequestStatus.Open && request.ExpiresAtUtc > now)
+                .OrderBy(request => request.Id)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+            if (batch.Count == 0)
+                return;
+
+            int saved = await ChangeBatchAsync(
+                batch,
                 request =>
                 {
                     if (!IsOpen(request))
@@ -231,6 +263,9 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                     return true;
                 },
                 cancellationToken);
+            if (batch.Count < BatchSize || saved == 0)
+                return;
+        }
     }
 
     /// <summary>
@@ -240,34 +275,37 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
-        List<Guid> due = await db.Requests
+        List<ListingRequest> due = await db.Requests
             .Where(request => request.Status == RequestStatus.Open && (request.ExpiresAtUtc <= now || request.RemindAtUtc <= now))
-            .Select(request => request.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in due)
-            await ChangeAsync(
-                id,
-                request =>
+            .OrderBy(request => request.ExpiresAtUtc)
+            .ThenBy(request => request.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        int saved = await ChangeBatchAsync(
+            due,
+            request =>
+            {
+                if (request.Status != RequestStatus.Open)
+                    return false;
+
+                if (request.ExpiresAtUtc <= now)
                 {
-                    if (request.Status != RequestStatus.Open)
-                        return false;
-
-                    if (request.ExpiresAtUtc <= now)
-                    {
-                        request.Status = RequestStatus.Expired;
-                        Alert(request, request.SeekerId, AlertKind.RequestExpired, actorId: null);
-                        return true;
-                    }
-
-                    if (request.RemindAtUtc is null || request.RemindAtUtc > now)
-                        return false;
-
-                    request.RemindAtUtc = null;
-                    Alert(request, request.SeekerId, AlertKind.RequestExpiring, actorId: null);
+                    request.Status = RequestStatus.Expired;
+                    Alert(request, request.SeekerId, AlertKind.RequestExpired, actorId: null);
                     return true;
-                },
-                cancellationToken);
+                }
 
-        await alerts.DeliverAsync(cancellationToken);
+                if (request.RemindAtUtc is null || request.RemindAtUtc > now)
+                    return false;
+
+                request.RemindAtUtc = null;
+                Alert(request, request.SeekerId, AlertKind.RequestExpiring, actorId: null);
+                return true;
+            },
+            cancellationToken);
+
+        if (saved == 0)
+            await alerts.DeliverAsync(cancellationToken);
     }
 
     private static bool IsDuplicate(DbUpdateException error) =>
@@ -281,6 +319,54 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     /// <param name="cancellationToken">Stops the change.</param>
     /// <returns>Whether it was saved.</returns>
     private async Task<bool> ChangeAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
+    {
+        if (!await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
+    internal async Task<int> ChangeBatchAsync(
+        IReadOnlyList<ListingRequest> batch, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
+    {
+        int changed = 0;
+        foreach (ListingRequest request in batch)
+        {
+            if (change(request))
+                changed++;
+        }
+
+        if (changed == 0)
+        {
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            await alerts.DeliverAsync(cancellationToken);
+            return changed;
+        }
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || IsDuplicate(error))
+        {
+            db.ChangeTracker.Clear();
+            int saved = 0;
+            foreach (Guid id in batch.Select(request => request.Id))
+            {
+                if (await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+                    saved++;
+            }
+
+            if (saved > 0)
+                await alerts.DeliverAsync(cancellationToken);
+            return saved;
+        }
+    }
+
+    private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
     {
         ListingRequest? request = await db.Requests.Include(request => request.Exchange).SingleOrDefaultAsync(
             request => request.Id == id, cancellationToken);
@@ -299,7 +385,6 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             return false;
         }
 
-        await alerts.DeliverAsync(cancellationToken);
         return true;
     }
 

@@ -8,6 +8,8 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>What changes hands, and when it is due back.</summary>
 internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, ListingUpdates listingUpdates, TimeProvider clock)
 {
+    internal const int BatchSize = 100;
+
     private const int MaxAttempts = 5;
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
@@ -157,30 +159,32 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateOnly today = Today;
-        List<Guid> due = await db.Exchanges
+        List<Exchange> due = await db.Exchanges.Include(exchange => exchange.Request)
             .Where(exchange => exchange.Status == ExchangeStatus.OnLoan &&
                                (exchange.RemindOn <= today || (exchange.DueOn < today && !exchange.IsOverdueAlertSent)))
-            .Select(exchange => exchange.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in due)
-            await exchanges.ChangeAsync(
-                id,
-                exchange =>
+            .OrderBy(exchange => exchange.DueOn)
+            .ThenBy(exchange => exchange.Id)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        await exchanges.ChangeBatchAsync(
+            due,
+            exchange =>
+            {
+                bool mustRemind = exchange.RemindOn <= today;
+                if (exchange.IsOverdue(today) && !exchange.IsOverdueAlertSent)
                 {
-                    bool mustRemind = exchange.RemindOn <= today;
-                    if (exchange.IsOverdue(today) && !exchange.IsOverdueAlertSent)
-                    {
-                        exchange.IsOverdueAlertSent = true;
-                        exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.BorrowedOverdue);
-                        exchanges.Alert(exchange, exchange.Request.SharerId, AlertKind.LentOverdue);
-                    }
-                    else if (mustRemind)
-                        exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.LoanDueSoon);
-                    else
-                        return false;
+                    exchange.IsOverdueAlertSent = true;
+                    exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.BorrowedOverdue);
+                    exchanges.Alert(exchange, exchange.Request.SharerId, AlertKind.LentOverdue);
+                }
+                else if (mustRemind)
+                    exchanges.Alert(exchange, exchange.Request.SeekerId, AlertKind.LoanDueSoon);
+                else
+                    return false;
 
-                    exchange.RemindOn = null;
-                    return true;
-                },
-                cancellationToken);
+                exchange.RemindOn = null;
+                return true;
+            },
+            cancellationToken);
     }
 }

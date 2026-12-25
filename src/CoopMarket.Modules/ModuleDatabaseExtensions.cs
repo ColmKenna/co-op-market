@@ -34,5 +34,5 @@ public static class ModuleDatabaseExtensions
     }
 
     public static DbContextOptionsBuilder UseModuleMigrationsHistory(this DbContextOptionsBuilder options, string schema) =>
-        options.UseSqlServer(sqlServer => sqlServer.MigrationsHistoryTable(MigrationsHistoryTable, schema));
+        options.UseSqlServer(sqlServer => sqlServer.MigrationsHistoryTable(MigrationsHistoryTable, schema).MaxBatchSize(250));
 }
