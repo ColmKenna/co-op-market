@@ -31,9 +31,15 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             request.Property(x => x.Version).IsRowVersion();
             // One open request for a listing at a time. Also finds a listing's open requests.
             request.HasIndex(x => new { x.ListingId, x.SeekerId }).IsUnique().HasFilter($"[Status] = {(int)RequestStatus.Open}");
+            request.HasIndex(x => new { x.ListingId, x.Status });
             request.HasIndex(x => x.ExpiresAtUtc).HasFilter($"[Status] = {(int)RequestStatus.Open}");
-            request.HasIndex(x => x.SeekerId);
-            request.HasIndex(x => x.SharerId);
+            request.HasIndex(x => x.RemindAtUtc).HasFilter($"[Status] = {(int)RequestStatus.Open} AND [RemindAtUtc] IS NOT NULL");
+            request.HasIndex(x => new { x.SeekerId, x.Status, x.CreatedAtUtc })
+                .IsDescending(false, false, true)
+                .IncludeProperties(x => new { x.ListingId, x.ExpiresAtUtc });
+            request.HasIndex(x => new { x.SharerId, x.Status, x.CreatedAtUtc })
+                .IsDescending(false, false, true)
+                .IncludeProperties(x => new { x.ListingId, x.ExpiresAtUtc });
             request.HasOne(x => x.Exchange).WithOne(x => x.Request).HasForeignKey<Exchange>(x => x.Id);
         });
 
@@ -43,7 +49,10 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             exchange.Property(x => x.CloseReason).HasMaxLength(Exchange.ReasonMaxLength);
             exchange.Property(x => x.Version).IsRowVersion();
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
-            exchange.HasIndex(x => x.DueOn).HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan}");
+            exchange.HasIndex(x => x.DueOn)
+                .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [IsOverdueAlertSent] = 0");
+            exchange.HasIndex(x => x.RemindOn)
+                .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [RemindOn] IS NOT NULL");
         });
 
         modelBuilder.Entity<Review>(review =>

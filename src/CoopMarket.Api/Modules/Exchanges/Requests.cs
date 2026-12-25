@@ -9,8 +9,6 @@ internal sealed partial class Requests(ExchangesDbContext db, AlertSender<Exchan
 {
     internal const int BatchSize = 200;
 
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
     private const int MaxListed = 100;
     private const int UnavailableBatchSize = 100;
 
