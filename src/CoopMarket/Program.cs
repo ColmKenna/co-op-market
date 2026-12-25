@@ -10,6 +10,7 @@ builder.AddPlatformConfiguration();
 builder.Services.AddCoopMarketIdentity(builder.Configuration);
 builder.AddCoopMarketIdentityServer();
 builder.Services.AddAccountDeletion();
+builder.Services.AddAccountDetails();
 builder.Services.AddAdminPagesAndServices();
 
 WebApplication app = builder.Build();

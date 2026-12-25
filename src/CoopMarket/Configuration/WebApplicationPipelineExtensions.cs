@@ -64,6 +64,7 @@ internal static class WebApplicationPipelineExtensions
 
         app.MapRazorPages();
         app.MapAccountDeletion();
+        app.MapAccountDetails();
         app.MapDefaultEndpoints();
 
         return app;

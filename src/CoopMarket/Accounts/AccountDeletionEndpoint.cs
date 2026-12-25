@@ -1,17 +1,12 @@
-using Duende.IdentityServer;
-
 namespace CoopMarket.Accounts;
 
 /// <summary>
-///     Lets the application that holds a member's data delete their account, once it has deleted the rest. It signs in as
-///     itself. A token that belongs to a person is refused, whatever its scopes.
+///     Lets the application that holds a member's data delete their account, once it has deleted the rest.
 /// </summary>
 internal static class AccountDeletionEndpoint
 {
     /// <summary>Allows nothing else.</summary>
     public const string Scope = "accounts.delete";
-
-    private const string PolicyName = "AccountDeletion";
 
     public static IServiceCollection AddAccountDeletion(this IServiceCollection services)
     {
@@ -19,11 +14,7 @@ internal static class AccountDeletionEndpoint
         services.AddSingleton<DeletionNoticeSender>();
         services.AddHostedService(provider => provider.GetRequiredService<DeletionNoticeSender>());
 
-        services.AddAuthentication().AddLocalApi(options => options.ExpectedScope = Scope);
-        services.AddAuthorizationBuilder().AddPolicy(PolicyName, policy => policy
-            .AddAuthenticationSchemes(IdentityServerConstants.LocalApi.AuthenticationScheme)
-            .RequireAuthenticatedUser()
-            .RequireAssertion(context => !context.User.HasClaim(claim => claim.Type == "sub")));
+        services.AddServerPolicy(Scope);
         return services;
     }
 
@@ -37,5 +28,5 @@ internal static class AccountDeletionEndpoint
                 notices.Wake();
                 return Results.NoContent();
             })
-            .RequireAuthorization(PolicyName);
+            .RequireAuthorization(Scope);
 }

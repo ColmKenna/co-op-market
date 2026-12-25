@@ -24,6 +24,7 @@ public static class SeedData
     {
         await SeedClientsAsync(
             configDb, [.. Config.Clients(clients, tokenLifetimes), .. (services ?? []).Select(service => service.ToClient())]);
+        await AddMissingScopesAsync(configDb, services ?? []);
         await SeedResourcesAsync(configDb);
     }
 
@@ -86,6 +87,20 @@ public static class SeedData
         foreach (Client client in clients)
             if (!existingClientIds.Contains(client.ClientId))
                 configDb.Clients.Add(client.ToEntity());
+
+        await configDb.SaveChangesAsync();
+    }
+
+    /// <summary>Repairs databases seeded before a server was allowed something new.</summary>
+    private static async Task AddMissingScopesAsync(ConfigurationDbContext configDb, IReadOnlyList<SeedServiceSpec> services)
+    {
+        foreach (Client service in services.Select(service => service.ToClient()))
+        {
+            var existing = await configDb.Clients.Include(client => client.AllowedScopes)
+                .SingleAsync(client => client.ClientId == service.ClientId);
+            foreach (string scope in service.AllowedScopes.Except(existing.AllowedScopes.Select(allowed => allowed.Scope)))
+                existing.AllowedScopes.Add(new() { Scope = scope });
+        }
 
         await configDb.SaveChangesAsync();
     }

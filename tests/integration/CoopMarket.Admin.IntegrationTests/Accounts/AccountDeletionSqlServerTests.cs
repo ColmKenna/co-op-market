@@ -121,7 +121,8 @@ public sealed class AccountDeletionSqlServerTests : IAsyncLifetime
     }
 
     /// <summary>
-    ///     Every table of the sign-in server. Before you add one here, decide what deleting an account does to it.
+    ///     Every table of the sign-in server. Before you add one here, decide what deleting an account does to it, and
+    ///     whether <c>AccountDetailsEndpoint</c> has to add it to the copy that people can download.
     /// </summary>
     [Fact]
     public async Task Should_KnowEveryTable()
