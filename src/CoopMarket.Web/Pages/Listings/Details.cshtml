@@ -3,19 +3,19 @@
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
-    ViewData["Title"] = Model.Listing?.Title ?? "Listing";
+    ViewData["Title"] = Model.Listing?.Title ?? (Model.ApiFailed ? "Listing unavailable" : "Listing not found");
 }
 
 @if (!string.IsNullOrEmpty(Model.Place))
 {
     <p><a asp-page="/Listings/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@Model.PageNumber">Back to what's near @Model.Place</a></p>
 }
-@if (Model.ApiFailed)
-{
-    <partial name="_ApiFailed" />
-}
 @if (Model.Listing is { } listing)
 {
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
     bool isProduce = listing.Kind == ListingKind.Produce;
     <section class="card">
         <h1>@listing.Title</h1>
@@ -134,7 +134,11 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Listing unavailable", "/Index", "Return to the home page")' />
+}
+else
 {
     <section class="card">
         <h1>Listing not found</h1>

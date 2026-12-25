@@ -2,23 +2,25 @@
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
-    ViewData["Title"] = Model.Current is null ? "Request" : $"Request: {Model.Current.ListingTitle}";
+    ViewData["Title"] = Model.Current is { } current
+        ? $"Request: {current.ListingTitle}"
+        : Model.ApiFailed ? "Request unavailable" : "Request not found";
 }
 
-@if (Model.ApiFailed)
-{
-    <partial name="_ApiFailed" />
-}
-@if (Model.WasTooLate)
-{
-    <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
-}
-@if (Model.CannotAgree)
-{
-    <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
-}
 @if (Model.Current is { } request)
 {
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
+    @if (Model.WasTooLate)
+    {
+        <div class="alert alert-error" role="alert">This request changed before your click, so nothing was done. This is how it stands now.</div>
+    }
+    @if (Model.CannotAgree)
+    {
+        <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
+    }
     string who = request.MemberName ?? "A former member";
     string until = IrishTime.Describe(request.ExpiresAtUtc);
     bool isProduce = request.ListingKind == ListingKind.Produce;
@@ -114,7 +116,11 @@
         <p><a asp-page="/Reports/New" asp-route-type="Conversation" asp-route-about="@request.Id">Report this conversation</a></p>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Request unavailable", "/Activity", "See your activity")' />
+}
+else
 {
     <section class="card">
         <h1>Request not found</h1>

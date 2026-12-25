@@ -1,0 +1,9 @@
+@model UnavailableState
+<section class="card">
+    <h1>@Model.Heading</h1>
+    <partial name="_ApiFailed" />
+    @if (Model.RecoveryPage is { Length: > 0 } recoveryPage && Model.RecoveryLinkText is { Length: > 0 } linkText)
+    {
+        <p><a asp-page="@recoveryPage">@linkText</a></p>
+    }
+</section>
