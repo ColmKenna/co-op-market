@@ -77,6 +77,7 @@ internal sealed class Claims(
                         if (exchange.OpenClaimId is not null || !FindPossible(exchange, raised).Contains(claim.Kind))
                             return false;
 
+                        claim.Exchange = exchange;
                         exchange.OpenClaimId = claim.Id;
                         db.Claims.Add(claim);
                         Alert(claim, exchange, exchange.Request.SeekerId, AlertKind.ClaimRaised);
@@ -318,24 +319,14 @@ internal sealed class Claims(
         });
 
     /// <summary>Saves a change to an open claim together with its alerts.</summary>
-    /// <returns>Whether it was made. It isn't when the claim closed, or when someone else changed it at the same moment.</returns>
+    /// <returns>Whether it was made. It isn't when the claim closed.</returns>
     public async Task<bool> ChangeAsync(Guid id, Func<Claim, bool> change, CancellationToken cancellationToken)
     {
-        Claim? claim = await db.Claims.Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
-            .SingleOrDefaultAsync(claim => claim.Id == id, cancellationToken);
-        if (claim is not { IsOpen: true } || !change(claim))
+        if (!await exchanges.TrySaveAsync(
+                async () => await db.Claims.Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
+                    .SingleOrDefaultAsync(claim => claim.Id == id, cancellationToken) is { IsOpen: true } claim && change(claim),
+                cancellationToken))
             return false;
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Someone else changed it first, so nothing was saved, not even the alert.
-            db.ChangeTracker.Clear();
-            return false;
-        }
 
         await alerts.DeliverAsync(cancellationToken);
         return true;

@@ -62,7 +62,7 @@ internal sealed class Claim
     public required Guid Id { get; init; }
 
     public required Guid ExchangeId { get; init; }
-    public Exchange Exchange { get; init; } = null!;
+    public Exchange Exchange { get; set; } = null!;
     public required ClaimKind Kind { get; init; }
     public ClaimStatus Status { get; private set; }
     public required DateTimeOffset RaisedAtUtc { get; init; }

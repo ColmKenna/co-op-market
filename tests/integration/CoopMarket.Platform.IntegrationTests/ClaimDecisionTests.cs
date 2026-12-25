@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Moderation.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -205,6 +208,41 @@ public sealed class ClaimDecisionTests(SqlServerFixture sqlServer) : BorrowedLad
             (HttpStatusCode.NoContent, HttpStatusCode.Conflict, "Settled"), (HttpStatusCode.Conflict, HttpStatusCode.NoContent, "Decided")
         });
     }
+
+    [Fact]
+    public async Task Should_StillCount_When_AReminderIsSentAtTheSameMoment()
+    {
+        await RaiseAsync();
+        await DisputeAsync(Bob);
+        int steps = (await CaseAsync()).GetProperty("steps").GetInt32();
+        Assert.Equal(HttpStatusCode.NoContent, await WhileAReminderIsSavedAsync(() => DecideAsync(steps: steps)));
+        Assert.Equal(HttpStatusCode.NoContent, await WhileAReminderIsSavedAsync(() => RaiseAsync("Lost", id: Guid.NewGuid())));
+        Assert.Equal(HttpStatusCode.NoContent, await WhileAReminderIsSavedAsync(() => WriteAsync(Bob, "I am sorry")));
+        Assert.Equal(HttpStatusCode.NoContent, await WhileAReminderIsSavedAsync(() => ReturnAsync(Alice)));
+    }
+
+    /// <summary>Makes a change that has read the exchange, but can't save before something else has changed it.</summary>
+    private Task<HttpStatusCode> WhileAReminderIsSavedAsync(Func<Task<HttpStatusCode>> change) =>
+        WithAsync<ExchangesDbContext, HttpStatusCode>(db => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using IDbContextTransaction reminder = await db.Database.BeginTransactionAsync();
+            await db.Exchanges.ExecuteUpdateAsync(set => set.SetProperty(exchange => exchange.RemindOn, exchange => exchange.RemindOn));
+            Task<HttpStatusCode> changing = change();
+            await using (AsyncServiceScope other = Services.CreateAsyncScope())
+            {
+                ExchangesDbContext watcher = other.ServiceProvider.GetRequiredService<ExchangesDbContext>();
+                for (int i = 0; i < 200 && !await IsWaitingAsync(watcher); i++)
+                    await Task.Delay(50);
+                Assert.True(await IsWaitingAsync(watcher));
+            }
+
+            await reminder.CommitAsync();
+            return await changing;
+        }));
+
+    private static async Task<bool> IsWaitingAsync(DbContext db) =>
+        await db.Database.SqlQuery<int>(
+            $"SELECT COUNT(*) AS [Value] FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = DB_ID()").SingleAsync() > 0;
 
     [Fact]
     public async Task Should_KeepOutEveryoneButAModeratorWhoIsNotPartOfIt()
