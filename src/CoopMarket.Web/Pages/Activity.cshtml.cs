@@ -8,7 +8,7 @@ namespace CoopMarket.Web.Pages;
 
 /// <summary>Everything that needs the member's attention. Showing an alert here counts as seeing it.</summary>
 [Authorize]
-public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts unseenAlerts) : PageModel
 {
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -47,7 +47,10 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
         AlertsDto? alerts = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;
         Guid[] unseen = [.. (alerts?.Urgent ?? []).Concat(alerts?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
+        {
             await apiClient.MarkAlertsSeenAsync(unseen, cancellationToken);
+            unseenAlerts.Invalidate(User);
+        }
         return alerts;
     }
 

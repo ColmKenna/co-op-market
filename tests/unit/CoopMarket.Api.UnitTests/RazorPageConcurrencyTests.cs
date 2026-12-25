@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Xunit.Abstractions;
 using ListingDetailsModel = CoopMarket.Web.Pages.Listings.DetailsModel;
@@ -315,7 +316,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
                 "/api/v1/me" => JsonResponse(AccountJson),
                 _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
             });
-        var model = AttachContext(new ActivityModel(CreateApiClient(handler)), nickname: "Ally");
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        CoopMarketApiClient client = CreateApiClient(handler);
+        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
 
         var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
@@ -347,7 +350,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/me" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
-        var model = AttachContext(new ActivityModel(CreateApiClient(seenHandler)), nickname: "Ally");
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        CoopMarketApiClient client = CreateApiClient(seenHandler);
+        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
 
         await model.OnGetAsync(CancellationToken.None);
 
@@ -369,7 +374,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             cts.Cancel();
             throw new OperationCanceledException(cts.Token);
         });
-        var model = AttachContext(new ActivityModel(CreateApiClient(handler)), nickname: "Ally");
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        CoopMarketApiClient client = CreateApiClient(handler);
+        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => model.OnGetAsync(cts.Token));
     }

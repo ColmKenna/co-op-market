@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using CoopMarket.Web;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -40,8 +41,8 @@ public sealed class CoopMarketWebIntegrationTests
         string html = await GetHomePageAsync(api, Alice);
 
         Assert.Equal(
-            ["PUT /api/v1/members/me {\"displayName\":\"Ally\"}", $"GET {SuspensionAddress}", "GET /api/v1/alerts/unseen"],
-            api.Requests);
+            ["GET /api/v1/alerts/unseen", $"GET {SuspensionAddress}", "PUT /api/v1/members/me {\"displayName\":\"Ally\"}"],
+            api.Requests.Order(StringComparer.Ordinal));
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
@@ -1069,6 +1070,227 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_PrefetchUnseenAlertsConcurrentlyWithPageHandler_When_CacheMisses()
+    {
+        var profileStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unseenStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/alerts/unseen"] = """{"count":2}""" },
+            OnRequestAsync = async (request, cancellationToken) =>
+            {
+                string path = request.RequestUri!.AbsolutePath;
+                if (path == "/api/v1/members/me")
+                {
+                    profileStarted.TrySetResult();
+                    await unseenStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+                else if (path == "/api/v1/alerts/unseen")
+                {
+                    unseenStarted.TrySetResult();
+                    await profileStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+        };
+
+        string html = await GetHomePageAsync(api, Alice);
+
+        Assert.True(profileStarted.Task.IsCompletedSuccessfully);
+        Assert.True(unseenStarted.Task.IsCompletedSuccessfully);
+        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*<span class=\"count\">2<span class=\"sr-only\"> new</span></span>\\s*</a>", html);
+    }
+
+    [Fact]
+    public async Task Should_CacheUnseenAlertsPerMemberWithinTtl_When_NavigatingBetweenPages()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        string unseenResponse = """{"count":4}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = "[\"Cork\"]",
+                ["/api/v1/listings/nearby"] = NearbyListings
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+
+        using HttpClient aliceClient = CreateClient(factory, Alice);
+        string homeHtml = await (await aliceClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">4<span class=\"sr-only\"> new</span></span>", homeHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Second navigation within TTL reuses the cached count with zero extra unseen calls.
+        unseenResponse = """{"count":9}""";
+        string browseHtml = await (await aliceClient.GetAsync("/Listings")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">4<span class=\"sr-only\"> new</span></span>", browseHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A different authenticated member has an isolated cache key.
+        unseenResponse = """{"count":1}""";
+        using HttpClient bobClient = CreateClient(factory, "bob|api||Bob");
+        string bobHtml = await (await bobClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", bobHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Advancing past the TTL triggers a fresh fetch for Alice.
+        unseenResponse = """{"count":7}""";
+        clock.Advance(UnseenAlerts.CacheDuration + TimeSpan.FromSeconds(1));
+        string refreshedHtml = await (await aliceClient.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">7<span class=\"sr-only\"> new</span></span>", refreshedHtml);
+        Assert.Equal(3, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_RefreshCachedUnseenAlerts_When_BrowserReloadsPage()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        string unseenResponse = """{"count":0}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = "[\"Cork\"]",
+                ["/api/v1/listings/nearby"] = NearbyListings
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+
+        using HttpClient client = CreateClient(factory, Alice);
+        string initialHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("<span class=\"count\">", initialHtml);
+        Assert.Equal(1, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A browser reload sends Cache-Control: max-age=0 and must bypass the cached count within TTL.
+        unseenResponse = """{"count":2}""";
+        using var reloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        reloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "max-age=0");
+        string reloadedHtml = await (await client.SendAsync(reloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", reloadedHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // Subsequent normal navigation within TTL reuses the refreshed count without another API call.
+        unseenResponse = """{"count":5}""";
+        string nextHtml = await (await client.GetAsync("/Listings")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">2<span class=\"sr-only\"> new</span></span>", nextHtml);
+        Assert.Equal(2, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+
+        // A hard reload sends Cache-Control: no-cache and also refreshes the count.
+        using var hardReloadRequest = new HttpRequestMessage(HttpMethod.Get, "/");
+        hardReloadRequest.Headers.TryAddWithoutValidation("Cache-Control", "no-cache");
+        string hardReloadedHtml = await (await client.SendAsync(hardReloadRequest)).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">5<span class=\"sr-only\"> new</span></span>", hardReloadedHtml);
+        Assert.Equal(3, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_InvalidateCachedUnseenAlertsAndFetchPostSeenCount_When_ActivityMarksAlertsSeen()
+    {
+        string unseenResponse = """{"count":3}""";
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/alerts"] =
+                    """{"urgent":[],"alerts":[{"id":"44444444-4444-4444-4444-444444444440","kind":"RequestReceived","subjectId":"33333333-3333-3333-3333-333333333333","title":"Ladder","actorName":"Bobby","createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":false}],"hasMore":false}""",
+                ["/api/v1/requests"] = "[]",
+                ["/api/v1/me"] = """{"roles":[]}"""
+            },
+            ResponseFor = request => request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen" ? unseenResponse : null
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        // Prime Alice's cache with count = 3.
+        string homeHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">3<span class=\"sr-only\"> new</span></span>", homeHtml);
+        int requestCountBeforeActivity = api.Requests.Count;
+
+        // Opening /Activity marks the alert seen, invalidates the cache, and fetches the post-seen count.
+        unseenResponse = """{"count":1}""";
+        string activityHtml = await (await client.GetAsync("/Activity")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", activityHtml);
+
+        List<string> activityRequests = api.Requests.Skip(requestCountBeforeActivity).ToList();
+        int seenIndex = activityRequests.FindIndex(r => r.StartsWith("POST /api/v1/alerts/seen", StringComparison.Ordinal));
+        int unseenIndex = activityRequests.FindIndex(r => r == "GET /api/v1/alerts/unseen");
+        Assert.True(seenIndex >= 0 && unseenIndex > seenIndex);
+
+        // Subsequent page renders the refreshed cached count without another unseen call.
+        int unseenCallsAfterActivity = api.Requests.Count(r => r == "GET /api/v1/alerts/unseen");
+        string nextHomeHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">1<span class=\"sr-only\"> new</span></span>", nextHomeHtml);
+        Assert.Equal(unseenCallsAfterActivity, api.Requests.Count(r => r == "GET /api/v1/alerts/unseen"));
+    }
+
+    [Fact]
+    public async Task Should_NotPrefetchUnseenAlerts_When_PostRequestRedirects()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/places"] = "[\"Cork\"]" }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        // Load the form to obtain a valid antiforgery cookie and token, then expire the unseen cache.
+        using HttpResponseMessage getForm = await client.GetAsync("/members/location");
+        string formHtml = await getForm.Content.ReadAsStringAsync();
+        Match tokenMatch = Regex.Match(formHtml, "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"");
+        Assert.True(tokenMatch.Success);
+
+        clock.Advance(UnseenAlerts.CacheDuration + TimeSpan.FromSeconds(1));
+        int requestsBeforePost = api.Requests.Count;
+
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/members/location")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["Place"] = "Cork",
+                ["__RequestVerificationToken"] = tokenMatch.Groups[1].Value
+            })
+        };
+        if (getForm.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? cookies))
+            post.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => c.Split(';')[0])));
+
+        using HttpResponseMessage postResponse = await client.SendAsync(post);
+
+        Assert.Equal(HttpStatusCode.Redirect, postResponse.StatusCode);
+        Assert.DoesNotContain(api.Requests.Skip(requestsBeforePost), r => r == "GET /api/v1/alerts/unseen");
+    }
+
+    [Fact]
+    public async Task Should_FallbackToNoBadgeAndNotCache_When_UnseenAlertsTimesOut()
+    {
+        bool hangUnseen = true;
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/alerts/unseen"] = """{"count":5}""" },
+            OnRequestAsync = async (request, cancellationToken) =>
+            {
+                if (hangUnseen && request.RequestUri!.AbsolutePath == "/api/v1/alerts/unseen")
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        using HttpResponseMessage first = await client.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        string firstHtml = await first.Content.ReadAsStringAsync();
+        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*</a>", firstHtml);
+        Assert.DoesNotContain("class=\"count\"", firstHtml);
+
+        // Timeout fallback must not poison the cache with 0.
+        hangUnseen = false;
+        string secondHtml = await (await client.GetAsync("/")).Content.ReadAsStringAsync();
+        Assert.Matches("<span class=\"count\">5<span class=\"sr-only\"> new</span></span>", secondHtml);
+    }
+
+    [Fact]
     public async Task Should_ListEveryAlertAndMarkTheNewOnesSeen()
     {
         string[] kinds =
@@ -2028,6 +2250,39 @@ public sealed class CoopMarketWebIntegrationTests
         return html;
     }
 
+    private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(
+        StubApi api, TimeProvider? clock = null, bool allowRegistration = true) =>
+        new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
+            builder.WithoutModuleDatabases();
+            builder.UseTestAuthentication();
+            builder.ConfigureTestServices(services =>
+            {
+                if (clock is not null)
+                    services.Replace(ServiceDescriptor.Singleton(clock));
+
+                services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api);
+            });
+        });
+
+    private static HttpClient CreateClient(WebApplicationFactory<CoopMarketWebEntryPoint> factory, string? user)
+    {
+        HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        if (user is not null)
+            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+
+        return client;
+    }
+
     /// <param name="api">Answers the website's calls.</param>
     /// <param name="path">The page to open.</param>
     /// <param name="user">See <see cref="TestAuthHandler" />, or null for a visitor.</param>
@@ -2035,30 +2290,8 @@ public sealed class CoopMarketWebIntegrationTests
     private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
         StubApi api, string path, string? user, bool allowRegistration = true, TimeProvider? clock = null)
     {
-        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
-            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
-                builder.WithoutModuleDatabases();
-                builder.UseTestAuthentication();
-                builder.ConfigureTestServices(services =>
-                {
-                    if (clock is not null)
-                        services.Replace(ServiceDescriptor.Singleton(clock));
-                    services
-                        .AddHttpClient<CoopMarketApiClient>()
-                        .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                        .ConfigurePrimaryHttpMessageHandler(() => api);
-                });
-            });
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7203"),
-            AllowAutoRedirect = false
-        });
-        if (user is not null)
-            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock, allowRegistration);
+        using HttpClient client = CreateClient(factory, user);
 
         using HttpResponseMessage response = await client.GetAsync(path);
         return (response.StatusCode, await response.Content.ReadAsStringAsync());
@@ -2107,11 +2340,17 @@ public sealed class CoopMarketWebIntegrationTests
         /// <summary>Optional custom response per request, falling back to <see cref="Others" /> and <paramref name="status" />.</summary>
         public Func<HttpRequestMessage, HttpResponseMessage?>? Respond { get; init; }
 
+        public Func<HttpRequestMessage, CancellationToken, Task>? OnRequestAsync { get; init; }
+
+        public Func<HttpRequestMessage, string?>? ResponseFor { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
             lock (_requestsLock)
                 Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
+            if (OnRequestAsync is not null)
+                await OnRequestAsync(request, cancellationToken);
             if (Respond?.Invoke(request) is { } custom)
                 return custom;
             HttpStatusCode? responseStatus = Statuses.TryGetValue(request.RequestUri!.AbsolutePath, out HttpStatusCode? overrideStatus)
@@ -2122,7 +2361,8 @@ public sealed class CoopMarketWebIntegrationTests
                 : new HttpResponseMessage(responseStatus.Value)
                 {
                     Content = new StringContent(
-                        Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json), System.Text.Encoding.UTF8, "application/json")
+                        ResponseFor?.Invoke(request) ?? Others.GetValueOrDefault(request.RequestUri!.AbsolutePath, json),
+                        System.Text.Encoding.UTF8, "application/json")
                 };
         }
     }
