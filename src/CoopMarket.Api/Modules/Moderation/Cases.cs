@@ -1,11 +1,8 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
-using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Moderation.Data;
-using CoopMarket.Api.Modules.Sharing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Moderation;
 
@@ -25,8 +22,8 @@ internal sealed record ReportedSubject(ReportSubject Type, Guid Id, Guid MemberI
 
 /// <summary>Reports, and what moderators decide about them.</summary>
 internal sealed class Cases(
-    ModerationDbContext db, IListingDirectory listings, IOpenRequests requests, AlertSender<ModerationDbContext> alerts,
-    IOptions<ModerationOptions> options, TimeProvider clock, ILogger<Cases> logger) : IEscalations, IReportedConversations
+    ModerationDbContext db, AlertSender<ModerationDbContext> alerts, TimeProvider clock, CaseHousekeeping housekeeping)
+    : IEscalations, IReportedConversations
 {
     public const int PageSize = 20;
 
@@ -44,20 +41,7 @@ internal sealed class Cases(
             if (await db.Reports.AsNoTracking().SingleOrDefaultAsync(report => report.Id == id, cancellationToken) is { } sent)
                 return sent.ReporterId == reporterId ? sent.CaseId : null;
 
-            ModerationCase? moderated = await db.Cases.SingleOrDefaultAsync(
-                open => open.Outcome == null && open.SubjectType == subject.Type && open.SubjectId == subject.Id &&
-                        open.MemberId == subject.MemberId,
-                cancellationToken);
-            if (moderated is null)
-                db.Cases.Add(moderated = new ModerationCase
-                {
-                    SubjectType = subject.Type,
-                    SubjectId = subject.Id,
-                    MemberId = subject.MemberId,
-                    Title = subject.Title,
-                    Description = subject.Description,
-                    OpenedAtUtc = clock.GetUtcNow()
-                });
+            ModerationCase moderated = await FindOrCreateOpenCaseAsync(subject, cancellationToken);
             var report = new Report
             {
                 Id = id,
@@ -74,10 +58,7 @@ internal sealed class Cases(
                 await db.SaveChangesAsync(cancellationToken);
                 return moderated.Id;
             }
-            catch (DbUpdateException error) when (
-                attempt < MaxAttempts &&
-                (error is DbUpdateConcurrencyException ||
-                 error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey }))
+            catch (DbUpdateException error) when (attempt < MaxAttempts && IsRetryableReportError(error))
             {
                 // The case was opened, changed or closed at the same moment, or the same form was sent twice.
                 db.ChangeTracker.Clear();
@@ -220,55 +201,51 @@ internal sealed class Cases(
                 }
 
                 moderated.Close(outcome, note, accountId, clock.GetUtcNow());
-                foreach (Guid reporter in reporters)
-                    Alert(moderated, reporter, outcome == CaseOutcome.Dismissed ? AlertKind.ReportDismissed : AlertKind.ReportUpheld, moderated.MemberId);
-                if (moderated.IsKnownToMember)
-                    Alert(
-                        moderated, moderated.MemberId,
-                        outcome == CaseOutcome.ListingRemoved ? AlertKind.OwnListingTakenDown : AlertKind.WarningReceived, actorId: null);
+                QueueCloseAlerts(moderated, outcome, reporters);
             },
             cancellationToken);
         if (!closed || !isSeen)
             return false;
 
-        await RemoveListingsAsync(cancellationToken);
+        await housekeeping.RemoveListingsAsync(cancellationToken);
         await alerts.DeliverAsync(cancellationToken);
         return true;
     }
 
-    /// <summary>
-    ///     Removes the listings that moderators decided on, forgets old cases, and delivers any alerts that are still
-    ///     waiting.
-    /// </summary>
-    public async Task KeepTimeAsync(CancellationToken cancellationToken)
+    internal static bool IsRetryableReportError(DbUpdateException error) =>
+        error is DbUpdateConcurrencyException ||
+        error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey };
+
+    private async Task<ModerationCase> FindOrCreateOpenCaseAsync(ReportedSubject subject, CancellationToken cancellationToken)
     {
-        await RemoveListingsAsync(cancellationToken);
-        DateTimeOffset cutoff = clock.GetUtcNow().AddYears(-options.Value.HistoryYears);
-        await db.Cases.Where(moderated => moderated.ClosedAtUtc < cutoff && !moderated.MustRemoveListing)
-            .ExecuteDeleteAsync(cancellationToken);
-        await alerts.DeliverAsync(cancellationToken);
+        ModerationCase? moderated = await db.Cases.SingleOrDefaultAsync(
+            open => open.Outcome == null && open.SubjectType == subject.Type && open.SubjectId == subject.Id &&
+                    open.MemberId == subject.MemberId,
+            cancellationToken);
+        if (moderated is not null)
+            return moderated;
+
+        moderated = new ModerationCase
+        {
+            SubjectType = subject.Type,
+            SubjectId = subject.Id,
+            MemberId = subject.MemberId,
+            Title = subject.Title,
+            Description = subject.Description,
+            OpenedAtUtc = clock.GetUtcNow()
+        };
+        db.Cases.Add(moderated);
+        return moderated;
     }
 
-    /// <summary>A failure is only logged, because the job that runs every minute tries again.</summary>
-    private async Task RemoveListingsAsync(CancellationToken cancellationToken)
+    private void QueueCloseAlerts(ModerationCase moderated, CaseOutcome outcome, IReadOnlyList<Guid> reporters)
     {
-        try
-        {
-            var waiting = await db.Cases.Where(moderated => moderated.MustRemoveListing)
-                .Select(moderated => new { moderated.Id, ListingId = moderated.SubjectId }).ToListAsync(cancellationToken);
-            foreach (var moderated in waiting)
-            {
-                await listings.TakeDownAsync(moderated.ListingId, cancellationToken);
-                // Nobody can ask for it any more, so this misses nothing.
-                await requests.CloseForRemovedListingAsync(moderated.ListingId, cancellationToken);
-                await db.Cases.Where(done => done.Id == moderated.Id).ExecuteUpdateAsync(
-                    update => update.SetProperty(done => done.MustRemoveListing, false), cancellationToken);
-            }
-        }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogError(error, "Listings are waiting to be removed");
-        }
+        foreach (Guid reporter in reporters)
+            Alert(moderated, reporter, outcome == CaseOutcome.Dismissed ? AlertKind.ReportDismissed : AlertKind.ReportUpheld, moderated.MemberId);
+        if (moderated.IsKnownToMember)
+            Alert(
+                moderated, moderated.MemberId,
+                outcome == CaseOutcome.ListingRemoved ? AlertKind.OwnListingTakenDown : AlertKind.WarningReceived, actorId: null);
     }
 
     /// <summary>Changes a case that is still open.</summary>

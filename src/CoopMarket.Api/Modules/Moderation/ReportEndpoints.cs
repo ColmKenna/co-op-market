@@ -27,38 +27,16 @@ internal static class ReportEndpoints
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 
-        string details = form.Details?.Trim() ?? "";
-        var errors = new Dictionary<string, string[]>();
-        if (form.SubjectType is not { } type || !Enum.IsDefined(type))
-            errors["subjectType"] = ["Choose what to report."];
-        if (form.Reason is not { } reason || !Enum.IsDefined(reason))
-            errors["reason"] = ["Choose what is wrong."];
-        if (details.Length is 0 or > Report.DetailsMaxLength)
-            errors["details"] = [$"Say what happened, in up to {Report.DetailsMaxLength} characters."];
+        Dictionary<string, string[]> errors = ValidateReportRequest(form, out string details);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
-        ReportedSubject? subject = null;
-        switch (form.SubjectType)
-        {
-            case ReportSubject.Listing when await listings.FindAsync(form.SubjectId, cancellationToken) is { } listing:
-                subject = new ReportedSubject(ReportSubject.Listing, listing.Id, listing.MemberId, listing.Title, listing.Description);
-                break;
-            case ReportSubject.Member when await members.FindAsync(form.SubjectId, cancellationToken) is { } reported:
-                subject = new ReportedSubject(ReportSubject.Member, reported.Id, reported.Id, "");
-                break;
-            case ReportSubject.Conversation when await conversations.FindAsync(form.SubjectId, cancellationToken) is { } conversation:
-                if (!conversation.IsParty(member.Id))
-                    return Results.Forbid();
-                subject = new ReportedSubject(
-                    ReportSubject.Conversation, conversation.Id, conversation.OtherMember(member.Id), conversation.ListingTitle);
-                break;
-        }
-
-        if (subject is null)
-            return Results.NotFound();
+        (ReportedSubject? subject, IResult? error) = await ResolveSubjectAsync(
+            form.SubjectType!.Value, form.SubjectId, member.Id, members, listings, conversations, cancellationToken);
+        if (error is not null)
+            return error;
         // Nobody can report themselves.
-        if (subject.MemberId == member.Id)
+        if (subject!.MemberId == member.Id)
             return Results.Conflict();
 
         return await cases.ReportAsync(id, member.Id, subject, form.Reason!.Value, details, cancellationToken) is { } caseId
@@ -86,14 +64,49 @@ internal static class ReportEndpoints
             isAboutYou,
             [.. own.Select(report => new OwnReportResponse(report.Reason, report.Details, report.ReportedAtUtc))],
             // A reporter learns whether something was done, but not what happened to another member.
-            moderated.Outcome switch
-            {
-                null => ReportProgress.Waiting,
-                CaseOutcome.Dismissed => ReportProgress.Dismissed,
-                CaseOutcome.ListingRemoved => ReportProgress.ListingRemoved,
-                _ => isAboutYou ? ReportProgress.Warned : ReportProgress.Upheld
-            },
+            MapProgress(moderated.Outcome, isAboutYou),
             isAboutYou ? moderated.Note : null, moderated.ClosedAtUtc));
+    }
+
+    internal static Dictionary<string, string[]> ValidateReportRequest(SendReportRequest form, out string details)
+    {
+        details = form.Details?.Trim() ?? "";
+        var errors = new Dictionary<string, string[]>();
+        if (form.SubjectType is not { } type || !Enum.IsDefined(type))
+            errors["subjectType"] = ["Choose what to report."];
+        if (form.Reason is not { } reason || !Enum.IsDefined(reason))
+            errors["reason"] = ["Choose what is wrong."];
+        if (details.Length is 0 or > Report.DetailsMaxLength)
+            errors["details"] = [$"Say what happened, in up to {Report.DetailsMaxLength} characters."];
+        return errors;
+    }
+
+    internal static ReportProgress MapProgress(CaseOutcome? outcome, bool isAboutYou) =>
+        outcome switch
+        {
+            null => ReportProgress.Waiting,
+            CaseOutcome.Dismissed => ReportProgress.Dismissed,
+            CaseOutcome.ListingRemoved => ReportProgress.ListingRemoved,
+            _ => isAboutYou ? ReportProgress.Warned : ReportProgress.Upheld
+        };
+
+    private static async Task<(ReportedSubject? Subject, IResult? Error)> ResolveSubjectAsync(
+        ReportSubject subjectType, Guid subjectId, Guid reporterId, IMemberDirectory members, IListingDirectory listings,
+        IConversationDirectory conversations, CancellationToken cancellationToken)
+    {
+        switch (subjectType)
+        {
+            case ReportSubject.Listing when await listings.FindAsync(subjectId, cancellationToken) is { } listing:
+                return (new ReportedSubject(ReportSubject.Listing, listing.Id, listing.MemberId, listing.Title, listing.Description), null);
+            case ReportSubject.Member when await members.FindAsync(subjectId, cancellationToken) is { } reported:
+                return (new ReportedSubject(ReportSubject.Member, reported.Id, reported.Id, ""), null);
+            case ReportSubject.Conversation when await conversations.FindAsync(subjectId, cancellationToken) is { } conversation:
+                return conversation.IsParty(reporterId)
+                    ? (new ReportedSubject(ReportSubject.Conversation, conversation.Id, conversation.OtherMember(reporterId), conversation.ListingTitle), null)
+                    : (null, Results.Forbid());
+            default:
+                return (null, Results.NotFound());
+        }
     }
 }
 

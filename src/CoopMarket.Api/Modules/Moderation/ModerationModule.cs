@@ -14,12 +14,13 @@ internal static class ModerationModule
         builder.Services.AddOptions<ModerationOptions>().BindConfiguration("Moderation")
             .Validate(options => options.HistoryYears is >= 1 and <= 100, "Moderation:HistoryYears must be from 1 to 100.")
             .ValidateOnStart();
+        builder.Services.AddScoped<CaseHousekeeping>();
         builder.Services.AddScoped<Cases>();
         builder.Services.AddScoped<IEscalations>(services => services.GetRequiredService<Cases>());
         builder.Services.AddScoped<IReportedConversations>(services => services.GetRequiredService<Cases>());
         builder.AddModuleDatabase<ModerationDbContext>(ModerationDbContext.Schema, bundleName: "moderation");
         builder.Services.AddEveryMinute((services, cancellationToken) =>
-            services.GetRequiredService<Cases>().KeepTimeAsync(cancellationToken));
+            services.GetRequiredService<CaseHousekeeping>().KeepTimeAsync(cancellationToken));
         return builder;
     }
 }
