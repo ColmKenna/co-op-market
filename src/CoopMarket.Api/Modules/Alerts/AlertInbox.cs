@@ -11,7 +11,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 
     private const int MaxBatchSize = 200;
 
-    /// <summary>Stores an alert. Unless it is only a message or a suspension, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
+    /// <summary>Stores an alert. Unless something else still has to happen, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
     public Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken) =>
         ReceiveOneAsync(message, cancellationToken);
 
@@ -196,8 +196,10 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
         }
     }
 
+    // A claim can wait for its borrower's answer and for an answer to a question at the same time.
     private static bool SettlesUrgent(AlertKind? kind) =>
-        kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended);
+        kind is not (AlertKind.MessageReceived or AlertKind.MemberSuspended or AlertKind.ClaimQuestion or AlertKind.ClaimDisputed
+            or AlertKind.ClaimChanged);
 
     private static Alert CreateAlert(OutgoingAlert message, AlertKind kind) => new()
     {
@@ -209,7 +211,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
         ActorId = message.ActorId,
         CreatedAtUtc = message.CreatedAtUtc,
         IsUrgent = kind is AlertKind.RequestExpiring or AlertKind.LoanDueSoon or AlertKind.BorrowedOverdue
-            or AlertKind.LentOverdue or AlertKind.ClaimRaised
+            or AlertKind.LentOverdue or AlertKind.ClaimRaised or AlertKind.ClaimQuestion
     };
 
     /// <summary>Deletes every alert of a member who left. Safe to repeat.</summary>

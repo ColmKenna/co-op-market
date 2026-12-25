@@ -116,6 +116,7 @@ app.MapClaimEndpoints();
 app.MapAlertsEndpoints();
 app.MapReportEndpoints();
 app.MapModerationEndpoints();
+app.MapClaimCaseEndpoints();
 
 app.MapDefaultEndpoints();
 

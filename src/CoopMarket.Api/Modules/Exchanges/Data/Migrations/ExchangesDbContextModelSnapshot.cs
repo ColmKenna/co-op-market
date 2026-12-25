@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225155225_AddExchangeQueryIndexes";
+    public override string LastMigrationId => "20261225160820_AddClaimDecisions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -72,6 +72,13 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ClosedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<string>("DecidedBy")
+                    .HasMaxLength(450)
+                    .HasColumnType("nvarchar(450)");
+
+                b.Property<int?>("Decision")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("ExchangeId")
                     .HasColumnType("uniqueidentifier");
 
@@ -81,7 +88,14 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("RaisedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<string>("Reason")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
                 b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<int>("Steps")
                     .HasColumnType("int");
 
                 b.Property<byte[]>("Version")
@@ -131,6 +145,40 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StatementId");
 
                 b.ToTable("ClaimPhotos", "exchanges");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimQuestion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("AnsweredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("AskedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("AskedBy")
+                    .IsRequired()
+                    .HasMaxLength(450)
+                    .HasColumnType("nvarchar(450)");
+
+                b.Property<Guid>("ClaimId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClaimId");
+
+                b.ToTable("ClaimQuestions", "exchanges");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
@@ -412,6 +460,15 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimQuestion", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Claim", null)
+                    .WithMany("Questions")
+                    .HasForeignKey("ClaimId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Claim", null)
@@ -452,6 +509,8 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
             {
+                b.Navigation("Questions");
+
                 b.Navigation("Statements");
             });
 

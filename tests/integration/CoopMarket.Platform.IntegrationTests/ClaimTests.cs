@@ -7,19 +7,10 @@ using SkiaSharp;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-/// <summary>Bob borrowed Alice's ladder until 10 July, and something goes wrong with it.</summary>
+/// <summary>Alice raises a claim about her ladder, and settles it with Bob.</summary>
 [Collection(SqlServerCollection.Name)]
-public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+public sealed class ClaimTests(SqlServerFixture sqlServer) : BorrowedLadderTests(sqlServer)
 {
-    private readonly Guid _claimId = Guid.NewGuid();
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        await AskAsync(Bob);
-        await AnswerAsync(Alice, accept: true);
-    }
-
     [Fact]
     public async Task Should_ShowTheClaimToBoth_And_AlertTheBorrowerUntilTheyAnswer()
     {
@@ -35,7 +26,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
         JsonElement statement = Assert.Single(claim.GetProperty("statements").EnumerateArray());
         Assert.Equal("A rung broke", statement.GetProperty("text").GetString());
         Assert.Single(statement.GetProperty("photoIds").EnumerateArray());
-        Assert.Equal(("ClaimRaised", _claimId, "Ladder", "Ally"), Read(Assert.Single(await AlertsAsync(Bob, "urgent"))));
+        Assert.Equal(("ClaimRaised", ClaimId, "Ladder", "Ally"), Read(Assert.Single(await AlertsAsync(Bob, "urgent"))));
         foreach (HttpClient client in new[] { Alice, Bob })
         {
             Assert.Single((await ExchangeAsync(client)).GetProperty("claims").EnumerateArray());
@@ -46,7 +37,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
         Assert.Equal(HttpStatusCode.NoContent, await DisputeAsync(Bob));
 
         Assert.Empty(await AlertsAsync(Bob, "urgent"));
-        Assert.Contains(("ClaimDisputed", _claimId, "Ladder", "Bobby"), (await AlertsAsync(Alice)).Select(Read));
+        Assert.Contains(("ClaimDisputed", ClaimId, "Ladder", "Bobby"), (await AlertsAsync(Alice)).Select(Read));
         claim = await ClaimAsync(Alice);
         Assert.Equal("Disputed", StatusOf(claim));
         Assert.Equal([true, false], claim.GetProperty("statements").EnumerateArray().Select(said => said.GetProperty("isYours").GetBoolean()));
@@ -89,7 +80,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         JsonElement claim = await ClaimAsync(Alice);
         Assert.Equal(("Settled", "Pay 20 euro"), (StatusOf(claim), claim.GetProperty("wanted").GetString()));
-        Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("ClaimSettled", _claimId, "Ladder", "Bobby"));
+        Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("ClaimSettled", ClaimId, "Ladder", "Bobby"));
         Assert.Empty(await AlertsAsync(Bob, "urgent"));
         Assert.Equal(HttpStatusCode.Conflict, await AskForAsync(Alice, "Pay 50 euro"));
         Assert.Equal(HttpStatusCode.Conflict, await WithdrawAsync(Alice));
@@ -110,7 +101,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         Assert.Equal("Withdrawn", StatusOf(await ClaimAsync(Bob)));
         Assert.Empty(await AlertsAsync(Bob, "urgent"));
-        Assert.Equal(("ClaimWithdrawn", _claimId, "Ladder", "Ally"), Read((await AlertsAsync(Bob))[0]));
+        Assert.Equal(("ClaimWithdrawn", ClaimId, "Ladder", "Ally"), Read((await AlertsAsync(Bob))[0]));
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(Bob, await WantedIdAsync()));
         Assert.Equal(HttpStatusCode.Conflict, await DisputeAsync(Bob));
         Assert.False((await ExchangeAsync(Alice)).GetProperty("canGiveUp").GetBoolean()); // nothing was dealt with
@@ -151,7 +142,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         Assert.Equal("Completed", await ExchangeStatusAsync());
         Assert.Equal("Waiting", StatusOf(await ClaimAsync(Bob)));
-        Assert.Contains(("ClaimRaised", _claimId, "Ladder", "Ally"), (await AlertsAsync(Bob, "urgent")).Select(Read));
+        Assert.Contains(("ClaimRaised", ClaimId, "Ladder", "Ally"), (await AlertsAsync(Bob, "urgent")).Select(Read));
         Assert.True(Assert.Single(await RequestsAsync(Alice)).GetProperty("hasOpenClaim").GetBoolean());
         Assert.Equal(HttpStatusCode.NoContent, await DisputeAsync(Bob));
     }
@@ -200,7 +191,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
         {
             foreach (HttpClient client in new[] { Alice, Bob })
             {
-                using HttpResponseMessage response = await client.GetAsync($"/api/v1/claims/{_claimId}{path}");
+                using HttpResponseMessage response = await client.GetAsync($"/api/v1/claims/{ClaimId}{path}");
                 Assert.True(response.Headers.CacheControl!.NoStore);
                 byte[] photo = await response.Content.ReadAsByteArrayAsync();
                 Assert.NotNull(SKBitmap.Decode(photo));
@@ -210,8 +201,8 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         foreach (string path in photos.Append(""))
         {
-            Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Carol.GetAsync($"/api/v1/claims/{_claimId}{path}")));
-            Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(OpenVisitor().GetAsync($"/api/v1/claims/{_claimId}{path}")));
+            Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Carol.GetAsync($"/api/v1/claims/{ClaimId}{path}")));
+            Assert.Equal(HttpStatusCode.Unauthorized, await StatusOfAsync(OpenVisitor().GetAsync($"/api/v1/claims/{ClaimId}{path}")));
         }
 
         // Each of the two can do only their own part.
@@ -246,7 +237,7 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         await RaiseAsync();
         Assert.Equal(["text"], await ErrorsAsync(TryDisputeAsync(Bob, text: " ")));
-        Assert.Equal(["wanted"], await ErrorsAsync(Alice.PutAsJsonAsync($"/api/v1/claims/{_claimId}/wanted", new { wanted = " " })));
+        Assert.Equal(["wanted"], await ErrorsAsync(Alice.PutAsJsonAsync($"/api/v1/claims/{ClaimId}/wanted", new { wanted = " " })));
         Assert.Equal("Waiting", StatusOf(await ClaimAsync(Bob)));
     }
 
@@ -321,66 +312,4 @@ public sealed class ClaimTests(SqlServerFixture sqlServer) : LadderTests(sqlServ
 
         Task<int> CountAsync() => WithAsync<ExchangesDbContext, int>(db => db.Claims.CountAsync());
     }
-
-    private static byte[] Photo()
-    {
-        using var bitmap = new SKBitmap(20, 10);
-        using SKData photo = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-        return photo.ToArray();
-    }
-
-    private static MultipartFormDataContent Form(string text, byte[][]? photos)
-    {
-        var form = new MultipartFormDataContent { { new StringContent(text), "text" } };
-        foreach (byte[] photo in photos ?? [])
-            form.Add(new ByteArrayContent(photo), "photos", "photo.png");
-        return form;
-    }
-
-    private async Task<HttpResponseMessage> TryRaiseAsync(
-        string kind = "Damaged", Guid? id = null, HttpClient? client = null, byte[][]? photos = null, string text = " A rung broke ",
-        string wanted = " Mend it ")
-    {
-        using MultipartFormDataContent form = Form(text, photos);
-        form.Add(new StringContent(kind), "kind");
-        form.Add(new StringContent(wanted), "wanted");
-        return await (client ?? Alice).PutAsync($"/api/v1/exchanges/{RequestId}/claims/{id ?? _claimId}", form);
-    }
-
-    private Task<HttpStatusCode> RaiseAsync(
-        string kind = "Damaged", Guid? id = null, HttpClient? client = null, byte[][]? photos = null) =>
-        StatusOfAsync(TryRaiseAsync(kind, id, client, photos));
-
-    private async Task<HttpResponseMessage> TryDisputeAsync(HttpClient client, string text = "It was cracked before", byte[][]? photos = null)
-    {
-        using MultipartFormDataContent form = Form(text, photos);
-        return await client.PutAsync($"/api/v1/claims/{_claimId}/statements/{Guid.NewGuid()}", form);
-    }
-
-    private Task<HttpStatusCode> DisputeAsync(HttpClient client, byte[][]? photos = null) =>
-        StatusOfAsync(TryDisputeAsync(client, photos: photos));
-
-    private Task<HttpStatusCode> AskForAsync(HttpClient client, string wanted) =>
-        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/claims/{_claimId}/wanted", new { wanted }));
-
-    private Task<HttpStatusCode> AcceptAsync(HttpClient client, Guid wantedId) =>
-        StatusOfAsync(client.PostAsJsonAsync($"/api/v1/claims/{_claimId}/acceptance", new { wantedId }));
-
-    private Task<HttpStatusCode> WithdrawAsync(HttpClient client) =>
-        StatusOfAsync(client.PostAsync($"/api/v1/claims/{_claimId}/withdrawal", null));
-
-    private Task<HttpStatusCode> GiveUpAsync(HttpClient client) =>
-        StatusOfAsync(client.PostAsync($"/api/v1/exchanges/{RequestId}/giving-up", null));
-
-    private Task<HttpStatusCode> ReviewAsync(HttpClient client, string comment) =>
-        StatusOfAsync(client.PutAsJsonAsync($"/api/v1/exchanges/{RequestId}/review", new { rating = 3, comment }));
-
-    private Task<JsonElement> ClaimAsync(HttpClient client) => client.GetFromJsonAsync<JsonElement>($"/api/v1/claims/{_claimId}");
-
-    private async Task<Guid> WantedIdAsync() => (await ClaimAsync(Bob)).GetProperty("wantedId").GetGuid();
-
-    private async Task<string[]> PossibleAsync(HttpClient client) =>
-        [.. (await ExchangeAsync(client)).GetProperty("possibleClaims").EnumerateArray().Select(kind => kind.GetString()!)];
-
-    private static string StatusOf(JsonElement claim) => claim.GetProperty("status").GetString()!;
 }

@@ -15,7 +15,7 @@
 {
     <section class="card@(claim.IsOpen ? " urgent" : "")">
         <partial name="_Claim" model="claim with { MemberName = request.MemberName }" />
-        <p><a asp-page="/Claims/Details" asp-route-id="@claim.Id">@(claim is { IsYours: false, Status: ClaimStatus.Waiting } ? "Answer this claim" : claim is { IsYours: true, IsOpen: true } ? "Change or withdraw this claim" : "Open this claim")</a></p>
+        <p><a asp-page="/Claims/Details" asp-route-id="@claim.Id">@(claim.IsOpen && claim.Questions?.Any(asked => asked is { IsForYou: true, Answer: null }) == true ? "Answer the moderator" : claim is { IsYours: false, Status: ClaimStatus.Waiting } ? "Answer this claim" : claim is { IsYours: true, IsOpen: true } ? "Change or withdraw this claim" : "Open this claim")</a></p>
     </section>
 }
 @if (exchange.Status == ExchangeStatus.OnLoan)

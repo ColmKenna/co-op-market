@@ -1,0 +1,46 @@
+@page "/moderation/claims"
+@using CoopMarket.Web.Services
+@model ClaimsModel
+@{
+    ViewData["Title"] = Model.Closed ? "Closed claims" : "Claims to review";
+}
+
+<h1>@ViewData["Title"]</h1>
+<p><a asp-page="/Moderation/Claims" asp-route-closed="@(Model.Closed ? null : "true")">@(Model.Closed ? "Claims to review" : "Closed claims")</a></p>
+@if (Model.Queue is not { } queue)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        @if (queue.Claims.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing more." : Model.Closed ? "No claim has been closed yet." : "No claim is open.")</p>
+        }
+        <ul class="activity">
+            @foreach (ClaimCaseSummaryDto claim in queue.Claims)
+            {
+                <li>
+                    <a asp-page="/Moderation/Claim" asp-route-id="@claim.Id">@claim.ListingTitle</a>
+                    <div>@claim.Owner says that @claim.Borrower @ClaimsModel.Describe(claim.Kind).</div>
+                    <div class="@(Model.CanDecide(claim) ? "overdue" : null)">@Model.Describe(claim)</div>
+                    <div class="hint">Raised on @IrishTime.Describe(claim.RaisedAtUtc)</div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || queue.HasMore)
+        {
+            <nav class="pages" aria-label="Claim pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Moderation/Claims" asp-route-closed="@(Model.Closed ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (queue.HasMore)
+                {
+                    <a asp-page="/Moderation/Claims" asp-route-closed="@(Model.Closed ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

@@ -59,13 +59,15 @@ internal static class ReviewEndpoints
             [.. found.Select(review => review.AuthorId).Distinct()], cancellationToken);
         Task<Dictionary<Guid, ReviewSummary>> summaryTask = reviews.FindAsync([id], cancellationToken);
         await Task.WhenAll(namesTask, summaryTask);
+        DisputeSummary? disputes = await reviews.FindDisputesAsync(id, cancellationToken);
 
         Dictionary<Guid, string> names = await namesTask;
         ReviewSummary? summary = (await summaryTask).GetValueOrDefault(id);
         return Results.Ok(new ReviewsResponse(
             summary,
             [.. found.Select(review => ReviewResponse.From(review, names.GetValueOrDefault(review.AuthorId)))],
-            hasMore));
+            hasMore,
+            disputes));
     }
 }
 
@@ -88,4 +90,10 @@ internal sealed record ReviewResponse(
 /// <param name="Summary">Of every review, or null when there are none.</param>
 /// <param name="Reviews">One page, newest first.</param>
 /// <param name="HasMore">Whether another page follows.</param>
-internal sealed record ReviewsResponse(ReviewSummary? Summary, IReadOnlyList<ReviewResponse> Reviews, bool HasMore);
+/// <param name="Disputes">The claims that moderators decided against the member in the last 2 years, or null.</param>
+internal sealed record ReviewsResponse(
+    ReviewSummary? Summary, IReadOnlyList<ReviewResponse> Reviews, bool HasMore, DisputeSummary? Disputes);
+
+/// <param name="Count">How many claims.</param>
+/// <param name="LatestAtUtc">When the last one was decided.</param>
+internal sealed record DisputeSummary(int Count, DateTimeOffset LatestAtUtc);

@@ -10,7 +10,7 @@
     <section class="card">
         <h1>@member.DisplayName</h1>
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
-        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending)" />
+        <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending, Model.Reviews?.Disputes)" />
         @if (member.Area is not null)
         {
             <p>Near @member.Area</p>

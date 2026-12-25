@@ -22,6 +22,23 @@
         <partial name="_Claim" model="claim" />
         <p><a asp-page="/Requests/Details" asp-route-id="@claim.ExchangeId">See the loan@(claim.IsOpen ? $", and write to {who}" : "")</a></p>
     </section>
+    @if (claim.IsOpen && claim.Questions?.FirstOrDefault(asked => asked is { IsForYou: true, Answer: null }) is { } question)
+    {
+        <section class="card">
+            <h2>Answer the moderator</h2>
+            <p class="multiline">@question.Text</p>
+            <form method="post" asp-page-handler="Answer" asp-route-id="@claim.Id" class="form-stack">
+                <input type="hidden" name="questionId" value="@question.Id" />
+                <div class="field">
+                    <label for="answer">Your answer</label>
+                    <textarea id="answer" name="answer" rows="4" maxlength="2000" required aria-describedby="answer-hint answer-error">@Model.Answer</textarea>
+                    <span id="answer-hint" class="hint">@who and the moderators read this. You can send it once.</span>
+                    <span id="answer-error" asp-validation-for="Answer"></span>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Send answer</button></div>
+            </form>
+        </section>
+    }
     @if (claim is { IsOpen: true, IsYours: false })
     {
         <section class="card">

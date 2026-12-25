@@ -27,6 +27,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
         ["exchanges.ClaimPhotos"] = "Deleted",
+        ["exchanges.ClaimQuestions"] = "Stay with the claim. Moderators wrote them",
         ["exchanges.ClaimStatements"] = "Stay without what they wrote",
         ["exchanges.Claims"] = "Stay for 6 years after they closed. Without what they asked for, unless it was agreed",
         ["exchanges.Exchanges"] = "Stay without the reason that they gave",

@@ -6,6 +6,10 @@
         <text>@(distance == 0 ? "In or near your own town or village." : $"About {distance} km from you.")</text>
     }
 </p>
+@if (Model.Disputes is { } disputes)
+{
+    <p>@TrustSignals.Describe(disputes).</p>
+}
 @if (Model.AskForLocation)
 {
     <p><a asp-page="/Members/Location">Set your location</a> to see roughly how far away people are.</p>

@@ -62,19 +62,7 @@
     {
         <section class="card">
             <h2>The conversation</h2>
-            @if (messages.Count == 0)
-            {
-                <p>Nobody has written anything.</p>
-            }
-            <ol class="messages">
-                @foreach (ReadMessageDto message in messages)
-                {
-                    <li>
-                        <div class="hint">@(message.AuthorName ?? "A former member"), @IrishTime.Describe(message.SentAtUtc)</div>
-                        <p class="multiline">@(message.IsDeleted ? "Message deleted" : message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
-                    </li>
-                }
-            </ol>
+            <partial name="_ReadMessages" model="messages" />
         </section>
     }
     @if (reported.Outcome is null)

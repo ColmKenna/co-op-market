@@ -9,6 +9,12 @@
             {
                 ClaimStatus.Waiting => Model.IsYours ? $"Waiting for {who} to answer." : $"{who} is waiting for your answer.",
                 ClaimStatus.Disputed => Model.IsYours ? $"{who} disagrees." : "You disagreed.",
+                ClaimStatus.Decided => $"A moderator decided this on {IrishTime.Describe(Model.ClosedAtUtc!.Value)}: {Model.Decision switch
+                {
+                    ClaimDecision.BorrowerResponsible => Model.IsYours ? $"{who} is responsible" : "you are responsible",
+                    ClaimDecision.OwnerAtFault => Model.IsYours ? "you are at fault" : $"{who} is at fault",
+                    _ => "nobody is at fault"
+                }}.",
                 ClaimStatus.Settled => $"You and {who} settled this on {IrishTime.Describe(Model.ClosedAtUtc!.Value)}.",
                 _ => $"{(Model.IsYours ? "You" : who)} withdrew this claim on {IrishTime.Describe(Model.ClosedAtUtc!.Value)}."
             })</strong>
@@ -21,6 +27,15 @@
         <text>You can still settle it between you. Otherwise a moderator decides.</text>
     }
 </p>
+@if (Model.Decision is not null)
+{
+    <p>The reason given: <span class="multiline">@Model.Reason</span></p>
+    <p>@(Model.Decision == ClaimDecision.Nobody ? "Nothing about it appears on a profile." : "The profile of the member at fault shows for 2 years that a dispute was decided against them, without details.") coop-market can't make anyone pay.</p>
+}
+@if (Model.ContactEmail is { } contact)
+{
+    <p>If you think the decision is wrong, write to <a href="mailto:@contact">@contact</a> and say why.</p>
+}
 @if (Model.Wanted.Length > 0)
 {
     <dl class="details">
@@ -54,3 +69,21 @@
         </li>
     }
 </ol>
+@foreach (ClaimQuestionDto question in Model.Questions ?? [])
+{
+    <h3>A moderator asked @(question.IsForYou ? "you" : who) on @IrishTime.Describe(question.AskedAtUtc)</h3>
+    <p class="multiline">@question.Text</p>
+    @if (question.Answer is { } answer)
+    {
+        <ol class="messages">
+            <li class="@(answer.IsYours ? "yours" : null)">
+                <div class="hint">@(answer.IsYours ? "You" : who), @IrishTime.Describe(answer.SentAtUtc)</div>
+                <p class="multiline">@(answer.IsDeleted ? "Deleted" : answer.Text)</p>
+            </li>
+        </ol>
+    }
+    else if (Model.IsOpen)
+    {
+        <p><strong>Waiting for @(question.IsForYou ? "your answer" : $"{who} to answer").</strong> Without an answer by @IrishTime.Describe(question.AnswerByUtc), the moderator can decide.</p>
+    }
+}

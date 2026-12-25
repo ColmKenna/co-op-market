@@ -247,7 +247,6 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await moderator.getByLabel('Why?').fill('Promise an item to one member at a time.');
   await moderator.getByRole('button', { name: 'Close the case' }).click();
   await expect(moderator.getByText('Member warned.')).toBeVisible();
-  await desk.close();
 
   await lending.goto('/activity');
   await lending.getByRole('link', { name: 'You received a formal warning' }).first().click();
@@ -401,12 +400,44 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await lending.getByLabel('What would put it right?').fill('Mend one rib');
   await lending.getByRole('button', { name: 'Change what you ask for' }).click();
   await expect(lending.getByRole('definition').filter({ hasText: 'Mend one rib' })).toBeVisible();
-  await other.reload();
-  await other.getByText('Accept', { exact: true }).click();
-  await other.getByRole('button', { name: 'Accept for good' }).click();
-  await expect(other.getByText(/settled this on/)).toBeVisible();
+
+  // They can't settle it, so a moderator asks the borrower, waits for the answer and decides.
+  await moderator.goto('/activity');
+  await moderator.getByRole('link', { name: 'Claims to review' }).click();
+  await moderator.getByRole('link', { name: title }).click();
+  await expect(moderator.getByText('One of them was bent before.')).toBeVisible();
+  await expect.poll(() => moderator.getByRole('img', { name: /^Photo 1 of 1/ }).evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
+  await moderator.getByLabel('Bríd, the borrower', { exact: true }).check();
+  await moderator.getByLabel('What do you want to know?').fill('Did you tell the owner about it?');
+  await moderator.getByRole('button', { name: 'Send question' }).click();
+  await expect(moderator.getByText('No answer yet.')).toBeVisible();
+  await expect(moderator.getByRole('button', { name: 'Close the claim' })).toHaveCount(0);
+
+  await other.getByRole('link', { name: /^Activity/ }).click();
+  await other.getByRole('link', { name: `A moderator has a question about a claim. Please answer it: ${title}` }).click();
+  await other.getByLabel('Your answer').fill('No, I forgot to.');
+  await other.getByRole('button', { name: 'Send answer' }).click();
+  await expect(other.getByText('No, I forgot to.')).toBeVisible();
+  await expect(other.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
+
+  await moderator.reload();
+  await expect(moderator.getByText('No, I forgot to.')).toBeVisible();
+  await moderator.getByLabel('Bríd, the borrower, is responsible').check();
+  await moderator.getByLabel('Why?').fill('The second rib bent during the loan.');
+  await moderator.getByRole('button', { name: 'Close the claim' }).click();
+  await expect(moderator.getByText('Decided: Bríd is responsible.')).toBeVisible();
+  await desk.close();
+
+  await other.getByRole('link', { name: /^Activity/ }).click();
+  await other.getByRole('link', { name: `A moderator decided the claim about: ${title}` }).click();
+  await expect(other.getByText('you are responsible.')).toBeVisible();
+  await expect(other.getByText('The second rib bent during the loan.')).toBeVisible();
+  await lending.reload();
   await lending.getByRole('link', { name: /^See the loan/ }).click();
-  await expect(lending.getByText(/settled this on/)).toBeVisible();
+  await expect(lending.getByText('Bríd is responsible.')).toBeVisible();
+  await lending.getByRole('link', { name: 'Bríd', exact: true }).first().click();
+  await expect(lending.getByText(/^1 dispute decided against this member, /)).toBeVisible();
+  await lending.goBack();
   await lending.getByLabel('How did it go with Bríd?').selectOption('5');
   await lending.getByLabel('What should others know?').fill('It came back clean and dry.');
   await lending.getByRole('button', { name: 'Publish review' }).click();

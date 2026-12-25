@@ -107,6 +107,7 @@ internal sealed class Claims(
 
                 claim.Wanted = wanted;
                 claim.WantedId = Guid.NewGuid();
+                claim.Step();
                 Alert(
                     claim, claim.Exchange, claim.Exchange.Request.SeekerId,
                     claim.Status == ClaimStatus.Waiting ? AlertKind.ClaimRaised : AlertKind.ClaimChanged);
@@ -154,7 +155,9 @@ internal sealed class Claims(
                         claim.Dispute();
                         claim.Statements.Add(statement);
                         db.ClaimStatements.Add(statement);
-                        Alert(claim, claim.Exchange, claim.Exchange.Request.SeekerId, kind: null);
+                        // A moderator's question may still wait for their answer.
+                        if (!IsAsked(claim, statement.AuthorId))
+                            Alert(claim, claim.Exchange, claim.Exchange.Request.SeekerId, kind: null);
                         Alert(claim, claim.Exchange, claim.Exchange.Request.SharerId, AlertKind.ClaimDisputed);
                         return true;
                     },
@@ -179,11 +182,41 @@ internal sealed class Claims(
             claim =>
             {
                 Close(claim, ClaimStatus.Withdrawn);
+                Alert(claim, claim.Exchange, claim.Exchange.Request.SharerId, kind: null);
                 Alert(claim, claim.Exchange, claim.Exchange.Request.SeekerId, AlertKind.ClaimWithdrawn);
                 return true;
             },
             cancellationToken) ||
         await db.Claims.AnyAsync(claim => claim.Id == id && claim.Status == ClaimStatus.Withdrawn, cancellationToken);
+
+    /// <summary>Records a member's answer to a moderator's question. Safe to repeat.</summary>
+    /// <param name="id">The claim.</param>
+    /// <param name="questionId">The question. Only the member it was put to can answer it.</param>
+    /// <param name="memberId">Who answers.</param>
+    /// <param name="text">What they say.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it is recorded. It isn't when the claim closed first.</returns>
+    public async Task<bool> AnswerAsync(
+        Guid id, Guid questionId, Guid memberId, string text, CancellationToken cancellationToken) =>
+        await ChangeAsync(
+            id,
+            claim =>
+            {
+                if (claim.Questions.Find(asked => asked.Id == questionId && asked.MemberId == memberId) is not { AnsweredAtUtc: null } question)
+                    return false;
+
+                DateTimeOffset now = clock.GetUtcNow();
+                question.AnsweredAtUtc = now;
+                claim.Step();
+                db.ClaimStatements.Add(new ClaimStatement { Id = questionId, ClaimId = id, AuthorId = memberId, Text = text, SentAtUtc = now });
+                // The borrower may still have to answer the claim itself.
+                if (claim.Status != ClaimStatus.Waiting || memberId == claim.Exchange.Request.SharerId)
+                    Alert(claim, claim.Exchange, memberId, kind: null);
+                return true;
+            },
+            cancellationToken) ||
+        await db.ClaimStatements.AnyAsync(
+            sent => sent.Id == questionId && sent.ClaimId == id && sent.AuthorId == memberId, cancellationToken);
 
     /// <summary>Closes a loan, because its owner says that the item isn't coming back. It is then no longer offered. Safe to repeat.</summary>
     /// <returns>Whether it is closed so. It can't be before a claim about it was dealt with.</returns>
@@ -258,28 +291,37 @@ internal sealed class Claims(
             return new ClaimPhoto { Id = id, Position = index, Content = vault.Lock(photo, id) };
         }));
 
+    private static bool IsAsked(Claim claim, Guid memberId) =>
+        claim.Questions.Exists(question => question.MemberId == memberId && question.AnsweredAtUtc is null);
+
     private void Close(Claim claim, ClaimStatus status)
     {
         claim.Close(status, clock.GetUtcNow());
         claim.Exchange.OpenClaimId = null;
     }
 
-    /// <summary>Tells a member something about a claim, or only settles what was urgent about it. The other member did it.</summary>
-    private void Alert(Claim claim, Exchange exchange, Guid memberId, AlertKind? kind) =>
+    /// <summary>Tells a member something about a claim, or only settles what was urgent about it.</summary>
+    /// <param name="claim">The claim.</param>
+    /// <param name="exchange">The loan, with its request.</param>
+    /// <param name="memberId">Who is told.</param>
+    /// <param name="kind">What happened, or null.</param>
+    /// <param name="isByStaff">Whether a moderator did it. Otherwise the other member did.</param>
+    public void Alert(Claim claim, Exchange exchange, Guid memberId, AlertKind? kind, bool isByStaff = false) =>
         db.OutgoingAlerts.Add(new OutgoingAlert
         {
             MemberId = memberId,
             Kind = kind,
             SubjectId = claim.Id,
             Title = exchange.Request.ListingTitle,
-            ActorId = exchange.Request.OtherMember(memberId),
+            ActorId = isByStaff ? null : exchange.Request.OtherMember(memberId),
             CreatedAtUtc = clock.GetUtcNow()
         });
 
     /// <summary>Saves a change to an open claim together with its alerts.</summary>
-    private async Task<bool> ChangeAsync(Guid id, Func<Claim, bool> change, CancellationToken cancellationToken)
+    /// <returns>Whether it was made. It isn't when the claim closed, or when someone else changed it at the same moment.</returns>
+    public async Task<bool> ChangeAsync(Guid id, Func<Claim, bool> change, CancellationToken cancellationToken)
     {
-        Claim? claim = await db.Claims.Include(claim => claim.Exchange.Request)
+        Claim? claim = await db.Claims.Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
             .SingleOrDefaultAsync(claim => claim.Id == id, cancellationToken);
         if (claim is not { IsOpen: true } || !change(claim))
             return false;
@@ -300,5 +342,6 @@ internal sealed class Claims(
     }
 
     private static IQueryable<Claim> WithStatements(IQueryable<Claim> claims) =>
-        claims.AsNoTracking().Include(claim => claim.Statements.OrderBy(statement => statement.SentAtUtc));
+        claims.AsNoTracking().AsSplitQuery().Include(claim => claim.Statements.OrderBy(statement => statement.SentAtUtc))
+            .Include(claim => claim.Questions.OrderBy(question => question.AskedAtUtc));
 }
