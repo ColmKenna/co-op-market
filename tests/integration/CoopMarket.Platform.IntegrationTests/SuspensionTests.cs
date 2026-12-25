@@ -308,12 +308,22 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
     [Fact]
     public async Task Should_SayWhatIsMissing_When_ThereIsNoReason()
     {
+        Assert.Equal(HttpStatusCode.Forbidden, await TrySuspendAsync(_alice, Guid.NewGuid(), client: SignInAs("", "SysAdmin")));
         Assert.Equal(["reason"], await ErrorsAsync(SendAsync(_alice, Guid.NewGuid(), " ")));
         Assert.Equal(["privateNote", "reason"], await ErrorsAsync(
             SendAsync(_alice, Guid.NewGuid(), new string('x', 1001), new string('x', 1001))));
         Assert.Equal(HttpStatusCode.NotFound, await TrySuspendAsync(Guid.NewGuid(), Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.Conflict, await ReinstateAsync(Guid.NewGuid()));
         Assert.Empty(await HistoryAsync(_alice));
+    }
+
+    [Fact]
+    public async Task Should_NormalizeWhitespacePrivateNoteToNull_When_Suspending()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(SendAsync(_alice, Guid.NewGuid(), privateNote: "   ")));
+
+        JsonElement saved = Assert.Single(await HistoryAsync(_alice));
+        Assert.Equal(JsonValueKind.Null, saved.GetProperty("privateNote").ValueKind);
     }
 
     [Theory]
