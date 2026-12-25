@@ -15,7 +15,7 @@ using SkiaSharp;
 namespace CoopMarket.Platform.IntegrationTests;
 
 [Collection(SqlServerCollection.Name)]
-public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
+public sealed class ListingTests : IAsyncLifetime
 {
     /// <summary>Half past eleven at night in Greenwich, and already the next day, 2 July, in Ireland.</summary>
     private static readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero))
@@ -23,18 +23,24 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
         AutoAdvanceAmount = TimeSpan.FromMilliseconds(1) // so that later listings are newer
     };
 
-    private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory =
-        new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
+    private readonly string _connectionString;
+    private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
+
+    public ListingTests(SqlServerFixture sqlServer)
+    {
+        _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
+        _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
-                sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
+                _connectionString);
             builder.UseTestAuthentication();
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
         });
+    }
 
     private readonly Guid _id = Guid.NewGuid();
     private HttpClient _alice = null!;
@@ -48,8 +54,10 @@ public sealed class ListingTests(SqlServerFixture sqlServer) : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        await WithDatabaseAsync(db => db.Database.EnsureDeletedAsync());
         await _factory.DisposeAsync();
+        await using var db = new SharingDbContext(
+            new DbContextOptionsBuilder<SharingDbContext>().UseSqlServer(_connectionString).Options);
+        await db.Database.EnsureDeletedAsync();
     }
 
     [Fact]

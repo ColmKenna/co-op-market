@@ -12,26 +12,34 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CoopMarket.Platform.IntegrationTests;
 
 [Collection(SqlServerCollection.Name)]
-public sealed class MembersTests(SqlServerFixture sqlServer) : IAsyncLifetime
+public sealed class MembersTests : IAsyncLifetime
 {
-    private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory =
-        new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
+    private readonly string _connectionString;
+    private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
+
+    public MembersTests(SqlServerFixture sqlServer)
+    {
+        _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
+        _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
             builder.UseSetting(
                 $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
-                sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
+                _connectionString);
             builder.UseTestAuthentication();
         });
+    }
 
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
     {
-        await WithDatabaseAsync(db => db.Database.EnsureDeletedAsync());
         await _factory.DisposeAsync();
+        await using var db = new MembersDbContext(
+            new DbContextOptionsBuilder<MembersDbContext>().UseSqlServer(_connectionString).Options);
+        await db.Database.EnsureDeletedAsync();
     }
 
     [Fact]
