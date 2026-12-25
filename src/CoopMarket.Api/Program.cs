@@ -5,6 +5,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Photos;
@@ -106,6 +107,7 @@ app.MapGet("/api/v1/me", (ClaimsPrincipal user) =>
 
 app.MapPlacesEndpoints();
 app.MapMembersEndpoints();
+app.MapDataExportEndpoints();
 app.MapVerificationEndpoints();
 app.MapSuspensionEndpoints();
 app.MapSharingEndpoints();

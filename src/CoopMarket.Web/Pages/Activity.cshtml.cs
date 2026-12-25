@@ -91,6 +91,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.OwnListingTakenDown => $"We removed your listing: {alert.Title}",
             AlertKind.WarningReceived => "You received a formal warning",
             AlertKind.VouchReceived => $"{who} vouches for you",
+            AlertKind.DataDownloaded => "You downloaded a copy of your data. If it wasn't you, change your password",
             AlertKind.VerificationApproved => "You are verified now",
             AlertKind.VerificationRejected => "We couldn't verify you. See why",
             AlertKind.VerificationExpired => "We deleted your evidence before anyone checked it. Please send it again",
@@ -140,6 +141,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
                 "/Reports/Details",
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
                 or AlertKind.VouchReceived => "/Members/Profile",
+            AlertKind.DataDownloaded => "/Account/Download",
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
             AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",

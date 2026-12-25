@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using System.Security.Claims;
 using CoopMarket.Web.Services;
@@ -19,9 +18,6 @@ namespace CoopMarket.Web.Pages.Account;
 [Authorize]
 internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions endedSessions, TimeProvider clock) : PageModel
 {
-    /// <summary>How long ago the member may have signed in. The API has the same limit.</summary>
-    private static readonly TimeSpan FreshSignIn = TimeSpan.FromMinutes(5);
-
     public string DisplayName => User.FindFirstValue("nickname") ?? "";
 
     /// <summary>What they still have to finish with other members.</summary>
@@ -51,16 +47,11 @@ internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions e
         Unfinished = [.. (requests ?? []).Where(request => request.Status == RequestStatus.Accepted)];
         IsStaff = account is { CanModerate: true };
         ApiFailed = requests is null || account is null;
-        IsFresh = long.TryParse(User.FindFirstValue("auth_time"), CultureInfo.InvariantCulture, out long signedInAt) &&
-                  clock.GetUtcNow() - DateTimeOffset.FromUnixTimeSeconds(signedInAt) <= FreshSignIn;
+        IsFresh = FreshSignIn.IsFresh(User, clock);
         return Page();
     }
 
-    /// <summary>Asks for the password again, and for the second factor if they use one.</summary>
-    public IActionResult OnPostSignIn() =>
-        Challenge(
-            new OpenIdConnectChallengeProperties { RedirectUri = Url.Page("/Account/Delete"), Prompt = "login" },
-            OpenIdConnectDefaults.AuthenticationScheme);
+    public IActionResult OnPostSignIn() => FreshSignIn.AskFor(Url.Page("/Account/Delete"));
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {

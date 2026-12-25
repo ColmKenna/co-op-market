@@ -403,10 +403,11 @@ public enum AlertKind
     MoreTimeDeclined,
     HandoverPlanned,
     HandoverPlanAgreed,
-    VouchReceived
+    VouchReceived,
+    DataDownloaded
 }
 
-/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification or a vouch,
+/// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,
 /// and otherwise the request.</param>
 /// <param name="ActorName">Who did it, or null when nobody did or they left.</param>
 public sealed record AlertDto(

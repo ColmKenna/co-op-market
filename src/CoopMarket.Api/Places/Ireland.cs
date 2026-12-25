@@ -6,5 +6,8 @@ internal static class Ireland
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
     public static DateOnly Today(TimeProvider clock) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Zone).DateTime);
+        DateOnly.FromDateTime(At(clock.GetUtcNow()).DateTime);
+
+    /// <summary>The same moment, as the clocks in Ireland show it.</summary>
+    public static DateTimeOffset At(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, Zone);
 }

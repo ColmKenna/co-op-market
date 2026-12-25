@@ -1,4 +1,5 @@
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Alerts;
@@ -11,6 +12,7 @@ internal static class AlertsModule
     public static IHostApplicationBuilder AddAlertsModule(this IHostApplicationBuilder builder)
     {
         builder.Services.AddScoped<AlertInbox>();
+        builder.Services.AddScoped<IMemberDataSource, AlertsData>();
         builder.Services.AddScoped(typeof(AlertSender<>));
         return builder.AddModuleDatabase<AlertsDbContext>(AlertsDbContext.Schema, bundleName: "alerts");
     }

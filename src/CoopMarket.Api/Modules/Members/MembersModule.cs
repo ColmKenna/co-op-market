@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Photos;
 using CoopMarket.Modules;
 
@@ -37,6 +38,9 @@ internal static class MembersModule
             .ValidateOnStart();
         builder.Services.AddScoped<Suspensions>();
         builder.Services.AddScoped<Departures>();
+        builder.Services.AddSingleton<ExportTurns>();
+        builder.Services.AddScoped<DataExporter>();
+        builder.Services.AddScoped<IMemberDataSource, MembersData>();
         SignInAccounts.Add(builder.Services, authority);
         builder.AddModuleDatabase<MembersDbContext>(MembersDbContext.Schema, bundleName: "members");
         builder.Services.AddEveryMinute((services, cancellationToken) =>

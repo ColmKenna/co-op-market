@@ -134,7 +134,10 @@ public enum AlertKind
     HandoverPlanAgreed = 45,
 
     /// <summary>Another member vouches for this one. It is about the member's own profile.</summary>
-    VouchReceived = 46
+    VouchReceived = 46,
+
+    /// <summary>Someone signed in as this member downloaded a copy of their data. It is about the member's own profile.</summary>
+    DataDownloaded = 47
 }
 
 /// <summary>Something a member should know about.</summary>
