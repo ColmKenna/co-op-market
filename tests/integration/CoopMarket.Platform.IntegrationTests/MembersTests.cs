@@ -81,7 +81,10 @@ public sealed class MembersTests : IAsyncLifetime
 
         // The account ID stays private as well.
         Assert.Equal(
-            ["id", "displayName", "joinedAtUtc", "area", "isYou", "distanceKm", "verification", "isVerificationPending", "isSuspended", "canSuspend"],
+            [
+                "id", "displayName", "joinedAtUtc", "area", "isYou", "distanceKm", "verification", "isVerificationPending", "isSuspended",
+                "canSuspend", "vouches", "isBlockedByYou"
+            ],
             seen.EnumerateObject().Select(property => property.Name));
         Assert.Equal("Ally", seen.GetProperty("displayName").GetString());
     }

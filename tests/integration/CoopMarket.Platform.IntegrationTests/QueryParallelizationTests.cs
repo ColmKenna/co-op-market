@@ -141,16 +141,19 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
         Assert.DoesNotContain("[Area]", sql, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public async Task Should_ExecuteOnlyOneQuery_When_GetNearbyMatchesNoListings()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)] // whom they blocked, or were blocked by, decides what they may find
+    public async Task Should_LookUpNothingAboutOwners_When_GetNearbyMatchesNoListings(bool isSignedIn, int queries)
     {
+        using HttpClient visitor = _factory.CreateClient();
         _probe.Reset();
-        using HttpResponseMessage response = await _bob.GetAsync("/api/v1/listings/nearby?place=Galway&radiusKm=10");
+        using HttpResponseMessage response = await (isSignedIn ? _bob : visitor).GetAsync("/api/v1/listings/nearby?place=Galway&radiusKm=10");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Empty(body.GetProperty("listings").EnumerateArray());
-        Assert.Single(_probe.Commands);
+        Assert.Equal(queries, _probe.Commands.Count);
     }
 
     [Fact]

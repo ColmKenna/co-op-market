@@ -51,7 +51,7 @@ internal static class SharingEndpoints
         bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
         (IReadOnlyList<ListingSummary> found, bool hasMore) =
             await listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
-        bool isBlocked = (await FindBlockedAsync(user, members, blocks, cancellationToken)).Contains(memberId);
+        bool isBlocked = (await FindBlockedAsync(user, blocks, cancellationToken)).Contains(memberId);
         return Results.Ok(new MemberListingsResponse(
             [
                 .. found.Select(listing => new ListingSummaryResponse(
@@ -63,8 +63,8 @@ internal static class SharingEndpoints
 
     /// <returns>Everyone with whom a signed-in member can't start anything.</returns>
     private static async Task<IReadOnlyCollection<Guid>> FindBlockedAsync(
-        ClaimsPrincipal user, IMemberDirectory members, IBlocks blocks, CancellationToken cancellationToken) =>
-        await members.FindAsync(user, cancellationToken) is { } viewer ? await blocks.FindForAsync(viewer.Id, cancellationToken) : [];
+        ClaimsPrincipal user, IBlocks blocks, CancellationToken cancellationToken) =>
+        user.FindFirstValue("sub") is { Length: > 0 } accountId ? await blocks.FindForAccountAsync(accountId, cancellationToken) : [];
 
     /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
     private static async Task<bool> SeesHiddenAsync(
@@ -90,7 +90,7 @@ internal static class SharingEndpoints
 
         (IReadOnlyList<NearbyListing> found, bool hasMore) =
             await listings.FindNearbyAsync(centre!, radiusKm, kind, availableOnly == true,
-                await FindBlockedAsync(user, members, blocks, cancellationToken), page ?? 1, cancellationToken);
+                await FindBlockedAsync(user, blocks, cancellationToken), page ?? 1, cancellationToken);
         Guid[] owners = [.. found.Select(listing => listing.MemberId).Distinct()];
         Task<(Dictionary<Guid, string> Names, Dictionary<Guid, VerificationSummary> Verified)> membersTask = LoadMembersAsync();
         Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync(owners, cancellationToken);

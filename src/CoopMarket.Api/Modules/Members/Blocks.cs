@@ -12,6 +12,13 @@ internal sealed class Blocks(MembersDbContext db, IMemberExchanges exchanges, Ti
             .Select(block => block.BlockerId == memberId ? block.BlockedId : block.BlockerId)
             .ToHashSetAsync(cancellationToken);
 
+    public Task<HashSet<Guid>> FindForAccountAsync(string accountId, CancellationToken cancellationToken) =>
+        (from member in db.Members
+            where member.AccountId == accountId
+            from block in db.Blocks
+            where block.BlockerId == member.Id || block.BlockedId == member.Id
+            select block.BlockerId == member.Id ? block.BlockedId : block.BlockerId).ToHashSetAsync(cancellationToken);
+
     /// <summary>Whether the first member blocked the second.</summary>
     public Task<bool> ExistsAsync(Guid blockerId, Guid blockedId, CancellationToken cancellationToken) =>
         db.Blocks.AnyAsync(block => block.BlockerId == blockerId && block.BlockedId == blockedId, cancellationToken);
