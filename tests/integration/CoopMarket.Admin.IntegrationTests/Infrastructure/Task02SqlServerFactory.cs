@@ -6,6 +6,7 @@ using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
 using CoopMarket.Accounts;
 using CoopMarket.Data;
+using CoopMarket.IntegrationTests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -36,7 +37,6 @@ public sealed class Task02SqlServerCollection : ICollectionFixture<Task02SqlServ
 /// </summary>
 public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private const string SqlServerImage = "mcr.microsoft.com/mssql/server:2025-latest";
     private string? _containerConnectionStringTemplate;
     private readonly string _configurationDatabase = $"Task02_Configuration_{Guid.NewGuid():N}";
     private readonly string _identityDatabase = $"Task02_Identity_{Guid.NewGuid():N}";
@@ -138,8 +138,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TASK_SQLSERVER_CONNECTION_STRING_TEMPLATE")))
             return;
 
-        _sqlContainer = new MsSqlBuilder(SqlServerImage).Build();
-        await _sqlContainer.StartAsync();
+        _sqlContainer = await SqlServerContainers.StartAsync();
 
         var builder = new SqlConnectionStringBuilder(_sqlContainer.GetConnectionString())
         {

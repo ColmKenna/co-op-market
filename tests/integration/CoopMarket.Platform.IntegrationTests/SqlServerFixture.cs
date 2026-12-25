@@ -1,3 +1,4 @@
+using CoopMarket.IntegrationTests.Shared;
 using Microsoft.Data.SqlClient;
 using Testcontainers.MsSql;
 
@@ -17,8 +18,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
         if (!string.IsNullOrWhiteSpace(_template))
             return;
 
-        _container = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2025-latest").Build();
-        await _container.StartAsync();
+        _container = await SqlServerContainers.StartAsync();
         _template = new SqlConnectionStringBuilder(_container.GetConnectionString())
         {
             InitialCatalog = "{database}",
