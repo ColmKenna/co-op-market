@@ -9,14 +9,22 @@ namespace CoopMarket.Web.Pages.Requests;
 
 /// <summary>One request, for the member who made it and the one who answers it.</summary>
 [Authorize]
-public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing) : PageModel
+public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding standing, TimeProvider clock) : PageModel
 {
+    private readonly DateOnly _today = IrishTime.Today(clock);
+
     public RequestDto? Current { get; private set; }
     public bool ApiFailed { get; private set; }
     public bool AskForLocation { get; private set; }
 
     /// <summary>What the members arrange, once the request is accepted.</summary>
     public ExchangeDto? Exchange { get; private set; }
+
+    /// <summary>The earliest return date a member can propose, in HTML date format.</summary>
+    public string ReturnByMin => _today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>The latest return date a member can propose, in HTML date format.</summary>
+    public string ReturnByMax => _today.AddYears(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Whether the member is suspended, and so can only see to a loan.</summary>
     public bool IsSuspended { get; private set; }
@@ -58,10 +66,21 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         Current = result.Value;
         if (Current is not null)
         {
-            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
-            if (Current.Status == RequestStatus.Accepted)
+            Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
+            Task<ApiResult<ExchangeDto>>? exchangeTask = Current.Status == RequestStatus.Accepted
+                ? apiClient.GetExchangeAsync(id, cancellationToken)
+                : null;
+            Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+
+            await Task.WhenAll(
+                suspensionTask,
+                exchangeTask ?? Task.CompletedTask,
+                askForLocationTask);
+
+            IsSuspended = await suspensionTask is not null;
+            if (exchangeTask is not null)
             {
-                Exchange = (await apiClient.GetExchangeAsync(id, cancellationToken)).Value;
+                Exchange = (await exchangeTask).Value;
                 ApiFailed = Exchange is null;
                 TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
                 InReturn ??= terms?.InReturn;
@@ -70,7 +89,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
                 ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             }
 
-            AskForLocation = await apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
+            AskForLocation = await askForLocationTask;
             return Page();
         }
 

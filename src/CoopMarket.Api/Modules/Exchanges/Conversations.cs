@@ -2,7 +2,6 @@ using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Modules.Sharing.Data;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -14,8 +13,6 @@ internal sealed class Conversations(
 {
     /// <summary>The newest messages that one answer holds.</summary>
     public const int MaxMessages = 500;
-
-    private const int DuplicatePrimaryKey = 2627;
 
     /// <returns>The exchange with its request, or null.</returns>
     public Task<Exchange?> FindAsync(Guid id, CancellationToken cancellationToken) =>
@@ -68,7 +65,7 @@ internal sealed class Conversations(
                     cancellationToken))
                 return true;
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
         {
             db.ChangeTracker.Clear();
         }

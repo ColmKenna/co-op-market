@@ -162,6 +162,42 @@ test('ck-tabs styles .tab-heading.active with semantic active tab tokens and fal
     );
 });
 
+test('ck-tabs uses rem font-size fallbacks with custom properties in Shadow DOM for WCAG SC 1.4.4', async () => {
+    const tabsScript = stripExports(await readProjectFile('wwwroot/lib/ck-tabs-webcomponent/index.esm.js'));
+    const dom = createDom(`
+        <ck-tabs aria-label="Typography test tabs">
+            <ck-tab label="Tab 1" active>Content</ck-tab>
+        </ck-tabs>
+    `);
+
+    dom.window.eval(tabsScript);
+
+    const host = dom.window.document.querySelector('ck-tabs');
+    const cssText = getShadowCssText(host.shadowRoot);
+
+    assert.ok(cssText.trim().length > 0, 'Expected component styles in shadowRoot');
+    assert.doesNotMatch(
+        cssText,
+        /font-size\s*:\s*[^;{}]*\d+(?:\.\d+)?px\b/i,
+        'ck-tabs Shadow DOM CSS must not declare fixed pixel font sizes'
+    );
+    assert.match(
+        cssText,
+        /\.tab-heading\s*\{[^}]*font-size:\s*var\(--tab-font-size,\s*1\.2rem\)/s,
+        '.tab-heading should declare font-size: var(--tab-font-size, 1.2rem)'
+    );
+    assert.match(
+        cssText,
+        /\.panel-content\s+h1\s*\{[^}]*font-size:\s*var\(--tab-panel-heading-font-size,\s*2\.4rem\)/s,
+        '.panel-content h1 should declare font-size: var(--tab-panel-heading-font-size, 2.4rem)'
+    );
+    assert.match(
+        cssText,
+        /\.panel-content\s+p,\s*\.panel-content\s+ul\s*\{[^}]*font-size:\s*var\(--tab-panel-font-size,\s*1\.33rem\)/s,
+        '.panel-content p, .panel-content ul should declare font-size: var(--tab-panel-font-size, 1.33rem)'
+    );
+});
+
 test('ck-tabs preserves tab-selected and tab-change events for tab-query-sync.js', async () => {
     const tabsScript = stripExports(await readProjectFile('wwwroot/lib/ck-tabs-webcomponent/index.esm.js'));
     const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');

@@ -90,10 +90,7 @@
 }
 else if (Model.ApiFailed)
 {
-    <section class="card">
-        <h1>Member profile unavailable</h1>
-        <partial name="_ApiFailed" />
-    </section>
+    <partial name="_UnavailableState" model='new UnavailableState("Member profile unavailable", "/Index", "Return to the home page")' />
 }
 else
 {

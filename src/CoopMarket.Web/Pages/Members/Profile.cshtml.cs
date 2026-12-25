@@ -31,14 +31,28 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
         Member = result.Value;
         if (Member is not null)
         {
-            ListingSummaryDto[]? listings = (await apiClient.GetListingsAsync(id, cancellationToken)).Value;
+            PageNumber = Math.Clamp(PageNumber, 1, LastPage);
+            Task<ApiResult<ListingSummaryDto[]>> listingsTask = apiClient.GetListingsAsync(id, cancellationToken);
+            Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
+            Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
+                ? apiClient.GetOwnVerificationAsync(cancellationToken)
+                : null;
+            Task<bool> askForLocationTask = Member.IsYou
+                ? Task.FromResult(false)
+                : apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
+
+            await Task.WhenAll(
+                listingsTask,
+                reviewsTask,
+                ownVerificationTask ?? Task.CompletedTask,
+                askForLocationTask);
+
+            ListingSummaryDto[]? listings = (await listingsTask).Value;
             ListingsFailed = listings is null;
             Listings = listings ?? [];
-            PageNumber = Math.Clamp(PageNumber, 1, LastPage);
-            Reviews = (await apiClient.GetReviewsAsync(id, PageNumber, cancellationToken)).Value;
-            if (Member.IsYou)
-                OwnVerification = (await apiClient.GetOwnVerificationAsync(cancellationToken)).Value;
-            AskForLocation = !Member.IsYou && await apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
+            Reviews = (await reviewsTask).Value;
+            OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
+            AskForLocation = await askForLocationTask;
             return;
         }
 
