@@ -1,7 +1,8 @@
-using Duende.AccessTokenManagement.OpenIdConnect;
 using CoopMarket.Modules.Refusals;
+using CoopMarket.Web.Pages;
 using CoopMarket.Web.Services;
 using CoopMarket.Web.Sessions;
+using Duende.AccessTokenManagement.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -19,12 +20,14 @@ builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 .AddUserAccessTokenHandler();
 
 builder.Services.AddScoped<MemberStanding>();
+builder.Services.AddScoped<UnseenAlerts>();
 
 // A page is public only when it says so with [AllowAnonymous], so forgetting to mark one can't expose it.
 builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options =>
+    options.Conventions.ConfigureFilter(new UnseenAlertsPrefetchFilter()));
 
 WebApplication app = builder.Build();
 

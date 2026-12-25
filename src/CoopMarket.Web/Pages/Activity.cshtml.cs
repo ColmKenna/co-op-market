@@ -8,7 +8,7 @@ namespace CoopMarket.Web.Pages;
 
 /// <summary>Everything that needs the member's attention. Showing an alert here counts as seeing it.</summary>
 [Authorize]
-public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts unseenAlerts) : PageModel
 {
     private const int LastPage = 1000;
 
@@ -38,7 +38,11 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient) : PageModel
 
         Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
+        {
             await apiClient.MarkAlertsSeenAsync(unseen, cancellationToken);
+            unseenAlerts.Invalidate(User);
+        }
+
         return Page();
     }
 
