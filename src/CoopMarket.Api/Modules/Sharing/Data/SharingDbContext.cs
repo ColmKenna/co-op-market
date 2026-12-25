@@ -26,8 +26,27 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
             listing.ComplexProperty(x => x.Area, area => area.Property(x => x.Name).HasMaxLength(Area.NameMaxLength));
             listing.HasMany(x => x.Photos).WithOne().HasForeignKey(x => x.ListingId);
             listing.HasIndex(x => new { x.MemberId, x.PublishedAtUtc });
+            listing.HasIndex(x => new { x.IsHidden, x.Area.Latitude, x.Area.Longitude })
+                .HasDatabaseName("IX_Listings_NearbyAvailable")
+                .HasFilter("[IsAvailable] = 1")
+                .IncludeProperties(x => new
+                {
+                    x.MemberId,
+                    x.Kind,
+                    x.Title,
+                    x.Quantity,
+                    x.UseBy,
+                    x.Area.Name,
+                    x.PromisedTo,
+                    x.IsOnLoan,
+                    x.PublishedAtUtc
+                });
         });
 
-        modelBuilder.Entity<ListingPhoto>(photo => photo.Property(x => x.Id).ValueGeneratedNever());
+        modelBuilder.Entity<ListingPhoto>(photo =>
+        {
+            photo.Property(x => x.Id).ValueGeneratedNever();
+            photo.HasIndex(x => new { x.ListingId, x.Position });
+        });
     }
 }
