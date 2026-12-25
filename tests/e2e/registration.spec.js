@@ -280,6 +280,18 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(other.getByText(/Identity verified on/)).toBeVisible();
   await lending.goto(other.url());
   await expect(lending.getByText(/Identity verified on/)).toBeVisible();
+  await expect(lending.getByText('you need to have your own identity or address verified first')).toBeVisible();
+
+  // Now that they are verified, they can vouch for the owner, and take that back.
+  await other.goto(item);
+  await other.getByRole('link', { name: 'Test User' }).click();
+  await other.getByRole('button', { name: 'Vouch for Test User' }).click();
+  await expect(other.getByText('1 member vouches for them.')).toBeVisible();
+  await lending.goto('/activity');
+  await lending.getByRole('link', { name: 'Bríd vouches for you' }).click();
+  await expect(lending.getByRole('link', { name: 'Bríd' })).toBeVisible();
+  await other.getByRole('button', { name: 'Withdraw your vouch' }).click();
+  await expect(other.getByText('No vouches yet').or(other.getByText('No reviews or vouches yet'))).toBeVisible();
 
   // They try again. Once both confirm the handover, the item is on loan.
   await other.goto(item);

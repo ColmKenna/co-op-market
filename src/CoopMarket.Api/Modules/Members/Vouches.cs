@@ -1,0 +1,100 @@
+using System.Text.Json.Serialization;
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Members.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Members;
+
+/// <summary>Who vouches for whom.</summary>
+internal sealed class Vouches(MembersDbContext db, AlertSender<MembersDbContext> alerts, TimeProvider clock) : IVouches
+{
+    /// <summary>How many a profile names. The rest are only counted.</summary>
+    public const int MaxShown = 50;
+
+    public Task<int> CountAsync(Guid memberId, CancellationToken cancellationToken) =>
+        Visible(memberId).CountAsync(cancellationToken);
+
+    /// <returns>The members who vouch for this one, newest first. The viewer comes before the others.</returns>
+    public Task<List<VouchResponse>> FindAsync(Guid memberId, Guid? viewerId, CancellationToken cancellationToken) =>
+        (from vouch in Visible(memberId)
+            join author in db.Members on vouch.AuthorId equals author.Id
+            orderby vouch.AuthorId == viewerId descending, vouch.CreatedAtUtc descending, vouch.AuthorId
+            select new VouchResponse(author.Id, author.DisplayName, vouch.CreatedAtUtc))
+        .Take(MaxShown).ToListAsync(cancellationToken);
+
+    public Task<bool> ExistsAsync(Guid authorId, Guid memberId, CancellationToken cancellationToken) =>
+        db.Vouches.AnyAsync(vouch => vouch.AuthorId == authorId && vouch.SubjectId == memberId, cancellationToken);
+
+    /// <summary>Whether an administrator checked who the member is or where they live, which vouching takes.</summary>
+    public Task<bool> MayVouchAsync(Guid authorId, CancellationToken cancellationToken) =>
+        db.Verifications.AnyAsync(
+            verification => verification.MemberId == authorId && verification.Status == VerificationStatus.Approved, cancellationToken);
+
+    /// <summary>Vouches for another member, and tells them. Safe to repeat.</summary>
+    public async Task GiveAsync(Guid authorId, Guid memberId, CancellationToken cancellationToken)
+    {
+        if (await ExistsAsync(authorId, memberId, cancellationToken))
+            return;
+
+        DateTimeOffset now = clock.GetUtcNow();
+        db.Vouches.Add(new Vouch { AuthorId = authorId, SubjectId = memberId, CreatedAtUtc = now });
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = memberId,
+            Kind = AlertKind.VouchReceived,
+            SubjectId = memberId,
+            Title = "",
+            ActorId = authorId,
+            CreatedAtUtc = now
+        });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
+        {
+            // The same form was sent twice.
+            db.ChangeTracker.Clear();
+            return;
+        }
+
+        await alerts.DeliverAsync(cancellationToken);
+    }
+
+    /// <summary>Safe to repeat.</summary>
+    public Task WithdrawAsync(Guid authorId, Guid memberId, CancellationToken cancellationToken) =>
+        db.Vouches.Where(vouch => vouch.AuthorId == authorId && vouch.SubjectId == memberId).ExecuteDeleteAsync(cancellationToken);
+
+    /// <summary>The vouches of a suspended member are back once they are reinstated.</summary>
+    private IQueryable<Vouch> Visible(Guid memberId) => db.Vouches.Where(
+        vouch => vouch.SubjectId == memberId &&
+                 !db.Departures.Any(departure => departure.MemberId == vouch.AuthorId && departure.ConfirmedAtUtc != null) &&
+                 !db.Suspensions.Any(suspension => suspension.MemberId == vouch.AuthorId && suspension.EndedAtUtc == null));
+}
+
+/// <summary>What the member who asks may do about vouching for someone.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<VouchState>))]
+public enum VouchState
+{
+    /// <summary>Nothing: it is their own profile, they are suspended or they have no profile.</summary>
+    None,
+
+    /// <summary>They have to get verified first.</summary>
+    NeedsVerification,
+
+    Possible,
+
+    /// <summary>They vouch already, and may withdraw it.</summary>
+    Given
+}
+
+/// <param name="AuthorId">The member who vouches.</param>
+/// <param name="AuthorName">Their name.</param>
+/// <param name="CreatedAtUtc">Since when.</param>
+internal sealed record VouchResponse(Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc);
+
+/// <param name="Count">How many members vouch.</param>
+/// <param name="Shown">The first of them.</param>
+/// <param name="Yours">What whoever asks may do.</param>
+internal sealed record VouchesResponse(int Count, IReadOnlyList<VouchResponse> Shown, VouchState Yours);

@@ -107,7 +107,7 @@ internal static class SharingEndpoints
 
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, IReputation reputation,
-        IVerifications verifications, CancellationToken cancellationToken)
+        IVerifications verifications, IVouches vouches, CancellationToken cancellationToken)
     {
         Task<ListingDetails?> listingTask = listings.FindAsync(id, cancellationToken);
         Task<MemberSummary?> viewerTask = members.FindAsync(user, cancellationToken);
@@ -120,11 +120,11 @@ internal static class SharingEndpoints
         if (listing.IsHidden && !CoopMarketAuthPolicies.IsStaff(user) && viewer?.Id != listing.MemberId)
             return Results.NotFound();
 
-        Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified)> ownerTask = LoadOwnerAsync();
+        Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> ownerTask = LoadOwnerAsync();
         Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync([listing.MemberId], cancellationToken);
         await Task.WhenAll(ownerTask, reviewsTask);
 
-        (MemberSummary? member, Dictionary<Guid, VerificationSummary> verified) = await ownerTask;
+        (MemberSummary? member, Dictionary<Guid, VerificationSummary> verified, int vouchCount) = await ownerTask;
         if (member is null)
             return Results.NotFound();
 
@@ -135,17 +135,17 @@ internal static class SharingEndpoints
             listing.PhotoIds, member.Id, member.DisplayName,
             viewer?.Id == member.Id, member.DistanceKmFrom(viewer),
             reviews.GetValueOrDefault(member.Id),
-            verified.GetValueOrDefault(member.Id)));
+            verified.GetValueOrDefault(member.Id), vouchCount));
 
-        async Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified)> LoadOwnerAsync()
+        async Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> LoadOwnerAsync()
         {
             MemberSummary? found = viewer?.Id == listing.MemberId
                 ? viewer
                 : await members.FindAsync(listing.MemberId, cancellationToken);
             if (found is null)
-                return (null, []);
+                return (null, [], 0);
 
-            return (found, await verifications.FindAsync([found.Id], cancellationToken));
+            return (found, await verifications.FindAsync([found.Id], cancellationToken), await vouches.CountAsync(found.Id, cancellationToken));
         }
     }
 
@@ -380,8 +380,9 @@ internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingR
 /// <param name="DistanceKm">Roughly how far its owner is from whoever asked, or null when that isn't known.</param>
 /// <param name="Reviews">How its owner was reviewed, or null when nobody has.</param>
 /// <param name="Verification">What was checked about its owner, or null.</param>
+/// <param name="VouchCount">How many members vouch for its owner.</param>
 internal sealed record ListingResponse(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
     Guid MemberId, string MemberName, bool IsYours, int? DistanceKm, ReviewSummary? Reviews,
-    VerificationSummary? Verification);
+    VerificationSummary? Verification, int VouchCount);

@@ -10,10 +10,23 @@ namespace CoopMarket.Web.Pages;
 /// <param name="Verification">What was checked about them, or null when nothing was.</param>
 /// <param name="IsVerificationPending">Whether evidence of theirs waits for a decision.</param>
 /// <param name="Disputes">The claims that moderators decided against them lately, or null.</param>
+/// <param name="VouchCount">How many members vouch for them.</param>
 public sealed record TrustSignals(
     int? DistanceKm, bool AskForLocation, ReviewSummaryDto? Reviews, VerificationSummaryDto? Verification,
-    bool IsVerificationPending = false, DisputeSummaryDto? Disputes = null)
+    bool IsVerificationPending = false, DisputeSummaryDto? Disputes = null, int VouchCount = 0)
 {
+    /// <summary>Such as "Rated 4.5 out of 5 in 2 reviews. 1 member vouches for them."</summary>
+    public string ReviewsAndVouches => (Reviews, VouchCount) switch
+    {
+        (null, 0) => "No reviews or vouches yet.",
+        ({ } reviews, 0) => $"{Describe(reviews)}. No vouches yet.",
+        (null, var count) => $"No reviews yet. {DescribeVouches(count)}",
+        ({ } reviews, var count) => $"{Describe(reviews)}. {DescribeVouches(count)}"
+    };
+
+    private static string DescribeVouches(int count) =>
+        count == 1 ? "1 member vouches for them." : $"{count} members vouch for them.";
+
     /// <summary>Such as "Rated 4.5 out of 5 in 2 reviews".</summary>
     public static string Describe(ReviewSummaryDto reviews) =>
         string.Create(CultureInfo.InvariantCulture, $"Rated {reviews.Average:0.#} out of 5 in {reviews.Count} {(reviews.Count == 1 ? "review" : "reviews")}");

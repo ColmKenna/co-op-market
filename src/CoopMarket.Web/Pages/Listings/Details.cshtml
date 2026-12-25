@@ -51,7 +51,7 @@
         </p>
         @if (User.Identity?.IsAuthenticated == true && !listing.IsYours)
         {
-            <partial name="_TrustSignals" model="new TrustSignals(listing.DistanceKm, Model.AskForLocation, listing.Reviews, listing.Verification)" />
+            <partial name="_TrustSignals" model="new TrustSignals(listing.DistanceKm, Model.AskForLocation, listing.Reviews, listing.Verification, VouchCount: listing.VouchCount)" />
         }
         @if (Model.OwnRequest is { } request)
         {

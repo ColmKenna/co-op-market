@@ -22,6 +22,12 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What became of the evidence they sent, on their own profile. Null when that couldn't be read.</summary>
     public OwnVerificationDto? OwnVerification { get; private set; }
 
+    /// <summary>Whether they tried to vouch for someone without being verified.</summary>
+    public bool CannotVouch { get; private set; }
+
+    /// <summary>Whether giving or withdrawing a vouch went wrong.</summary>
+    public bool VouchFailed { get; private set; }
+
     [BindProperty(SupportsGet = true)] public int ListingsPage { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -60,5 +66,25 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 
         ApiFailed = result.Status != HttpStatusCode.NotFound;
         Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+    }
+
+    public async Task<IActionResult> OnPostVouchAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.VouchAsync(id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostWithdrawVouchAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.WithdrawVouchAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
+    {
+        if (result.Value is not null)
+            return RedirectToPage(new { id });
+        // The API has recorded the refusal.
+        if (result.Status == HttpStatusCode.Forbidden)
+            return RedirectToPage("/Account/AccessDenied");
+
+        await OnGetAsync(id, cancellationToken);
+        CannotVouch = result.Status == HttpStatusCode.Conflict;
+        VouchFailed = Member is not null && !CannotVouch;
+        return Page();
     }
 }

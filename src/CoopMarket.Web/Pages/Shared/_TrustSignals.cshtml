@@ -1,6 +1,6 @@
 @model TrustSignals
 <p>
-    @TrustSignals.Describe(Model.Verification) @(Model.IsVerificationPending ? "Verification pending. " : "")@(Model.Reviews is { } reviews ? $"{TrustSignals.Describe(reviews)}. No vouches yet." : "No reviews or vouches yet.")
+    @TrustSignals.Describe(Model.Verification) @(Model.IsVerificationPending ? "Verification pending. " : "")@Model.ReviewsAndVouches
     @if (Model.DistanceKm is { } distance)
     {
         <text>@(distance == 0 ? "In or near your own town or village." : $"About {distance} km from you.")</text>

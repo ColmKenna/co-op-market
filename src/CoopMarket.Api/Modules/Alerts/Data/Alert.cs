@@ -131,7 +131,10 @@ public enum AlertKind
     HandoverPlanned = 44,
 
     /// <summary>The other member accepted this one's plan.</summary>
-    HandoverPlanAgreed = 45
+    HandoverPlanAgreed = 45,
+
+    /// <summary>Another member vouches for this one. It is about the member's own profile.</summary>
+    VouchReceived = 46
 }
 
 /// <summary>Something a member should know about.</summary>

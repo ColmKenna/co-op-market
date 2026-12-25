@@ -90,7 +90,7 @@
         @if (request.MemberId is { } member)
         {
             <p><a asp-page="/Members/Profile" asp-route-id="@member">@who</a></p>
-            <partial name="_TrustSignals" model="new TrustSignals(request.DistanceKm, Model.AskForLocation, request.Reviews, request.Verification)" />
+            <partial name="_TrustSignals" model="new TrustSignals(request.DistanceKm, Model.AskForLocation, request.Reviews, request.Verification, VouchCount: request.VouchCount)" />
         }
         else
         {

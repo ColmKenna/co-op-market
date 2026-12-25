@@ -22,6 +22,8 @@ internal static class MembersEndpoints
         members.MapPut("/me/area", SetAreaAsync);
         members.MapPost("/me/area-prompt", TakeAreaPromptAsync).AllowWhileSuspended();
         members.MapGet("/{id:guid}", GetProfileAsync);
+        members.MapPut("/{id:guid}/vouch", VouchAsync);
+        members.MapDelete("/{id:guid}/vouch", WithdrawVouchAsync).AllowWhileSuspended();
     }
 
     private static async Task<IResult> CreateOwnProfileAsync(
@@ -89,7 +91,7 @@ internal static class MembersEndpoints
 
     private static async Task<IResult> GetProfileAsync(
         Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
-        CancellationToken cancellationToken)
+        Vouches vouches, CancellationToken cancellationToken)
     {
         if (await profiles.FindAsync(id, cancellationToken) is not { } member ||
             await directory.FindVisibleAsync(id, user, cancellationToken) is not { } summary)
@@ -102,8 +104,46 @@ internal static class MembersEndpoints
             Verification = (await verifications.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
             IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null,
             IsSuspended = summary.IsSuspended,
-            CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id
+            CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id,
+            Vouches = new VouchesResponse(
+                await vouches.CountAsync(id, cancellationToken), await vouches.FindAsync(id, viewer?.Id, cancellationToken),
+                await FindVouchStateAsync(viewer, id, vouches, cancellationToken))
         });
+    }
+
+    private static async Task<VouchState> FindVouchStateAsync(
+        MemberSummary? viewer, Guid id, Vouches vouches, CancellationToken cancellationToken)
+    {
+        if (viewer is null or { IsSuspended: true } || viewer.Id == id)
+            return VouchState.None;
+        if (await vouches.ExistsAsync(viewer.Id, id, cancellationToken))
+            return VouchState.Given;
+        return await vouches.MayVouchAsync(viewer.Id, cancellationToken) ? VouchState.Possible : VouchState.NeedsVerification;
+    }
+
+    /// <summary>The answer is 409 when whoever asks isn't verified.</summary>
+    private static async Task<IResult> VouchAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, Vouches vouches, CancellationToken cancellationToken)
+    {
+        if (await directory.FindAsync(user, cancellationToken) is not { } author || author.Id == id)
+            return Results.Forbid();
+        if (await directory.FindVisibleAsync(id, user, cancellationToken) is null)
+            return Results.NotFound();
+        if (!await vouches.MayVouchAsync(author.Id, cancellationToken))
+            return Results.Conflict();
+
+        await vouches.GiveAsync(author.Id, id, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> WithdrawVouchAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, Vouches vouches, CancellationToken cancellationToken)
+    {
+        if (await directory.FindAsync(user, cancellationToken) is not { } author)
+            return Results.Forbid();
+
+        await vouches.WithdrawAsync(author.Id, id, cancellationToken);
+        return Results.NoContent();
     }
 }
 
@@ -134,6 +174,9 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
 
     /// <summary>Whether whoever asks may suspend or reinstate them.</summary>
     public bool CanSuspend { get; init; }
+
+    /// <summary>Who vouches for them. Only filled in when a profile is asked for.</summary>
+    public VouchesResponse? Vouches { get; init; }
 
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,
