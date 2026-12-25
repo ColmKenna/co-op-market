@@ -24,17 +24,49 @@ public sealed partial class ApiResourceEditorService
     }
 
     private async Task<ApiResourceAddSecretResult> AddSecretCoreAsync(
-        string name,
-        string? rawDescription,
-        DateTime? expiration,
+        string name, string? rawDescription, DateTime? expiration,
         CancellationToken cancellationToken = default)
     {
-        name = name?.Trim() ?? string.Empty;
-        string? description = NormalizeNullableString(rawDescription);
+        (string normalizedName, string? description, ValidationErrorDictionary errors) =
+            ValidateAddSecretInput(name, rawDescription, expiration);
+        if (errors.HasErrors)
+        {
+            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed,
+                normalizedName, normalizedName, "API Resource secret validation failed.", cancellationToken);
+            return ApiResourceAddSecretResult.ValidationFailure(errors);
+        }
 
+        ApiResource? entity = await LoadTrackedResourceAsync(normalizedName, cancellationToken);
+        if (entity is null)
+        {
+            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound,
+                normalizedName, normalizedName, $"API Resource '{normalizedName}' was not found.", cancellationToken);
+            return ApiResourceAddSecretResult.NotFound;
+        }
+
+        (string plaintextSecret, ApiResourceSecret secret) = CreateApiResourceSecret(description, expiration);
+        entity.Secrets ??= [];
+        entity.Secrets.Add(secret);
+
+        await _configurationDbContext.SaveChangesAsync(cancellationToken);
+        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
+        await _audit.AuditSucceededAsync(
+            AuditAction.GenerateSecret, normalizedName, normalizedName,
+            "Added secret to API Resource", cancellationToken);
+
+        return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
+    }
+
+    private (string Name, string? Description, ValidationErrorDictionary Errors) ValidateAddSecretInput(
+        string name,
+        string? rawDescription,
+        DateTime? expiration)
+    {
+        string normalizedName = TrimOrEmpty(name);
+        string? description = NormalizeNullableString(rawDescription);
         var errors = new ValidationErrorDictionary();
 
-        AddIdentifierError(errors, "Name", "API Resource", name);
+        AddIdentifierError(errors, "Name", "API Resource", normalizedName);
 
         if (description is not null && description.Length > ValidationConstants.MaxSecretDescriptionLength)
             errors.AddError("Secret.Description",
@@ -43,42 +75,24 @@ public sealed partial class ApiResourceEditorService
         if (expiration.HasValue && expiration.Value <= _timeProvider.GetUtcNow().UtcDateTime)
             errors.AddError("Secret.Expiration", "Secret expiration date must be in the future.");
 
-        if (errors.HasErrors)
-        {
-            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, name, name,
-                "API Resource secret validation failed.", cancellationToken);
-            return ApiResourceAddSecretResult.ValidationFailure(errors);
-        }
+        return (normalizedName, description, errors);
+    }
 
-        ApiResource? entity = await LoadTrackedResourceAsync(name, cancellationToken);
-        if (entity is null)
-        {
-            await _audit.AuditDeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, name, name,
-                $"API Resource '{name}' was not found.", cancellationToken);
-            return ApiResourceAddSecretResult.NotFound;
-        }
-
+    private (string PlaintextSecret, ApiResourceSecret Secret) CreateApiResourceSecret(
+        string? description,
+        DateTime? expiration)
+    {
         string plaintextSecret = CryptoRandom.CreateUniqueId();
-
-        entity.Secrets ??= [];
-        entity.Secrets.Add(new ApiResourceSecret
+        var secret = new ApiResourceSecret
         {
             Description = description,
             Value = plaintextSecret.Sha256(),
             Type = SecretType.SharedSecret.ToSecretTypeValue(),
             Expiration = expiration,
             Created = _timeProvider.GetUtcNow().UtcDateTime
-        });
+        };
 
-        await _configurationDbContext.SaveChangesAsync(cancellationToken);
-
-        await _cacheInvalidator.InvalidateResourcesAsync(cancellationToken);
-
-        await _audit.AuditSucceededAsync(
-            AuditAction.GenerateSecret, name, name,
-            "Added secret to API Resource", cancellationToken);
-
-        return ApiResourceAddSecretResult.Succeeded(plaintextSecret);
+        return (plaintextSecret, secret);
     }
 
     public Task<AdminMutationResult> RevokeSecretAsync(ScopeName name, int secretId,
