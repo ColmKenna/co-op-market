@@ -217,17 +217,200 @@ public class LoginPageTests
             Times.Never);
     }
 
+    [Fact]
+    public async Task Should_SetUnconfirmedEmailAndRaiseFailureEvent_When_SignInIsNotAllowedAndPasswordIsValid()
+    {
+        ApplicationUser user = new() { Id = "user-unconfirmed", UserName = TestUsername, Email = "alice@example.com" };
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> mockSignInManager,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> mockEvents,
+            Mock<IUrlHelper> _) = CreatePageModel();
+
+        mockUserManager
+            .Setup(u => u.FindByNameAsync(TestUsername))
+            .ReturnsAsync(user);
+
+        mockSignInManager
+            .Setup(s => s.PasswordSignInAsync(user, TestPassword, false, true))
+            .ReturnsAsync(SignInResult.NotAllowed);
+
+        mockUserManager
+            .Setup(u => u.IsLockedOutAsync(user))
+            .ReturnsAsync(false);
+
+        mockUserManager
+            .Setup(u => u.CheckPasswordAsync(user, TestPassword))
+            .ReturnsAsync(true);
+
+        IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("alice@example.com", pageModel.UnconfirmedEmail);
+        Assert.Null(pageModel.ErrorMessage);
+
+        mockUserManager.Verify(u => u.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        mockEvents.Verify(
+            e => e.RaiseAsync(
+                It.Is<UserLoginFailureEvent>(ev =>
+                    ev.Username == TestUsername &&
+                    ev.Message == "email address not confirmed"),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        mockEvents.Verify(
+            e => e.RaiseAsync(
+                It.Is<UserLoginFailureEvent>(ev => ev.Message == "invalid credentials"),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_RecordAccessFailedAndReturnGenericError_When_SignInIsNotAllowedAndPasswordIsWrong()
+    {
+        ApplicationUser user = new() { Id = "user-unconfirmed-wrong", UserName = TestUsername, Email = "alice@example.com" };
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> mockSignInManager,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> mockEvents,
+            Mock<IUrlHelper> _) = CreatePageModel();
+
+        mockUserManager
+            .Setup(u => u.FindByNameAsync(TestUsername))
+            .ReturnsAsync(user);
+
+        mockSignInManager
+            .Setup(s => s.PasswordSignInAsync(user, TestPassword, false, true))
+            .ReturnsAsync(SignInResult.NotAllowed);
+
+        mockUserManager
+            .Setup(u => u.IsLockedOutAsync(user))
+            .ReturnsAsync(false);
+
+        mockUserManager
+            .Setup(u => u.CheckPasswordAsync(user, TestPassword))
+            .ReturnsAsync(false);
+
+        IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Null(pageModel.UnconfirmedEmail);
+        Assert.Equal("Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.", pageModel.ErrorMessage);
+
+        mockUserManager.Verify(u => u.AccessFailedAsync(user), Times.Once);
+        mockEvents.Verify(
+            e => e.RaiseAsync(
+                It.Is<UserLoginFailureEvent>(ev =>
+                    ev.Username == TestUsername &&
+                    ev.Message == "invalid credentials"),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+        mockEvents.Verify(
+            e => e.RaiseAsync(
+                It.Is<UserLoginFailureEvent>(ev => ev.Message == "email address not confirmed"),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_SkipPasswordCheckAndReturnGenericError_When_SignInIsNotAllowedAndUserIsLockedOut()
+    {
+        ApplicationUser user = new() { Id = "user-not-allowed-locked", UserName = TestUsername, Email = "alice@example.com" };
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> mockSignInManager,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> mockEvents,
+            Mock<IUrlHelper> _) = CreatePageModel();
+
+        mockUserManager
+            .Setup(u => u.FindByNameAsync(TestUsername))
+            .ReturnsAsync(user);
+
+        mockSignInManager
+            .Setup(s => s.PasswordSignInAsync(user, TestPassword, false, true))
+            .ReturnsAsync(SignInResult.NotAllowed);
+
+        mockUserManager
+            .Setup(u => u.IsLockedOutAsync(user))
+            .ReturnsAsync(true);
+
+        IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Null(pageModel.UnconfirmedEmail);
+        Assert.Equal("Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.", pageModel.ErrorMessage);
+
+        mockUserManager.Verify(u => u.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+        mockUserManager.Verify(u => u.AccessFailedAsync(It.IsAny<ApplicationUser>()), Times.Never);
+        mockEvents.Verify(
+            e => e.RaiseAsync(
+                It.Is<UserLoginFailureEvent>(ev =>
+                    ev.Username == TestUsername &&
+                    ev.Message == "invalid credentials"),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Should_PadTimingWithDummyPasswordHash_When_UserIsNotFound()
+    {
+        var mockPasswordHasher = new Mock<IPasswordHasher<ApplicationUser>>();
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> _,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> _,
+            Mock<IUrlHelper> _) = CreatePageModel(mockPasswordHasher.Object);
+
+        mockUserManager
+            .Setup(u => u.FindByNameAsync(TestUsername))
+            .ReturnsAsync((ApplicationUser?)null);
+
+        IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
+
+        Assert.IsType<PageResult>(result);
+        mockPasswordHasher.Verify(
+            h => h.HashPassword(It.IsAny<ApplicationUser>(), TestPassword),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task Should_PadTimingWithDummyPasswordHash_When_AccountIsLockedOut()
+    {
+        ApplicationUser user = new() { Id = "user-locked", UserName = TestUsername };
+        var mockPasswordHasher = new Mock<IPasswordHasher<ApplicationUser>>();
+        (LoginModel pageModel, Mock<UserManager<ApplicationUser>> mockUserManager,
+            Mock<SignInManager<ApplicationUser>> mockSignInManager,
+            Mock<IIdentityServerInteractionService> _,
+            Mock<IEventService> _,
+            Mock<IUrlHelper> _) = CreatePageModel(mockPasswordHasher.Object);
+
+        mockUserManager
+            .Setup(u => u.FindByNameAsync(TestUsername))
+            .ReturnsAsync(user);
+
+        mockSignInManager
+            .Setup(s => s.PasswordSignInAsync(user, TestPassword, false, true))
+            .ReturnsAsync(SignInResult.LockedOut);
+
+        IActionResult result = await pageModel.OnPostAsync(returnUrl: null);
+
+        Assert.IsType<PageResult>(result);
+        Assert.Equal("Wrong email or password. After 5 wrong attempts, sign-in is paused for 15 minutes.", pageModel.ErrorMessage);
+        mockPasswordHasher.Verify(
+            h => h.HashPassword(It.IsAny<ApplicationUser>(), TestPassword),
+            Times.Once);
+    }
+
     private static (
         LoginModel PageModel,
         Mock<UserManager<ApplicationUser>> MockUserManager,
         Mock<SignInManager<ApplicationUser>> MockSignInManager,
         Mock<IIdentityServerInteractionService> MockInteraction,
         Mock<IEventService> MockEvents,
-        Mock<IUrlHelper> MockUrlHelper) CreatePageModel()
+        Mock<IUrlHelper> MockUrlHelper) CreatePageModel(IPasswordHasher<ApplicationUser>? passwordHasher = null)
     {
         var mockUserManager = new Mock<UserManager<ApplicationUser>>(
             new Mock<IUserStore<ApplicationUser>>().Object,
-            null!, new PasswordHasher<ApplicationUser>(), null!, null!, null!, null!, null!, null!);
+            null!, passwordHasher ?? new PasswordHasher<ApplicationUser>(), null!, null!, null!, null!, null!, null!);
 
         var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
             mockUserManager.Object,
