@@ -12,10 +12,7 @@
 {
     <section class="card">
         <h1>Edit your listing</h1>
-        @if (!ModelState.IsValid)
-        {
-            <div class="alert alert-error" role="alert">Your changes aren't saved yet. Correct the fields below, and choose any new photos again.</div>
-        }
+        <partial name="_ValidationAlert" model="@("Your changes aren't saved yet. Correct the fields below, and choose any new photos again.")" />
         <form method="post" enctype="multipart/form-data" class="form-stack">
             <partial name="_ListingFields" model="Model" />
             <div class="actions">

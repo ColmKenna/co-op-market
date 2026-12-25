@@ -1192,7 +1192,344 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
     }
 
+    [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_ListingsSearchValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "[]")
+        {
+            Respond = request => request.RequestUri?.AbsolutePath == "/api/v1/listings/nearby"
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Place":["Choose a town or village from the list."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, "/listings?place=Nowhere", user: null);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+        Assert.Contains("aria-describedby=\"place-hint place-error\"", placeTag);
+
+        string radiusTag = FindControlTag(html, "radius");
+        Assert.DoesNotContain("aria-invalid", radiusTag);
+        Assert.DoesNotContain("input-validation-error", radiusTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndPhotoWarningAlert_When_NewListingValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/listings/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Title":["Give it a title."],"Place":["Choose a town or village."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            "/listings/new",
+            "/listings/new",
+            new Dictionary<string, string>
+            {
+                ["id"] = Guid.NewGuid().ToString(),
+                ["kind"] = "Item",
+                ["title"] = "",
+                ["description"] = "Six metres",
+                ["place"] = "Nowhere"
+            },
+            Alice,
+            multipart: true);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(
+            "<div class=\"alert alert-error\" role=\"alert\">Your listing isn&#x27;t published yet. Correct the fields below, and choose your photos again.</div>",
+            html);
+
+        string titleTag = FindControlTag(html, "title");
+        Assert.Contains("aria-invalid=\"true\"", titleTag);
+        Assert.Contains("input-validation-error", titleTag);
+        Assert.Contains("aria-describedby=\"title-hint title-error\"", titleTag);
+
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+
+        string descriptionTag = FindControlTag(html, "description");
+        Assert.DoesNotContain("aria-invalid", descriptionTag);
+        Assert.DoesNotContain("input-validation-error", descriptionTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndPhotoWarningAlert_When_EditListingValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Listing)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Description":["Describe what you are lending."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            ListingPath + "/edit",
+            ListingPath + "/edit",
+            new Dictionary<string, string>
+            {
+                ["title"] = "Ladder",
+                ["description"] = "",
+                ["place"] = "Cork"
+            },
+            Alice,
+            multipart: true);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(
+            "<div class=\"alert alert-error\" role=\"alert\">Your changes aren&#x27;t saved yet. Correct the fields below, and choose any new photos again.</div>",
+            html);
+
+        string descriptionTag = FindControlTag(html, "description");
+        Assert.Contains("aria-invalid=\"true\"", descriptionTag);
+        Assert.Contains("input-validation-error", descriptionTag);
+        Assert.Contains("aria-describedby=\"description-hint description-error\"", descriptionTag);
+
+        string titleTag = FindControlTag(html, "title");
+        Assert.DoesNotContain("aria-invalid", titleTag);
+        Assert.DoesNotContain("input-validation-error", titleTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_MemberLocationValidationFails()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.RequestUri?.AbsolutePath == "/api/v1/members/me/area"
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Place":["Choose a town or village from the list."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            "/Members/Location",
+            "/Members/Location",
+            new Dictionary<string, string> { ["place"] = "Nowhere" },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+        string placeTag = FindControlTag(html, "place");
+        Assert.Contains("aria-invalid=\"true\"", placeTag);
+        Assert.Contains("input-validation-error", placeTag);
+        Assert.Contains("aria-describedby=\"place-hint place-error\"", placeTag);
+    }
+
+    [Fact]
+    public async Task Should_EmitValidationAriaAndAlert_When_NewRequestValidationFails()
+    {
+        string otherListing = Listing.Replace("\"isYours\":true", "\"isYours\":false");
+        using var api = new StubApi(HttpStatusCode.OK, otherListing)
+        {
+            Others =
+            {
+                ["/api/v1/members/me"] = Profile,
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method == HttpMethod.Put &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/requests/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Purpose":["Say what you need it for."],"DaysOpen":["Choose a valid wait."]}}""")
+                : null
+        };
+        const string path = "/requests/new?listing=11111111-1111-1111-1111-111111111111";
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            path,
+            path,
+            new Dictionary<string, string>
+            {
+                ["id"] = Guid.NewGuid().ToString(),
+                ["listing"] = "11111111-1111-1111-1111-111111111111",
+                ["purpose"] = "",
+                ["timing"] = "Saturday",
+                ["daysOpen"] = "99"
+            },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+
+        string purposeTag = FindControlTag(html, "purpose");
+        Assert.Contains("aria-invalid=\"true\"", purposeTag);
+        Assert.Contains("input-validation-error", purposeTag);
+        Assert.Contains("aria-describedby=\"purpose-hint purpose-error\"", purposeTag);
+
+        string daysOpenTag = FindControlTag(html, "daysOpen");
+        Assert.Contains("aria-invalid=\"true\"", daysOpenTag);
+        Assert.Contains("input-validation-error", daysOpenTag);
+
+        string timingTag = FindControlTag(html, "timing");
+        Assert.DoesNotContain("aria-invalid", timingTag);
+        Assert.DoesNotContain("input-validation-error", timingTag);
+    }
+
+    [Theory]
+    [InlineData("Propose", "InReturn", "inReturn", "text")]
+    [InlineData("Message", "Text", "text", "inReturn")]
+    [InlineData("Close", "Reason", "reason", "text")]
+    public async Task Should_EmitValidationAriaAndTopAlert_When_ExchangeFormValidationFails(
+        string handler, string errorKey, string invalidControlId, string validControlId)
+    {
+        string acceptedRequest = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"");
+        using var api = new StubApi(HttpStatusCode.OK, acceptedRequest)
+        {
+            Others =
+            {
+                [ExchangeAddress] = Exchange,
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            },
+            Respond = request => request.Method != HttpMethod.Get &&
+                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/exchanges/", StringComparison.Ordinal) == true
+                ? JsonResponse(HttpStatusCode.BadRequest, $$$"""{"errors":{"{{{errorKey}}}":["Enter a valid value."]}}""")
+                : null
+        };
+        (HttpStatusCode status, string html) = await PostFormAsync(
+            api,
+            RequestPath,
+            $"{RequestPath}?handler={handler}",
+            new Dictionary<string, string>
+            {
+                ["messageId"] = Guid.NewGuid().ToString(),
+                [invalidControlId] = ""
+            },
+            Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<div class=\"alert alert-error\" role=\"alert\">", html);
+
+        string invalidTag = FindControlTag(html, invalidControlId);
+        Assert.Contains("aria-invalid=\"true\"", invalidTag);
+        Assert.Contains("input-validation-error", invalidTag);
+
+        string validTag = FindControlTag(html, validControlId);
+        Assert.DoesNotContain("aria-invalid", validTag);
+        Assert.DoesNotContain("input-validation-error", validTag);
+    }
+
+    [Theory]
+    [InlineData("/listings/new")]
+    [InlineData(ListingPath + "/edit")]
+    [InlineData("/listings")]
+    [InlineData("/Members/Location")]
+    [InlineData("/requests/new?listing=11111111-1111-1111-1111-111111111111")]
+    [InlineData(RequestPath)]
+    public async Task Should_OmitValidationAlertAndAriaInvalid_When_StorefrontFormIsValid(string path)
+    {
+        string body = path.StartsWith("/requests/new", StringComparison.Ordinal)
+            ? Listing.Replace("\"isYours\":true", "\"isYours\":false")
+            : path == RequestPath
+                ? Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+                : path.EndsWith("/edit", StringComparison.Ordinal)
+                    ? Listing
+                    : Profile;
+        using var api = new StubApi(HttpStatusCode.OK, body)
+        {
+            Others =
+            {
+                [ExchangeAddress] = Exchange,
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/loans"] = "[]",
+                [SuspensionAddress] = """{"current":null}"""
+            }
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, path, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.DoesNotContain("role=\"alert\"", html);
+        Assert.DoesNotContain("aria-invalid=\"true\"", html);
+        Assert.DoesNotContain("input-validation-error", html);
+    }
+
     private const string Alice = "alice|api||Ally";
+
+    private static HttpResponseMessage JsonResponse(HttpStatusCode status, string json) =>
+        new(status) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
+
+    private static string FindControlTag(string html, string id)
+    {
+        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
+            html,
+            $@"<(?:input|textarea|select)\b[^>]*\bid=""{System.Text.RegularExpressions.Regex.Escape(id)}""[^>]*>");
+        Assert.True(match.Success, $"Expected form control with id=\"{id}\" in rendered HTML.");
+        return match.Value;
+    }
+
+    private static async Task<(HttpStatusCode Status, string Html)> PostFormAsync(
+        StubApi api,
+        string getPath,
+        string postPath,
+        Dictionary<string, string> formFields,
+        string user,
+        bool multipart = false)
+    {
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
+            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.WithoutModuleDatabases();
+                builder.UseTestAuthentication();
+                builder.ConfigureTestServices(services => services
+                    .AddHttpClient<CoopMarketApiClient>()
+                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                    .ConfigurePrimaryHttpMessageHandler(() => api));
+            });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+
+        string getHtml = await client.GetStringAsync(getPath);
+        System.Text.RegularExpressions.Match tokenMatch = System.Text.RegularExpressions.Regex.Match(
+            getHtml,
+            @"<input name=""__RequestVerificationToken"" type=""hidden"" value=""([^""]+)""");
+        Assert.True(tokenMatch.Success, "Expected antiforgery token on GET response.");
+
+        var payload = new Dictionary<string, string>(formFields)
+        {
+            ["__RequestVerificationToken"] = tokenMatch.Groups[1].Value
+        };
+
+        using HttpContent content = multipart
+            ? CreateMultipartContent(payload)
+            : new FormUrlEncodedContent(payload);
+        using HttpResponseMessage response = await client.PostAsync(postPath, content);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static MultipartFormDataContent CreateMultipartContent(Dictionary<string, string> fields)
+    {
+        var form = new MultipartFormDataContent();
+        foreach ((string key, string value) in fields)
+            form.Add(new StringContent(value), key);
+        return form;
+    }
 
     private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
     {
@@ -1247,10 +1584,15 @@ public sealed class CoopMarketWebIntegrationTests
             [SuspensionAddress] = """{"current":null}"""
         };
 
+        /// <summary>Optional custom response per request, falling back to <see cref="Others" /> and <paramref name="status" />.</summary>
+        public Func<HttpRequestMessage, HttpResponseMessage?>? Respond { get; init; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : " " + await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Add($"{request.Method} {request.RequestUri?.PathAndQuery}{body}");
+            if (Respond?.Invoke(request) is { } custom)
+                return custom;
             return status is null
                 ? throw new HttpRequestException()
                 : new HttpResponseMessage(status.Value)
