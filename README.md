@@ -199,11 +199,11 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, each time an administrator opened it, suspensions and members who are deleting their account |
 | `SharingDbContext` | `sharing` | Listings and their photos |
-| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans and reviews |
+| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans, claims about them and reviews |
 | `AlertsDbContext` | `alerts` | What members see on their activity page |
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 
-A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, delete evidence that nobody checked within 30 days, and delete the data and account of members who asked for it.
+A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, delete claims 6 years after they closed, delete evidence that nobody checked within 30 days, and delete the data and account of members who asked for it.
 
 The website keeps one table there too, in `SessionsDbContext` (schema `website`, in `src/CoopMarket.Web/Sessions/Data`). It lists the sessions that have ended, so that a copied cookie stops working.
 
@@ -244,7 +244,7 @@ The API needs three more, and doesn't start without them:
 
 | Setting | Value |
 |---|---|
-| `Verification:EvidenceKey` | A random secret of at least 32 characters. It encrypts the photos that members send to be verified. Keep it out of the database and its backups. If you change it, evidence that is still waiting can't be read, and members have to send it again |
+| `Verification:EvidenceKey` | A random secret of at least 32 characters. It encrypts the photos that members send to be verified, and those they add to claims. Keep it out of the database and its backups. If you change it, evidence that is still waiting can't be read, and members have to send it again. Photos in claims are then lost |
 | `Suspension:ContactEmail` | The email address where a suspended member can object. They see it with the reason |
 | `AccountDeletion:ClientSecret` | The secret of the client that lets the API delete accounts. You create it in [step 5](#5-start-the-server-and-finish-the-setup) of the setup |
 

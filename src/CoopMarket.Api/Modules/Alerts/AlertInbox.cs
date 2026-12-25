@@ -39,7 +39,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
             ActorId = message.ActorId,
             CreatedAtUtc = message.CreatedAtUtc,
             IsUrgent = kind is AlertKind.RequestExpiring or AlertKind.LoanDueSoon or AlertKind.BorrowedOverdue
-                or AlertKind.LentOverdue
+                or AlertKind.LentOverdue or AlertKind.ClaimRaised
         };
         db.Alerts.Add(alert);
         try

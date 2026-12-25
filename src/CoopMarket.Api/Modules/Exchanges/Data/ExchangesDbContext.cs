@@ -12,6 +12,9 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public DbSet<Exchange> Exchanges => Set<Exchange>();
     public DbSet<ExchangeMessage> Messages => Set<ExchangeMessage>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<Claim> Claims => Set<Claim>();
+    public DbSet<ClaimStatement> ClaimStatements => Set<ClaimStatement>();
+    public DbSet<ClaimPhoto> ClaimPhotos => Set<ClaimPhoto>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -49,6 +52,32 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             review.Property(x => x.Comment).HasMaxLength(Review.CommentMaxLength);
             review.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
             review.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<Claim>(claim =>
+        {
+            claim.Property(x => x.Id).ValueGeneratedNever();
+            claim.Property(x => x.Wanted).HasMaxLength(Claim.WantedMaxLength);
+            claim.Property(x => x.Version).IsRowVersion();
+            claim.HasOne(x => x.Exchange).WithMany().HasForeignKey(x => x.ExchangeId);
+            // One open claim about a loan at a time.
+            claim.HasIndex(x => x.ExchangeId, "IX_Claims_Open").IsUnique().HasFilter("[ClosedAtUtc] IS NULL");
+            claim.HasIndex(x => x.ExchangeId);
+            claim.HasIndex(x => x.ClosedAtUtc);
+        });
+
+        modelBuilder.Entity<ClaimStatement>(statement =>
+        {
+            statement.Property(x => x.Id).ValueGeneratedNever();
+            statement.Property(x => x.Text).HasMaxLength(ClaimStatement.TextMaxLength);
+            statement.HasOne<Claim>().WithMany(x => x.Statements).HasForeignKey(x => x.ClaimId);
+            statement.HasIndex(x => x.AuthorId);
+        });
+
+        modelBuilder.Entity<ClaimPhoto>(photo =>
+        {
+            photo.Property(x => x.Id).ValueGeneratedNever();
+            photo.HasOne<ClaimStatement>().WithMany(x => x.Photos).HasForeignKey(x => x.StatementId);
         });
 
         modelBuilder.Entity<ExchangeMessage>(message =>

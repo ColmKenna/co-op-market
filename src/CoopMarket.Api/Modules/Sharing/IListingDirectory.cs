@@ -14,7 +14,7 @@ internal interface IListingDirectory
     /// <summary>Marks a promised item as on loan. Safe to repeat.</summary>
     Task LendAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken);
 
-    /// <summary>Stops offering produce, because someone collected it. Its owner can offer it again if some is left. Safe to repeat.</summary>
+    /// <summary>Stops offering a listing, because someone collected the produce or never returned the item. Its owner can offer it again. Safe to repeat.</summary>
     Task CloseAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>Offers a listing again, unless it is promised to another exchange. Safe to repeat.</summary>

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Photos;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;

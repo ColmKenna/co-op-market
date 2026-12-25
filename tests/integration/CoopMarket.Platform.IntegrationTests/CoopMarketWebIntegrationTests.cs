@@ -679,6 +679,97 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain(api.Requests, request => request.Contains("/members/"));
     }
 
+    private const string ClaimPath = "/claims/88888888-8888-8888-8888-888888888888";
+
+    private const string Claim =
+        """{"id":"88888888-8888-8888-8888-888888888888","exchangeId":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","isYours":false,"memberName":"Ally","kind":"Damaged","status":"Waiting","raisedAtUtc":"2026-07-01T23:30:00+00:00","answerByUtc":"2026-07-08T23:30:00+00:00","wanted":"Mend it <b>","wantedId":"99999999-9999-9999-9999-999999999999","closedAtUtc":null,"statements":[{"isYours":false,"text":"A rung broke <i>","sentAtUtc":"2026-07-01T23:30:00+00:00","isDeleted":false,"photoIds":["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}]}""";
+
+    [Theory]
+    [InlineData(false, "Waiting", "Ally is waiting for your answer.", "Accept for good,Send your side")]
+    [InlineData(false, "Disputed", "You disagreed.", "Accept for good")]
+    [InlineData(false, "Settled", "You and Ally settled this on 3 July at 11:00.", "")]
+    [InlineData(true, "Waiting", "Waiting for Ally to answer.", "Change what you ask for,Withdraw it")]
+    [InlineData(true, "Disputed", "Ally disagrees.", "Change what you ask for,Withdraw it")]
+    [InlineData(true, "Withdrawn", "You withdrew this claim on 3 July at 11:00.", "")]
+    public async Task Should_ShowHowAClaimStandsAndWhatCanBeDone(bool isYours, string status, string message, string buttons)
+    {
+        string claim = Claim.Replace("\"isYours\":false,\"memberName\"", $"\"isYours\":{Json(isYours)},\"memberName\"")
+            .Replace("\"Waiting\"", $"\"{status}\"");
+        bool isOpen = buttons.Length > 0;
+        if (!isOpen)
+            claim = claim.Replace("\"closedAtUtc\":null", "\"closedAtUtc\":\"2026-07-03T10:00:00+00:00\"");
+        using var api = new StubApi(HttpStatusCode.OK, claim);
+        (HttpStatusCode answer, string html) = await GetAsync(api, ClaimPath, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, answer);
+        Assert.Contains($"<strong>{message}</strong>", html);
+        Assert.Contains("A rung broke &lt;i&gt;", html);
+        Assert.Contains("Mend it &lt;b&gt;", html);
+        Assert.Contains($"src=\"{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
+        Assert.Equal(status == "Waiting", html.Contains("Without an answer by 9 July at 00:30, a moderator can decide."));
+        foreach (string name in new[] { "Accept for good", "Send your side", "Change what you ask for", "Withdraw it" })
+            Assert.Equal(buttons.Split(',').Contains(name), html.Contains($">{name}</button>"));
+        Assert.Equal(isOpen && !isYours, WebUtility.HtmlDecode(html).Contains("coop-market can't make anyone pay"));
+    }
+
+    [Theory]
+    [InlineData("OnLoan", true, true, true)]
+    [InlineData("OnLoan", false, false, false)]
+    [InlineData("Completed", true, false, false)]
+    [InlineData("NotReturned", false, false, false)]
+    public async Task Should_OfferAClaimBesideTheOtherChoicesForALoan(string status, bool canClaim, bool isOverdue, bool canGiveUp)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover(
+                    status, $"\"dueOn\":\"2026-07-10\",\"isOverdue\":{Json(isOverdue)},\"canGiveUp\":{Json(canGiveUp)},\"possibleClaims\":[{(canClaim ? "\"Damaged\"" : "")}]")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</button>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
+        Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
+        Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
+    }
+
+    [Fact]
+    public async Task Should_ShowAnOpenClaimWithTheLoan_And_HoldBackReviews()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("Completed", $"\"claims\":[{Claim}]") }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains($"href=\"{ClaimPath}\">Answer this claim</a>", html);
+        Assert.Contains("A rung broke &lt;i&gt;", html);
+        Assert.Contains("You can write or change a review once the claim is closed.", html);
+        Assert.DoesNotContain("Publish review", html);
+        Assert.Contains(">Send message</button>", html);
+    }
+
+    [Theory]
+    [InlineData("\"Damaged\",\"NotReturned\"", true)]
+    [InlineData("", false)]
+    public async Task Should_OfferOnlyTheClaimsThatFit(string possible, bool isOffered)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("OnLoan", $"\"possibleClaims\":[{possible}]") }
+        };
+        (_, string html) = await GetAsync(api, "/claims/new/33333333-3333-3333-3333-333333333333", Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Equal(isOffered, html.Contains("value=\"Damaged\"") && html.Contains("Ally hasn't returned it") && html.Contains("It can't make anyone pay."));
+        Assert.DoesNotContain("Ally lost it", html);
+        Assert.Equal(!isOffered, html.Contains("You can't raise a claim about this loan now."));
+    }
+
     private static string WithHandover(string status, string details) =>
         Exchange.Replace("Arranging", status).Replace("\"agreed\":null", "\"agreed\":" + Terms).Replace("\"messages\"", details + ",\"messages\"");
 

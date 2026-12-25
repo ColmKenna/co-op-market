@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 
-namespace CoopMarket.Api.Modules.Members;
+namespace CoopMarket.Api.Photos;
 
 internal sealed class VerificationOptions
 {
@@ -12,7 +12,7 @@ internal sealed class VerificationOptions
     public string EvidenceKey { get; set; } = "";
 }
 
-/// <summary>Encrypts what members send as evidence, so that the database alone doesn't reveal it.</summary>
+/// <summary>Encrypts what members send to be verified or about a claim, so that the database alone doesn't reveal it.</summary>
 internal sealed class EvidenceVault(IOptions<VerificationOptions> options)
 {
     private const int KeySize = 32;

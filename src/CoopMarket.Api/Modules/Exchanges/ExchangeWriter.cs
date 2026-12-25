@@ -8,7 +8,7 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>Saves each change to an exchange together with its alerts.</summary>
 internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock)
 {
-    /// <summary>Changes an exchange that is still open.</summary>
+    /// <summary>Changes an exchange, which may have ended.</summary>
     /// <param name="id">The exchange.</param>
     /// <param name="change">Makes the change, or returns false when it doesn't apply.</param>
     /// <param name="cancellationToken">Stops the change.</param>
@@ -17,7 +17,7 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
     {
         Exchange? exchange = await db.Exchanges.Include(exchange => exchange.Request)
             .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-        if (exchange is not { IsOpen: true } || !change(exchange))
+        if (exchange is null || !change(exchange))
             return false;
 
         try

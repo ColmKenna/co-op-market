@@ -1,0 +1,56 @@
+@using CoopMarket.Web.Services
+@model ClaimDto
+@{
+    string who = Model.MemberName ?? "A former member";
+}
+<h2>Claim: @(Model.Kind switch { ClaimKind.Damaged => "it was damaged", ClaimKind.Lost => "it was lost", _ => "it wasn't returned" })</h2>
+<p>
+    <strong>@(Model.Status switch
+            {
+                ClaimStatus.Waiting => Model.IsYours ? $"Waiting for {who} to answer." : $"{who} is waiting for your answer.",
+                ClaimStatus.Disputed => Model.IsYours ? $"{who} disagrees." : "You disagreed.",
+                ClaimStatus.Settled => $"You and {who} settled this on {IrishTime.Describe(Model.ClosedAtUtc!.Value)}.",
+                _ => $"{(Model.IsYours ? "You" : who)} withdrew this claim on {IrishTime.Describe(Model.ClosedAtUtc!.Value)}."
+            })</strong>
+    @if (Model.Status == ClaimStatus.Waiting)
+    {
+        <text>Without an answer by @IrishTime.Describe(Model.AnswerByUtc), a moderator can decide.</text>
+    }
+    else if (Model.Status == ClaimStatus.Disputed)
+    {
+        <text>You can still settle it between you. Otherwise a moderator decides.</text>
+    }
+</p>
+@if (Model.Wanted.Length > 0)
+{
+    <dl class="details">
+        <dt>@(Model.Status == ClaimStatus.Settled ? "What you agreed" : "What would put it right")</dt>
+        <dd class="multiline">@Model.Wanted</dd>
+    </dl>
+}
+<ol class="messages">
+    @foreach (ClaimStatementDto statement in Model.Statements)
+    {
+        <li class="@(statement.IsYours ? "yours" : null)">
+            <div class="hint">@(statement.IsYours ? "You" : who), @IrishTime.Describe(statement.SentAtUtc)</div>
+            @if (statement.IsDeleted)
+            {
+                <p><em>Deleted</em></p>
+            }
+            else
+            {
+                <p class="multiline">@statement.Text</p>
+            }
+            @if (statement.PhotoIds.Count > 0)
+            {
+                <div class="photos">
+                    @for (int i = 0; i < statement.PhotoIds.Count; i++)
+                    {
+                        string address = $"/claims/{Model.Id}/photos/{statement.PhotoIds[i]}";
+                        <a href="@address"><img src="@address" alt="Photo @(i + 1) of @statement.PhotoIds.Count, full size" /></a>
+                    }
+                </div>
+            }
+        </li>
+    }
+</ol>

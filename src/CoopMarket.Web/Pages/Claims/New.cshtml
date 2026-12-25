@@ -1,0 +1,73 @@
+@page "/claims/new/{loan:guid}"
+@using CoopMarket.Web.Services
+@model NewModel
+@{
+    ViewData["Title"] = "Raise a claim";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.WasTooLate)
+{
+    <div class="alert alert-error" role="alert">This claim can't be raised now. The loan has changed, or another claim is open.</div>
+}
+@if (Model.Current is { } request)
+{
+    string who = request.MemberName ?? "A former member";
+    <section class="card">
+        <h1>Raise a claim: @request.ListingTitle</h1>
+        <p><a asp-page="/Requests/Details" asp-route-id="@request.Id">Go back without a claim</a></p>
+        @if (Model.Possible.Count == 0)
+        {
+            <p>You can't raise a claim about this loan now. You can say that something is damaged until 14 days after it came back.</p>
+        }
+        else
+        {
+            <p>@who sees your claim and has 7 days to answer. If you can't settle it between you, a moderator decides. Moderators can see every claim.</p>
+            <p>coop-market records what you agree or what is decided. It can't make anyone pay.</p>
+            @if (!ModelState.IsValid)
+            {
+                <div class="alert alert-error" role="alert">Nothing was sent yet. Correct the fields below, and choose your photos again.</div>
+            }
+            <form method="post" enctype="multipart/form-data" class="form-stack">
+                <input type="hidden" name="id" value="@Model.Id" />
+                <fieldset class="field" aria-describedby="kind-error">
+                    <legend>What happened?</legend>
+                    @foreach (ClaimKind kind in Model.Possible)
+                    {
+                        <label class="choice"><input type="radio" name="kind" value="@kind" required checked="@(Model.Kind == kind)" /> @(kind switch { ClaimKind.Damaged => "It is damaged, or part of it is missing", ClaimKind.Lost => $"{who} lost it", _ => $"{who} hasn't returned it" })</label>
+                    }
+                    <span id="kind-error" asp-validation-for="Kind"></span>
+                </fieldset>
+                <div class="field">
+                    <label for="text">Tell us more</label>
+                    <textarea id="text" name="text" rows="5" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
+                    <span id="text-hint" class="hint">For example, what is broken, and how it was when you lent it.</span>
+                    <span id="text-error" asp-validation-for="Text"></span>
+                </div>
+                <div class="field">
+                    <label for="wanted">What would put it right?</label>
+                    <textarea id="wanted" name="wanted" rows="2" maxlength="500" required aria-describedby="wanted-hint wanted-error">@Model.Wanted</textarea>
+                    <span id="wanted-hint" class="hint">For example, "Repair it by the end of the month" or "Pay half of a new one".</span>
+                    <span id="wanted-error" asp-validation-for="Wanted"></span>
+                </div>
+                <div class="field">
+                    <label for="photos">Photos (optional)</label>
+                    <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="photos-hint photos-error" />
+                    <span id="photos-hint" class="hint">Up to 3 photos, up to 10 MB each. Only @who and the people who run coop-market can see them.</span>
+                    <span id="photos-error" asp-validation-for="Photos"></span>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Raise the claim</button></div>
+            </form>
+        }
+    </section>
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Loan not found</h1>
+        <p>Check the link, or see <a asp-page="/Activity">your activity</a>.</p>
+    </section>
+}

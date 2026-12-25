@@ -30,6 +30,10 @@ internal sealed class ListingUpdates(
                         await listings.CloseAsync(exchange.ListingId, cancellationToken);
                         await requests.CloseUnansweredAsync(exchange.ListingId, cancellationToken);
                         break;
+                    case ExchangeStatus.NotReturned:
+                        await listings.CloseAsync(exchange.ListingId, cancellationToken);
+                        await listings.ReleaseAsync(exchange.ListingId, exchange.Id, cancellationToken);
+                        break;
                     default:
                         await listings.ReleaseAsync(exchange.ListingId, exchange.Id, cancellationToken);
                         break;

@@ -154,7 +154,7 @@ public enum RequestStatus
 /// <param name="MemberName">The other member, or null when they left.</param>
 public sealed record RequestSummaryDto(
     Guid Id, Guid ListingId, string ListingTitle, RequestStatus Status, bool IsYours, string? MemberName,
-    ExchangeStatus? ExchangeStatus = null, DateOnly? DueOn = null, bool IsOverdue = false);
+    ExchangeStatus? ExchangeStatus = null, DateOnly? DueOn = null, bool IsOverdue = false, bool HasOpenClaim = false);
 
 /// <summary>Something the member has borrowed.</summary>
 /// <param name="Id">The request that led to it.</param>
@@ -171,7 +171,10 @@ public enum ExchangeStatus
     Abandoned,
     Cancelled,
     OnLoan,
-    Completed
+    Completed,
+
+    /// <summary>After a claim, the owner said that the item isn't coming back.</summary>
+    NotReturned
 }
 
 /// <param name="Id">The proposal, to accept it by.</param>
@@ -203,13 +206,59 @@ public sealed record ExchangeDto(
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
     bool YouConfirmed = false, bool OtherConfirmed = false, bool CanConfirm = false, DateOnly? DueOn = null, bool IsOverdue = false,
     DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
-    bool WasMemberUnavailable = false, bool IsOtherSuspended = false)
+    bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
+    IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false)
 {
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
 
-    /// <summary>Whether the members can still write to each other.</summary>
+    /// <summary>Whether the exchange hasn't ended.</summary>
     public bool IsOpen => IsBeforeHandover || Status == ExchangeStatus.OnLoan;
+
+    public ClaimDto? OpenClaim => Claims?.FirstOrDefault(claim => claim.IsOpen);
+
+    /// <summary>Whether the members can review each other, now or once a claim is closed.</summary>
+    public bool HasReviews => Status is ExchangeStatus.Completed or ExchangeStatus.NotReturned;
+}
+
+/// <summary>What went wrong with a lent item.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClaimKind>))]
+public enum ClaimKind
+{
+    Damaged,
+    Lost,
+    NotReturned
+}
+
+/// <summary>How a claim stands.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClaimStatus>))]
+public enum ClaimStatus
+{
+    Waiting,
+    Disputed,
+    Settled,
+    Withdrawn
+}
+
+/// <param name="IsYours">Whether the member wrote it.</param>
+/// <param name="IsDeleted">Whether its author left, so that what they said is gone.</param>
+public sealed record ClaimStatementDto(
+    bool IsYours, string Text, DateTimeOffset SentAtUtc, bool IsDeleted, IReadOnlyList<Guid> PhotoIds);
+
+/// <param name="ExchangeId">The loan that it is about, which shares its ID with the request.</param>
+/// <param name="IsYours">Whether the member raised it. Otherwise they borrowed the item.</param>
+/// <param name="MemberName">The other member, or null when they left.</param>
+/// <param name="AnswerByUtc">Until when the borrower can answer before moderators decide.</param>
+/// <param name="Wanted">What would put it right. Empty when the owner left before it was settled.</param>
+/// <param name="WantedId">To accept it by.</param>
+/// <param name="ClosedAtUtc">Null while it is open.</param>
+/// <param name="Statements">Oldest first.</param>
+public sealed record ClaimDto(
+    Guid Id, Guid ExchangeId, string ListingTitle, bool IsYours, string? MemberName, ClaimKind Kind, ClaimStatus Status,
+    DateTimeOffset RaisedAtUtc, DateTimeOffset AnswerByUtc, string Wanted, Guid WantedId, DateTimeOffset? ClosedAtUtc,
+    IReadOnlyList<ClaimStatementDto> Statements)
+{
+    public bool IsOpen => ClosedAtUtc is null;
 }
 
 /// <param name="CanExtend">Whether it is about to expire, so that the member who made it may keep it open.</param>
@@ -257,7 +306,13 @@ public enum AlertKind
     MemberSuspended,
     MemberUnavailable,
     AccountSuspended,
-    AccountReinstated
+    AccountReinstated,
+    ClaimRaised,
+    ClaimSettled,
+    ClaimDisputed,
+    ClaimWithdrawn,
+    ClaimChanged,
+    LoanGivenUp
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,

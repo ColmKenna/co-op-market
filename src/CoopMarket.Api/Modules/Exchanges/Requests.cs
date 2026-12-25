@@ -14,7 +14,7 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
     public Task<ListingRequest?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Requests.AsNoTracking().SingleOrDefaultAsync(request => request.Id == id, cancellationToken);
 
-    /// <summary>The requests a member made or received that are open, or accepted and not ended since, newest first.</summary>
+    /// <summary>The requests a member made or received that are open, or accepted and not ended since, or with an open claim, newest first.</summary>
     /// <param name="memberId">Either of the two members.</param>
     /// <param name="listingId">Only for this listing, or null for all.</param>
     /// <param name="cancellationToken">Stops the search.</param>
@@ -26,7 +26,8 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
                               (listingId == null || request.ListingId == listingId) &&
                               ((request.Status == RequestStatus.Accepted && (request.Exchange!.Status == ExchangeStatus.Arranging ||
                                                                               request.Exchange.Status == ExchangeStatus.Agreed ||
-                                                                              request.Exchange.Status == ExchangeStatus.OnLoan)) ||
+                                                                              request.Exchange.Status == ExchangeStatus.OnLoan ||
+                                                                              request.Exchange.OpenClaimId != null)) ||
                                (request.Status == RequestStatus.Open && request.ExpiresAtUtc > now)))
             .OrderByDescending(request => request.CreatedAtUtc).Take(MaxListed).ToListAsync(cancellationToken);
     }
@@ -179,7 +180,7 @@ internal sealed class Requests(ExchangesDbContext db, AlertSender<ExchangesDbCon
             List<ListingRequest> open = await own.Where(request => request.Status == RequestStatus.Open).ToListAsync(cancellationToken);
             if (await own.AnyAsync(
                     request => request.Exchange!.Status == ExchangeStatus.Arranging || request.Exchange.Status == ExchangeStatus.Agreed ||
-                               request.Exchange.Status == ExchangeStatus.OnLoan,
+                               request.Exchange.Status == ExchangeStatus.OnLoan || request.Exchange.OpenClaimId != null,
                     cancellationToken))
             {
                 db.ChangeTracker.Clear();

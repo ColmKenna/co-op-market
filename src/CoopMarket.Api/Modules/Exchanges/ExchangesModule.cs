@@ -17,6 +17,7 @@ internal static class ExchangesModule
         builder.Services.AddScoped<Conversations>();
         builder.Services.AddScoped<IConversationDirectory>(services => services.GetRequiredService<Conversations>());
         builder.Services.AddScoped<Loans>();
+        builder.Services.AddScoped<Claims>();
         builder.Services.AddScoped<MemberExchanges>();
         builder.Services.AddScoped<IMemberExchanges>(services => services.GetRequiredService<MemberExchanges>());
         builder.Services.AddScoped<Reviews>();
@@ -31,6 +32,8 @@ internal static class ExchangesModule
             services.GetRequiredService<Loans>().KeepTimeAsync(cancellationToken));
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<MemberExchanges>().EraseMessagesAsync(cancellationToken));
+        builder.Services.AddEveryMinute((services, cancellationToken) =>
+            services.GetRequiredService<Claims>().DeleteOldAsync(cancellationToken));
         return builder;
     }
 }

@@ -29,6 +29,7 @@
                     {
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Agreed } => $"You and {who} agreed terms.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.OnLoan } => request.IsYours ? $"You borrowed this from {who}." : $"You lent this to {who}.",
+                        RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.NotReturned } => request.IsYours ? $"You borrowed this from {who}, and it wasn't returned." : $"You lent this to {who}, and it wasn't returned.",
                         RequestStatus.Accepted when Model.Exchange is { ReturnedAtUtc: { } returned } => $"{(request.IsYours ? "You" : who)} returned this. It was confirmed on {IrishTime.Describe(returned)}.",
                         RequestStatus.Accepted when Model.Exchange is { Status: ExchangeStatus.Completed } => request.IsYours ? "You collected this." : $"{who} collected this.",
                         RequestStatus.Accepted when Model.Exchange is { WasMemberUnavailable: true } => $"Closed, because {(Model.IsSuspended ? "your account is suspended" : "one of you was no longer available")}.",

@@ -75,8 +75,13 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "DELETE /api/v1/members/me",
             "DELETE /api/v1/members/me/verifications/{id:guid}",
             "POST /api/v1/alerts/seen",
+            "POST /api/v1/claims/{id:guid}/acceptance",
+            "POST /api/v1/claims/{id:guid}/withdrawal",
+            "POST /api/v1/exchanges/{id:guid}/giving-up",
             "POST /api/v1/exchanges/{id:guid}/return",
             "POST /api/v1/members/me/area-prompt",
+            "PUT /api/v1/claims/{id:guid}/statements/{statementId:guid}",
+            "PUT /api/v1/claims/{id:guid}/wanted",
             "PUT /api/v1/exchanges/{id:guid}/due-date",
             "PUT /api/v1/exchanges/{id:guid}/messages/{messageId:guid}",
             "PUT /api/v1/members/me",
@@ -93,6 +98,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "POST /api/v1/requests/{id:guid}/extension",
             "POST /api/v1/suspensions/{id:guid}/ending",
             "POST /api/v1/verifications/{id:guid}/decision",
+            "PUT /api/v1/exchanges/{id:guid}/claims/{claimId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/handover",
             "PUT /api/v1/exchanges/{id:guid}/proposals/{messageId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/review",
@@ -375,8 +381,13 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
     private static async Task<HttpStatusCode> TryAsync(HttpClient client, string change)
     {
         string[] parts = change.Split(' ');
-        string path = parts[1].Replace("{id:guid}", Guid.NewGuid().ToString()).Replace("{messageId:guid}", Guid.NewGuid().ToString());
-        using var request = new HttpRequestMessage(new HttpMethod(parts[0]), path) { Content = JsonContent.Create(new { }) };
+        string path = System.Text.RegularExpressions.Regex.Replace(parts[1], "{\\w+:guid}", _ => Guid.NewGuid().ToString());
+        // Anything but a form for these would be refused before their own rules count.
+        bool takesForm = change.Contains("/statements/") || change.Contains("/claims/{claimId");
+        using var request = new HttpRequestMessage(new HttpMethod(parts[0]), path)
+        {
+            Content = takesForm ? new MultipartFormDataContent { { new StringContent("x"), "text" } } : JsonContent.Create(new { })
+        };
         return await StatusOfAsync(client.SendAsync(request));
     }
 

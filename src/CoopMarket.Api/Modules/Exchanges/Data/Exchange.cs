@@ -22,7 +22,10 @@ public enum ExchangeStatus
     OnLoan = 4,
 
     /// <summary>Both confirmed that produce was collected, or the owner confirmed that a lent item is back.</summary>
-    Completed = 5
+    Completed = 5,
+
+    /// <summary>The owner said, after a claim, that a lent item isn't coming back.</summary>
+    NotReturned = 6
 }
 
 /// <summary>What two members arrange after the owner said yes to a request.</summary>
@@ -68,6 +71,9 @@ internal sealed class Exchange
     /// <summary>When the owner confirmed that the item is back, or null.</summary>
     public DateTimeOffset? ReturnedAtUtc { get; private set; }
 
+    /// <summary>The claim that isn't settled yet, or null. Until it is, neither member can write a review or delete their account.</summary>
+    public Guid? OpenClaimId { get; set; }
+
     /// <summary>Whether both members were told that the loan is overdue.</summary>
     public bool IsOverdueAlertSent { get; set; }
 
@@ -82,6 +88,12 @@ internal sealed class Exchange
 
     /// <summary>Whether the members still have something to arrange.</summary>
     public bool IsOpen => IsBeforeHandover || Status == ExchangeStatus.OnLoan;
+
+    /// <summary>Whether the members can still write to each other.</summary>
+    public bool CanTalk => IsOpen || OpenClaimId is not null;
+
+    /// <summary>Whether the members can review each other.</summary>
+    public bool CanReview => Status is ExchangeStatus.Completed or ExchangeStatus.NotReturned && OpenClaimId is null;
 
     /// <summary>Whether a loan's last day has passed.</summary>
     public bool IsOverdue(DateOnly today) => Status == ExchangeStatus.OnLoan && DueOn < today;
@@ -137,6 +149,15 @@ internal sealed class Exchange
     {
         Status = ExchangeStatus.Completed;
         ReturnedAtUtc = now;
+        RemindOn = null;
+        MustUpdateListing = true;
+    }
+
+    /// <summary>Closes the loan, because the item isn't coming back.</summary>
+    public void GiveUp(DateTimeOffset now)
+    {
+        Status = ExchangeStatus.NotReturned;
+        ClosedAtUtc = now;
         RemindOn = null;
         MustUpdateListing = true;
     }

@@ -11,6 +11,13 @@
     bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
     bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy");
 }
+@foreach (ClaimDto claim in exchange.Claims ?? [])
+{
+    <section class="card@(claim.IsOpen ? " urgent" : "")">
+        <partial name="_Claim" model="claim with { MemberName = request.MemberName }" />
+        <p><a asp-page="/Claims/Details" asp-route-id="@claim.Id">@(claim is { IsYours: false, Status: ClaimStatus.Waiting } ? "Answer this claim" : claim is { IsYours: true, IsOpen: true } ? "Change or withdraw this claim" : "Open this claim")</a></p>
+    </section>
+}
 @if (exchange.Status == ExchangeStatus.OnLoan)
 {
     <section class="card@(exchange.IsOverdue ? " urgent" : "")">
@@ -46,13 +53,35 @@
                     <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>
                 </form>
             </details>
+            @if (exchange.CanGiveUp)
+            {
+                <details>
+                    <summary>It isn't coming back</summary>
+                    <p>This closes the loan for good, and your listing is marked as unavailable.</p>
+                    <form method="post" asp-page-handler="GiveUp" asp-route-id="@request.Id">
+                        <button type="submit" class="btn btn-secondary">Close the loan without a return</button>
+                    </form>
+                </details>
+            }
         }
     </section>
 }
-@if (exchange.Status == ExchangeStatus.Completed)
+@if (exchange.PossibleClaims is { Count: > 0 })
+{
+    <section class="card">
+        <h2>Did something go wrong?</h2>
+        <p>@(exchange.Status == ExchangeStatus.OnLoan ? "If it was damaged or lost, or you can't get it back" : "If it came back damaged"), write to @who first. If that doesn't settle it, you can raise a claim.</p>
+        <p><a asp-page="/Claims/New" asp-route-loan="@request.Id">Raise a claim</a></p>
+    </section>
+}
+@if (exchange.HasReviews)
 {
     <section class="card">
         <h2>Reviews</h2>
+        @if (exchange.OpenClaim is not null)
+        {
+            <p>You can write or change a review once the claim is closed.</p>
+        }
         @if (exchange.TheirReview is { } theirs)
         {
             <h3>What @who wrote about you</h3>
@@ -63,7 +92,7 @@
             <h3>What you wrote about @who</h3>
             <partial name="_Review" model="@(yours with { AuthorName = "You" })" />
         }
-        @if (!Model.IsSuspended && (request.MemberName is not null || exchange.YourReview is not null))
+        @if (!Model.IsSuspended && exchange.OpenClaim is null && (request.MemberName is not null || exchange.YourReview is not null))
         {
         <details open="@(exchange.YourReview is null || IsWrong("rating") || IsWrong("comment"))">
             <summary>@(exchange.YourReview is null ? $"Review {who}" : "Change your review")</summary>
@@ -139,7 +168,7 @@
     <h2>Terms</h2>
     @if (exchange.Agreed is { } agreed)
     {
-        <h3>@(exchange.IsOpen || exchange.Status == ExchangeStatus.Completed ? "Agreed" : "What you had agreed")</h3>
+        <h3>@(exchange.IsOpen || exchange.HasReviews ? "Agreed" : "What you had agreed")</h3>
         <dl class="details">
             <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
             <dd class="multiline">@agreed.InReturn</dd>
@@ -237,7 +266,7 @@
             <div class="field">
                 <label for="text">Write to @who</label>
                 <textarea id="text" name="text" rows="3" maxlength="2000" required aria-describedby="text-hint text-error">@Model.Text</textarea>
-                <span id="text-hint" class="hint">For example, when and where to @(exchange.Status == ExchangeStatus.OnLoan ? request.IsYours ? "return it" : "get it back" : request.IsYours ? "collect it" : "hand it over").</span>
+                <span id="text-hint" class="hint">For example, @(!exchange.IsOpen ? "how to settle the claim" : "when and where to " + (exchange.Status == ExchangeStatus.OnLoan ? request.IsYours ? "return it" : "get it back" : request.IsYours ? "collect it" : "hand it over")).</span>
                 <span id="text-error" asp-validation-for="Text"></span>
             </div>
             <div><button type="submit" class="btn btn-secondary">Send message</button></div>
