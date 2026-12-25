@@ -257,9 +257,13 @@ internal static class ConversationEndpoints
         Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
         Func<Exchange, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (await conversations.FindAsync(id, cancellationToken) is not { } exchange)
+        Task<Exchange?> exchangeTask = conversations.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(exchangeTask, memberTask);
+
+        if (await exchangeTask is not { } exchange)
             return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is not { } member || !exchange.Request.IsParty(member.Id))
+        if (await memberTask is not { } member || !exchange.Request.IsParty(member.Id))
             return Results.Forbid();
 
         return await action(exchange, member);

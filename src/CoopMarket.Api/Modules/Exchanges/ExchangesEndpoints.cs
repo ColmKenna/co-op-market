@@ -45,22 +45,33 @@ internal static class ExchangesEndpoints
         Guid id, ClaimsPrincipal user, Requests requests, IReputation reputation, IVerifications verifications,
         IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (await requests.FindAsync(id, cancellationToken) is not { } request)
+        Task<ListingRequest?> requestTask = requests.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> viewerTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(requestTask, viewerTask);
+
+        if (await requestTask is not { } request)
             return Results.NotFound();
-        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
+        MemberSummary? viewer = await viewerTask;
         if (viewer is null || !request.IsParty(viewer.Id))
             return Results.Forbid();
 
         Guid otherId = request.OtherMember(viewer.Id);
-        MemberSummary? other = await members.FindAsync(otherId, cancellationToken);
-        ReviewSummary? reviews = (await reputation.FindAsync([otherId], cancellationToken)).GetValueOrDefault(otherId);
+        Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified)> otherTask = LoadOtherAsync();
+        Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync([otherId], cancellationToken);
+        await Task.WhenAll(otherTask, reviewsTask);
+
+        (MemberSummary? other, Dictionary<Guid, VerificationSummary> verified) = await otherTask;
+        ReviewSummary? reviews = (await reviewsTask).GetValueOrDefault(otherId);
         RequestStatus status = request.StatusAt(clock.GetUtcNow());
         return Results.Ok(new RequestResponse(
             request.Id, request.ListingId, request.ListingKind, request.ListingTitle, request.Purpose, request.Timing, status,
             request.CreatedAtUtc, request.ExpiresAtUtc, request.SeekerId == viewer.Id,
             status == RequestStatus.Open && request.RemindAtUtc is null, other is { IsSuspended: false } ? otherId : null, other?.DisplayName, other?.DistanceKmFrom(viewer),
             other is null ? null : reviews,
-            (await verifications.FindAsync([otherId], cancellationToken)).GetValueOrDefault(otherId)));
+            verified.GetValueOrDefault(otherId)));
+
+        async Task<(MemberSummary? Other, Dictionary<Guid, VerificationSummary> Verified)> LoadOtherAsync() =>
+            (await members.FindAsync(otherId, cancellationToken), await verifications.FindAsync([otherId], cancellationToken));
     }
 
     private static async Task<IResult> SendAsync(
@@ -148,9 +159,13 @@ internal static class ExchangesEndpoints
         Guid id, Func<ListingRequest, Guid> whoMay, ClaimsPrincipal user, Requests requests, IMemberDirectory members,
         Func<Task<bool>> change, CancellationToken cancellationToken)
     {
-        if (await requests.FindAsync(id, cancellationToken) is not { } request)
+        Task<ListingRequest?> requestTask = requests.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(requestTask, memberTask);
+
+        if (await requestTask is not { } request)
             return Results.NotFound();
-        if ((await members.FindAsync(user, cancellationToken))?.Id != whoMay(request))
+        if ((await memberTask)?.Id != whoMay(request))
             return Results.Forbid();
 
         return await change() ? Results.NoContent() : Results.Conflict();
