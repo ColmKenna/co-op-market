@@ -72,13 +72,7 @@ internal static class SuspensionEndpoints
         if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
             return Results.Forbid();
 
-        string reason = form.Reason?.Trim() ?? "";
-        string? note = string.IsNullOrWhiteSpace(form.PrivateNote) ? null : form.PrivateNote.Trim();
-        var errors = new Dictionary<string, string[]>();
-        if (reason.Length is 0 or > Suspension.TextMaxLength)
-            errors["reason"] = [$"Give the reason, in up to {Suspension.TextMaxLength} characters."];
-        if (note?.Length > Suspension.TextMaxLength)
-            errors["privateNote"] = [$"Write up to {Suspension.TextMaxLength} characters."];
+        Dictionary<string, string[]> errors = ValidateSuspension(form, out string reason, out string? note);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -87,9 +81,7 @@ internal static class SuspensionEndpoints
         MemberSummary? administrator = await members.FindAsync(user, cancellationToken);
         if (administrator?.Id == member.Id)
             return Results.Forbid();
-        // A repeat of a suspension that is already on record still succeeds.
-        if (form.CaseId is { } caseId && !member.IsSuspended &&
-            !await escalations.IsWaitingAsync(caseId, member.Id, administrator?.Id, cancellationToken))
+        if (!await IsAllowedForCaseAsync(form.CaseId, member, administrator?.Id, escalations, cancellationToken))
             return Results.Conflict();
 
         return await suspensions.StartAsync(
@@ -116,6 +108,25 @@ internal static class SuspensionEndpoints
 
         return await suspensions.EndAsync(id, accountId, cancellationToken) ? Results.NoContent() : Results.Conflict();
     }
+
+    private static Dictionary<string, string[]> ValidateSuspension(SuspendRequest form, out string reason, out string? note)
+    {
+        reason = form.Reason?.Trim() ?? "";
+        note = string.IsNullOrWhiteSpace(form.PrivateNote) ? null : form.PrivateNote.Trim();
+        var errors = new Dictionary<string, string[]>();
+        if (reason.Length is 0 or > Suspension.TextMaxLength)
+            errors["reason"] = [$"Give the reason, in up to {Suspension.TextMaxLength} characters."];
+        if (note?.Length > Suspension.TextMaxLength)
+            errors["privateNote"] = [$"Write up to {Suspension.TextMaxLength} characters."];
+        return errors;
+    }
+
+    private static async Task<bool> IsAllowedForCaseAsync(
+        Guid? caseId, MemberSummary member, Guid? administratorId, IEscalations escalations,
+        CancellationToken cancellationToken) =>
+        // A repeat of a suspension that is already on record still succeeds.
+        caseId is not { } id || member.IsSuspended ||
+        await escalations.IsWaitingAsync(id, member.Id, administratorId, cancellationToken);
 }
 
 /// <param name="MemberId">Whom to suspend.</param>
