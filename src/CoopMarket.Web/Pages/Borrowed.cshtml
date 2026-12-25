@@ -2,13 +2,9 @@
 @using CoopMarket.Web.Services
 @model BorrowedModel
 @{
-    ViewData["Title"] = "Borrowed";
+    ViewData["Title"] = Model.Loans is null && Model.ApiFailed ? "Borrowed items unavailable" : "Borrowed";
 }
 
-@if (Model.ApiFailed)
-{
-    <partial name="_ApiFailed" />
-}
 @if (Model.Loans is { } loans)
 {
     <h1>What you have borrowed</h1>
@@ -35,4 +31,8 @@
             }
         </ul>
     </section>
+}
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Borrowed items unavailable", "/Index", "Return to the home page")' />
 }

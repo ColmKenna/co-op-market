@@ -3,23 +3,32 @@
 @model NewModel
 @{
     bool isProduce = Model.Listing?.Kind == ListingKind.Produce;
-    ViewData["Title"] = isProduce ? "Ask for some" : "Ask to borrow";
+    string action = isProduce ? "Ask for some" : "Ask to borrow";
+    ViewData["Title"] = Model.HasOverdue ? "Return overdue items first"
+        : Model.Listing is { } available && Model.IsAvailable ? $"{action}: {available.Title}"
+        : Model.Listing is null && Model.ApiFailed ? "Request unavailable"
+        : "No longer available";
 }
 
-@if (Model.ApiFailed)
-{
-    <partial name="_ApiFailed" />
-}
 @if (Model.HasOverdue)
 {
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
     <h1>@ViewData["Title"]</h1>
     <partial name="_Overdue" model="Model.Loans" />
 }
 else if (Model.Listing is { } listing && Model.IsAvailable)
 {
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
     <section class="card">
-        <h1>@ViewData["Title"]: @listing.Title</h1>
+        <h1>@ViewData["Title"]</h1>
         <p>@listing.MemberName gets your request and answers yes or no. <a asp-page="/Listings/Details" asp-route-id="@listing.Id">Back to the listing</a></p>
+        <partial name="_ValidationAlert" />
         <form method="post" class="form-stack">
             <input type="hidden" name="id" value="@Model.Id" />
             <input type="hidden" name="listing" value="@listing.Id" />
@@ -50,8 +59,16 @@ else if (Model.Listing is { } listing && Model.IsAvailable)
         </form>
     </section>
 }
-else if (!Model.ApiFailed)
+else if (Model.Listing is null && Model.ApiFailed)
 {
+    <partial name="_UnavailableState" model='new UnavailableState("Request unavailable", "/Listings/Index", "Browse listings")' />
+}
+else
+{
+    @if (Model.ApiFailed)
+    {
+        <partial name="_ApiFailed" />
+    }
     <section class="card">
         <h1>No longer available</h1>
         <p>@(Model.Listing is { } gone ? $"{gone.Title} is no longer available" : "This listing is no longer available"), so your request wasn't sent. <a asp-page="/Listings/Index">See what else is near you</a>.</p>

@@ -1,8 +1,8 @@
+using Duende.AccessTokenManagement.OpenIdConnect;
 using CoopMarket.Modules.Refusals;
 using CoopMarket.Web.Pages;
 using CoopMarket.Web.Services;
 using CoopMarket.Web.Sessions;
-using Duende.AccessTokenManagement.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);

@@ -47,25 +47,40 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         Listing = result.Value;
         if (Listing is not null)
         {
-            IsSuspended = await standing.FindSuspensionAsync(HttpContext) is not null;
+            Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
             // An account without a public name has no profile to ask from.
             if (User.FindFirstValue("nickname") is { Length: > 0 } && !Listing.IsYours)
             {
-                RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(id, cancellationToken)).Value;
+                Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(id, cancellationToken);
+                Task<ApiResult<LoanDto[]>>? loansTask = Listing is { IsAvailable: true, HasExpired: false }
+                    ? apiClient.GetLoansAsync(cancellationToken)
+                    : null;
+                Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(Listing.DistanceKm, cancellationToken);
+
+                await Task.WhenAll(
+                    suspensionTask,
+                    requestsTask,
+                    loansTask ?? Task.CompletedTask,
+                    askForLocationTask);
+
+                IsSuspended = await suspensionTask is not null;
+                RequestSummaryDto[]? requests = (await requestsTask).Value;
                 ApiFailed = requests is null;
                 OwnRequest = requests?.FirstOrDefault(request => request.IsYours);
                 CanAsk = !IsSuspended && requests is not null && OwnRequest?.Status != RequestStatus.Open && Listing is { IsAvailable: true, HasExpired: false };
-                if (CanAsk)
+                if (CanAsk && loansTask is not null)
                 {
-                    LoanDto[]? loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;
+                    LoanDto[]? loans = (await loansTask).Value;
                     ApiFailed |= loans is null;
                     Loans = loans ?? [];
                     CanAsk = !Loans.Any(loan => loan.IsOverdue);
                 }
 
-                AskForLocation = await apiClient.ShouldAskForLocationAsync(Listing.DistanceKm, cancellationToken);
+                AskForLocation = await askForLocationTask;
+                return;
             }
 
+            IsSuspended = await suspensionTask is not null;
             return;
         }
 

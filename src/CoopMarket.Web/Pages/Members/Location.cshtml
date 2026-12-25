@@ -12,10 +12,11 @@
 <section class="card">
     <h1>Your location</h1>
     <p>Choose the town or village nearest to you. Other members see its name on your profile, so don't worry about being exact.</p>
+    <partial name="_ValidationAlert" />
     <form method="post" class="form-stack">
         <div class="field">
             <label for="place">Town or village</label>
-            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="off" required
+            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="address-level2" required
                    aria-describedby="place-hint place-error" />
             <span id="place-hint" class="hint">Start typing, then choose from the list.</span>
             <span id="place-error" asp-validation-for="Place"></span>

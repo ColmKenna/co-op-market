@@ -28,22 +28,32 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
         PageNumber = Math.Clamp(PageNumber, 1, LastPage);
         // Someone may arrive here straight after joining, before they have a profile.
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        Activity = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;
-        RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(listingId: null, cancellationToken)).Value;
+        Task<AlertsDto?> alertsTask = LoadAlertsAndMarkSeenAsync(cancellationToken);
+        Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
+        Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
+
+        await Task.WhenAll(alertsTask, requestsTask, accountTask);
+
+        Activity = await alertsTask;
+        RequestSummaryDto[]? requests = (await requestsTask).Value;
         Requests = requests ?? [];
         ApiFailed = Activity is null || requests is null;
-        AccountDto? account = (await apiClient.GetAccountAsync(cancellationToken)).Value;
+        AccountDto? account = (await accountTask).Value;
         CanModerate = account is { CanModerate: true };
         IsAdministrator = account is { IsAdministrator: true };
+        return Page();
+    }
 
-        Guid[] unseen = [.. (Activity?.Urgent ?? []).Concat(Activity?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
+    private async Task<AlertsDto?> LoadAlertsAndMarkSeenAsync(CancellationToken cancellationToken)
+    {
+        AlertsDto? alerts = (await apiClient.GetAlertsAsync(PageNumber, cancellationToken)).Value;
+        Guid[] unseen = [.. (alerts?.Urgent ?? []).Concat(alerts?.Alerts ?? []).Where(alert => !alert.IsSeen).Select(alert => alert.Id)];
         if (unseen.Length > 0)
         {
             await apiClient.MarkAlertsSeenAsync(unseen, cancellationToken);
             unseenAlerts.Invalidate(User);
         }
-
-        return Page();
+        return alerts;
     }
 
     public static string Describe(AlertDto alert)

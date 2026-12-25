@@ -69,9 +69,14 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
 
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
-        ApiResult<ListingDto> result = await apiClient.GetListingAsync(ListingId, cancellationToken);
+        Task<ApiResult<ListingDto>> listingTask = apiClient.GetListingAsync(ListingId, cancellationToken);
+        Task<ApiResult<LoanDto[]>> loansTask = apiClient.GetLoansAsync(cancellationToken);
+
+        await Task.WhenAll(listingTask, loansTask);
+
+        ApiResult<ListingDto> result = await listingTask;
         Listing = result.Value;
-        LoanDto[]? loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;
+        LoanDto[]? loans = (await loansTask).Value;
         Loans = loans ?? [];
         ApiFailed = (Listing is null && result.Status != HttpStatusCode.NotFound) || loans is null;
     }
