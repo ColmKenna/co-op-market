@@ -50,14 +50,23 @@ internal static class ReviewEndpoints
             {
                 ["page"] = [$"Choose a page from 1 to {MaxPage}."]
             });
-        if (await members.FindVisibleAsync(id, user, cancellationToken) is null)
+        Task<MemberSummary?> memberTask = members.FindVisibleAsync(id, user, cancellationToken);
+        Task<(IReadOnlyList<Review> Reviews, bool HasMore)> foundTask = reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
+        await Task.WhenAll(memberTask, foundTask);
+
+        if (await memberTask is null)
             return Results.NotFound();
 
-        (IReadOnlyList<Review> found, bool hasMore) = await reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
-        Dictionary<Guid, string> names = await members.FindNamesAsync(
+        (IReadOnlyList<Review> found, bool hasMore) = await foundTask;
+        Task<Dictionary<Guid, string>> namesTask = members.FindNamesAsync(
             [.. found.Select(review => review.AuthorId).Distinct()], cancellationToken);
+        Task<Dictionary<Guid, ReviewSummary>> summaryTask = reviews.FindAsync([id], cancellationToken);
+        await Task.WhenAll(namesTask, summaryTask);
+
+        Dictionary<Guid, string> names = await namesTask;
+        ReviewSummary? summary = (await summaryTask).GetValueOrDefault(id);
         return Results.Ok(new ReviewsResponse(
-            (await reviews.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
+            summary,
             [.. found.Select(review => ReviewResponse.From(review, names.GetValueOrDefault(review.AuthorId)))],
             hasMore));
     }
