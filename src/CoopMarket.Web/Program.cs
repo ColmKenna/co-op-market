@@ -1,8 +1,10 @@
+using System.Net;
 using Duende.AccessTokenManagement.OpenIdConnect;
 using CoopMarket.Modules.Refusals;
 using CoopMarket.Web.Services;
 using CoopMarket.Web.Sessions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Net.Http.Headers;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -47,15 +49,41 @@ app.UseAuthorization();
 
 app.MapRazorPages();
 
-// The browser never holds an access token, so the website fetches photos for it. A photo never changes.
+// The browser never holds an access token, so the website streams photos for it. A photo never changes.
+const string ImmutablePhotoCacheControl = "public, max-age=31536000, immutable";
 app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
-    if ((await api.GetPhotoAsync(id, photoId, cancellationToken)).Value is not { } photo)
-        return Results.NotFound();
+    string? ifNoneMatch = context.Request.Headers.IfNoneMatch.ToString();
+    PhotoResponse photo = await api.GetPhotoAsync(id, photoId, ifNoneMatch, cancellationToken);
+    if (photo.Status == HttpStatusCode.NotModified)
+    {
+        using (photo)
+        {
+            context.Response.Headers.CacheControl = string.IsNullOrWhiteSpace(photo.CacheControl)
+                ? ImmutablePhotoCacheControl
+                : photo.CacheControl;
+            context.Response.Headers.ETag = string.IsNullOrWhiteSpace(photo.ETag)
+                ? $"\"{photoId:N}\""
+                : photo.ETag;
+            return Results.StatusCode(StatusCodes.Status304NotModified);
+        }
+    }
 
-    context.Response.Headers.CacheControl = "private, max-age=86400";
-    return Results.Bytes(photo, "image/jpeg");
+    if (photo.Status != HttpStatusCode.OK || photo.Content is null)
+    {
+        photo.Dispose();
+        return Results.NotFound();
+    }
+
+    context.Response.RegisterForDispose(photo);
+    context.Response.Headers.CacheControl = string.IsNullOrWhiteSpace(photo.CacheControl)
+        ? ImmutablePhotoCacheControl
+        : photo.CacheControl;
+    EntityTagHeaderValue etag = EntityTagHeaderValue.TryParse(photo.ETag, out EntityTagHeaderValue? parsed)
+        ? parsed
+        : new EntityTagHeaderValue($"\"{photoId:N}\"");
+    return Results.Stream(photo.Content, photo.ContentType ?? "image/jpeg", entityTag: etag);
 }).AllowAnonymous();
 
 // Evidence is never kept by the browser. The API records each view, and refuses everyone but administrators.

@@ -148,6 +148,9 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             found.Count > NearbyPageSize);
     }
 
+    public Task<bool> PhotoExistsAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
+        db.Photos.AnyAsync(photo => photo.Id == photoId && photo.ListingId == listingId, cancellationToken);
+
     public Task<byte[]?> FindPhotoAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
         db.Photos.Where(photo => photo.Id == photoId && photo.ListingId == listingId)
             .Select(photo => photo.Content).SingleOrDefaultAsync(cancellationToken);
