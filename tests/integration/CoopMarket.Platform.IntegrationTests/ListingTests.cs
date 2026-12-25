@@ -112,7 +112,7 @@ public sealed class ListingTests : IAsyncLifetime
         using HttpResponseMessage first = await visitor.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal("image/jpeg", first.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("public, max-age=31536000, immutable", first.Headers.CacheControl?.ToString());
+        Assert.Equal("max-age=86400, private", first.Headers.CacheControl?.ToString());
         Assert.Equal(expectedETag, first.Headers.ETag?.ToString());
         Assert.NotEmpty(await first.Content.ReadAsByteArrayAsync());
 
@@ -120,7 +120,7 @@ public sealed class ListingTests : IAsyncLifetime
         conditional.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
         using HttpResponseMessage notModified = await visitor.SendAsync(conditional);
         Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
-        Assert.Equal("public, max-age=31536000, immutable", notModified.Headers.CacheControl?.ToString());
+        Assert.Equal("max-age=86400, private", notModified.Headers.CacheControl?.ToString());
         Assert.Equal(expectedETag, notModified.Headers.ETag?.ToString());
         Assert.Empty(await notModified.Content.ReadAsByteArrayAsync());
 

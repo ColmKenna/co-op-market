@@ -66,7 +66,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
-            "/api/v1/listings" => JsonResponse("[]"),
+            "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
@@ -95,7 +95,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
-            "/api/v1/listings" => JsonResponse("[]"),
+            "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")

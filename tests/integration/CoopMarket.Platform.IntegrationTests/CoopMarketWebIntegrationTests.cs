@@ -354,11 +354,11 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
-    public async Task Should_StreamListingPhotosWithImmutableCacheHeadersAndForwardRevalidation()
+    public async Task Should_StreamListingPhotosWithPrivateCacheHeadersAndForwardRevalidation()
     {
         const string photoId = "22222222-2222-2222-2222-222222222222";
         const string expectedETag = "\"22222222222222222222222222222222\"";
-        const string expectedCacheControl = "public, max-age=31536000, immutable";
+        const string expectedCacheControl = "max-age=86400, private";
         byte[] jpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
         List<string?> forwardedIfNoneMatch = [];
 

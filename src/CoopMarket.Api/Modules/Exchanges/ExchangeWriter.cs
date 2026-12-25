@@ -30,7 +30,7 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
         int changed = 0;
         foreach (Exchange exchange in batch)
         {
-            if (exchange is { IsOpen: true } && change(exchange))
+            if (ChangeIfOpen(exchange))
                 changed++;
         }
 
@@ -53,7 +53,7 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
             int saved = 0;
             foreach (Guid id in batch.Select(exchange => exchange.Id))
             {
-                if (await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
+                if (await ChangeWithoutDeliveryAsync(id, ChangeIfOpen, cancellationToken))
                     saved++;
             }
 
@@ -61,6 +61,9 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
                 await alerts.DeliverAsync(cancellationToken);
             return saved;
         }
+
+        // Someone may have ended one since the batch was loaded.
+        bool ChangeIfOpen(Exchange exchange) => exchange.IsOpen && change(exchange);
     }
 
     private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)

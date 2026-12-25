@@ -53,7 +53,8 @@ app.UseAuthorization();
 app.MapRazorPages();
 
 // The browser never holds an access token, so the website streams photos for it. A photo never changes.
-const string ImmutablePhotoCacheControl = "public, max-age=31536000, immutable";
+// A browser may still keep it for only a day, and shared caches not at all, because an owner or a moderator can remove it.
+const string PhotoCacheControl = "private, max-age=86400";
 app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
@@ -64,7 +65,7 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
         using (photo)
         {
             context.Response.Headers.CacheControl = string.IsNullOrWhiteSpace(photo.CacheControl)
-                ? ImmutablePhotoCacheControl
+                ? PhotoCacheControl
                 : photo.CacheControl;
             context.Response.Headers.ETag = string.IsNullOrWhiteSpace(photo.ETag)
                 ? $"\"{photoId:N}\""
@@ -81,7 +82,7 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
 
     context.Response.RegisterForDispose(photo);
     context.Response.Headers.CacheControl = string.IsNullOrWhiteSpace(photo.CacheControl)
-        ? ImmutablePhotoCacheControl
+        ? PhotoCacheControl
         : photo.CacheControl;
     EntityTagHeaderValue etag = EntityTagHeaderValue.TryParse(photo.ETag, out EntityTagHeaderValue? parsed)
         ? parsed

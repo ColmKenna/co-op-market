@@ -18,7 +18,8 @@ internal static class SharingEndpoints
     internal const int MaxRadiusKm = 500;
 
     private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
-    private const string ImmutableCacheControl = "public, max-age=31536000, immutable";
+    // A photo never changes, but it can be removed or hidden, so shared caches must not keep it.
+    private const string PhotoCacheControl = "private, max-age=86400";
 
     public static void MapSharingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -156,7 +157,7 @@ internal static class SharingEndpoints
         if (hiddenOwner is { } owner && !await SeesHiddenAsync(owner, user, members, cancellationToken))
             return Results.NotFound();
 
-        string cacheControl = hiddenOwner is null ? ImmutableCacheControl : "no-store";
+        string cacheControl = hiddenOwner is null ? PhotoCacheControl : "no-store";
         var etag = new EntityTagHeaderValue($"\"{photoId:N}\"");
         IList<EntityTagHeaderValue> ifNoneMatch = context.Request.GetTypedHeaders().IfNoneMatch;
         if (ifNoneMatch.Any(tag => tag.Equals(EntityTagHeaderValue.Any) || etag.Compare(tag, useStrongComparison: false)))

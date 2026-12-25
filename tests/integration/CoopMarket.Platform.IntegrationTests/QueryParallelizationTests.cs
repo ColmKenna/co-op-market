@@ -33,6 +33,7 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
 
     private readonly ITestOutputHelper _output;
     private readonly QueryProbeInterceptor _probe = new();
+    private readonly string _connectionString;
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
     private readonly Guid _listingId = Guid.NewGuid();
     private readonly Guid _requestId = Guid.NewGuid();
@@ -44,14 +45,13 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
     public QueryParallelizationTests(SqlServerFixture sqlServer, ITestOutputHelper output)
     {
         _output = output;
+        _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
         _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
             builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
-            builder.UseSetting(
-                $"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}",
-                sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}"));
+            builder.UseSetting($"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}", _connectionString);
             builder.UseTestAuthentication();
             builder.ConfigureTestServices(services =>
             {
@@ -116,9 +116,10 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        using IServiceScope scope = _factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<SharingDbContext>().Database.EnsureDeletedAsync();
         await _factory.DisposeAsync();
+        await using var db = new SharingDbContext(
+            new DbContextOptionsBuilder<SharingDbContext>().UseSqlServer(_connectionString).Options);
+        await db.Database.EnsureDeletedAsync();
     }
 
     [Fact]
