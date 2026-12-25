@@ -16,6 +16,7 @@ internal static class ModerationModule
             .ValidateOnStart();
         builder.Services.AddScoped<CaseHousekeeping>();
         builder.Services.AddScoped<Cases>();
+        builder.Services.AddScoped<ClaimCases>();
         builder.Services.AddScoped<IEscalations>(services => services.GetRequiredService<Cases>());
         builder.Services.AddScoped<IReportedConversations>(services => services.GetRequiredService<Cases>());
         builder.AddModuleDatabase<ModerationDbContext>(ModerationDbContext.Schema, bundleName: "moderation");

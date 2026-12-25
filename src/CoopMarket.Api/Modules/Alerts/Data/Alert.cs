@@ -113,7 +113,13 @@ public enum AlertKind
     ClaimChanged = 38,
 
     /// <summary>For the borrower. The owner closed the loan, because the item isn't coming back. This is about the request again.</summary>
-    LoanGivenUp = 39
+    LoanGivenUp = 39,
+
+    /// <summary>For either member of a claim. A moderator asks them something. Urgent until they answer.</summary>
+    ClaimQuestion = 40,
+
+    /// <summary>For both members. A moderator decided their claim.</summary>
+    ClaimDecided = 41
 }
 
 /// <summary>Something a member should know about.</summary>

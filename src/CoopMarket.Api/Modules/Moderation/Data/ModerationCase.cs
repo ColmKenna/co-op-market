@@ -200,7 +200,10 @@ internal sealed class ConversationAccess
 {
     public long Id { get; init; }
     public required Guid ConversationId { get; init; }
+
+    /// <summary>The case that it was opened for, or the claim.</summary>
     public required Guid CaseId { get; init; }
+
     public required string AccountId { get; init; }
     public required DateTimeOffset AtUtc { get; init; }
 }

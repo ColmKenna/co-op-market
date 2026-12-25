@@ -1,0 +1,207 @@
+@page "/moderation/claims/{id:guid}"
+@using CoopMarket.Web.Services
+@model ClaimModel
+@{
+    ViewData["Title"] = Model.Current is { } shown ? $"Claim: {shown.Claim.ListingTitle}" : "Claim";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.HasChanged)
+{
+    <div class="alert alert-error" role="alert">Something changed before your click, so nothing was done. This is how the claim stands now.</div>
+}
+<p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+@if (Model.Current is { } current)
+{
+    ClaimCaseSummaryDto claim = current.Claim;
+    <section class="card">
+        <h1>@ViewData["Title"]</h1>
+        <p>@claim.Owner says that @claim.Borrower @ClaimsModel.Describe(claim.Kind). <strong>@Model.Status.</strong></p>
+        @if (current.Reason is not null)
+        {
+            <p>The reason given: <span class="multiline">@current.Reason</span></p>
+        }
+        <dl class="details">
+            @if (current.Wanted.Length > 0)
+            {
+                <dt>What would put it right, says @claim.Owner</dt>
+                <dd class="multiline">@current.Wanted</dd>
+            }
+            <dt>Raised</dt>
+            <dd>@IrishTime.Describe(claim.RaisedAtUtc)</dd>
+        </dl>
+        <p>
+            @if (claim.OwnerName is { } owner)
+            {
+                <a asp-page="/Members/Profile" asp-route-id="@current.OwnerId">See @owner's profile</a>
+            }
+            @if (claim.BorrowerName is { } borrower)
+            {
+                <a asp-page="/Members/Profile" asp-route-id="@current.BorrowerId">See @borrower's profile</a>
+            }
+        </p>
+    </section>
+    <section class="card">
+        <h2>What they say</h2>
+        <ol class="messages">
+            @foreach (ClaimCaseStatementDto said in current.Statements)
+            {
+                <li>
+                    <div class="hint">@claim.Name(said.By), the @(said.By == ClaimParty.Owner ? "owner" : "borrower"), @IrishTime.Describe(said.SentAtUtc)</div>
+                    <p class="multiline">@(said.IsDeleted ? "Deleted" : said.Text)</p>
+                    @if (said.PhotoIds.Count > 0)
+                    {
+                        <div class="photos">
+                            @for (int i = 0; i < said.PhotoIds.Count; i++)
+                            {
+                                string address = $"/moderation/claims/{claim.Id}/photos/{said.PhotoIds[i]}";
+                                <a href="@address"><img src="@address" alt="Photo @(i + 1) of @said.PhotoIds.Count from @claim.Name(said.By), full size" /></a>
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ol>
+        @if (current.Statements.All(said => said.By == ClaimParty.Owner))
+        {
+            <p>@claim.Borrower hasn't given their side.</p>
+        }
+        @foreach (ClaimCaseQuestionDto question in current.Questions)
+        {
+            <h3>Question for @claim.Name(question.Of)</h3>
+            <p class="multiline">@question.Text</p>
+            @if (question.Answer is { } answer)
+            {
+                <ol class="messages">
+                    <li>
+                        <div class="hint">@claim.Name(question.Of), @IrishTime.Describe(answer.SentAtUtc)</div>
+                        <p class="multiline">@(answer.IsDeleted ? "Deleted" : answer.Text)</p>
+                    </li>
+                </ol>
+            }
+            else
+            {
+                <p class="hint">No answer yet. They can answer until @IrishTime.Describe(question.AnswerByUtc).</p>
+            }
+        }
+    </section>
+    <section class="card">
+        <h2>The loan</h2>
+        <dl class="details">
+            @if (current.Loan.InReturn is { } inReturn)
+            {
+                <dt>Agreed on @IrishTime.Describe(current.Loan.AgreedAtUtc!.Value)</dt>
+                <dd class="multiline">In return: @inReturn@(current.Loan.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")</dd>
+            }
+            @if (current.Loan.HandedOverAtUtc is { } handedOver)
+            {
+                <dt>Changed hands</dt>
+                <dd>@IrishTime.Describe(handedOver)</dd>
+            }
+            @if (current.Loan.DueOn is { } due)
+            {
+                <dt>Due back by</dt>
+                <dd>@IrishTime.Describe(due)</dd>
+            }
+            <dt>Returned</dt>
+            <dd>@(current.Loan.ReturnedAtUtc is { } returned ? $"Confirmed on {IrishTime.Describe(returned)}" : current.Loan.Status == ExchangeStatus.NotReturned ? "No. The owner closed the loan without a return" : "Not yet")</dd>
+        </dl>
+    </section>
+    @if (Model.Messages is { } messages)
+    {
+        <section class="card">
+            <h2>The conversation</h2>
+            <partial name="_ReadMessages" model="messages" />
+        </section>
+    }
+    @if (claim.ClosedAtUtc is null)
+    {
+        @if (Model.Messages is null)
+        {
+            <section class="card">
+                <h2>The conversation</h2>
+                <p>This is private. Open it only if you need it to decide. That you did is recorded for good.</p>
+                <form method="post" asp-page-handler="Conversation" asp-route-id="@claim.Id">
+                    <button type="submit" class="btn btn-secondary">Read the conversation</button>
+                </form>
+            </section>
+        }
+        @if (Model.Askable.Count > 0)
+        {
+            <section class="card">
+                <h2>Ask a question</h2>
+                <p>Both members can read the question and the answer. Whoever you ask has 7 days, and you can't decide until they answer or that time is over.</p>
+                <form method="post" asp-page-handler="Ask" asp-route-id="@claim.Id" class="form-stack">
+                    <input type="hidden" name="questionId" value="@Model.QuestionId" />
+                    <fieldset class="field" aria-describedby="of-error">
+                        <legend>Who should answer?</legend>
+                        @foreach (ClaimParty party in Model.Askable)
+                        {
+                            <label class="choice"><input type="radio" name="of" value="@party" required checked="@(Model.Of == party)" /> @claim.Name(party), the @(party == ClaimParty.Owner ? "owner" : "borrower")</label>
+                        }
+                        <span id="of-error" asp-validation-for="Of"></span>
+                    </fieldset>
+                    <div class="field">
+                        <label for="text">What do you want to know?</label>
+                        <textarea id="text" name="text" rows="3" maxlength="1000" required aria-describedby="text-error">@Model.Text</textarea>
+                        <span id="text-error" asp-validation-for="Text"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-secondary">Send question</button></div>
+                </form>
+            </section>
+        }
+        <section class="card">
+            <h2>Decide</h2>
+            @if (!Model.CanDecide)
+            {
+                <p>You can decide from @IrishTime.Describe(claim.DecidableAtUtc), or sooner if the answer comes. Until then, the two of them can settle it.</p>
+            }
+            else
+            {
+                <p>This closes the claim for good and tells both members. coop-market can't make anyone pay.</p>
+                <form method="post" asp-page-handler="Decide" asp-route-id="@claim.Id" class="form-stack">
+                    <input type="hidden" name="steps" value="@current.Steps" />
+                    <fieldset class="field" aria-describedby="decision-error">
+                        <legend>Who is at fault?</legend>
+                        <label class="choice"><input type="radio" name="decision" value="BorrowerResponsible" required checked="@(Model.Decision == ClaimDecision.BorrowerResponsible)" /> @claim.Borrower, the borrower, is responsible</label>
+                        <label class="choice"><input type="radio" name="decision" value="OwnerAtFault" required checked="@(Model.Decision == ClaimDecision.OwnerAtFault)" /> @claim.Owner, the owner, is at fault</label>
+                        <label class="choice"><input type="radio" name="decision" value="Nobody" required checked="@(Model.Decision == ClaimDecision.Nobody)" /> Nobody, for example after normal wear or without enough evidence</label>
+                        <span id="decision-error" asp-validation-for="Decision"></span>
+                    </fieldset>
+                    <div class="field">
+                        <label for="reason">Why?</label>
+                        <textarea id="reason" name="reason" rows="4" maxlength="1000" required aria-describedby="reason-hint reason-error">@Model.Reason</textarea>
+                        <span id="reason-hint" class="hint">Both members read this. The profile of whoever is at fault shows for 2 years that a dispute was decided against them, without the reason.</span>
+                        <span id="reason-error" asp-validation-for="Reason"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-primary">Close the claim</button></div>
+                </form>
+            }
+        </section>
+    }
+    @if (Model.History.Count > 0)
+    {
+        <section class="card">
+            <h2>What moderators did</h2>
+            <ul class="activity">
+                @foreach ((string what, DateTimeOffset at, string account) in Model.History)
+                {
+                    <li>
+                        @what
+                        <div class="hint">@IrishTime.Describe(at), by account @account</div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+else if (!Model.ApiFailed)
+{
+    <section class="card">
+        <h1>Claim not found</h1>
+        <p>It may have been deleted because it was old.</p>
+    </section>
+}

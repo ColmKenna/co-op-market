@@ -12,6 +12,9 @@ internal sealed class Reviews(
 {
     public const int PageSize = 10;
 
+    /// <summary>How many years a decision against a member shows on their profile.</summary>
+    private const int YearsDisputesShow = 2;
+
     private const int DuplicatePrimaryKey = 2627;
 
     /// <returns>The reviews that the two members of an exchange wrote, at most one each.</returns>
@@ -43,6 +46,18 @@ internal sealed class Reviews(
         return found.ToDictionary(
             summary => summary.MemberId,
             summary => new ReviewSummary(summary.Count, Math.Round(summary.Average, 1, MidpointRounding.AwayFromZero)));
+    }
+
+    /// <returns>Which claims moderators decided against a member lately, or null when there are none.</returns>
+    public async Task<DisputeSummary?> FindDisputesAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        DateTimeOffset since = clock.GetUtcNow().AddYears(-YearsDisputesShow);
+        List<DateTimeOffset?> decided = await db.Claims
+            .Where(claim => claim.ClosedAtUtc > since &&
+                            ((claim.Decision == ClaimDecision.BorrowerResponsible && claim.Exchange.Request.SeekerId == memberId) ||
+                             (claim.Decision == ClaimDecision.OwnerAtFault && claim.Exchange.Request.SharerId == memberId)))
+            .Select(claim => claim.ClosedAtUtc).ToListAsync(cancellationToken);
+        return decided.Max() is { } latest ? new DisputeSummary(decided.Count, latest) : null;
     }
 
     /// <summary>Publishes a member's review of the other, or changes the one they wrote before. Safe to repeat.</summary>

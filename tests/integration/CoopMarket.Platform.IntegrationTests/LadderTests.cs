@@ -190,6 +190,8 @@ public abstract class LadderTests : IAsyncLifetime
         return client;
     }
 
+    protected IServiceProvider Services => _factory.Services;
+
     protected async Task<TResult> WithAsync<TService, TResult>(Func<TService, Task<TResult>> action) where TService : notnull
     {
         await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();

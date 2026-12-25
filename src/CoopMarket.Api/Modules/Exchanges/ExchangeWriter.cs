@@ -8,9 +8,11 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>Saves each change to an exchange together with its alerts.</summary>
 internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<ExchangesDbContext> alerts, TimeProvider clock)
 {
+    private const int MaxAttempts = 3;
+
     /// <summary>Changes an exchange, which may have ended.</summary>
     /// <param name="id">The exchange.</param>
-    /// <param name="change">Makes the change, or returns false when it doesn't apply.</param>
+    /// <param name="change">Makes the change, or returns false when it doesn't apply. It may run more than once.</param>
     /// <param name="cancellationToken">Stops the change.</param>
     /// <returns>Whether it was saved.</returns>
     public async Task<bool> ChangeAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
@@ -66,25 +68,39 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
         bool ChangeIfOpen(Exchange exchange) => exchange.IsOpen && change(exchange);
     }
 
-    private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken)
+    private Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<Exchange, bool> change, CancellationToken cancellationToken) =>
+        TrySaveAsync(
+            async () => await db.Exchanges.Include(exchange => exchange.Request)
+                .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken) is { } exchange && change(exchange),
+            cancellationToken);
+
+    /// <summary>
+    ///     Saves a change. If someone else, such as the job that sends reminders, saved first, it starts again from what
+    ///     they left.
+    /// </summary>
+    /// <param name="change">Loads what it changes and changes it, or returns false when that doesn't apply. It may run more than once.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved.</returns>
+    public async Task<bool> TrySaveAsync(Func<Task<bool>> change, CancellationToken cancellationToken)
     {
-        Exchange? exchange = await db.Exchanges.Include(exchange => exchange.Request)
-            .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-        if (exchange is null || !change(exchange))
-            return false;
-
-        try
+        for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Someone else changed it first, so nothing was saved, not even the alert.
-            db.ChangeTracker.Clear();
-            return false;
+            if (!await change())
+                return false;
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Nothing was saved, not even the alert.
+                db.ChangeTracker.Clear();
+            }
         }
 
-        return true;
+        return false;
     }
 
     /// <summary>Tells the other member what this one did.</summary>

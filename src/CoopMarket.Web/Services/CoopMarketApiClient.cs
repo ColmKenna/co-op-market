@@ -278,6 +278,48 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
             },
             Nothing, cancellationToken);
 
+    /// <summary>Answers a moderator's question about a claim. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> AnswerClaimQuestionAsync(
+        Guid id, Guid questionId, string? answer, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/claims/{id}/answers/{questionId}", new { answer }, token), Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<ClaimQueueDto>> GetClaimCasesAsync(bool closed, int page, CancellationToken cancellationToken) =>
+        SendAsync<ClaimQueueDto>(
+            token => httpClient.GetAsync($"/api/v1/moderation/claims?closed={(closed ? "true" : "false")}&page={page}", token),
+            cancellationToken);
+
+    public Task<ApiResult<ClaimCaseDto>> GetClaimCaseAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<ClaimCaseDto>(token => httpClient.GetAsync($"/api/v1/moderation/claims/{id}", token), cancellationToken);
+
+    /// <returns>A JPEG file, for a moderator.</returns>
+    public Task<ApiResult<byte[]>> GetClaimCasePhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
+        SendAsync<byte[]>(
+            token => httpClient.GetAsync($"/api/v1/moderation/claims/{claimId}/photos/{photoId}", token),
+            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+
+    /// <summary>Reads what the two members of a claim wrote to each other. The API records each call for good.</summary>
+    public Task<ApiResult<ReadMessageDto[]>> OpenClaimConversationAsync(Guid claimId, CancellationToken cancellationToken) =>
+        SendAsync<ReadMessageDto[]>(
+            token => httpClient.PostAsync($"/api/v1/moderation/claims/{claimId}/conversation", null, token), cancellationToken);
+
+    /// <summary>Asks a member of a claim something. Safe to repeat with the same question ID.</summary>
+    public Task<ApiResult<Done>> AskAboutClaimAsync(
+        Guid id, Guid questionId, ClaimParty? of, string? text, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync(
+                $"/api/v1/moderation/claims/{id}/questions/{questionId}", new { of = of?.ToString(), text }, token),
+            Nothing, cancellationToken);
+
+    /// <param name="steps">What <see cref="ClaimCaseDto.Steps" /> was when the moderator looked.</param>
+    public Task<ApiResult<Done>> DecideClaimAsync(
+        Guid id, ClaimDecision? decision, string? reason, int steps, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync(
+                $"/api/v1/moderation/claims/{id}/decision", new { decision = decision?.ToString(), reason, steps }, token),
+            Nothing, cancellationToken);
+
     public Task<ApiResult<Done>> WithdrawClaimAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.PostAsync($"/api/v1/claims/{id}/withdrawal", content: null, token), Nothing, cancellationToken);
 

@@ -23,6 +23,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     // What the member typed. Kept when something needs correcting.
     [BindProperty] public string? Text { get; set; }
     [BindProperty] public string? Wanted { get; set; }
+    [BindProperty] public string? Answer { get; set; }
     [BindProperty] public List<IFormFile> Photos { get; set; } = [];
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken)
@@ -48,6 +49,10 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnPostDisputeAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.DisputeClaimAsync(id, StatementId, Text, Photos, cancellationToken), cancellationToken);
+
+    /// <summary>Answers a moderator's question.</summary>
+    public async Task<IActionResult> OnPostAnswerAsync(Guid id, Guid questionId, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.AnswerClaimQuestionAsync(id, questionId, Answer, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostChangeAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.ChangeClaimAsync(id, Wanted, cancellationToken), cancellationToken);

@@ -98,11 +98,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
             services.RemoveAll<IBackChannelLogoutService>();
             services.AddSingleton<IBackChannelLogoutService>(BackChannelLogout);
 
-            // As in AdminWebFactory: it throws "Not started" when a host is disposed that never fully started.
-            foreach (ServiceDescriptor cleanup in services
-                         .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "TokenCleanupHost")
-                         .ToList())
-                services.Remove(cleanup);
+            services.RemoveTokenCleanupHost();
 
             // Tests send these emails themselves, so that nothing else uses the database meanwhile.
             services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService)

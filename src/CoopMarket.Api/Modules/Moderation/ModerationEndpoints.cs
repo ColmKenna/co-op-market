@@ -87,8 +87,7 @@ internal static class ModerationEndpoints
                 IReadOnlyList<ConversationMessage> messages = await conversations.ReadAsync(moderated.SubjectId, cancellationToken);
                 Dictionary<Guid, string> names = await members.FindNamesAsync(
                     [.. messages.Select(message => message.AuthorId).Distinct()], cancellationToken);
-                return Results.Ok(messages.Select(message => new ReadMessageResponse(
-                    names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message.IsDeleted)));
+                return Results.Ok(messages.Select(message => ReadMessageResponse.From(message, names)));
             },
             cancellationToken);
 
@@ -201,4 +200,8 @@ internal sealed record CaseResponse(
 /// <param name="AuthorName">Who wrote it, or null when they left.</param>
 /// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
 internal sealed record ReadMessageResponse(
-    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted)
+{
+    public static ReadMessageResponse From(ConversationMessage message, Dictionary<Guid, string> names) => new(
+        names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message.IsDeleted);
+}

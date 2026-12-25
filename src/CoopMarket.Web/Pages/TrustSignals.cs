@@ -9,13 +9,18 @@ namespace CoopMarket.Web.Pages;
 /// <param name="Reviews">How they were reviewed, or null when nobody has.</param>
 /// <param name="Verification">What was checked about them, or null when nothing was.</param>
 /// <param name="IsVerificationPending">Whether evidence of theirs waits for a decision.</param>
+/// <param name="Disputes">The claims that moderators decided against them lately, or null.</param>
 public sealed record TrustSignals(
     int? DistanceKm, bool AskForLocation, ReviewSummaryDto? Reviews, VerificationSummaryDto? Verification,
-    bool IsVerificationPending = false)
+    bool IsVerificationPending = false, DisputeSummaryDto? Disputes = null)
 {
     /// <summary>Such as "Rated 4.5 out of 5 in 2 reviews".</summary>
     public static string Describe(ReviewSummaryDto reviews) =>
         string.Create(CultureInfo.InvariantCulture, $"Rated {reviews.Average:0.#} out of 5 in {reviews.Count} {(reviews.Count == 1 ? "review" : "reviews")}");
+
+    /// <summary>Such as "1 dispute decided against this member, December 2026".</summary>
+    public static string Describe(DisputeSummaryDto disputes) =>
+        $"{(disputes.Count == 1 ? "1 dispute" : $"{disputes.Count} disputes")} decided against this member, {(disputes.Count == 1 ? "" : "the last in ")}{IrishTime.DescribeMonth(disputes.LatestAtUtc)}";
 
     /// <summary>Such as "Identity verified on 3 March 2027."</summary>
     public static string Describe(VerificationSummaryDto? verification)

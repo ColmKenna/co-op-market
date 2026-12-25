@@ -98,7 +98,12 @@ public sealed record ReviewDto(
 
 /// <param name="Summary">Of every review, or null when there are none.</param>
 /// <param name="Reviews">One page, newest first.</param>
-public sealed record ReviewsDto(ReviewSummaryDto? Summary, IReadOnlyList<ReviewDto> Reviews, bool HasMore);
+/// <param name="Disputes">The claims that moderators decided against the member lately, or null.</param>
+public sealed record ReviewsDto(
+    ReviewSummaryDto? Summary, IReadOnlyList<ReviewDto> Reviews, bool HasMore, DisputeSummaryDto? Disputes = null);
+
+/// <param name="LatestAtUtc">When the last one was decided.</param>
+public sealed record DisputeSummaryDto(int Count, DateTimeOffset LatestAtUtc);
 
 /// <param name="Show">Whether to ask the member for their location. The API says yes only once.</param>
 public sealed record AreaPromptDto(bool Show);
@@ -241,8 +246,32 @@ public enum ClaimStatus
     Waiting,
     Disputed,
     Settled,
-    Withdrawn
+    Withdrawn,
+    Decided
 }
+
+/// <summary>What a moderator decided about a claim.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClaimDecision>))]
+public enum ClaimDecision
+{
+    BorrowerResponsible,
+    OwnerAtFault,
+    Nobody
+}
+
+/// <summary>Which of the two members of a claim.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClaimParty>))]
+public enum ClaimParty
+{
+    Owner,
+    Borrower
+}
+
+/// <summary>What a moderator asked one of the two members.</summary>
+/// <param name="IsForYou">Whether the member should answer it. Otherwise the other one should.</param>
+/// <param name="Answer">Null until it is answered.</param>
+public sealed record ClaimQuestionDto(
+    Guid Id, bool IsForYou, string Text, DateTimeOffset AskedAtUtc, DateTimeOffset AnswerByUtc, ClaimStatementDto? Answer);
 
 /// <param name="IsYours">Whether the member wrote it.</param>
 /// <param name="IsDeleted">Whether its author left, so that what they said is gone.</param>
@@ -256,11 +285,16 @@ public sealed record ClaimStatementDto(
 /// <param name="Wanted">What would put it right. Empty when the owner left before it was settled.</param>
 /// <param name="WantedId">To accept it by.</param>
 /// <param name="ClosedAtUtc">Null while it is open.</param>
-/// <param name="Statements">Oldest first.</param>
+/// <param name="Statements">Oldest first, without the answers to questions.</param>
+/// <param name="Questions">Oldest first.</param>
+/// <param name="Decision">What a moderator decided, or null.</param>
+/// <param name="Reason">Why.</param>
+/// <param name="ContactEmail">Where the member can object to the decision, or null.</param>
 public sealed record ClaimDto(
     Guid Id, Guid ExchangeId, string ListingTitle, bool IsYours, string? MemberName, ClaimKind Kind, ClaimStatus Status,
     DateTimeOffset RaisedAtUtc, DateTimeOffset AnswerByUtc, string Wanted, Guid WantedId, DateTimeOffset? ClosedAtUtc,
-    IReadOnlyList<ClaimStatementDto> Statements)
+    IReadOnlyList<ClaimStatementDto> Statements, IReadOnlyList<ClaimQuestionDto>? Questions = null, ClaimDecision? Decision = null,
+    string? Reason = null, string? ContactEmail = null)
 {
     public bool IsOpen => ClosedAtUtc is null;
 }
@@ -316,7 +350,9 @@ public enum AlertKind
     ClaimDisputed,
     ClaimWithdrawn,
     ClaimChanged,
-    LoanGivenUp
+    LoanGivenUp,
+    ClaimQuestion,
+    ClaimDecided
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification,
@@ -435,6 +471,50 @@ public sealed record CaseDto(
 /// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
 public sealed record ReadMessageDto(
     string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false);
+
+/// <param name="OwnerName">Who raised it, or null when they left.</param>
+/// <param name="BorrowerName">Who borrowed the item, or null when they left.</param>
+/// <param name="DecidableAtUtc">From when a moderator can decide.</param>
+/// <param name="ClosedAtUtc">Null while it is open.</param>
+public sealed record ClaimCaseSummaryDto(
+    Guid Id, string ListingTitle, string? OwnerName, string? BorrowerName, ClaimKind Kind, ClaimStatus Status,
+    DateTimeOffset RaisedAtUtc, DateTimeOffset DecidableAtUtc, DateTimeOffset? ClosedAtUtc, ClaimDecision? Decision)
+{
+    public string Owner => OwnerName ?? "A former member";
+    public string Borrower => BorrowerName ?? "A former member";
+
+    public string Name(ClaimParty party) => party == ClaimParty.Owner ? Owner : Borrower;
+}
+
+public sealed record ClaimQueueDto(IReadOnlyList<ClaimCaseSummaryDto> Claims, bool HasMore);
+
+/// <param name="IsDeleted">Whether its author left, so that what they said is gone.</param>
+public sealed record ClaimCaseStatementDto(
+    ClaimParty By, string Text, DateTimeOffset SentAtUtc, bool IsDeleted, IReadOnlyList<Guid> PhotoIds);
+
+/// <param name="AskedBy">The moderator's account.</param>
+/// <param name="Answer">Null until it is answered.</param>
+public sealed record ClaimCaseQuestionDto(
+    ClaimParty Of, string Text, string AskedBy, DateTimeOffset AskedAtUtc, DateTimeOffset AnswerByUtc, ClaimCaseStatementDto? Answer);
+
+/// <param name="ReturnBy">The return date that the members agreed first.</param>
+/// <param name="DueOn">The last day of the loan, with any extensions.</param>
+public sealed record ClaimLoanDto(
+    ExchangeStatus Status, string? InReturn, DateOnly? ReturnBy, DateTimeOffset? AgreedAtUtc, DateTimeOffset? HandedOverAtUtc,
+    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc);
+
+public sealed record ClaimReadingDto(string AccountId, DateTimeOffset AtUtc);
+
+/// <summary>Everything a moderator sees of a claim.</summary>
+/// <param name="AskableAtUtc">From when a moderator can ask questions.</param>
+/// <param name="Steps">How much happened so far. It goes back with the decision, so that nothing new goes unread.</param>
+/// <param name="Reason">Why a moderator decided so, or null.</param>
+/// <param name="Statements">Oldest first, without the answers to questions.</param>
+/// <param name="Readings">Who opened the conversation because of this claim.</param>
+public sealed record ClaimCaseDto(
+    ClaimCaseSummaryDto Claim, Guid OwnerId, Guid BorrowerId, string Wanted, DateTimeOffset AskableAtUtc, int Steps,
+    string? Reason, string? DecidedBy, ClaimLoanDto Loan, IReadOnlyList<ClaimCaseStatementDto> Statements,
+    IReadOnlyList<ClaimCaseQuestionDto> Questions, IReadOnlyList<ClaimReadingDto> Readings);
 
 public sealed record AccountDto(IReadOnlyList<string> Roles)
 {

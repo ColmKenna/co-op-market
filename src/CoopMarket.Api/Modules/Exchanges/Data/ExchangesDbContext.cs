@@ -8,12 +8,15 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
 {
     public const string Schema = "exchanges";
 
+    private const int AccountIdMaxLength = 450;
+
     public DbSet<ListingRequest> Requests => Set<ListingRequest>();
     public DbSet<Exchange> Exchanges => Set<Exchange>();
     public DbSet<ExchangeMessage> Messages => Set<ExchangeMessage>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<Claim> Claims => Set<Claim>();
     public DbSet<ClaimStatement> ClaimStatements => Set<ClaimStatement>();
+    public DbSet<ClaimQuestion> ClaimQuestions => Set<ClaimQuestion>();
     public DbSet<ClaimPhoto> ClaimPhotos => Set<ClaimPhoto>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
@@ -67,6 +70,8 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
         {
             claim.Property(x => x.Id).ValueGeneratedNever();
             claim.Property(x => x.Wanted).HasMaxLength(Claim.WantedMaxLength);
+            claim.Property(x => x.Reason).HasMaxLength(Claim.ReasonMaxLength);
+            claim.Property(x => x.DecidedBy).HasMaxLength(AccountIdMaxLength);
             claim.Property(x => x.Version).IsRowVersion();
             claim.HasOne(x => x.Exchange).WithMany().HasForeignKey(x => x.ExchangeId);
             // One open claim about a loan at a time.
@@ -81,6 +86,14 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             statement.Property(x => x.Text).HasMaxLength(ClaimStatement.TextMaxLength);
             statement.HasOne<Claim>().WithMany(x => x.Statements).HasForeignKey(x => x.ClaimId);
             statement.HasIndex(x => x.AuthorId);
+        });
+
+        modelBuilder.Entity<ClaimQuestion>(question =>
+        {
+            question.Property(x => x.Id).ValueGeneratedNever();
+            question.Property(x => x.Text).HasMaxLength(ClaimQuestion.TextMaxLength);
+            question.Property(x => x.AskedBy).HasMaxLength(AccountIdMaxLength);
+            question.HasOne<Claim>().WithMany(x => x.Questions).HasForeignKey(x => x.ClaimId);
         });
 
         modelBuilder.Entity<ClaimPhoto>(photo =>

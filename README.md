@@ -245,7 +245,7 @@ The API needs three more, and doesn't start without them:
 | Setting | Value |
 |---|---|
 | `Verification:EvidenceKey` | A random secret of at least 32 characters. It encrypts the photos that members send to be verified, and those they add to claims. Keep it out of the database and its backups. If you change it, evidence that is still waiting can't be read, and members have to send it again. Photos in claims are then lost |
-| `Suspension:ContactEmail` | The email address where a suspended member can object. They see it with the reason |
+| `Suspension:ContactEmail` | The email address where a suspended member, or a member of a decided claim, can object. They see it with the reason |
 | `AccountDeletion:ClientSecret` | The secret of the client that lets the API delete accounts. You create it in [step 5](#5-start-the-server-and-finish-the-setup) of the setup |
 
 Database backups can still hold evidence that the site has deleted, so don't keep them longer than you need. The AppHost makes a key for local use.

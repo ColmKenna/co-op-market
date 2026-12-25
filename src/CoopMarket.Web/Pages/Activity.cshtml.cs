@@ -98,6 +98,8 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.ClaimDisputed => $"{who} disagrees with your claim: {alert.Title}",
             AlertKind.ClaimWithdrawn => $"{who} withdrew the claim about: {alert.Title}",
             AlertKind.ClaimChanged => $"{who} changed what would settle the claim about: {alert.Title}",
+            AlertKind.ClaimQuestion => $"A moderator has a question about a claim. Please answer it: {alert.Title}",
+            AlertKind.ClaimDecided => $"A moderator decided the claim about: {alert.Title}",
             AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
             _ => alert.Title
         };
@@ -134,7 +136,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired => "/Members/Profile",
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
             AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
-                or AlertKind.ClaimChanged => "/Claims/Details",
+                or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",
             _ => "/Requests/Details"
         };
 }

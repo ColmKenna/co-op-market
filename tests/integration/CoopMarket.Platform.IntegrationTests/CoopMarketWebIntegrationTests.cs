@@ -1019,6 +1019,95 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Theory]
+    [InlineData(true, "BorrowerResponsible", "Ally is responsible")]
+    [InlineData(false, "BorrowerResponsible", "you are responsible")]
+    [InlineData(true, "OwnerAtFault", "you are at fault")]
+    [InlineData(false, "OwnerAtFault", "Ally is at fault")]
+    [InlineData(true, "Nobody", "nobody is at fault")]
+    public async Task Should_ShowADecisionWithTheReasonAndWhereToObject(bool isYours, string decision, string message)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Claim
+            .Replace("\"isYours\":false,\"memberName\"", $"\"isYours\":{Json(isYours)},\"memberName\"").Replace("\"Waiting\"", "\"Decided\"")
+            .Replace("\"closedAtUtc\":null", $"\"closedAtUtc\":\"2026-07-03T10:00:00+00:00\",\"decision\":\"{decision}\",\"reason\":\"Old <crack>\",\"contactEmail\":\"help@example.com\""));
+        (_, string html) = await GetAsync(api, ClaimPath, Alice);
+
+        Assert.Contains($"<strong>A moderator decided this on 3 July at 11:00: {message}.</strong>", html);
+        Assert.Contains("Old &lt;crack&gt;", html);
+        Assert.Contains("href=\"mailto:help@example.com\"", html);
+        Assert.Equal(decision != "Nobody", html.Contains("shows for 2 years"));
+        Assert.DoesNotContain("<textarea", html);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_AskOnlyTheRightMemberForAnAnswer(bool isForYou)
+    {
+        string question = $$"""{"id":"77777777-7777-7777-7777-777777777777","isForYou":{{Json(isForYou)}},"text":"Since when? <b>","askedAtUtc":"2026-07-03T10:00:00+00:00","answerByUtc":"2026-07-10T10:00:00+00:00","answer":null}""";
+        using var api = new StubApi(HttpStatusCode.OK, Claim.Replace("\"Waiting\"", $"\"Disputed\",\"questions\":[{question}]"));
+        (_, string html) = await GetAsync(api, ClaimPath, Alice);
+
+        Assert.Contains("Since when? &lt;b&gt;", html);
+        Assert.Contains(isForYou ? "Waiting for your answer." : "Waiting for Ally to answer.", html);
+        Assert.Equal(isForYou, html.Contains(">Send answer</button>"));
+    }
+
+    private const string ClaimCase =
+        """{"claim":{"id":"88888888-8888-8888-8888-888888888888","listingTitle":"Ladder","ownerName":"Ally","borrowerName":"Bobby","kind":"Damaged","status":"Disputed","raisedAtUtc":"2026-07-01T23:30:00+00:00","decidableAtUtc":"2026-07-01T23:30:00+00:00","closedAtUtc":null,"decision":null},"ownerId":"11111111-1111-1111-1111-111111111111","borrowerId":"22222222-2222-2222-2222-222222222222","wanted":"Mend it <b>","askableAtUtc":"2026-07-01T23:30:00+00:00","steps":1,"reason":null,"decidedBy":null,"loan":{"status":"OnLoan","inReturn":"Eggs","returnBy":"2026-07-10","agreedAtUtc":"2026-07-01T10:00:00+00:00","handedOverAtUtc":"2026-07-01T11:00:00+00:00","dueOn":"2026-07-12","returnedAtUtc":null},"statements":[{"by":"Owner","text":"A rung broke <i>","sentAtUtc":"2026-07-01T23:30:00+00:00","isDeleted":false,"photoIds":["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}],"questions":[],"readings":[{"accountId":"mod-7","atUtc":"2026-07-02T10:00:00+00:00"}]}""";
+
+    [Theory]
+    [InlineData("2026-07-02T12:00:00Z", true)]
+    [InlineData("2026-07-01T12:00:00Z", false)]
+    public async Task Should_LetAModeratorDecideOnlyOnceItIsTime(string now, bool canDecide)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, ClaimCase);
+        (HttpStatusCode status, string html) = await GetAsync(
+            api, "/moderation" + ClaimPath, "mod|api", clock: new FakeTimeProvider(DateTimeOffset.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("A rung broke &lt;i&gt;", html);
+        Assert.Contains("Mend it &lt;b&gt;", html);
+        Assert.Contains("Bobby hasn't given their side.", html);
+        Assert.Contains($"src=\"/moderation{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
+        Assert.Contains("12 July 2026", html);
+        Assert.Contains("by account mod-7", html);
+        Assert.Contains(">Read the conversation</button>", html);
+        Assert.Equal(canDecide, html.Contains(">Close the claim</button>") && html.Contains(">Send question</button>"));
+        Assert.Equal(!canDecide, html.Contains("You can decide from 2 July at 00:30"));
+    }
+
+    [Fact]
+    public async Task Should_ListClaimsForAModerator()
+    {
+        string claim = ClaimCase[(ClaimCase.IndexOf(':') + 1)..(ClaimCase.IndexOf('}') + 1)];
+        using var api = new StubApi(HttpStatusCode.OK, $$"""{"claims":[{{claim}}],"hasMore":false}""");
+        (_, string html) = await GetAsync(api, "/moderation/claims", "mod|api");
+
+        Assert.Contains($"href=\"/moderation{ClaimPath}\">Ladder</a>", html);
+        Assert.Contains("Ally says that Bobby damaged it.", html);
+        Assert.Contains("Ready to decide", html);
+    }
+
+    [Theory]
+    [InlineData(1, "1 dispute decided against this member, December 2026.")]
+    [InlineData(2, "2 disputes decided against this member, the last in December 2026.")]
+    public async Task Should_ShowDecidedDisputesOnAProfile(int count, string line)
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                ["/api/v1/listings"] = "[]",
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] =
+                    $$$"""{"summary":null,"reviews":[],"hasMore":false,"disputes":{"count":{{{count}}},"latestAtUtc":"2026-12-24T10:00:00+00:00"}}"""
+            }
+        };
+        (_, string html) = await GetAsync(api, "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77", "bob|api||Bobby");
+
+        Assert.Contains(line, html);
+    }
+
+    [Theory]
     [InlineData("OnLoan", true, true, true)]
     [InlineData("OnLoan", false, false, false)]
     [InlineData("Completed", true, false, false)]

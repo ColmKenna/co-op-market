@@ -110,6 +110,16 @@ app.MapGet("/claims/{id:guid}/photos/{photoId:guid}", async (
         : Results.NotFound();
 });
 
+// Moderators have their own address, because a moderator can be a member of another claim.
+app.MapGet("/moderation/claims/{id:guid}/photos/{photoId:guid}", async (
+    Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    return (await api.GetClaimCasePhotoAsync(id, photoId, cancellationToken)).Value is { } photo
+        ? Results.Bytes(photo, "image/jpeg")
+        : Results.NotFound();
+});
+
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();
 app.MapDefaultEndpoints();
 
