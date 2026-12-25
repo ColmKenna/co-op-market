@@ -29,6 +29,9 @@ internal sealed class Verifications(
     public async Task<Dictionary<Guid, VerificationSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        if (memberIds.Count == 0)
+            return [];
+
         var approved = await (
             from verification in db.Verifications
             join member in db.Members on verification.MemberId equals member.Id

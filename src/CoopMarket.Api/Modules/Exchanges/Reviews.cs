@@ -34,6 +34,9 @@ internal sealed class Reviews(
     public async Task<Dictionary<Guid, ReviewSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
+        if (memberIds.Count == 0)
+            return [];
+
         var found = await db.Reviews.Where(review => memberIds.Contains(review.SubjectId)).GroupBy(review => review.SubjectId)
             .Select(group => new { MemberId = group.Key, Count = group.Count(), Average = group.Average(review => (double)review.Rating) })
             .ToListAsync(cancellationToken);
