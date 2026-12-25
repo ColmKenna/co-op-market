@@ -55,36 +55,14 @@ internal static class ScopeResourceWorkflowHelper
         string apiScopeCollisionMessage,
         CancellationToken cancellationToken)
     {
-        const string identityResourceCollisionMessage = "An identity resource with this name already exists.";
+        if (checkIdentityResourcesFirst)
+            return await CheckIdentityResourceCollisionAsync(dbContext, audit, name, targetName, cancellationToken)
+                   ?? await CheckApiScopeCollisionAsync(
+                       dbContext, audit, name, targetName, apiScopeCollisionMessage, cancellationToken);
 
-        if (checkIdentityResourcesFirst && await dbContext.IdentityResources
-                .AsNoTracking()
-                .AnyAsync(r => r.Name == name, cancellationToken))
-            return await audit.AuditDeniedAsync(
-                AuditAction.Create, AuditReasonCode.NameCollision, name, targetName,
-                identityResourceCollisionMessage,
-                AdminMutationResult.ConflictResult(string.Empty, identityResourceCollisionMessage),
-                cancellationToken);
-
-        if (await dbContext.ApiScopes
-                .AsNoTracking()
-                .AnyAsync(s => s.Name == name, cancellationToken))
-            return await audit.AuditDeniedAsync(
-                AuditAction.Create, AuditReasonCode.NameCollision, name, targetName,
-                apiScopeCollisionMessage,
-                AdminMutationResult.ConflictResult(string.Empty, apiScopeCollisionMessage),
-                cancellationToken);
-
-        if (!checkIdentityResourcesFirst && await dbContext.IdentityResources
-                .AsNoTracking()
-                .AnyAsync(r => r.Name == name, cancellationToken))
-            return await audit.AuditDeniedAsync(
-                AuditAction.Create, AuditReasonCode.NameCollision, name, targetName,
-                identityResourceCollisionMessage,
-                AdminMutationResult.ConflictResult(string.Empty, identityResourceCollisionMessage),
-                cancellationToken);
-
-        return null;
+        return await CheckApiScopeCollisionAsync(
+                   dbContext, audit, name, targetName, apiScopeCollisionMessage, cancellationToken)
+               ?? await CheckIdentityResourceCollisionAsync(dbContext, audit, name, targetName, cancellationToken);
     }
 
     public static async Task<TResult> DeleteScopedResourceAsync<TEntity, TResult>(
@@ -101,35 +79,10 @@ internal static class ScopeResourceWorkflowHelper
         string targetName = name;
         try
         {
-            DeleteAttempt<TResult> attempt = await dbContext.ExecuteSerializableAsync(async ct =>
-            {
-                TEntity? entity = await behavior.LoadEntityAsync(ct);
-
-                if (entity is null)
-                {
-                    targetName = name;
-                    return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
-                        behavior.NotFoundResult, AuditReasonCode.NotFound,
-                        $"{behavior.ResourceLabel} '{name}' was not found."));
-                }
-
-                targetName = behavior.GetDisplayName(entity) ?? name;
-
-                if (behavior.CheckBlocked?.Invoke(entity) is { } blocked)
-                    return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
-                        behavior.BlockedResult, blocked.Reason, blocked.Details));
-
-                ScopeUsageCounts referenceCounts = await scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings([name]), ct);
-                if (referenceCounts[ScopeName.Create(name)] > 0)
-                    return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
-                        behavior.BlockedResult, AuditReasonCode.ReferencedResource,
-                        $"{behavior.ResourceLabel} '{name}' is referenced by one or more clients."));
-
-                behavior.RemoveEntity(entity);
-                return TransactionOutcome.Commit(new DeleteAttempt<TResult>(
-                    behavior.DeletedResult, AuditReasonCode.Succeeded, null));
-            }, cancellationToken);
+            DeleteAttempt<TResult> attempt = await dbContext.ExecuteSerializableAsync(
+                ct => TryDeleteScopedResourceAsync(
+                    scopeUsageService, name, behavior, value => targetName = value, ct),
+                cancellationToken);
 
             if (!EqualityComparer<TResult>.Default.Equals(attempt.Outcome, behavior.DeletedResult))
                 return await audit.AuditDeniedAsync(
@@ -148,6 +101,84 @@ internal static class ScopeResourceWorkflowHelper
             await audit.AuditFailedAsync(AuditAction.Delete, name, targetName, ex, cancellationToken);
             throw;
         }
+    }
+
+    private static async Task<AdminMutationResult?> CheckIdentityResourceCollisionAsync(
+        ConfigurationDbContext dbContext,
+        CategoryAuditHelper audit,
+        string name,
+        string targetName,
+        CancellationToken cancellationToken)
+    {
+        const string message = "An identity resource with this name already exists.";
+
+        if (!await dbContext.IdentityResources
+                .AsNoTracking()
+                .AnyAsync(r => r.Name == name, cancellationToken))
+            return null;
+
+        return await audit.AuditDeniedAsync(
+            AuditAction.Create, AuditReasonCode.NameCollision, name, targetName,
+            message,
+            AdminMutationResult.ConflictResult(string.Empty, message),
+            cancellationToken);
+    }
+
+    private static async Task<AdminMutationResult?> CheckApiScopeCollisionAsync(
+        ConfigurationDbContext dbContext,
+        CategoryAuditHelper audit,
+        string name,
+        string targetName,
+        string apiScopeCollisionMessage,
+        CancellationToken cancellationToken)
+    {
+        if (!await dbContext.ApiScopes
+                .AsNoTracking()
+                .AnyAsync(s => s.Name == name, cancellationToken))
+            return null;
+
+        return await audit.AuditDeniedAsync(
+            AuditAction.Create, AuditReasonCode.NameCollision, name, targetName,
+            apiScopeCollisionMessage,
+            AdminMutationResult.ConflictResult(string.Empty, apiScopeCollisionMessage),
+            cancellationToken);
+    }
+
+    private static async Task<TransactionOutcome<DeleteAttempt<TResult>>> TryDeleteScopedResourceAsync<TEntity, TResult>(
+        IScopeUsageService scopeUsageService,
+        string name,
+        ScopedResourceDeleteBehavior<TEntity, TResult> behavior,
+        Action<string> setTargetName,
+        CancellationToken cancellationToken)
+        where TEntity : class
+        where TResult : struct, Enum
+    {
+        TEntity? entity = await behavior.LoadEntityAsync(cancellationToken);
+
+        if (entity is null)
+        {
+            setTargetName(name);
+            return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
+                behavior.NotFoundResult, AuditReasonCode.NotFound,
+                $"{behavior.ResourceLabel} '{name}' was not found."));
+        }
+
+        setTargetName(behavior.GetDisplayName(entity) ?? name);
+
+        if (behavior.CheckBlocked?.Invoke(entity) is { } blocked)
+            return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
+                behavior.BlockedResult, blocked.Reason, blocked.Details));
+
+        ScopeUsageCounts referenceCounts = await scopeUsageService.GetClientReferenceCountsAsync(
+            ScopeSet.FromStrings([name]), cancellationToken);
+        if (referenceCounts[ScopeName.Create(name)] > 0)
+            return TransactionOutcome.Rollback(new DeleteAttempt<TResult>(
+                behavior.BlockedResult, AuditReasonCode.ReferencedResource,
+                $"{behavior.ResourceLabel} '{name}' is referenced by one or more clients."));
+
+        behavior.RemoveEntity(entity);
+        return TransactionOutcome.Commit(new DeleteAttempt<TResult>(
+            behavior.DeletedResult, AuditReasonCode.Succeeded, null));
     }
 
     private readonly record struct DeleteAttempt<TResult>(
