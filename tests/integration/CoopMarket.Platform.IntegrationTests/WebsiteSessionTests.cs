@@ -575,6 +575,130 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         Assert.Equal(0, _site.SessionsReadCount);
     }
 
+    [Fact]
+    public async Task Should_QueryOnlyAccountKey_When_SessionIsCachedAndAccountIsMissing()
+    {
+        var readRecorder = new EndedSessionsReadRecorder();
+        await using SessionsDbContext db = CreateContext(readRecorder);
+        await db.Database.MigrateAsync();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var endedSessions = new EndedSessions(db, cache, _site.Clock);
+        DateTimeOffset signedInAt = _site.Clock.GetUtcNow();
+        ClaimsPrincipal user = CreatePrincipal("alice", "s1", signedInAt);
+
+        // Populate both session:s1 and account:alice in the cache.
+        Assert.False(await endedSessions.HasEndedAsync(user, CancellationToken.None));
+
+        // Evict only the account key so the next lookup hits (hasSession, !hasAccount).
+        cache.Remove("EndedSession:account:alice");
+        readRecorder.Reset();
+
+        Assert.False(await endedSessions.HasEndedAsync(user, CancellationToken.None));
+        Assert.Equal([["account:alice"]], readRecorder.QueriedKeys);
+
+        // Both keys are now cached again.
+        readRecorder.Reset();
+        Assert.False(await endedSessions.HasEndedAsync(user, CancellationToken.None));
+        Assert.Empty(readRecorder.QueriedKeys);
+
+        // Revoking the account evicts only account:alice; session:s1 stays cached.
+        await endedSessions.EndAllAsync("alice", signedInAt.AddSeconds(1), CancellationToken.None);
+        readRecorder.Reset();
+
+        Assert.True(await endedSessions.HasEndedAsync(user, CancellationToken.None));
+        Assert.Equal([["account:alice"]], readRecorder.QueriedKeys);
+
+        // Subsequent check short-circuits from cache without querying SQL Server.
+        readRecorder.Reset();
+        Assert.True(await endedSessions.HasEndedAsync(user, CancellationToken.None));
+        Assert.Empty(readRecorder.QueriedKeys);
+    }
+
+    [Fact]
+    public async Task Should_QueryOnlySessionKey_When_AccountIsCachedAndSessionIsMissing()
+    {
+        var readRecorder = new EndedSessionsReadRecorder();
+        await using SessionsDbContext db = CreateContext(readRecorder);
+        await db.Database.MigrateAsync();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var endedSessions = new EndedSessions(db, cache, _site.Clock);
+        DateTimeOffset signedInAt = _site.Clock.GetUtcNow();
+        ClaimsPrincipal firstSession = CreatePrincipal("alice", "s1", signedInAt);
+        ClaimsPrincipal secondSession = CreatePrincipal("alice", "s2", signedInAt);
+
+        // Populate account:alice via s1, leaving session:s2 uncached.
+        Assert.False(await endedSessions.HasEndedAsync(firstSession, CancellationToken.None));
+        readRecorder.Reset();
+
+        // Lookup for s2 hits (!hasSession, hasAccount) and must query only session:s2.
+        Assert.False(await endedSessions.HasEndedAsync(secondSession, CancellationToken.None));
+        Assert.Equal([["session:s2"]], readRecorder.QueriedKeys);
+
+        // Both keys are now cached.
+        readRecorder.Reset();
+        Assert.False(await endedSessions.HasEndedAsync(secondSession, CancellationToken.None));
+        Assert.Empty(readRecorder.QueriedKeys);
+
+        // Revoking s2 evicts only session:s2; account:alice stays cached.
+        await endedSessions.EndAsync("s2", signedInAt.AddSeconds(1), CancellationToken.None);
+        readRecorder.Reset();
+
+        Assert.True(await endedSessions.HasEndedAsync(secondSession, CancellationToken.None));
+        Assert.Equal([["session:s2"]], readRecorder.QueriedKeys);
+
+        // Subsequent check short-circuits from cache without querying SQL Server.
+        readRecorder.Reset();
+        Assert.True(await endedSessions.HasEndedAsync(secondSession, CancellationToken.None));
+        Assert.Empty(readRecorder.QueriedKeys);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_NotCacheStaleRead_When_SessionOrAccountEndsConcurrently(bool endAccount)
+    {
+        var pauseInterceptor = new PauseAfterEndedSessionsReadInterceptor();
+        await using SessionsDbContext readerDb = CreateContext(pauseInterceptor);
+        await readerDb.Database.MigrateAsync();
+        await using SessionsDbContext writerDb = CreateContext();
+        var verifyRecorder = new EndedSessionsReadRecorder();
+        await using SessionsDbContext verifyDb = CreateContext(verifyRecorder);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+
+        var reader = new EndedSessions(readerDb, cache, _site.Clock);
+        var writer = new EndedSessions(writerDb, cache, _site.Clock);
+        var verifier = new EndedSessions(verifyDb, cache, _site.Clock);
+
+        DateTimeOffset signedInAt = _site.Clock.GetUtcNow();
+        ClaimsPrincipal user = CreatePrincipal("alice", "s1", signedInAt);
+
+        // Start a read that captures _generation and reads empty rows before revocation occurs.
+        Task<bool> inFlightRead = reader.HasEndedAsync(user, CancellationToken.None);
+        await pauseInterceptor.ReadCompleted.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Concurrently end the session or account, advancing _generation while the read is in flight.
+        if (endAccount)
+            await writer.EndAllAsync("alice", signedInAt.AddSeconds(1), CancellationToken.None);
+        else
+            await writer.EndAsync("s1", signedInAt.AddSeconds(1), CancellationToken.None);
+
+        // Release the in-flight read; its stale result must not populate the cache.
+        pauseInterceptor.Release();
+        Assert.False(await inFlightRead.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        // A follow-up check must hit SQL Server and observe the revocation rather than stale cache.
+        Assert.True(await verifier.HasEndedAsync(user, CancellationToken.None));
+        Assert.Single(verifyRecorder.QueriedKeys);
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(string accountId, string sessionId, DateTimeOffset signedInAtUtc) =>
+        new(new ClaimsIdentity(
+        [
+            new("sub", accountId),
+            new("sid", sessionId),
+            new("auth_time", signedInAtUtc.ToUnixTimeSeconds().ToString())
+        ]));
+
     private async Task RunInScopeAsync(Func<EndedSessions, Task> action)
     {
         await using AsyncServiceScope scope = _site.Services.CreateAsyncScope();
@@ -653,6 +777,70 @@ public sealed class WebsiteSessionTests : IAsyncLifetime
         {
             Interlocked.Increment(ref _count);
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class EndedSessionsReadRecorder : DbCommandInterceptor
+    {
+        private readonly Lock _gate = new();
+        private readonly List<string[]> _queriedKeys = [];
+
+        public List<string[]> QueriedKeys
+        {
+            get
+            {
+                lock (_gate)
+                    return [.. _queriedKeys];
+            }
+        }
+
+        public void Reset()
+        {
+            lock (_gate)
+                _queriedKeys.Clear();
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            string sql = command.CommandText.TrimStart();
+            if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("EndedSessions", StringComparison.Ordinal))
+            {
+                string[] keys = command.Parameters
+                    .Cast<DbParameter>()
+                    .Select(parameter => parameter.Value?.ToString() ?? "")
+                    .ToArray();
+                lock (_gate)
+                    _queriedKeys.Add(keys);
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class PauseAfterEndedSessionsReadInterceptor : DbCommandInterceptor
+    {
+        private readonly TaskCompletionSource _readCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task ReadCompleted => _readCompleted.Task;
+
+        public void Release() => _release.TrySetResult();
+
+        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(
+            DbCommand command, DataReaderClosingEventData eventData, InterceptionResult result)
+        {
+            string sql = command.CommandText.TrimStart();
+            if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("EndedSessions", StringComparison.Ordinal))
+            {
+                _readCompleted.TrySetResult();
+                await _release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+
+            return result;
         }
     }
 }
