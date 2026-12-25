@@ -9,7 +9,7 @@ public static class PrivacyNotice
     private const string DraftSuffix = "-draft";
 
     /// <summary>Remove <c>-draft</c> once the text is approved. Until then, only local copies take registrations.</summary>
-    public const string Version = "2026-12-25.2-draft";
+    public const string Version = "2026-12-25.3-draft";
 
     public static bool IsDraft => Version.EndsWith(DraftSuffix, StringComparison.Ordinal);
 }

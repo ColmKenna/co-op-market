@@ -56,6 +56,9 @@ internal sealed class Exchange
     /// <summary>The suspension that the other member of a loan was told about last, or null.</summary>
     public Guid? ToldOfSuspensionId { get; set; }
 
+    /// <summary>How they want to hand it over, or null. It binds nobody: it changed hands once both confirm so.</summary>
+    public HandoverPlan? HandoverPlan { get; set; }
+
     /// <summary>When each member confirmed that it changed hands. New terms clear both.</summary>
     public DateTimeOffset? SharerConfirmedAtUtc { get; private set; }
 

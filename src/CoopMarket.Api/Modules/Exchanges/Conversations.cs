@@ -103,6 +103,47 @@ internal sealed class Conversations(
         return agreed;
     }
 
+    /// <summary>Suggests how to hand it over, in place of any earlier plan. The other member is told each time.</summary>
+    /// <returns>Whether that is the plan now. It isn't once it changed hands, or when the exchange has ended.</returns>
+    public async Task<bool> PlanHandoverAsync(Guid id, HandoverPlan plan, CancellationToken cancellationToken) =>
+        await exchanges.ChangeAsync(
+            id,
+            exchange =>
+            {
+                // The same form may have been sent twice.
+                if (!exchange.IsBeforeHandover || exchange.HandoverPlan?.Id == plan.Id)
+                    return false;
+
+                exchange.HandoverPlan = plan;
+                exchanges.AlertOther(exchange, plan.AuthorId, AlertKind.HandoverPlanned);
+                return true;
+            },
+            cancellationToken) ||
+        await db.Exchanges.AnyAsync(
+            exchange => exchange.Id == id && exchange.HandoverPlan!.Id == plan.Id && exchange.HandoverPlan.AuthorId == plan.AuthorId,
+            cancellationToken);
+
+    /// <summary>Accepts the plan that the other member suggested. Safe to repeat.</summary>
+    /// <returns>Whether it is agreed now. It isn't when it was replaced, or when it changed hands or ended before that.</returns>
+    public async Task<bool> AcceptPlanAsync(Guid id, Guid planId, Guid memberId, CancellationToken cancellationToken) =>
+        await exchanges.ChangeAsync(
+            id,
+            exchange =>
+            {
+                if (!exchange.IsBeforeHandover || exchange.HandoverPlan is not { IsAgreed: false } plan || plan.Id != planId ||
+                    plan.AuthorId == memberId)
+                    return false;
+
+                plan.IsAgreed = true;
+                exchanges.AlertOther(exchange, memberId, AlertKind.HandoverPlanAgreed);
+                return true;
+            },
+            cancellationToken) ||
+        await db.Exchanges.AnyAsync(
+            exchange => exchange.Id == id && exchange.HandoverPlan!.Id == planId && exchange.HandoverPlan.AuthorId != memberId &&
+                        exchange.HandoverPlan.IsAgreed,
+            cancellationToken);
+
     /// <summary>Ends the exchange before anything changes hands.</summary>
     /// <param name="id">The exchange.</param>
     /// <param name="memberId">Who ends it.</param>

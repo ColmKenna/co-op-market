@@ -125,7 +125,13 @@ public enum AlertKind
     MoreTimeAsked = 42,
 
     /// <summary>For the borrower. The due date stays as it was.</summary>
-    MoreTimeDeclined = 43
+    MoreTimeDeclined = 43,
+
+    /// <summary>The other member suggests how, when and where to hand it over, or changes that.</summary>
+    HandoverPlanned = 44,
+
+    /// <summary>The other member accepted this one's plan.</summary>
+    HandoverPlanAgreed = 45
 }
 
 /// <summary>Something a member should know about.</summary>

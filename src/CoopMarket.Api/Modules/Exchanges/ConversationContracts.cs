@@ -14,6 +14,22 @@ internal sealed record ClosingRequest(string? Reason);
 /// <param name="DueOn">The new last day of the loan, such as 2026-12-31.</param>
 internal sealed record ExtensionRequest(string? DueOn);
 
+/// <param name="Method">Collect, Deliver or Meet.</param>
+/// <param name="Day">The day in Ireland, such as 2026-12-31.</param>
+/// <param name="Time">The time in Ireland, such as 18:30.</param>
+/// <param name="Place">Where, in the member's words.</param>
+internal sealed record HandoverPlanRequest(string? Method, string? Day, string? Time, string? Place);
+
+/// <param name="Id">The plan, to accept it by.</param>
+/// <param name="IsYours">Whether whoever asks suggested it.</param>
+/// <param name="Method">How it is handed over.</param>
+/// <param name="Day">The day in Ireland.</param>
+/// <param name="Time">The time in Ireland.</param>
+/// <param name="Place">Where, in the member's words.</param>
+/// <param name="IsAgreed">Whether the other member accepted it.</param>
+internal sealed record HandoverPlanResponse(
+    Guid Id, bool IsYours, HandoverMethod Method, DateOnly Day, TimeOnly Time, string Place, bool IsAgreed);
+
 /// <param name="TermsId">The agreed terms that the member saw when they confirmed.</param>
 internal sealed record HandoverRequest(Guid TermsId);
 
@@ -62,9 +78,10 @@ internal sealed record MessageResponse(
 /// <param name="PossibleClaims">What whoever asks could claim now.</param>
 /// <param name="CanGiveUp">Whether whoever asks may close the loan, because the item isn't coming back.</param>
 /// <param name="AskedDueOn">The later last day that the borrower asks for, until the owner answers.</param>
+/// <param name="HandoverPlan">How they want to hand it over, or null.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
     DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
     IReadOnlyList<MessageResponse> Messages, IReadOnlyList<ClaimResponse> Claims, IReadOnlyList<ClaimKind> PossibleClaims,
-    bool CanGiveUp, DateOnly? AskedDueOn);
+    bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan);

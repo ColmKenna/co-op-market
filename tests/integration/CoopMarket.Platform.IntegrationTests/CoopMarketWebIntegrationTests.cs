@@ -708,8 +708,9 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Equal(hasReturnBy, html.Contains("id=\"returnBy\""));
         Assert.Equal(hasReturnBy, html.Contains("<span id=\"returnBy-hint\" class=\"hint\">Choose a date from today to a year from now.</span>"));
         Assert.Equal(hasReturnBy, html.Contains("aria-describedby=\"returnBy-hint returnBy-error\""));
-        Assert.Equal(hasReturnBy, html.Contains("min=\"2026-07-02\""));
-        Assert.Equal(hasReturnBy, html.Contains("max=\"2027-07-02\""));
+        string returnBy = System.Text.RegularExpressions.Regex.Match(html, "<input id=\"returnBy\"[^>]*>").Value;
+        Assert.Equal(hasReturnBy, returnBy.Contains("min=\"2026-07-02\""));
+        Assert.Equal(hasReturnBy, returnBy.Contains("max=\"2027-07-02\""));
     }
 
     private const string Loans =
@@ -760,6 +761,27 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain("starts the loan", html);
         Assert.Contains(">Confirm it changed hands</button>", html);
         Assert.DoesNotContain(">It changed hands</button>", html);
+    }
+
+    [Theory]
+    [InlineData(true, false, "Collect", "Waiting for Ally to agree", "Ally collects it from you")]
+    [InlineData(false, false, "Deliver", "Ally suggests", "You bring it to Ally")]
+    [InlineData(false, true, "Meet", "Agreed", "You meet somewhere")]
+    public async Task Should_ShowWhenAndWhereToHandOver(bool isYours, bool isAgreed, string method, string heading, string how)
+    {
+        string plan = $$"""{"id":"77777777-7777-7777-7777-777777777777","isYours":{{Json(isYours)}},"method":"{{method}}","day":"2026-07-04","time":"18:30:00","place":"The <shed>","isAgreed":{{Json(isAgreed)}}}""";
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("Agreed", $"\"handoverPlan\":{plan}") }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+
+        Assert.Contains("The &lt;shed&gt;", html);
+        Assert.Contains($"<h3>{heading}</h3>", html);
+        Assert.Contains($"<dd>{how}</dd>", html);
+        Assert.Contains("<dd>4 July 2026 at 18:30</dd>", html);
+        Assert.Equal(!isYours && !isAgreed, html.Contains(">That works</button>"));
+        Assert.Contains("Suggest something else", html);
     }
 
     [Theory]

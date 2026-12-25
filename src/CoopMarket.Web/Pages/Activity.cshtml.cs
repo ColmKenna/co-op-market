@@ -82,6 +82,8 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.LoanExtended => $"{who} gave you more time to return this: {alert.Title}",
             AlertKind.MoreTimeAsked => $"{who} asks for more time to return this: {alert.Title}",
             AlertKind.MoreTimeDeclined => $"{who} can't give you more time to return this: {alert.Title}",
+            AlertKind.HandoverPlanned => $"{who} suggests when and where to hand this over: {alert.Title}",
+            AlertKind.HandoverPlanAgreed => $"{who} agreed when and where to hand this over: {alert.Title}",
             AlertKind.ReviewReceived => $"{who} reviewed you after: {alert.Title}",
             AlertKind.ListingTakenDown => $"We removed a listing you asked for: {alert.Title}",
             AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(alert)}",

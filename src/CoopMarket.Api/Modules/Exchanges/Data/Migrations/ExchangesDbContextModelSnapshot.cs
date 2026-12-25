@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225164913_AddMoreTime";
+    public override string LastMigrationId => "20261225175301_AddHandoverPlans";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -488,6 +488,44 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("CoopMarket.Api.Modules.Exchanges.Data.Exchange", "Id")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.OwnsOne("CoopMarket.Api.Modules.Exchanges.Data.HandoverPlan", "HandoverPlan", b1 =>
+                    {
+                        b1.Property<Guid>("ExchangeId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<Guid>("AuthorId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<DateOnly>("Day")
+                            .HasColumnType("date");
+
+                        b1.Property<Guid>("Id")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<bool>("IsAgreed")
+                            .HasColumnType("bit");
+
+                        b1.Property<int>("Method")
+                            .HasColumnType("int");
+
+                        b1.Property<string>("Place")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<TimeOnly>("Time")
+                            .HasColumnType("time");
+
+                        b1.HasKey("ExchangeId");
+
+                        b1.ToTable("Exchanges", "exchanges");
+
+                        b1.WithOwner()
+                            .HasForeignKey("ExchangeId");
+                    });
+
+                b.Navigation("HandoverPlan");
 
                 b.Navigation("Request");
             });

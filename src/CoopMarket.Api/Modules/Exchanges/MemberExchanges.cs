@@ -70,6 +70,11 @@ internal sealed class MemberExchanges(
                 cancellationToken);
         await db.Exchanges.Where(exchange => exchange.ClosedById == memberId)
             .ExecuteUpdateAsync(update => update.SetProperty(exchange => exchange.CloseReason, (string?)null), cancellationToken);
+        // Where they met is often the address of one of them.
+        await db.Exchanges
+            .Where(exchange => exchange.HandoverPlan != null &&
+                               (exchange.Request.SeekerId == memberId || exchange.Request.SharerId == memberId))
+            .ExecuteUpdateAsync(update => update.SetProperty(exchange => exchange.HandoverPlan!.Place, ""), cancellationToken);
         await db.Messages
             .Where(message => message.AuthorId == memberId && !message.IsDeleted &&
                               !db.Exchanges.Any(exchange => exchange.Id == message.ExchangeId && exchange.AgreedId == message.Id))

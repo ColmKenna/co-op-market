@@ -51,6 +51,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             exchange.Property(x => x.Id).ValueGeneratedNever();
             exchange.Property(x => x.CloseReason).HasMaxLength(Exchange.ReasonMaxLength);
             exchange.Property(x => x.Version).IsRowVersion();
+            exchange.OwnsOne(x => x.HandoverPlan, plan => plan.Property(x => x.Place).HasMaxLength(HandoverPlan.PlaceMaxLength));
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
             exchange.HasIndex(x => x.DueOn)
                 .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [IsOverdueAlertSent] = 0");
