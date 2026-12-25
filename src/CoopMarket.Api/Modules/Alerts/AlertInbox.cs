@@ -1,6 +1,5 @@
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Alerts;
@@ -9,8 +8,6 @@ namespace CoopMarket.Api.Modules.Alerts;
 internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 {
     public const int PageSize = 20;
-
-    private const int DuplicatePrimaryKey = 2627;
 
     /// <summary>Stores an alert. Unless it is only a message or a suspension, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
     public async Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken)
@@ -49,7 +46,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
         {
             // Delivered before.
         }

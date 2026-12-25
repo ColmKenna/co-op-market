@@ -112,10 +112,26 @@
                 @(exchange.OtherConfirmed ? $"{who} says that it changed hands. Waiting for you to confirm." : $"Once {(request.IsYours ? "you have it" : $"{who} has it")}, both of you confirm it here.")
                 @(isProduce ? "Nothing comes back, so that completes it." : $"The loan then runs until {Day(exchange.Agreed?.ReturnBy)}.")
             </p>
-            <form method="post" asp-page-handler="Confirm" asp-route-id="@request.Id">
-                <input type="hidden" name="termsId" value="@exchange.Agreed?.Id" />
-                <button type="submit" class="btn btn-primary">It changed hands</button>
-            </form>
+            @if (exchange.OtherConfirmed)
+            {
+                <details class="prompt">
+                    <summary class="btn btn-primary">It changed hands</summary>
+                    <p>@(isProduce
+                        ? "This completes the exchange for good, and it can't be cancelled any more."
+                        : $"This starts the loan until {Day(exchange.Agreed?.ReturnBy)}, and it can't be cancelled any more.")</p>
+                    <form method="post" asp-page-handler="Confirm" asp-route-id="@request.Id">
+                        <input type="hidden" name="termsId" value="@exchange.Agreed?.Id" />
+                        <button type="submit" class="btn btn-primary">Confirm it changed hands</button>
+                    </form>
+                </details>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Confirm" asp-route-id="@request.Id">
+                    <input type="hidden" name="termsId" value="@exchange.Agreed?.Id" />
+                    <button type="submit" class="btn btn-primary">It changed hands</button>
+                </form>
+            }
         }
     </section>
 }
@@ -178,7 +194,8 @@
                 {
                     <div class="field">
                         <label for="returnBy">Back by</label>
-                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" required aria-describedby="returnBy-error" />
+                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="returnBy-hint returnBy-error" />
+                        <span id="returnBy-hint" class="hint">Choose a date from today to a year from now.</span>
                         <span id="returnBy-error" asp-validation-for="ReturnBy"></span>
                     </div>
                 }

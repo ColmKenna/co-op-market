@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -170,6 +172,85 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(expected, status);
         Assert.Contains(message, html);
+    }
+
+    [Fact]
+    public async Task Should_StreamListingPhotosWithImmutableCacheHeadersAndForwardRevalidation()
+    {
+        const string photoId = "22222222-2222-2222-2222-222222222222";
+        const string expectedETag = "\"22222222222222222222222222222222\"";
+        const string expectedCacheControl = "public, max-age=31536000, immutable";
+        byte[] jpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
+        List<string?> forwardedIfNoneMatch = [];
+
+        using var handler = new DelegateHandler(request =>
+        {
+            string? ifNoneMatch = request.Headers.TryGetValues("If-None-Match", out IEnumerable<string>? values)
+                ? string.Join(", ", values)
+                : null;
+            forwardedIfNoneMatch.Add(ifNoneMatch);
+
+            if (ifNoneMatch == expectedETag)
+            {
+                var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+                notModified.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
+                notModified.Headers.TryAddWithoutValidation("ETag", expectedETag);
+                return notModified;
+            }
+
+            var ok = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(jpegBytes)
+            };
+            ok.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+            ok.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
+            ok.Headers.TryAddWithoutValidation("ETag", expectedETag);
+            return ok;
+        });
+
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(handler);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        string photoPath = $"{ListingPath}/photos/{photoId}";
+        using HttpResponseMessage response = await client.GetAsync(photoPath);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(expectedCacheControl, response.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, response.Headers.ETag?.ToString());
+        Assert.Equal(jpegBytes, await response.Content.ReadAsByteArrayAsync());
+
+        using var revalidation = new HttpRequestMessage(HttpMethod.Get, photoPath);
+        revalidation.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
+        using HttpResponseMessage notModifiedResponse = await client.SendAsync(revalidation);
+        Assert.Equal(HttpStatusCode.NotModified, notModifiedResponse.StatusCode);
+        Assert.Equal(expectedCacheControl, notModifiedResponse.Headers.CacheControl?.ToString());
+        Assert.Equal(expectedETag, notModifiedResponse.Headers.ETag?.ToString());
+        Assert.Empty(await notModifiedResponse.Content.ReadAsByteArrayAsync());
+        Assert.Equal([null, expectedETag], forwardedIfNoneMatch);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(null)]
+    public async Task Should_NotSetCacheHeaders_When_ListingPhotoRequestFails(HttpStatusCode? upstreamStatus)
+    {
+        using var api = new StubApi(upstreamStatus, "");
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(api);
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await client.GetAsync($"{ListingPath}/photos/22222222-2222-2222-2222-222222222222");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(response.Headers.CacheControl);
+        Assert.Null(response.Headers.ETag);
     }
 
     [Fact]
@@ -369,7 +450,12 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("2 July at 00:30", html); // Irish time
         Assert.Equal(status == "Open", html.Contains("It closes on 9 July at 00:30."));
         Assert.Contains("About 14 km from you.", html);
-        Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>") && html.Contains(">Say no</button>"));
+        Assert.Equal(button == "Say yes", html.Contains(">Say yes</button>"));
+        Assert.DoesNotContain(">Say no</button>", html);
+        Assert.Equal(button == "Say yes", html.Contains("<summary>Say no</summary>")
+            && html.Contains("This closes the request for good and lets Ally know.")
+            && html.Contains("name=\"accept\" value=\"false\"")
+            && html.Contains(">Say no for good</button>"));
         Assert.Equal(button?.StartsWith("Keep") == true, html.Contains(">Keep it open for another week</button>"));
         Assert.Equal(status != "ListingRemoved", html.Contains(">See the listing</a>"));
     }
@@ -425,15 +511,38 @@ public sealed class CoopMarketWebIntegrationTests
         }
     }
 
+    [Theory]
+    [InlineData("Item", true)]
+    [InlineData("Produce", false)]
+    public async Task Should_ShowReturnDateHintAndIrishBoundsOnlyForItemRequests(string listingKind, bool hasReturnBy)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"listingKind\":\"Item\"", $"\"listingKind\":\"{listingKind}\"");
+        using var api = new StubApi(HttpStatusCode.OK, request)
+        {
+            Others = { [ExchangeAddress] = Exchange }
+        };
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(hasReturnBy, html.Contains("id=\"returnBy\""));
+        Assert.Equal(hasReturnBy, html.Contains("<span id=\"returnBy-hint\" class=\"hint\">Choose a date from today to a year from now.</span>"));
+        Assert.Equal(hasReturnBy, html.Contains("aria-describedby=\"returnBy-hint returnBy-error\""));
+        Assert.Equal(hasReturnBy, html.Contains("min=\"2026-07-02\""));
+        Assert.Equal(hasReturnBy, html.Contains("max=\"2027-07-02\""));
+    }
+
     private const string Loans =
         """[{"id":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","memberName":"Ally","dueOn":"2026-07-10","isOverdue":true},{"id":"77777777-7777-7777-7777-777777777777","listingTitle":"Drill","memberName":null,"dueOn":"2026-07-20","isOverdue":false}]""";
 
     [Theory]
-    [InlineData(false, false, true, "Once Ally has it, both of you confirm it here.", "It changed hands")]
-    [InlineData(false, true, true, "Ally says that it changed hands. Waiting for you to confirm.", "It changed hands")]
-    [InlineData(true, false, true, "You said that it changed hands. Waiting for Ally to confirm.", "It hasn't changed hands yet")]
-    [InlineData(false, true, false, "The return date has passed.", null)]
-    public async Task Should_ShowWhoseConfirmationIsMissing(bool you, bool other, bool canConfirm, string message, string? button)
+    [InlineData(false, false, true, "Once Ally has it, both of you confirm it here.", "It changed hands", false)]
+    [InlineData(false, true, true, "Ally says that it changed hands. Waiting for you to confirm.", "Confirm it changed hands", true)]
+    [InlineData(true, false, true, "You said that it changed hands. Waiting for Ally to confirm.", "It hasn't changed hands yet", false)]
+    [InlineData(false, true, false, "The return date has passed.", null, false)]
+    public async Task Should_ShowWhoseConfirmationIsMissing(
+        bool you, bool other, bool canConfirm, string message, string? button, bool requiresConfirmation)
     {
         using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
         {
@@ -446,8 +555,32 @@ public sealed class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Contains(message, html);
-        foreach (string name in new[] { "It changed hands", "It hasn't changed hands yet" })
+        foreach (string name in new[] { "It changed hands", "Confirm it changed hands", "It hasn't changed hands yet" })
             Assert.Equal(name == button, html.Contains($">{name}</button>"));
+        Assert.Equal(requiresConfirmation, html.Contains("<details class=\"prompt\">")
+            && html.Contains("<summary class=\"btn btn-primary\">It changed hands</summary>")
+            && html.Contains("This starts the loan until 10 July 2026, and it can't be cancelled any more."));
+    }
+
+    [Fact]
+    public async Task Should_ExplainFinalHandoverCompletesProduceExchange_When_OtherMemberConfirmed()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"").Replace("Item", "Produce"))
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover("Agreed", "\"youConfirmed\":false,\"otherConfirmed\":true,\"canConfirm\":true")
+            }
+        };
+        (_, string html) = await GetAsync(api, RequestPath, Alice);
+        html = WebUtility.HtmlDecode(html);
+
+        Assert.Contains("<details class=\"prompt\">", html);
+        Assert.Contains("<summary class=\"btn btn-primary\">It changed hands</summary>", html);
+        Assert.Contains("This completes the exchange for good, and it can't be cancelled any more.", html);
+        Assert.DoesNotContain("starts the loan", html);
+        Assert.Contains(">Confirm it changed hands</button>", html);
+        Assert.DoesNotContain(">It changed hands</button>", html);
     }
 
     [Theory]
@@ -1193,85 +1326,80 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
-    public async Task Should_StreamListingPhotosWithImmutableCacheHeadersAndForwardRevalidation()
+    public async Task Should_IdentifyInputPurposeOnMemberLocationOnly_When_RenderingPlaceInputs()
     {
-        const string photoId = "22222222-2222-2222-2222-222222222222";
-        const string expectedETag = "\"22222222222222222222222222222222\"";
-        const string expectedCacheControl = "public, max-age=31536000, immutable";
-        byte[] jpegBytes = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46];
-        List<string?> forwardedIfNoneMatch = [];
-
-        using var handler = new DelegateHandler(request =>
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
         {
-            string? ifNoneMatch = request.Headers.TryGetValues("If-None-Match", out IEnumerable<string>? values)
-                ? string.Join(", ", values)
-                : null;
-            forwardedIfNoneMatch.Add(ifNoneMatch);
-
-            if (ifNoneMatch == expectedETag)
+            Others =
             {
-                var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
-                notModified.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
-                notModified.Headers.TryAddWithoutValidation("ETag", expectedETag);
-                return notModified;
+                ["/api/v1/places"] = """["Cork","Dublin"]""",
+                ["/api/v1/alerts/unseen"] = """{"count":0}""",
+                [SuspensionAddress] = """{"current":null}"""
             }
+        };
 
-            var ok = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent(jpegBytes)
-            };
-            ok.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
-            ok.Headers.TryAddWithoutValidation("Cache-Control", expectedCacheControl);
-            ok.Headers.TryAddWithoutValidation("ETag", expectedETag);
-            return ok;
-        });
+        (HttpStatusCode locationStatus, string locationHtml) = await GetAsync(api, "/Members/Location", Alice);
+        Assert.Equal(HttpStatusCode.OK, locationStatus);
+        var locationPlaceInput = System.Text.RegularExpressions.Regex.Match(locationHtml, "<input\\b[^>]*\\bid=\"place\"[^>]*>");
+        Assert.True(locationPlaceInput.Success);
+        Assert.Contains("autocomplete=\"address-level2\"", locationPlaceInput.Value);
+        Assert.Contains("list=\"places\"", locationPlaceInput.Value);
+        Assert.DoesNotContain("autocomplete=\"off\"", locationPlaceInput.Value);
+        Assert.Contains("<datalist id=\"places\">", locationHtml);
 
-        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(handler);
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7203"),
-            AllowAutoRedirect = false
-        });
-
-        string photoPath = $"{ListingPath}/photos/{photoId}";
-        using HttpResponseMessage response = await client.GetAsync(photoPath);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(expectedCacheControl, response.Headers.CacheControl?.ToString());
-        Assert.Equal(expectedETag, response.Headers.ETag?.ToString());
-        Assert.Equal(jpegBytes, await response.Content.ReadAsByteArrayAsync());
-
-        using var revalidation = new HttpRequestMessage(HttpMethod.Get, photoPath);
-        revalidation.Headers.TryAddWithoutValidation("If-None-Match", expectedETag);
-        using HttpResponseMessage notModifiedResponse = await client.SendAsync(revalidation);
-        Assert.Equal(HttpStatusCode.NotModified, notModifiedResponse.StatusCode);
-        Assert.Equal(expectedCacheControl, notModifiedResponse.Headers.CacheControl?.ToString());
-        Assert.Equal(expectedETag, notModifiedResponse.Headers.ETag?.ToString());
-        Assert.Empty(await notModifiedResponse.Content.ReadAsByteArrayAsync());
-        Assert.Equal([null, expectedETag], forwardedIfNoneMatch);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.NotFound)]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    [InlineData(null)]
-    public async Task Should_NotSetCacheHeaders_When_ListingPhotoRequestFails(HttpStatusCode? upstreamStatus)
-    {
-        using var api = new StubApi(upstreamStatus, "");
-        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateWebFactory(api);
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7203"),
-            AllowAutoRedirect = false
-        });
-
-        using HttpResponseMessage response = await client.GetAsync($"{ListingPath}/photos/22222222-2222-2222-2222-222222222222");
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Null(response.Headers.CacheControl);
-        Assert.Null(response.Headers.ETag);
+        (HttpStatusCode listingsStatus, string listingsHtml) = await GetAsync(api, "/listings", user: null);
+        Assert.Equal(HttpStatusCode.OK, listingsStatus);
+        var searchPlaceInput = System.Text.RegularExpressions.Regex.Match(listingsHtml, "<input\\b[^>]*\\bid=\"place\"[^>]*>");
+        Assert.True(searchPlaceInput.Success);
+        Assert.Contains("autocomplete=\"off\"", searchPlaceInput.Value);
+        Assert.Contains("list=\"places\"", searchPlaceInput.Value);
+        Assert.DoesNotContain("autocomplete=\"address-level2\"", searchPlaceInput.Value);
     }
 
     private const string Alice = "alice|api||Ally";
+
+    private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
+    {
+        (HttpStatusCode status, string html) = await GetAsync(api, "/", user, allowRegistration);
+        Assert.Equal(HttpStatusCode.OK, status);
+        return html;
+    }
+
+    /// <param name="api">Answers the website's calls.</param>
+    /// <param name="path">The page to open.</param>
+    /// <param name="user">See <see cref="TestAuthHandler" />, or null for a visitor.</param>
+    /// <param name="allowRegistration">The website's setting.</param>
+    private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
+        StubApi api, string path, string? user, bool allowRegistration = true, TimeProvider? clock = null)
+    {
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
+            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Development");
+                builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
+                builder.WithoutModuleDatabases();
+                builder.UseTestAuthentication();
+                builder.ConfigureTestServices(services =>
+                {
+                    if (clock is not null)
+                        services.Replace(ServiceDescriptor.Singleton(clock));
+                    services
+                        .AddHttpClient<CoopMarketApiClient>()
+                        .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+                        .ConfigurePrimaryHttpMessageHandler(() => api);
+                });
+            });
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost:7203"),
+            AllowAutoRedirect = false
+        });
+        if (user is not null)
+            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
+
+        using HttpResponseMessage response = await client.GetAsync(path);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
 
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateWebFactory(
         HttpMessageHandler handler, bool allowRegistration = true) =>
@@ -1291,44 +1419,6 @@ public sealed class CoopMarketWebIntegrationTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
-    }
-
-    private static async Task<string> GetHomePageAsync(StubApi api, string? user, bool allowRegistration = true)
-    {
-        (HttpStatusCode status, string html) = await GetAsync(api, "/", user, allowRegistration);
-        Assert.Equal(HttpStatusCode.OK, status);
-        return html;
-    }
-
-    /// <param name="api">Answers the website's calls.</param>
-    /// <param name="path">The page to open.</param>
-    /// <param name="user">See <see cref="TestAuthHandler" />, or null for a visitor.</param>
-    /// <param name="allowRegistration">The website's setting.</param>
-    private static async Task<(HttpStatusCode Status, string Html)> GetAsync(
-        StubApi api, string path, string? user, bool allowRegistration = true)
-    {
-        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory =
-            new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
-            {
-                builder.UseEnvironment("Development");
-                builder.UseSetting("Accounts:AllowRegistration", allowRegistration.ToString());
-                builder.WithoutModuleDatabases();
-                builder.UseTestAuthentication();
-                builder.ConfigureTestServices(services => services
-                    .AddHttpClient<CoopMarketApiClient>()
-                    .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
-                    .ConfigurePrimaryHttpMessageHandler(() => api));
-            });
-        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost:7203"),
-            AllowAutoRedirect = false
-        });
-        if (user is not null)
-            client.DefaultRequestHeaders.Authorization = new(TestAuthHandler.SchemeName, user);
-
-        using HttpResponseMessage response = await client.GetAsync(path);
-        return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
     /// <summary>

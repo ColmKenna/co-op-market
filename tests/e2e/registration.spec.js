@@ -301,7 +301,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(other.getByText('You said that it changed hands.')).toBeVisible();
   await lending.reload();
   await expect(lending.getByText('Bríd says that it changed hands.')).toBeVisible();
-  await lending.getByRole('button', { name: 'It changed hands' }).click();
+  await lending.getByText('It changed hands', { exact: true }).click();
+  await lending.getByRole('button', { name: 'Confirm it changed hands' }).click();
   await expect(lending.getByText('You lent this to Bríd.')).toBeVisible();
   await expect(lending.getByText('Cancel what you agreed')).toHaveCount(0);
 
