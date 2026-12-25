@@ -393,7 +393,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
-        var model = AttachContext(new RequestDetailsModel(apiClient, new MemberStanding(apiClient)), nickname: "Ally");
+        var model = AttachContext(new RequestDetailsModel(apiClient, new MemberStanding(apiClient), TimeProvider.System), nickname: "Ally");
 
         var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(RequestId, CancellationToken.None);
@@ -416,7 +416,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     {
         using var forbiddenHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.Forbidden));
         CoopMarketApiClient forbiddenApi = CreateApiClient(forbiddenHandler);
-        var forbiddenModel = AttachContext(new RequestDetailsModel(forbiddenApi, new MemberStanding(forbiddenApi)), nickname: "Ally");
+        var forbiddenModel = AttachContext(new RequestDetailsModel(forbiddenApi, new MemberStanding(forbiddenApi), TimeProvider.System), nickname: "Ally");
         var redirect = Assert.IsType<RedirectToPageResult>(await forbiddenModel.OnGetAsync(RequestId, CancellationToken.None));
         Assert.Equal("/Account/AccessDenied", redirect.PageName);
         Assert.Single(forbiddenHandler.Paths);
@@ -429,7 +429,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient openApi = CreateApiClient(openHandler);
-        var openModel = AttachContext(new RequestDetailsModel(openApi, new MemberStanding(openApi)), nickname: "Ally");
+        var openModel = AttachContext(new RequestDetailsModel(openApi, new MemberStanding(openApi), TimeProvider.System), nickname: "Ally");
         await openModel.OnGetAsync(RequestId, CancellationToken.None);
         Assert.DoesNotContain($"/api/v1/exchanges/{RequestId}", openHandler.Paths);
         Assert.True(openModel.AskForLocation);
@@ -443,7 +443,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient exchangeFailApi = CreateApiClient(exchangeFailHandler);
-        var exchangeFailModel = AttachContext(new RequestDetailsModel(exchangeFailApi, new MemberStanding(exchangeFailApi)), nickname: "Ally");
+        var exchangeFailModel = AttachContext(new RequestDetailsModel(exchangeFailApi, new MemberStanding(exchangeFailApi), TimeProvider.System), nickname: "Ally");
         await exchangeFailModel.OnGetAsync(RequestId, CancellationToken.None);
         Assert.True(exchangeFailModel.ApiFailed);
         Assert.Null(exchangeFailModel.Exchange);
@@ -463,7 +463,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(
-            new RequestDetailsModel(apiClient, new MemberStanding(apiClient)),
+            new RequestDetailsModel(apiClient, new MemberStanding(apiClient), TimeProvider.System),
             nickname: "Ally",
             requestAborted: cts.Token);
 
