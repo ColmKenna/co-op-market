@@ -53,7 +53,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('Shown publicly:')).toBeVisible();
 
   // On a form page, switching asks for confirmation first.
-  await page.getByText('Role: Wholesaler').click();
+  await page.getByText('Role: Wholesaler', { exact: true }).click();
   await page.getByRole('link', { name: 'Switch to Customer' }).click();
   await expect(page.getByRole('heading', { name: 'Switch to Customer?' })).toBeVisible();
   await expect(page.getByText('Any unsaved input on the previous page will be lost')).toBeVisible();
@@ -72,9 +72,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   // Switch to Customer in one click from the home page.
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Business profile' })).toBeVisible();
-  await page.getByText('Role: Wholesaler').click();
+  await page.getByText('Role: Wholesaler', { exact: true }).click();
   await page.getByRole('button', { name: 'Switch to Customer' }).click();
-  await expect(page.getByText('Role: Customer')).toBeVisible();
+  await expect(page.getByText('Role: Customer', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Business profile' })).toHaveCount(0);
 
   // Business profile page is refused while active role is Customer.
@@ -83,9 +83,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: "You can't open this page" })).toBeVisible();
 
   // Switch back to Wholesaler without signing in again.
-  await page.getByText('Role: Customer').click();
+  await page.getByText('Role: Customer', { exact: true }).click();
   await page.getByRole('button', { name: 'Switch to Wholesaler' }).click();
-  await expect(page.getByText('Role: Wholesaler')).toBeVisible();
+  await expect(page.getByText('Role: Wholesaler', { exact: true })).toBeVisible();
   await page.goto('/commerce/business');
   await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
 });
