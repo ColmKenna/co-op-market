@@ -2144,7 +2144,7 @@ public sealed class CoopMarketWebIntegrationTests
         {
             using var api = new StubApi(HttpStatusCode.OK, Profile.Replace("}", $",\"isYou\":{Json(isYou)}}}"));
             (_, string html) = await GetAsync(api, ProfilePath, Alice);
-            Assert.Equal(isYou, html.Contains("href=\"/Account/Delete\">Delete my account</a>"));
+            Assert.Equal(isYou, html.Contains("href=\"/Account/Delete\">Pause or delete my account</a>"));
             Assert.Equal(isYou, html.Contains("href=\"/Account/Download\">Download my data</a>"));
         }
     }
@@ -2171,6 +2171,38 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("<h1>We are deleting your account</h1>", html);
+    }
+
+    [Fact]
+    public async Task Should_SayThatAccountIsPaused_When_SignedOut()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, "{}");
+        (HttpStatusCode status, string html) = await GetAsync(api, "/Account/Paused", user: null);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<h1>Your account is paused</h1>", html);
+        Assert.Contains("90 days", html);
+        Assert.Contains("Reopen", html);
+    }
+
+    [Fact]
+    public async Task Should_RedirectPausedMemberToReopenPage_AndAllowReopening()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others =
+            {
+                [SuspensionAddress] = """{"current":null,"paused":{"startedAtUtc":"2026-12-26T10:00:00+00:00","deleteAtUtc":"2027-03-26T10:00:00+00:00"}}"""
+            }
+        };
+        (HttpStatusCode homeStatus, _) = await GetAsync(api, "/", Alice);
+        Assert.Equal(HttpStatusCode.Redirect, homeStatus);
+
+        (HttpStatusCode reopenStatus, string reopenHtml) = await GetAsync(api, "/Account/Reopen", Alice);
+        Assert.Equal(HttpStatusCode.OK, reopenStatus);
+        Assert.Contains("<h1>Your account is paused</h1>", reopenHtml);
+        Assert.Contains("26 March 2027", reopenHtml);
+        Assert.Contains(">Reopen</button>", reopenHtml);
     }
 
     [Fact]

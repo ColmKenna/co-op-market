@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api;
+using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Modules;
@@ -24,6 +25,7 @@ public abstract class LadderTests : IAsyncLifetime
     };
 
     private protected FakeAccounts SignInServer { get; } = new();
+    private protected FakeEmailSender EmailSender { get; } = new();
     private readonly string _connectionString;
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
     protected virtual bool IsProduce => false;
@@ -50,6 +52,7 @@ public abstract class LadderTests : IAsyncLifetime
                 services.AddSingleton<TimeProvider>(Clock);
                 services.AddSingleton<ISignInAccounts>(SignInServer);
                 services.AddSingleton<IAccountDetails>(SignInServer);
+                services.AddSingleton<IApiEmailSender>(EmailSender);
             });
         });
     }
@@ -291,6 +294,23 @@ internal sealed class FakeAccounts : ISignInAccounts, IAccountDetails
             throw new HttpRequestException("The sign-in server can't be reached.");
 
         Deleted.Add(accountId);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Stands in for SMTP delivery in API tests.</summary>
+internal sealed class FakeEmailSender : IApiEmailSender
+{
+    public bool IsConfigured { get; set; } = true;
+    public bool IsFailing { get; set; }
+    public List<ApiEmailMessage> Sent { get; } = [];
+
+    public Task SendAsync(ApiEmailMessage message, CancellationToken cancellationToken)
+    {
+        if (IsFailing)
+            throw new IOException("SMTP server is down.");
+
+        Sent.Add(message);
         return Task.CompletedTask;
     }
 }

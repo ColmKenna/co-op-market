@@ -35,7 +35,10 @@ builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 builder.Services.AddRazorPages(options =>
-    options.Conventions.ConfigureFilter(new UnseenAlertsPrefetchFilter()));
+{
+    options.Conventions.ConfigureFilter(new PausedAccountFilter());
+    options.Conventions.ConfigureFilter(new UnseenAlertsPrefetchFilter());
+});
 
 WebApplication app = builder.Build();
 

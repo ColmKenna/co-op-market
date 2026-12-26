@@ -481,6 +481,157 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(isUnfinished, await StatusOfAsync(SaveListingAsync("", id: Guid.NewGuid())) != HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task Should_PauseHideImmediately_EnforceBlockers_WarnAt14Days_AndDeleteAt90Days()
+    {
+        Guid carolRequest = Guid.NewGuid();
+        await AskAsync(Bob);
+        await AskAsync(Carol, carolRequest);
+        await AnswerAsync(Alice, accept: true);
+
+        // Cannot pause with an unfinished exchange, or without fresh sign-in, or as staff.
+        Assert.Equal(HttpStatusCode.Conflict, await PauseAsync("alice"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await PauseAsync("alice", minutesSinceSignIn: 6));
+        Assert.Equal(HttpStatusCode.Forbidden, await PauseAsync("alice", roles: "Moderator"));
+
+        // Close the exchange; now pause succeeds and hides profile, listing, and business.
+        Guid aliceId = await MemberIdAsync(Alice);
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            db.MemberRoles.Add(new MemberRole
+            {
+                MemberId = aliceId, Role = CommerceRole.Wholesaler, IsDefault = true, AddedAtUtc = Clock.GetUtcNow()
+            });
+            db.Businesses.Add(new Business
+            {
+                Id = Guid.NewGuid(), OwnerMemberId = aliceId, Name = "Paused Foods",
+                ContactEmail = "paused@example.ie", IsNotVatRegistered = true, AddressLine1 = "1 Quay",
+                Place = "Cork", IsComplete = true, CreatedAtUtc = Clock.GetUtcNow(), UpdatedAtUtc = Clock.GetUtcNow()
+            });
+            return db.SaveChangesAsync();
+        });
+        await CloseAsync(Alice, "Taking a break");
+
+        DateTimeOffset pausedAt = Clock.GetUtcNow();
+        Assert.Equal(HttpStatusCode.Accepted, await PauseAsync("alice"));
+
+        // Unaccepted request is withdrawn, listing & profile hidden, mutations refused, standing reports paused.
+        Assert.Equal(("ListingRemoved", carolRequest, "Ladder", null), Read((await AlertsAsync(Carol))[0]));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/members/{aliceId}")));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(SaveListingAsync("", id: Guid.NewGuid())));
+        Assert.True(await WithAsync<CommerceDbContext, bool>(db => db.Businesses.Where(b => b.OwnerMemberId == aliceId).Select(b => b.IsHidden).SingleAsync()));
+
+        JsonElement standing = await Alice.GetFromJsonAsync<JsonElement>("/api/v1/members/me/suspension");
+        DateTimeOffset deleteAt = standing.GetProperty("paused").GetProperty("deleteAtUtc").GetDateTimeOffset();
+        Assert.InRange((deleteAt - pausedAt).TotalDays, 89.9, 90.1);
+
+        // Day 75: no warning yet and not deleted.
+        Clock.Advance(TimeSpan.FromDays(75));
+        await RunDepartureJobAsync();
+        Assert.Empty(EmailSender.Sent);
+        Assert.Empty(SignInServer.Deleted);
+
+        // Day 76 with transient SMTP failure: warning is not marked sent.
+        Clock.Advance(TimeSpan.FromDays(1));
+        EmailSender.IsFailing = true;
+        await RunDepartureJobAsync();
+        Assert.Empty(EmailSender.Sent);
+
+        // Next attempt succeeds once and never duplicates.
+        EmailSender.IsFailing = false;
+        await RunDepartureJobAsync();
+        var warning = Assert.Single(EmailSender.Sent);
+        Assert.Equal("alice@example.com", warning.To);
+        Assert.Contains("Reopen", warning.Body);
+        Clock.Advance(TimeSpan.FromDays(4));
+        await RunDepartureJobAsync();
+        Assert.Single(EmailSender.Sent);
+        Assert.Empty(SignInServer.Deleted);
+
+        // Day 90: permanently deleted by the background job.
+        Clock.Advance(TimeSpan.FromDays(11));
+        await FinishAsync("alice");
+        Assert.Equal(["alice"], SignInServer.Deleted);
+        Assert.Empty(await FindAsync("Ally"));
+    }
+
+    [Fact]
+    public async Task Should_ReopenPausedAccount_RestoreVisibility_AndKeepSuspensionIfSuspended()
+    {
+        Guid aliceId = await MemberIdAsync(Alice);
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            db.MemberRoles.Add(new MemberRole
+            {
+                MemberId = aliceId, Role = CommerceRole.Wholesaler, IsDefault = true, AddedAtUtc = Clock.GetUtcNow()
+            });
+            db.Businesses.Add(new Business
+            {
+                Id = Guid.NewGuid(), OwnerMemberId = aliceId, Name = "Reopen Foods",
+                ContactEmail = "reopen@example.ie", IsNotVatRegistered = true, AddressLine1 = "1 Quay",
+                Place = "Cork", IsComplete = true, CreatedAtUtc = Clock.GetUtcNow(), UpdatedAtUtc = Clock.GetUtcNow()
+            });
+            return db.SaveChangesAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.Accepted, await PauseAsync("alice"));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync("/api/v1/members/me/reopen", null)));
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Alice.PostAsync("/api/v1/members/me/reopen", null)));
+
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Carol.GetAsync($"/api/v1/members/{aliceId}")));
+        Assert.False(await WithAsync<CommerceDbContext, bool>(db => db.Businesses.Where(b => b.OwnerMemberId == aliceId).Select(b => b.IsHidden).SingleAsync()));
+        Assert.Equal(JsonValueKind.Null, (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/members/me/suspension")).GetProperty("paused").ValueKind);
+
+        // Advancing past 90 days must not warn or delete.
+        Clock.Advance(TimeSpan.FromDays(95));
+        await RunDepartureJobAsync();
+        Assert.Empty(EmailSender.Sent);
+        Assert.Empty(SignInServer.Deleted);
+
+        // Suspended member who pauses and reopens stays hidden under suspension.
+        HttpClient admin = SignInAs("root", "SysAdmin");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(admin.PutAsJsonAsync(
+            $"/api/v1/suspensions/{Guid.NewGuid()}", new { memberId = aliceId, reason = "Suspended" })));
+        Assert.Equal(HttpStatusCode.Accepted, await PauseAsync("alice"));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync("/api/v1/members/me/reopen", null)));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"/api/v1/listings/{ListingId}")));
+        Assert.True(await WithAsync<CommerceDbContext, bool>(db => db.Businesses.Where(b => b.OwnerMemberId == aliceId).Select(b => b.IsHidden).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Should_ConvertPausedAccountToImmediateDeletion()
+    {
+        Assert.Equal(HttpStatusCode.Accepted, await PauseAsync("alice"));
+        Assert.Equal(HttpStatusCode.Accepted, await DeleteAsync("alice"));
+        Assert.Equal(HttpStatusCode.Conflict, await PauseAsync("alice")); // cannot pause once deletion started
+
+        Clock.Advance(TimeSpan.FromMinutes(2));
+        await FinishAsync("alice");
+        Assert.Equal(["alice"], SignInServer.Deleted);
+    }
+
+    private Task<HttpStatusCode> PauseAsync(string account, int? minutesSinceSignIn = 1, string roles = "")
+    {
+        string signedInAt = minutesSinceSignIn is { } minutes
+            ? "|" + Clock.GetUtcNow().AddMinutes(-minutes).ToUnixTimeSeconds()
+            : "";
+        HttpClient client = OpenVisitor();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(TestAuthHandler.SchemeName, $"{account}|api|{roles}|{account}{signedInAt}");
+        return StatusOfAsync(client.PostAsync("/api/v1/members/me/pause", null));
+    }
+
+    private Task RunDepartureJobAsync() =>
+        WithAsync<Departures, int>(async departures =>
+        {
+            await departures.KeepTimeAsync(CancellationToken.None);
+            return 0;
+        });
+
     private Task<HttpStatusCode> DeleteAsync(string account, int? minutesSinceSignIn = 1, string roles = "")
     {
         string signedInAt = minutesSinceSignIn is { } minutes

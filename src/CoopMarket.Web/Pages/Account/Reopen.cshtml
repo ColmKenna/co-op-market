@@ -1,0 +1,32 @@
+@page
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Account.ReopenModel
+@{
+    ViewData["Title"] = "Your account is paused";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Your account is paused</h1>
+    @if (Model.Paused is { } paused)
+    {
+        <p>Your profile, listings and business profile are hidden. Unless you reopen your account, it will be permanently deleted on <strong>@IrishTime.DescribeDay(paused.DeleteAtUtc)</strong>.</p>
+    }
+    else
+    {
+        <p>Your profile, listings and business profile are hidden while your account is paused.</p>
+    }
+    <div class="actions">
+        <form method="post">
+            <button type="submit" class="btn btn-primary">Reopen</button>
+        </form>
+        <a class="btn btn-secondary" asp-page="/Account/Delete">Delete my account for good instead</a>
+        <form method="post" asp-page="/Account/Logout">
+            <button type="submit" class="btn btn-secondary">Sign out</button>
+        </form>
+    </div>
+</section>
