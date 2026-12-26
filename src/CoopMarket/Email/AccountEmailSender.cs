@@ -73,6 +73,43 @@ public sealed class AccountEmailSender(
          If it was not you, your password still protects the account. Choose a new one if you use it anywhere else.
          """);
 
+    public async Task SendEmailChangeConfirmationAsync(string newEmail, Func<Task<string>> createLink)
+    {
+        string subject = $"Confirm your new email address for {_application}";
+        if (!TryStartCooldown(newEmail, subject))
+            return;
+
+        string link = await createLink();
+        delivery.Enqueue(new EmailMessage(
+            newEmail,
+            subject,
+            $"""
+             Someone asked to change the email address on a {_application} account to this address. If it was you, confirm the change here:
+
+             {link}
+
+             The link works for 24 hours. If it was not you, ignore this email and nothing will change.
+             """));
+    }
+
+    public void SendEmailChangedNotice(string oldEmail) => Send(
+        oldEmail,
+        $"Your email address for {_application} was changed",
+        $"""
+         The email address on your {_application} account was changed to a new address, and your existing sessions were signed out.
+
+         If you made this change, you can ignore this email. If it was not you, contact support immediately.
+         """);
+
+    public void SendPasswordChangedNotice(string email, string forgotPasswordLink) => Send(
+        email,
+        $"Your {_application} password was changed",
+        $"""
+         The password for your {_application} account was changed.
+
+         If it was you, you can ignore this email. If it was not you, reset your password right away: {forgotPasswordLink}
+         """);
+
     private void Send(string email, string subject, string body)
     {
         if (TryStartCooldown(email, subject))

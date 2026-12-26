@@ -24,6 +24,7 @@ internal static class IdentityConfigurationExtensions
                 options.Password.RequireUppercase = false;
                 options.Password.RequireLowercase = false;
                 options.Tokens.EmailConfirmationTokenProvider = EmailConfirmationTokenProvider.ProviderName;
+                options.Tokens.ChangeEmailTokenProvider = EmailConfirmationTokenProvider.ProviderName;
                 options.User.RequireUniqueEmail = true;
 
                 // The sign-in page and the email to the owner state both numbers.

@@ -1,0 +1,39 @@
+@page
+@model ConfirmEmailChangeModel
+@{
+    string signIn = Model.ClientName is null ? "Sign in" : $"Sign in to {Model.ClientName}";
+}
+
+@switch (Model.Step)
+{
+    case ConfirmationStep.Ask:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Confirm your new email address", Model.Email)'/>
+        <form method="post" class="auth-form">
+            <input type="hidden" asp-for="UserId"/>
+            <input type="hidden" asp-for="Email"/>
+            <input type="hidden" asp-for="Code"/>
+            <input type="hidden" asp-for="Client"/>
+            <input type="hidden" asp-for="ReturnPage"/>
+            <button type="submit" class="btn-primary auth-submit-btn">Confirm new email address</button>
+        </form>
+        break;
+    case ConfirmationStep.LinkRejected:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "This link has expired or been replaced")'/>
+        <p role="alert" class="auth-form-intro">Links work for 24 hours. Sign in to your account to request a new email change.</p>
+        <div class="auth-card-actions">
+            <a asp-page="/Account/Manage/Index" asp-route-client="@Model.Client" asp-route-returnPage="@Model.ReturnPage" class="btn-primary auth-submit-btn">Go to your account</a>
+        </div>
+        break;
+    case ConfirmationStep.AlreadyConfirmed:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "Already confirmed", "Your email address is already up to date")'/>
+        <div class="auth-card-actions">
+            <a href="@Model.SignInUrl" class="btn-primary auth-submit-btn">@signIn</a>
+        </div>
+        break;
+    default:
+        <partial name="_AuthCardHeader" model='new AuthCardHeaderModel("AUTHENTICATION", "New email address confirmed", "You were signed out everywhere. Sign in with your new email address")'/>
+        <div class="auth-card-actions">
+            <a href="@Model.SignInUrl" class="btn-primary auth-submit-btn">@signIn</a>
+        </div>
+        break;
+}

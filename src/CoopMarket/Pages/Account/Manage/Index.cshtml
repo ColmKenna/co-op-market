@@ -12,6 +12,79 @@
     <p role="status">@Model.StatusMessage</p>
 }
 
+@if (Model.WayBack is { } back)
+{
+    <p class="auth-links"><a href="@back.Url">Back to @back.ClientName</a></p>
+}
+
+<section class="account-section" aria-labelledby="details-heading">
+    <h2 id="details-heading">Account details</h2>
+    <form method="post" asp-page-handler="UpdateName" class="auth-form" novalidate>
+        <input type="hidden" name="Client" value="@Model.Client"/>
+        <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
+        <div class="form-field">
+            <label asp-for="FullName" class="form-label">Full name</label>
+            <input asp-for="FullName" class="form-control" maxlength="100" autocomplete="name" aria-required="true" asp-validation-error-id="full-name-error"/>
+            <span asp-validation-for="FullName" id="full-name-error" class="field-validation-error"></span>
+        </div>
+        <button type="submit" class="btn-primary auth-submit-btn">Save full name</button>
+    </form>
+</section>
+
+<section class="account-section" aria-labelledby="email-heading">
+    <h2 id="email-heading">Email address</h2>
+    <p>Current email: <strong>@Model.CurrentEmail</strong></p>
+    @if (Model.AllowEmailChange)
+    {
+        <form method="post" asp-page-handler="ChangeEmail" class="auth-form" novalidate>
+            <input type="hidden" name="Client" value="@Model.Client"/>
+            <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
+            <div class="form-field">
+                <label asp-for="NewEmail" class="form-label">New email address</label>
+                <input asp-for="NewEmail" type="email" class="form-control" maxlength="256" autocomplete="email" aria-required="true" asp-validation-error-id="new-email-error" aria-describedby="new-email-help new-email-error"/>
+                <small id="new-email-help" class="form-text">We'll send a link to confirm the new address. Your email won't change until you confirm it, and we'll let your old address know.</small>
+                <span asp-validation-for="NewEmail" id="new-email-error" class="field-validation-error"></span>
+            </div>
+            <button type="submit" class="btn-secondary auth-submit-btn">Change email address</button>
+        </form>
+    }
+    else
+    {
+        <p class="form-text">Email changes are not available right now.</p>
+    }
+</section>
+
+<section class="account-section" aria-labelledby="password-heading">
+    <h2 id="password-heading">Password</h2>
+    @if (Model.HasPassword)
+    {
+        <form method="post" asp-page-handler="ChangePassword" class="auth-form" novalidate>
+            <input type="hidden" name="Client" value="@Model.Client"/>
+            <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
+            <div class="form-field">
+                <label asp-for="CurrentPassword" class="form-label">Current password</label>
+                <input asp-for="CurrentPassword" type="password" class="form-control" autocomplete="current-password" aria-required="true" asp-validation-error-id="current-password-error"/>
+                <span asp-validation-for="CurrentPassword" id="current-password-error" class="field-validation-error"></span>
+            </div>
+            <div class="form-field">
+                <label asp-for="NewPassword" class="form-label">New password</label>
+                <input asp-for="NewPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" aria-required="true" asp-validation-error-id="new-password-error"/>
+                <span asp-validation-for="NewPassword" id="new-password-error" class="field-validation-error"></span>
+            </div>
+            <div class="form-field">
+                <label asp-for="ConfirmNewPassword" class="form-label">Confirm new password</label>
+                <input asp-for="ConfirmNewPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" aria-required="true" asp-validation-error-id="confirm-new-password-error"/>
+                <span asp-validation-for="ConfirmNewPassword" id="confirm-new-password-error" class="field-validation-error"></span>
+            </div>
+            <button type="submit" class="btn-secondary auth-submit-btn">Change password</button>
+        </form>
+    }
+    else
+    {
+        <p class="form-text">You sign in with an external account and don't have a password set.</p>
+    }
+</section>
+
 <section class="account-section" aria-labelledby="two-factor-heading">
     <h2 id="two-factor-heading">Two-factor sign-in</h2>
     @if (Model.RecoveryCodes.Count > 0)
@@ -22,6 +95,8 @@
     {
         <p>On. You have @Model.RecoveryCodesLeft recovery @(Model.RecoveryCodesLeft == 1 ? "code" : "codes") left.</p>
         <form method="post" class="auth-form" novalidate>
+            <input type="hidden" name="Client" value="@Model.Client"/>
+            <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
             <div class="form-field">
                 <label asp-for="Code" class="form-label">Code from your app, or a recovery code</label>
                 <input asp-for="Code" class="form-control" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-required="true" asp-validation-error-id="code-error"/>
@@ -45,6 +120,8 @@
         @foreach (UserLoginInfo login in Model.Logins)
         {
             <form method="post" asp-page-handler="RemoveLogin" class="account-login">
+                <input type="hidden" name="Client" value="@Model.Client"/>
+                <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
                 <span>@login.ProviderDisplayName</span>
                 <input type="hidden" name="provider" value="@login.LoginProvider"/>
                 <input type="hidden" name="key" value="@login.ProviderKey"/>
@@ -57,6 +134,8 @@
         @if (Model.OtherProviders.Count > 0)
         {
             <form method="post" asp-page-handler="LinkLogin" class="auth-form">
+                <input type="hidden" name="Client" value="@Model.Client"/>
+                <input type="hidden" name="ReturnPage" value="@Model.ReturnPage"/>
                 @foreach (var provider in Model.OtherProviders)
                 {
                     <button type="submit" name="provider" value="@provider.Name" class="btn-secondary auth-submit-btn">Link @provider.DisplayName</button>

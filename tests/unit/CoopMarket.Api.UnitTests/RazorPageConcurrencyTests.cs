@@ -586,7 +586,10 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     private static ProfileModel CreateProfileModel(HttpMessageHandler handler)
     {
         CoopMarketApiClient apiClient = CreateApiClient(handler);
-        return new ProfileModel(apiClient, new ActiveCommerceSession(apiClient, new RoleSessionCookie(new EphemeralDataProtectionProvider())));
+        return new ProfileModel(
+            apiClient,
+            new ActiveCommerceSession(apiClient, new RoleSessionCookie(new EphemeralDataProtectionProvider())),
+            EmptyConfig());
     }
 
     private static IConfiguration EmptyConfig() => new ConfigurationBuilder().Build();
