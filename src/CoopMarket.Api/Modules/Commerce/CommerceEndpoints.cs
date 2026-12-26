@@ -186,11 +186,12 @@ internal sealed record BusinessChangeResponse(
 }
 
 internal sealed record CommerceProfileResponse(
-    IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
+    Guid MemberId, IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
     BusinessProfileResponse? Business)
 {
     public static CommerceProfileResponse From(CommerceProfileSnapshot snapshot) =>
         new(
+            snapshot.MemberId,
             snapshot.Roles,
             snapshot.DefaultRole,
             snapshot.NeedsBusinessProfile,

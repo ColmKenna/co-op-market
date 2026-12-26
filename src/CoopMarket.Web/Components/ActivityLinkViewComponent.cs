@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CoopMarket.Web.Components;
 
-/// <summary>The menu's link to the member's activity, with how many alerts they haven't seen.</summary>
+/// <summary>The top-chrome notifications dropdown, showing the unseen count, recent alerts and a link to all activity.</summary>
 public sealed class ActivityLinkViewComponent(UnseenAlerts unseenAlerts, MemberStanding standing) : ViewComponent
 {
     public async Task<IViewComponentResult> InvokeAsync(bool isCurrent)
@@ -15,10 +15,10 @@ public sealed class ActivityLinkViewComponent(UnseenAlerts unseenAlerts, MemberS
 
         // The notice further down needs this answer. Asking now means waiting for both at once.
         Task suspension = standing.FindSuspensionAsync(HttpContext);
-        int unseen = await unseenAlerts.GetCountAsync(HttpContext);
+        UnseenSummary summary = await unseenAlerts.GetSummaryAsync(HttpContext);
         await suspension;
-        return View(new ActivityLink(unseen, isCurrent));
+        return View(new ActivityLink(summary.Count, summary.Recent, isCurrent));
     }
 }
 
-public sealed record ActivityLink(int Unseen, bool IsCurrent);
+public sealed record ActivityLink(int Unseen, IReadOnlyList<AlertDto> Recent, bool IsCurrent);

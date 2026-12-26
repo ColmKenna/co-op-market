@@ -46,6 +46,11 @@ function unzip(path, name) {
   throw new Error(`${name} is not in the ZIP file`);
 }
 
+async function openActivity(page) {
+  await page.locator('.notifications-menu > summary').click();
+  await page.getByRole('link', { name: 'See all' }).click();
+}
+
 async function signIn(page, address, secret) {
   await page.goto(identity + '/Account/Login');
   await page.getByLabel('Email address').fill(address);
@@ -198,7 +203,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await other.getByRole('button', { name: 'Sign in' }).click();
   await expect(other).toHaveURL(item);
   await expect(other.getByRole('heading', { name: title })).toBeVisible();
-  await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(other.locator('.account-menu > summary')).toBeVisible();
 
   // The new member asks for it, and the owner says yes.
   await other.getByRole('link', { name: 'Ask to borrow' }).click();
@@ -211,8 +216,9 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(other.getByRole('link', { name: 'Ask to borrow' })).toHaveCount(0);
 
   await lending.reload();
-  await lending.getByRole('link', { name: /^Activity \d+ new$/ }).click();
-  await expect(lending.getByRole('link', { name: 'Activity', exact: true })).toBeVisible();
+  await expect(lending.locator('.notifications-menu > summary')).toHaveText(/Notifications\s+\d+\s*new/);
+  await openActivity(lending);
+  await expect(lending.locator('.notifications-menu > summary')).toHaveText(/^\s*Notifications\s*$/);
   await lending.getByRole('link', { name: `Bríd asked for your listing: ${title}` }).click();
   await expect(lending.getByText('A weekend in Achill.')).toBeVisible();
   await expect(lending.getByText('Not yet verified.')).toBeVisible();
@@ -220,7 +226,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(lending.getByText('You said yes.')).toBeVisible();
 
   await other.reload();
-  await other.getByRole('link', { name: 'Activity 1 new' }).click();
+  await expect(other.locator('.notifications-menu > summary')).toHaveText(/Notifications\s+1\s*new/);
+  await openActivity(other);
   await other.getByRole('link', { name: `said yes to your request: ${title}` }).click();
   await expect(other.getByText('said yes.')).toBeVisible();
 
@@ -373,7 +380,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(lending.getByText('You lent this to Bríd.')).toBeVisible();
   await expect(lending.getByText('Cancel what you agreed')).toHaveCount(0);
 
-  await other.getByRole('link', { name: /^Activity/ }).click();
+  await openActivity(other);
   await other.getByRole('link', { name: 'What you have borrowed' }).click();
   await expect(other.getByRole('listitem').filter({ hasText: title })).toContainText('Due back by');
   await page.reload();
@@ -472,7 +479,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(lending.getByText('You can write or change a review once the claim is closed.')).toBeVisible();
   await expect(lending.getByRole('button', { name: 'Publish review' })).toHaveCount(0);
 
-  await other.getByRole('link', { name: /^Activity/ }).click();
+  await openActivity(other);
   await other.getByRole('link', { name: new RegExp(`raised a claim .*${title}`) }).click();
   await expect.poll(() => other.getByRole('img', { name: 'Photo 1 of 1' }).evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
   await other.getByText('Disagree', { exact: true }).click();
@@ -499,7 +506,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(moderator.getByText('No answer yet.')).toBeVisible();
   await expect(moderator.getByRole('button', { name: 'Close the claim' })).toHaveCount(0);
 
-  await other.getByRole('link', { name: /^Activity/ }).click();
+  await openActivity(other);
   await other.getByRole('link', { name: `A moderator has a question about a claim. Please answer it: ${title}` }).click();
   await other.getByLabel('Your answer').fill('No, I forgot to.');
   await other.getByRole('button', { name: 'Send answer' }).click();
@@ -514,7 +521,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(moderator.getByText('Decided: Bríd is responsible.')).toBeVisible();
   await desk.close();
 
-  await other.getByRole('link', { name: /^Activity/ }).click();
+  await openActivity(other);
   await other.getByRole('link', { name: `A moderator decided the claim about: ${title}` }).click();
   await expect(other.getByText('you are responsible.')).toBeVisible();
   await expect(other.getByText('The second rib bent during the loan.')).toBeVisible();
@@ -529,7 +536,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await lending.getByRole('button', { name: 'Publish review' }).click();
   await expect(lending.getByRole('heading', { name: 'What you wrote about Bríd' })).toBeVisible();
 
-  await other.getByRole('link', { name: /^Activity/ }).click();
+  await openActivity(other);
   await other.getByRole('link', { name: new RegExp(`reviewed you after: ${title}`) }).click();
   await expect(other.getByText('It came back clean and dry.')).toBeVisible();
   await other.getByLabel(/^How did it go with /).selectOption('4');

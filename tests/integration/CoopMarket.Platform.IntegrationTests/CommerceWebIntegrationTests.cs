@@ -12,16 +12,17 @@ namespace CoopMarket.Platform.IntegrationTests;
 public sealed class CommerceWebIntegrationTests
 {
     private const string Alice = "alice|api||Ally";
+    private const string MemberId = "0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77";
     private const string ProfileJson =
         """{"id":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","displayName":"Ally","joinedAtUtc":"2026-12-23T10:00:00+00:00","isYou":true}""";
     private const string EmptyCommerceJson =
-        """{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}""";
+        """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}""";
     private const string IncompleteWholesalerJson =
-        """{"roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"","isNotVatRegistered":false,"vatNumber":null,"addressLine1":"","addressLine2":null,"place":"Cobh, Co. Cork","postcode":null,"isComplete":false,"missingFields":["contactEmail","vat","addressLine1"],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:00:00+00:00"}}""";
+        """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"","isNotVatRegistered":false,"vatNumber":null,"addressLine1":"","addressLine2":null,"place":"Cobh, Co. Cork","postcode":null,"isComplete":false,"missingFields":["contactEmail","vat","addressLine1"],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:00:00+00:00"}}""";
     private const string CompleteWholesalerJson =
-        """{"roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"trade@emerald.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","addressLine1":"12 Harbour View","addressLine2":null,"place":"Cobh, Co. Cork","postcode":"P24 AB12","isComplete":true,"missingFields":[],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:05:00+00:00"}}""";
+        """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"trade@emerald.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","addressLine1":"12 Harbour View","addressLine2":null,"place":"Cobh, Co. Cork","postcode":"P24 AB12","isComplete":true,"missingFields":[],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:05:00+00:00"}}""";
     private const string MultiRoleJson =
-        """{"roles":["Wholesaler","Customer"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"trade@emerald.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","addressLine1":"12 Harbour View","addressLine2":null,"place":"Cobh, Co. Cork","postcode":"P24 AB12","isComplete":true,"missingFields":[],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:05:00+00:00"}}""";
+        """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Wholesaler","Customer"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","contactEmail":"trade@emerald.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","addressLine1":"12 Harbour View","addressLine2":null,"place":"Cobh, Co. Cork","postcode":"P24 AB12","isComplete":true,"missingFields":[],"createdAtUtc":"2026-12-26T12:00:00+00:00","updatedAtUtc":"2026-12-26T12:05:00+00:00"}}""";
     private const string ChangesJson =
         """[{"id":"22222222-2222-2222-2222-222222222222","changedAtUtc":"2026-12-26T12:05:00+00:00","changedFields":"VAT number","name":"Emerald Growers","contactEmail":"trade@emerald.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","addressLine1":"12 Harbour View","addressLine2":null,"place":"Cobh, Co. Cork","postcode":"P24 AB12","isComplete":true}]""";
 
@@ -29,6 +30,7 @@ public sealed class CommerceWebIntegrationTests
     [InlineData("/commerce/roles")]
     [InlineData("/commerce/business")]
     [InlineData("/commerce/switch-role?role=Customer")]
+    [InlineData("/account/settings")]
     public async Task Should_RequireSignIn(string path)
     {
         using var api = new StubApi();
@@ -66,9 +68,9 @@ public sealed class CommerceWebIntegrationTests
             Responses =
             {
                 ["/api/v1/commerce/me"] = (HttpStatusCode.OK, EmptyCommerceJson),
-                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77"] = (HttpStatusCode.OK, ProfileJson),
+                [$"/api/v1/members/{MemberId}"] = (HttpStatusCode.OK, ProfileJson),
                 ["/api/v1/listings"] = (HttpStatusCode.OK, """{"listings":[],"hasMore":false}"""),
-                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = (HttpStatusCode.OK, """{"summary":null,"reviews":[],"hasMore":false}"""),
+                [$"/api/v1/members/{MemberId}/reviews"] = (HttpStatusCode.OK, """{"summary":null,"reviews":[],"hasMore":false}"""),
                 ["/api/v1/members/me/verifications"] = (HttpStatusCode.OK, """{"summary":null,"area":null,"latest":null}""")
             }
         };
@@ -78,9 +80,15 @@ public sealed class CommerceWebIntegrationTests
         string home = await client.GetStringAsync("/");
         Assert.Contains("Choose marketplace roles", home);
         Assert.Contains("href=\"/commerce/roles\"", home, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("role-switcher", home);
+        Assert.Contains("role-pill--member", home);
+        Assert.DoesNotContain(">Switch role<", home);
+        Assert.Contains($"/members/{MemberId}", home);
+        Assert.Contains("href=\"/account/settings\"", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(">Local sharing</a>", home);
+        Assert.Contains("No recent notifications.", home);
+        Assert.Contains(">See all</a>", home);
 
-        string profile = await client.GetStringAsync("/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77");
+        string profile = await client.GetStringAsync($"/members/{MemberId}");
         Assert.Contains("Marketplace roles", profile);
         Assert.Contains("href=\"/commerce/roles\"", profile, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("href=\"/commerce/business\"", profile, StringComparison.OrdinalIgnoreCase);
@@ -94,9 +102,9 @@ public sealed class CommerceWebIntegrationTests
             Responses =
             {
                 ["/api/v1/commerce/me"] = (HttpStatusCode.OK, IncompleteWholesalerJson),
-                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77"] = (HttpStatusCode.OK, ProfileJson),
+                [$"/api/v1/members/{MemberId}"] = (HttpStatusCode.OK, ProfileJson),
                 ["/api/v1/listings"] = (HttpStatusCode.OK, """{"listings":[],"hasMore":false}"""),
-                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = (HttpStatusCode.OK, """{"summary":null,"reviews":[],"hasMore":false}"""),
+                [$"/api/v1/members/{MemberId}/reviews"] = (HttpStatusCode.OK, """{"summary":null,"reviews":[],"hasMore":false}"""),
                 ["/api/v1/members/me/verifications"] = (HttpStatusCode.OK, """{"summary":null,"area":null,"latest":null}""")
             }
         };
@@ -104,14 +112,106 @@ public sealed class CommerceWebIntegrationTests
         using HttpClient client = CreateClient(factory, Alice);
 
         string home = await client.GetStringAsync("/");
-        Assert.Contains("Wholesaler", home);
+        Assert.Contains("role-pill--wholesaler", home);
         Assert.Contains("Complete your business profile", home);
-        // Single-role members do not see the role switcher.
-        Assert.DoesNotContain("role-switcher", home);
+        // Single-role members do not see switch controls.
+        Assert.DoesNotContain("Switch to ", home);
 
-        string profile = await client.GetStringAsync("/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77");
+        string profile = await client.GetStringAsync($"/members/{MemberId}");
         Assert.Contains("Business profile", profile);
         Assert.Contains("href=\"/commerce/business\"", profile, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(EmptyCommerceJson, "Search local sharing by town or village")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":null}""", "Search products, orders and customers")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Retailer"],"defaultRole":"Retailer","needsBusinessProfile":true,"business":null}""", "Search wholesale products and suppliers")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}""", "Search products, buying groups and local sharing")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}""", "Search wholesalers, retailers and locations")]
+    public async Task Should_AdaptGlobalSearchPlaceholderToActiveRole(string commerceJson, string expectedPlaceholder)
+    {
+        using var api = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, commerceJson) }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string home = await client.GetStringAsync("/");
+
+        Assert.Contains($"placeholder=\"{expectedPlaceholder}\"", home);
+    }
+
+    [Fact]
+    public async Task Should_ShowRecentNotificationsInDropdown()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, EmptyCommerceJson),
+                ["/api/v1/alerts/unseen"] = (HttpStatusCode.OK, """{"count":1,"recent":[{"id":"44444444-4444-4444-4444-444444444440","kind":"RequestReceived","subjectId":"33333333-3333-3333-3333-333333333333","title":"Ladder","actorName":"Bobby","createdAtUtc":"2026-07-01T10:00:00+00:00","isSeen":false}]}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string home = await client.GetStringAsync("/");
+
+        Assert.Contains("Bobby asked for your listing: Ladder", home);
+        Assert.Contains("href=\"/requests/33333333-3333-3333-3333-333333333333\"", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/Activity\">See all</a>", home);
+    }
+
+    [Fact]
+    public async Task Should_RenderCustomerRailWithActiveState_AndHideEmptyRailForOtherRoles()
+    {
+        using var customerApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/listings/nearby"] = (HttpStatusCode.OK, """{"place":"Cork","listings":[],"hasMore":false}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> customerFactory = CreateFactory(customerApi);
+        using HttpClient customerClient = CreateClient(customerFactory, Alice);
+
+        string listings = await customerClient.GetStringAsync("/listings?place=Cork");
+        Assert.Contains("class=\"side-rail\"", listings);
+        Assert.Contains("aria-current=\"page\" href=\"/listings\">Local sharing</a>", listings, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(">Cart<", listings);
+
+        using var wholesalerApi = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, IncompleteWholesalerJson) }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> wholesalerFactory = CreateFactory(wholesalerApi);
+        using HttpClient wholesalerClient = CreateClient(wholesalerFactory, Alice);
+
+        string wholesalerHome = await wholesalerClient.GetStringAsync("/");
+        Assert.DoesNotContain("class=\"side-rail\"", wholesalerHome);
+    }
+
+    [Fact]
+    public async Task Should_RenderAccountSettingsWithRoleAppropriateLinks()
+    {
+        using var api = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string html = await client.GetStringAsync("/account/settings");
+
+        Assert.Contains("<h1>Account settings</h1>", html);
+        Assert.Contains("href=\"/commerce/roles\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/commerce/business\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/Members/Location\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/Members/Blocked\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/Account/Download\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("href=\"/Account/Delete\"", html, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -140,8 +240,8 @@ public sealed class CommerceWebIntegrationTests
 
     [Theory]
     [InlineData(EmptyCommerceJson)]
-    [InlineData("""{"roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}""")]
-    [InlineData("""{"roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}""")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}""")]
+    [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}""")]
     public async Task Should_ForbidNonBusinessActiveRoleFromBusinessPage(string commerceJson)
     {
         using var api = new StubApi
@@ -172,13 +272,13 @@ public sealed class CommerceWebIntegrationTests
 
         // Non-form page uses direct POST form (one-click switch).
         string home = await client.GetStringAsync("/");
-        Assert.Contains("Role: Wholesaler", home);
+        Assert.Contains("role-pill--wholesaler", home);
         Assert.Contains("action=\"/commerce/switch-role\"", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(">Switch to Customer</button>", home);
 
         // Form page links to the intermediate confirmation page.
         string business = await client.GetStringAsync("/commerce/business");
-        Assert.Contains("Role: Wholesaler", business);
+        Assert.Contains("role-pill--wholesaler", business);
         Assert.Contains("href=\"/commerce/switch-role?role=Customer&amp;returnUrl=%2Fcommerce%2Fbusiness\"", business, StringComparison.OrdinalIgnoreCase);
 
         string warning = await client.GetStringAsync("/commerce/switch-role?role=Customer&returnUrl=%2Fcommerce%2Fbusiness");
@@ -203,7 +303,7 @@ public sealed class CommerceWebIntegrationTests
         using HttpClient client = CreateClient(factory, Alice);
         var cookies = new CookieContainer();
 
-        // 1. Switch from Wholesaler to Customer while on /commerce/business.
+        // 1. Switch from Wholesaler to Customer.
         string home = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/");
         string token = ExtractToken(home);
         using HttpResponseMessage switchToCustomer = await SendFormAsync(
@@ -213,10 +313,11 @@ public sealed class CommerceWebIntegrationTests
         Assert.Equal("/", switchToCustomer.Headers.Location?.OriginalString);
         Assert.Contains(cookies.GetAllCookies(), c => c.Name == RoleSessionCookie.CookieName);
 
-        // 2. Subsequent requests send X-Active-Role: Customer and /commerce/business is forbidden.
+        // 2. Subsequent requests send X-Active-Role: Customer, show Customer rail and forbid /commerce/business.
         api.ActiveRoleHeaders.Clear();
         string customerHome = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/");
-        Assert.Contains("Role: Customer", customerHome);
+        Assert.Contains("role-pill--customer", customerHome);
+        Assert.Contains("class=\"side-rail\"", customerHome);
         Assert.DoesNotContain("href=\"/commerce/business\"", customerHome, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Customer", api.ActiveRoleHeaders);
 
@@ -366,7 +467,7 @@ public sealed class CommerceWebIntegrationTests
         {
             ["/api/v1/members/me"] = (HttpStatusCode.OK, ProfileJson),
             ["/api/v1/members/me/suspension"] = (HttpStatusCode.OK, """{"current":null}"""),
-            ["/api/v1/alerts/unseen"] = (HttpStatusCode.OK, """{"count":0}"""),
+            ["/api/v1/alerts/unseen"] = (HttpStatusCode.OK, """{"count":0,"recent":[]}"""),
             ["/api/v1/places"] = (HttpStatusCode.OK, """["Cork","Cobh, Co. Cork"]"""),
             ["/api/v1/commerce/me/business/changes"] = (HttpStatusCode.OK, "[]")
         };

@@ -2,11 +2,20 @@ const { test, expect } = require('@playwright/test');
 
 const { identity, customer, authenticate } = require('./auth');
 
+async function expectSignedIn(page) {
+  await expect(page.locator('.account-menu > summary')).toBeVisible();
+}
+
+async function signOut(page) {
+  await page.locator('.account-menu > summary').click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+}
+
 async function signIn(page) {
   await page.goto('/');
   await page.getByRole('link', { name: 'Sign in' }).click();
   await authenticate(page);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expectSignedIn(page);
 }
 
 test('a visitor signs in and the home page greets them by name', async ({ page }) => {
@@ -25,35 +34,35 @@ test('signing out opens the sign-in page, needs the password again and leaves ot
   const other = await phone.newPage();
   await signIn(other);
 
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await expect(page.getByLabel('Password')).toBeVisible();
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 
   await other.reload();
-  await expect(other.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expectSignedIn(other);
   await phone.close();
 });
 
 test('someone whose sign-out was interrupted can sign in again with their password', async ({ page }) => {
   await signIn(page);
   await page.route('**/connect/endsession**', route => route.abort());
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await page.waitForTimeout(1100); // times in tokens are whole seconds
   await page.goto('/');
   await page.getByRole('link', { name: 'Sign in' }).click();
   await authenticate(page);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expectSignedIn(page);
 });
 
 test('the website keeps the session only for someone who ticks Remember me', async ({ page, context }) => {
   const cookie = async () => (await context.cookies('https://localhost:7203')).find(c => c.name.startsWith('CoopMarket.Web.Auth'));
   await signIn(page);
   expect((await cookie()).expires).toBe(-1);
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await page.getByLabel('Remember me').check();
   await authenticate(page);
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expectSignedIn(page);
   const days = ((await cookie()).expires - Date.now() / 1000) / 86400;
   expect(days).toBeGreaterThan(29);
   expect(days).toBeLessThan(30.01);
@@ -72,7 +81,7 @@ test('a signed-out visitor who opens a profile signs in and lands on it', async 
   await page.getByRole('link', { name: 'See your profile' }).click();
   const profile = page.url();
   await page.goto('/');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signOut(page);
   await expect(page.getByLabel('Password')).toBeVisible();
 
   await page.goto(profile);

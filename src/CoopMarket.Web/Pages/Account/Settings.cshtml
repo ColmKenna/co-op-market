@@ -1,0 +1,36 @@
+@page "/account/settings"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Account.SettingsModel
+@{
+    ViewData["Title"] = "Account settings";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Account settings</h1>
+    @if (!Model.IsSuspended)
+    {
+        <h2>Marketplace</h2>
+        <ul>
+            <li><a asp-page="/Commerce/Roles">@(Model.HasAnyRoles ? "Manage marketplace roles" : "Choose marketplace roles")</a></li>
+            @if (Model.CanManageBusiness)
+            {
+                <li><a asp-page="/Commerce/Business">Business profile</a></li>
+            }
+        </ul>
+        <h2>Local sharing</h2>
+        <ul>
+            <li><a asp-page="/Members/Location">Your location</a></li>
+        </ul>
+    }
+    <h2>Privacy and account</h2>
+    <ul>
+        <li><a asp-page="/Members/Blocked">Members you blocked</a></li>
+        <li><a asp-page="/Account/Download">Download my data</a></li>
+        <li><a asp-page="/Account/Delete">Delete my account</a></li>
+    </ul>
+</section>

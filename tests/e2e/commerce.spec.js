@@ -53,7 +53,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('Shown publicly:')).toBeVisible();
 
   // On a form page, switching asks for confirmation first.
-  await page.getByText('Role: Wholesaler', { exact: true }).click();
+  await page.locator('.account-menu > summary').click();
   await page.getByRole('link', { name: 'Switch to Customer' }).click();
   await expect(page.getByRole('heading', { name: 'Switch to Customer?' })).toBeVisible();
   await expect(page.getByText('Any unsaved input on the previous page will be lost')).toBeVisible();
@@ -69,12 +69,19 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Save business profile' }).click();
   await expect(page.getByText('Your business profile is complete.')).toBeVisible();
 
-  // Switch to Customer in one click from the home page.
+  // Switch to Customer in one click from the home page, and verify US-061 chrome adapts.
   await page.goto('/');
+  await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
+  await expect(page.locator('#header-search-input')).toHaveAttribute('placeholder', 'Search products, orders and customers');
+  await expect(page.locator('.side-rail')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Business profile' })).toBeVisible();
-  await page.getByText('Role: Wholesaler', { exact: true }).click();
+  await page.locator('.account-menu > summary').click();
+  await expect(page.locator('.account-menu-panel').getByRole('link', { name: 'Account settings' })).toBeVisible();
+  await expect(page.locator('.account-menu-panel').getByRole('link', { name: 'Local sharing' })).toBeVisible();
   await page.getByRole('button', { name: 'Switch to Customer' }).click();
-  await expect(page.getByText('Role: Customer', { exact: true })).toBeVisible();
+  await expect(page.locator('.role-pill')).toHaveText('Customer');
+  await expect(page.locator('#header-search-input')).toHaveAttribute('placeholder', 'Search products, buying groups and local sharing');
+  await expect(page.locator('.side-rail').getByRole('link', { name: 'Local sharing' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Business profile' })).toHaveCount(0);
 
   // Business profile page is refused while active role is Customer.
@@ -83,9 +90,10 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: "You can't open this page" })).toBeVisible();
 
   // Switch back to Wholesaler without signing in again.
-  await page.getByText('Role: Customer', { exact: true }).click();
+  await page.locator('.account-menu > summary').click();
   await page.getByRole('button', { name: 'Switch to Wholesaler' }).click();
-  await expect(page.getByText('Role: Wholesaler', { exact: true })).toBeVisible();
+  await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
+  await expect(page.locator('.side-rail')).toHaveCount(0);
   await page.goto('/commerce/business');
   await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
 });

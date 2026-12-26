@@ -1,0 +1,16 @@
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Components.RoleRailModel
+
+<aside class="side-rail">
+    <nav aria-label="@Model.RoleLabel navigation">
+        <ul>
+            @foreach (RoleNavItem item in Model.Items)
+            {
+                bool isActive = RoleNavigation.IsActivePage(Model.CurrentPage, item.Page!);
+                <li>
+                    <a asp-page="@item.Page" aria-current="@(isActive ? "page" : null)">@item.Label</a>
+                </li>
+            }
+        </ul>
+    </nav>
+</aside>

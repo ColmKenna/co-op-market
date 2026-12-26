@@ -3,9 +3,14 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace CoopMarket.Web.Services;
 
+public sealed record UnseenSummary(int Count, IReadOnlyList<AlertDto> Recent)
+{
+    public static readonly UnseenSummary Empty = new(0, []);
+}
+
 /// <summary>
-///     Prefetches and briefly caches how many unseen alerts the signed-in member has, so pages do not wait for the
-///     count after their own work finishes.
+///     Prefetches and briefly caches how many unseen alerts (and the newest few) the signed-in member has, so pages do
+///     not wait for them after their own work finishes.
 /// </summary>
 public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cache, TimeProvider timeProvider)
 {
@@ -21,7 +26,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
     private static readonly Lock CacheLock = new();
     private static long _generation;
 
-    private Task<int>? _inFlight;
+    private Task<UnseenSummary>? _inFlight;
 
     /// <summary>Starts fetching the count before a page handler runs, unless it is already cached or in flight.</summary>
     public void Prefetch(HttpContext context)
@@ -38,18 +43,21 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
         _inFlight = FetchAsync(subject, context.RequestAborted);
     }
 
-    /// <summary>Returns the cached count, awaits an in-flight prefetch, or fetches the count directly.</summary>
-    public Task<int> GetCountAsync(HttpContext context)
+    /// <summary>Returns the cached summary, awaits an in-flight prefetch, or fetches it directly.</summary>
+    public Task<UnseenSummary> GetSummaryAsync(HttpContext context)
     {
         if (context.User.FindFirstValue("nickname") is not { Length: > 0 })
-            return Task.FromResult(0);
+            return Task.FromResult(UnseenSummary.Empty);
 
         string? subject = SubjectOf(context.User);
-        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out int cached))
+        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out UnseenSummary cached))
             return Task.FromResult(cached);
 
         return _inFlight ??= FetchAsync(subject, context.RequestAborted);
     }
+
+    /// <summary>Returns the cached count, awaits an in-flight prefetch, or fetches the count directly.</summary>
+    public async Task<int> GetCountAsync(HttpContext context) => (await GetSummaryAsync(context)).Count;
 
     /// <summary>Drops any cached count and in-flight prefetch for the member after alerts are marked seen.</summary>
     public void Invalidate(ClaimsPrincipal user)
@@ -66,7 +74,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
         }
     }
 
-    private async Task<int> FetchAsync(string? subject, CancellationToken requestAborted)
+    private async Task<UnseenSummary> FetchAsync(string? subject, CancellationToken requestAborted)
     {
         long generation = Volatile.Read(ref _generation);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
@@ -75,41 +83,42 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
         try
         {
             if ((await apiClient.CountUnseenAlertsAsync(timeout.Token)).Value is not { } unseen)
-                return 0;
+                return UnseenSummary.Empty;
 
+            var summary = new UnseenSummary(unseen.Count, unseen.Recent ?? []);
             if (subject is not null)
-                SetCached(generation, subject, unseen.Count);
+                SetCached(generation, subject, summary);
 
-            return unseen.Count;
+            return summary;
         }
         catch (OperationCanceledException) when (!requestAborted.IsCancellationRequested)
         {
-            // The link still works without the count.
-            return 0;
+            // The dropdown still works without the count or recent items.
+            return UnseenSummary.Empty;
         }
     }
 
-    private bool TryGetCached(string subject, out int count)
+    private bool TryGetCached(string subject, out UnseenSummary summary)
     {
-        if (cache.TryGetValue(CacheKey(subject), out CachedUnseenCount? cached) &&
+        if (cache.TryGetValue(CacheKey(subject), out CachedUnseenSummary? cached) &&
             cached is not null &&
             cached.ExpiresAtUtc > timeProvider.GetUtcNow())
         {
-            count = cached.Count;
+            summary = cached.Summary;
             return true;
         }
 
-        count = 0;
+        summary = UnseenSummary.Empty;
         return false;
     }
 
-    private void SetCached(long generation, string subject, int count)
+    private void SetCached(long generation, string subject, UnseenSummary summary)
     {
         DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
         lock (CacheLock)
         {
             if (generation == _generation)
-                cache.Set(CacheKey(subject), new CachedUnseenCount(count, expiresAtUtc), CacheDuration);
+                cache.Set(CacheKey(subject), new CachedUnseenSummary(summary, expiresAtUtc), CacheDuration);
         }
     }
 
@@ -122,5 +131,5 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
 
     private static string CacheKey(string subject) => $"{CacheKeyPrefix}{subject}";
 
-    private sealed record CachedUnseenCount(int Count, DateTimeOffset ExpiresAtUtc);
+    private sealed record CachedUnseenSummary(UnseenSummary Summary, DateTimeOffset ExpiresAtUtc);
 }

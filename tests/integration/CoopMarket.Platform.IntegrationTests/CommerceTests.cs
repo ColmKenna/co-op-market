@@ -57,6 +57,7 @@ public sealed class CommerceTests : IAsyncLifetime
 
         JsonElement profile = await alice.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me");
 
+        Assert.NotEqual(Guid.Empty, profile.GetProperty("memberId").GetGuid());
         Assert.Empty(profile.GetProperty("roles").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, profile.GetProperty("defaultRole").ValueKind);
         Assert.False(profile.GetProperty("needsBusinessProfile").GetBoolean());

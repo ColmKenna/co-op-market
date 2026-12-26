@@ -239,6 +239,12 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
     public Task<int> CountUnseenAsync(Guid memberId, CancellationToken cancellationToken) =>
         db.Alerts.CountAsync(alert => alert.MemberId == memberId && !alert.IsSeen, cancellationToken);
 
+    /// <summary>The member's newest alerts for the header notifications dropdown.</summary>
+    public Task<List<Alert>> FindRecentAsync(Guid memberId, int count, CancellationToken cancellationToken) =>
+        db.Alerts.AsNoTracking().Where(alert => alert.MemberId == memberId)
+            .OrderByDescending(alert => alert.CreatedAtUtc).ThenBy(alert => alert.Id)
+            .Take(count).ToListAsync(cancellationToken);
+
     /// <summary>Marks the member's own alerts as seen. IDs of anyone else's are ignored.</summary>
     public Task MarkSeenAsync(Guid memberId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
         db.Alerts.Where(alert => alert.MemberId == memberId && ids.Contains(alert.Id) && !alert.IsSeen)

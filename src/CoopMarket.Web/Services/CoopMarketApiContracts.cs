@@ -416,7 +416,7 @@ public sealed record AlertDto(
 /// <param name="Urgent">Every alert that still needs something done, whatever the page.</param>
 public sealed record AlertsDto(IReadOnlyList<AlertDto> Urgent, IReadOnlyList<AlertDto> Alerts, bool HasMore);
 
-public sealed record UnseenDto(int Count);
+public sealed record UnseenDto(int Count, IReadOnlyList<AlertDto>? Recent = null);
 
 /// <summary>What a report is about.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ReportSubject>))]
@@ -596,7 +596,7 @@ public sealed record BusinessChangeDto(
 
 public sealed record CommerceProfileDto(
     IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
-    BusinessProfileDto? Business);
+    BusinessProfileDto? Business, Guid? MemberId = null);
 
 public sealed record BusinessProfileInput(
     string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,

@@ -1,0 +1,60 @@
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Components.AccountMenuModel
+
+<details class="account-menu">
+    <summary class="btn btn-secondary account-menu-trigger">
+        <span class="role-pill @Model.RoleBadgeCssClass">@Model.RoleLabel</span>
+        <span class="account-menu-name">@Model.IdentityName</span>
+    </summary>
+    <div class="dropdown-panel account-menu-panel">
+        <div class="account-menu-identity">
+            <strong>@Model.IdentityName</strong>
+            <div class="hint">@Model.RoleSubtitle</div>
+        </div>
+
+        @if (Model.OtherRoles.Count > 0)
+        {
+            <div class="account-menu-section">
+                <div class="hint">Switch role</div>
+                @foreach (CommerceRole role in Model.OtherRoles)
+                {
+                    if (Model.HasForm)
+                    {
+                        <a class="btn btn-secondary" asp-page="/Commerce/SwitchRole" asp-route-role="@role" asp-route-returnUrl="@Model.CurrentUrl">Switch to @RoleNavigation.RoleLabel(role)</a>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page="/Commerce/SwitchRole">
+                            <input type="hidden" name="role" value="@role" />
+                            <input type="hidden" name="returnUrl" value="@Model.CurrentUrl" />
+                            <button type="submit" class="btn btn-secondary">Switch to @RoleNavigation.RoleLabel(role)</button>
+                        </form>
+                    }
+                }
+            </div>
+        }
+
+        @if (Model.HasProfile)
+        {
+            <nav class="account-menu-links" aria-label="Account">
+                @if (Model.MemberId is { } memberId)
+                {
+                    <a asp-page="/Members/Profile" asp-route-id="@memberId">My profile</a>
+                }
+                @if (Model.CanManageBusiness)
+                {
+                    <a asp-page="/Commerce/Business">Business profile</a>
+                }
+                <a asp-page="/Listings/Index">Local sharing</a>
+                <a asp-page="/Commerce/Roles">@(Model.HasAnyRoles ? "Marketplace roles" : "Choose marketplace roles")</a>
+                <a asp-page="/Account/Settings">Account settings</a>
+            </nav>
+        }
+
+        <div class="account-menu-section">
+            <form method="post" asp-page="/Account/Logout">
+                <button type="submit" class="btn btn-secondary">Sign out</button>
+            </form>
+        </div>
+    </div>
+</details>

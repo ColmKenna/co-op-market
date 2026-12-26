@@ -9,6 +9,7 @@ namespace CoopMarket.Api.Modules.Alerts;
 internal static class AlertsEndpoints
 {
     private const int MaxSeenAtOnce = 1000;
+    private const int RecentAlertsCount = 5;
 
     public static void MapAlertsEndpoints(this IEndpointRouteBuilder app)
     {
@@ -41,11 +42,23 @@ internal static class AlertsEndpoints
     }
 
     private static async Task<IResult> CountUnseenAsync(
-        ClaimsPrincipal user, AlertInbox inbox, IMemberDirectory members, CancellationToken cancellationToken) =>
+        ClaimsPrincipal user, AlertInbox inbox, IMemberDirectory members, CancellationToken cancellationToken)
+    {
         // Someone who has just joined may have no profile yet, and so no alerts.
-        Results.Ok(new UnseenResponse(await members.FindAsync(user, cancellationToken) is { } member
-            ? await inbox.CountUnseenAsync(member.Id, cancellationToken)
-            : 0));
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Ok(new UnseenResponse(0, []));
+
+        int count = await inbox.CountUnseenAsync(member.Id, cancellationToken);
+        List<Alert> recent = await inbox.FindRecentAsync(member.Id, RecentAlertsCount, cancellationToken);
+        Dictionary<Guid, string> names = await members.FindNamesAsync(
+            [.. recent.Select(alert => alert.ActorId).OfType<Guid>().Distinct()], cancellationToken);
+        return Results.Ok(new UnseenResponse(
+            count,
+            [.. recent.Select(alert => new AlertResponse(
+                alert.Id, alert.Kind, alert.SubjectId, alert.Title,
+                alert.ActorId is { } actor ? names.GetValueOrDefault(actor) : null,
+                alert.CreatedAtUtc, alert.IsSeen))]));
+    }
 
     private static async Task<IResult> MarkSeenAsync(
         SeenRequest request, ClaimsPrincipal user, AlertInbox inbox, IMemberDirectory members,
@@ -66,7 +79,7 @@ internal static class AlertsEndpoints
 
 internal sealed record SeenRequest(Guid[]? Ids);
 
-internal sealed record UnseenResponse(int Count);
+internal sealed record UnseenResponse(int Count, IReadOnlyList<AlertResponse> Recent);
 
 /// <param name="Id">The alert.</param>
 /// <param name="Kind">What happened.</param>

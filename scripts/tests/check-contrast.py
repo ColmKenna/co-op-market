@@ -304,6 +304,13 @@ def build_checks() -> list[ContrastCheck]:
         ContrastCheck("coopmarket_web: global :focus-visible outline on --bg", "SC 1.4.11", 3.0, prop("coopmarket_web", ':where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible', "outline"), tok("coopmarket_web", "--bg")),
         ContrastCheck("coopmarket_web: .btn:disabled text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".btn:disabled", "color"), prop("coopmarket_web", ".btn:disabled", "background")),
         ContrastCheck("coopmarket_web: .btn:disabled border", "SC 1.4.11", 3.0, prop("coopmarket_web", ".btn:disabled", "border-color"), prop("coopmarket_web", ".btn:disabled", "background")),
+        ContrastCheck("coopmarket_web: .role-pill--wholesaler text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".role-pill--wholesaler", "color"), prop("coopmarket_web", ".role-pill--wholesaler", "background")),
+        ContrastCheck("coopmarket_web: .role-pill--retailer text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".role-pill--retailer", "color"), prop("coopmarket_web", ".role-pill--retailer", "background")),
+        ContrastCheck("coopmarket_web: .role-pill--salesperson text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".role-pill--salesperson", "color"), prop("coopmarket_web", ".role-pill--salesperson", "background")),
+        ContrastCheck("coopmarket_web: .role-pill--customer text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".role-pill--customer", "color"), prop("coopmarket_web", ".role-pill--customer", "background")),
+        ContrastCheck("coopmarket_web: .role-pill--member text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".role-pill--member", "color"), prop("coopmarket_web", ".role-pill--member", "background")),
+        ContrastCheck("coopmarket_web: .header-search input::placeholder on --surface", "SC 1.4.3", 4.5, prop("coopmarket_web", ".header-search input::placeholder", "color"), prop("coopmarket_web", ".header-search input", "background-color")),
+        ContrastCheck("coopmarket_web: .side-rail a[aria-current=\"page\"] text", "SC 1.4.3", 4.5, prop("coopmarket_web", ".side-rail a[aria-current=\"page\"]", "color"), prop("coopmarket_web", ".side-rail a[aria-current=\"page\"]", "background")),
     ]
 
 
@@ -370,6 +377,7 @@ def main() -> int:
     placeholder_opacity_guards = [
         ("shared", ".form-control::placeholder"),
         ("coopmarket_web", ".field input::placeholder"),
+        ("coopmarket_web", ".header-search input::placeholder"),
     ]
     for sheet_name, sel in placeholder_opacity_guards:
         decls = sheets[sheet_name].get(sel, {})
