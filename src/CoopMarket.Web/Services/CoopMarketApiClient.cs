@@ -597,6 +597,16 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
             token => httpClient.PostAsync($"/api/v1/commerce/affiliations/{id}/ending", content: null, token),
             Nothing, cancellationToken);
 
+    public Task<ApiResult<Done>> PauseAccountAsync(CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync("/api/v1/members/me/pause", content: null, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> ReopenAccountAsync(CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync("/api/v1/members/me/reopen", content: null, token),
+            Nothing, cancellationToken);
+
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,
         CancellationToken cancellationToken) =>

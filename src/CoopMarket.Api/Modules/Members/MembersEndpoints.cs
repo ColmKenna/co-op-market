@@ -15,6 +15,8 @@ internal static class MembersEndpoints
 
         members.MapPut("/me", CreateOwnProfileAsync).AllowWhileSuspended(); // it never changes a profile
         members.MapDelete("/me", DeleteAsync).AllowWhileSuspended().AllowWhileLeaving();
+        members.MapPost("/me/pause", PauseAsync).AllowWhileSuspended().AllowWhileLeaving();
+        members.MapPost("/me/reopen", ReopenAsync).AllowWhileSuspended().AllowWhileLeaving();
         members.MapPut("/me/area", SetAreaAsync);
         members.MapPost("/me/area-prompt", TakeAreaPromptAsync).AllowWhileSuspended();
         members.MapGet("/me/blocks", GetBlocksAsync);
@@ -58,6 +60,38 @@ internal static class MembersEndpoints
             DepartureResult.Started => Results.Accepted(),
             DepartureResult.Unfinished => Results.Conflict(),
             _ => Results.NotFound()
+        };
+    }
+
+    /// <summary>Pauses the member's account for 90 days before permanent deletion.</summary>
+    private static async Task<IResult> PauseAsync(
+        ClaimsPrincipal user, HttpContext context, Departures departures, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId || CoopMarketAuthPolicies.IsStaff(user))
+            return Results.Forbid();
+
+        if (FreshSignIn.Require(user, context, clock) is { } signInAgain)
+            return signInAgain;
+
+        return await departures.StartPauseAsync(accountId, cancellationToken) switch
+        {
+            DepartureResult.Started => Results.Accepted(),
+            DepartureResult.Unfinished => Results.Conflict(),
+            _ => Results.NotFound()
+        };
+    }
+
+    /// <summary>Reopens a paused account before its 90-day permanent deletion date.</summary>
+    private static async Task<IResult> ReopenAsync(
+        ClaimsPrincipal user, Departures departures, CancellationToken cancellationToken)
+    {
+        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+            return Results.Forbid();
+
+        return await departures.ReopenAsync(accountId, cancellationToken) switch
+        {
+            ReopenResult.Reopened => Results.NoContent(),
+            _ => Results.Conflict()
         };
     }
 

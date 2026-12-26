@@ -76,7 +76,12 @@ var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Ap
     .WaitFor(identityServer)
     .WithEnvironment("Auth__Authority", "https://localhost:7201")
     .WithEnvironment("Verification__EvidenceKey", evidenceKey)
-    .WithEnvironment("AccountDeletion__ClientSecret", accountDeletionSecret);
+    .WithEnvironment("AccountDeletion__ClientSecret", accountDeletionSecret)
+    .WithEnvironment("Email__Host", $"{smtp.Property(EndpointProperty.Host)}")
+    .WithEnvironment("Email__Port", $"{smtp.Property(EndpointProperty.Port)}")
+    .WithEnvironment("Email__Security", "None")
+    .WithEnvironment("Email__FromAddress", "notifications@example.com")
+    .WithEnvironment("Email__WebsiteUrl", "https://localhost:7203");
 
 builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
     .WithHttpsEndpoint(7203, name: "https")

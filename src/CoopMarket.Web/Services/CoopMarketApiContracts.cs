@@ -36,8 +36,11 @@ public sealed record VouchesDto(int Count, IReadOnlyList<VouchDto> Shown, VouchS
 /// <param name="ContactEmail">Where they can object.</param>
 public sealed record SuspensionNoticeDto(string Reason, DateTimeOffset StartedAtUtc, string ContactEmail);
 
+public sealed record PauseNoticeDto(DateTimeOffset StartedAtUtc, DateTimeOffset DeleteAtUtc);
+
 /// <param name="Current">Null when the member isn't suspended.</param>
-public sealed record OwnSuspensionDto(SuspensionNoticeDto? Current);
+/// <param name="Paused">Non-null when the member paused their account for 90 days.</param>
+public sealed record OwnSuspensionDto(SuspensionNoticeDto? Current, PauseNoticeDto? Paused = null);
 
 public sealed record RunningSuspensionDto(Guid MemberId, string MemberName, DateTimeOffset StartedAtUtc);
 

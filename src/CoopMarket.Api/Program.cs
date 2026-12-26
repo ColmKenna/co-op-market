@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using CoopMarket.Api.Auth;
+using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
@@ -60,6 +61,7 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddSingleton<PlaceDirectory>();
 builder.Services.AddPhotoCleaner();
+builder.AddApiEmail();
 builder.AddMembersModule(authority);
 builder.AddSharingModule();
 builder.AddExchangesModule();

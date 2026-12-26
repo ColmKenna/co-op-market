@@ -12,22 +12,27 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Account;
 
 /// <summary>
-///     Lets members delete their own account, a suspended one too. They sign in again first. The API checks everything
-///     again, so this only decides what the page offers.
+///     Lets members pause or delete their own account, a suspended one too. They sign in again first. The API checks
+///     everything again, so this only decides what the page offers.
 /// </summary>
 [Authorize]
-internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions endedSessions, TimeProvider clock) : PageModel
+internal sealed class DeleteModel(
+    CoopMarketApiClient apiClient,
+    EndedSessions endedSessions,
+    MemberStanding standing,
+    TimeProvider clock) : PageModel
 {
     public string DisplayName => User.FindFirstValue("nickname") ?? "";
 
     /// <summary>What they still have to finish with other members.</summary>
     public IReadOnlyList<RequestSummaryDto> Unfinished { get; private set; } = [];
 
+    public PauseNoticeDto? Paused { get; private set; }
     public bool IsStaff { get; private set; }
     public bool IsFresh { get; private set; }
     public bool ApiFailed { get; private set; }
 
-    /// <summary>Whether only the deletion itself failed, so that the button is still offered.</summary>
+    /// <summary>Whether only the pause or deletion itself failed, so that the buttons are still offered.</summary>
     public bool CanRetry { get; private set; }
 
     /// <summary>Whether something was still unfinished when they confirmed.</summary>
@@ -36,14 +41,22 @@ internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions e
     /// <summary>Whether they waited too long before they confirmed.</summary>
     public bool SignInExpired { get; private set; }
 
+    public string ActionName { get; private set; } = "deleted";
+
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         // An account without a public name has no profile.
         if (DisplayName.Length == 0)
             return RedirectToPage("/Index");
 
-        RequestSummaryDto[]? requests = (await apiClient.GetRequestsAsync(listingId: null, cancellationToken)).Value;
-        AccountDto? account = (await apiClient.GetAccountAsync(cancellationToken)).Value;
+        Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
+        Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
+        Task<PauseNoticeDto?> pausedTask = standing.FindPauseAsync(HttpContext);
+        await Task.WhenAll(requestsTask, accountTask, pausedTask);
+
+        RequestSummaryDto[]? requests = (await requestsTask).Value;
+        AccountDto? account = (await accountTask).Value;
+        Paused = await pausedTask;
         Unfinished = [.. (requests ?? []).Where(request => request.Status == RequestStatus.Accepted)];
         IsStaff = account is { CanModerate: true };
         ApiFailed = requests is null || account is null;
@@ -53,12 +66,28 @@ internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions e
 
     public IActionResult OnPostSignIn() => FreshSignIn.AskFor(Url.Page("/Account/Delete"));
 
-    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
+    public Task<IActionResult> OnPostPauseAsync(CancellationToken cancellationToken) =>
+        LeaveAsync(
+            () => apiClient.PauseAccountAsync(cancellationToken),
+            actionName: "paused",
+            redirectPage: "/Account/Paused",
+            cancellationToken);
+
+    public Task<IActionResult> OnPostAsync(CancellationToken cancellationToken) =>
+        LeaveAsync(
+            () => apiClient.DeleteAccountAsync(cancellationToken),
+            actionName: "deleted",
+            redirectPage: "/Account/Deleted",
+            cancellationToken);
+
+    private async Task<IActionResult> LeaveAsync(
+        Func<Task<ApiResult<Done>>> call, string actionName, string redirectPage, CancellationToken cancellationToken)
     {
-        ApiResult<Done> result = await apiClient.DeleteAccountAsync(cancellationToken);
+        ApiResult<Done> result = await call();
         if (result.Value is null)
         {
             IActionResult page = await OnGetAsync(cancellationToken);
+            ActionName = actionName;
             WasTooLate = result.Status == HttpStatusCode.Conflict;
             SignInExpired = result.Status == HttpStatusCode.Unauthorized;
             IsFresh &= !SignInExpired;
@@ -71,7 +100,7 @@ internal sealed class DeleteModel(CoopMarketApiClient apiClient, EndedSessions e
         await endedSessions.EndAllAsync(
             User.FindFirstValue("sub")!, clock.GetUtcNow() + TimeSpan.FromMinutes(1), cancellationToken);
         return SignOut(
-            new AuthenticationProperties { RedirectUri = Url.Page("/Account/Deleted") },
+            new AuthenticationProperties { RedirectUri = Url.Page(redirectPage) },
             CookieAuthenticationDefaults.AuthenticationScheme,
             OpenIdConnectDefaults.AuthenticationScheme);
     }

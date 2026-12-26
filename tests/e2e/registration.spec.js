@@ -123,7 +123,7 @@ test('a visitor registers, confirms in another browser, gets a member profile, r
   await expect(other.getByRole('heading', { name: 'Welcome, Mary Member' })).toBeVisible();
   await page.getByRole('link', { name: 'See your profile' }).click();
   const profile = page.url();
-  await page.getByRole('link', { name: 'Delete my account' }).click();
+  await page.getByRole('link', { name: 'Pause or delete my account' }).click();
   await page.getByRole('link', { name: 'download your data' }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download my data' }).click();
@@ -138,7 +138,7 @@ test('a visitor registers, confirms in another browser, gets a member profile, r
   await expect(copy.getByText('Mary Member')).toBeVisible();
   await copy.close();
   await page.goto(profile);
-  await page.getByRole('link', { name: 'Delete my account' }).click();
+  await page.getByRole('link', { name: 'Pause or delete my account' }).click();
   await page.getByRole('button', { name: 'Delete my account for good' }).click();
   await expect(page.getByRole('heading', { name: 'We are deleting your account' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();

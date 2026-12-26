@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225181949_AddBlocks";
+    public override string LastMigrationId => "20261226225749_AddAccountPause";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -96,6 +96,9 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ConfirmedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<DateTimeOffset?>("DeleteAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<DateTimeOffset?>("FinishedAtUtc")
                     .HasColumnType("datetimeoffset");
 
@@ -105,9 +108,14 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("StartedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<DateTimeOffset?>("WarningSentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.HasKey("AccountId");
 
                 b.HasIndex("MemberId");
+
+                b.HasIndex("FinishedAtUtc", "DeleteAtUtc");
 
                 b.ToTable("Departures", "members");
             });

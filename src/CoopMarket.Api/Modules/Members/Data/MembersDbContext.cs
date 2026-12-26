@@ -87,6 +87,7 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
             departure.HasKey(x => x.AccountId);
             departure.Property(x => x.AccountId).HasMaxLength(AccountIdMaxLength).UseCollation(AccountIdCollation);
             departure.HasIndex(x => x.MemberId);
+            departure.HasIndex(x => new { x.FinishedAtUtc, x.DeleteAtUtc });
         });
 
         // Not tied to the member, because it is kept when they delete their account.

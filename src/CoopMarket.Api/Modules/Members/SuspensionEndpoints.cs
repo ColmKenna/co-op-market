@@ -26,13 +26,18 @@ internal static class SuspensionEndpoints
     }
 
     private static async Task<IResult> GetOwnAsync(
-        ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions, IOptions<SuspensionOptions> options,
-        CancellationToken cancellationToken) =>
-        Results.Ok(new OwnSuspensionResponse(
-            await members.FindAsync(user, cancellationToken) is { IsSuspended: true } member &&
-            await suspensions.FindRunningAsync(member.Id, cancellationToken) is { } running
-                ? new SuspensionNotice(running.Reason, running.StartedAtUtc, options.Value.ContactEmail)
-                : null));
+        ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions, Departures departures,
+        IOptions<SuspensionOptions> options, CancellationToken cancellationToken)
+    {
+        SuspensionNotice? current = await members.FindAsync(user, cancellationToken) is { IsSuspended: true } member
+                                    && await suspensions.FindRunningAsync(member.Id, cancellationToken) is { } running
+            ? new SuspensionNotice(running.Reason, running.StartedAtUtc, options.Value.ContactEmail)
+            : null;
+        PauseNotice? paused = user.FindFirstValue("sub") is { Length: > 0 } accountId
+            ? await departures.FindPauseAsync(accountId, cancellationToken)
+            : null;
+        return Results.Ok(new OwnSuspensionResponse(current, paused));
+    }
 
     private static async Task<IResult> GetRunningAsync(int? page, Suspensions suspensions, CancellationToken cancellationToken)
     {
@@ -137,7 +142,8 @@ internal sealed record SuspendRequest(Guid MemberId, string? Reason, string? Pri
 internal sealed record SuspensionNotice(string Reason, DateTimeOffset StartedAtUtc, string ContactEmail);
 
 /// <param name="Current">Null when whoever asks isn't suspended.</param>
-internal sealed record OwnSuspensionResponse(SuspensionNotice? Current);
+/// <param name="Paused">Non-null when the account is paused for 90 days.</param>
+internal sealed record OwnSuspensionResponse(SuspensionNotice? Current, PauseNotice? Paused = null);
 
 internal sealed record RunningSuspensionsResponse(IReadOnlyList<RunningSuspension> Running, bool HasMore);
 

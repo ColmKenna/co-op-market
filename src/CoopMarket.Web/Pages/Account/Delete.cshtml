@@ -2,7 +2,7 @@
 @using CoopMarket.Web.Services
 @model DeleteModel
 @{
-    ViewData["Title"] = "Delete your account";
+    ViewData["Title"] = "Pause or delete your account";
 }
 
 @if (Model.ApiFailed)
@@ -11,16 +11,25 @@
 }
 @if (Model.WasTooLate)
 {
-    <div class="alert alert-error" role="alert">Your account wasn't deleted, because something here isn't finished yet.</div>
+    <div class="alert alert-error" role="alert">Your account wasn't @Model.ActionName, because something here isn't finished yet.</div>
 }
 @if (Model.SignInExpired)
 {
-    <div class="alert alert-error" role="alert">Your account wasn't deleted, because you signed in more than 5 minutes ago. Please sign in again.</div>
+    <div class="alert alert-error" role="alert">Your account wasn't @Model.ActionName, because you signed in more than 5 minutes ago. Please sign in again.</div>
+}
+@if (Model.Paused is { } paused)
+{
+    <div class="alert alert-error" role="note">
+        <strong>Your account is already paused.</strong> It is scheduled to be deleted on @IrishTime.DescribeDay(paused.DeleteAtUtc).
+        <a asp-page="/Account/Reopen">Reopen your account</a> to keep it.
+    </div>
 }
 <section class="card">
-    <h1>Delete your account</h1>
-    <p>This deletes the account of <strong>@Model.DisplayName</strong> for good. Nobody can bring it back, not even us.</p>
+    <h1>Pause or delete your account</h1>
+    <p>Choose whether to pause the account of <strong>@Model.DisplayName</strong> for 90 days or delete it for good.</p>
     <p>If you want to keep a copy, <a asp-page="/Account/Download">download your data</a> first.</p>
+    <h2>Pause for 90 days</h2>
+    <p>Your profile, listings and business profile are hidden straight away. Requests that nobody has accepted yet are withdrawn. We keep your data for 90 days and email you 14 days before it is deleted. Sign in and choose <strong>Reopen</strong> at any time before then to stop deletion.</p>
     <h2>What we delete</h2>
     <ul>
         <li>Your name, email address and password, and everything else on your account</li>
@@ -41,7 +50,7 @@
 @if (Model.IsStaff)
 {
     <section class="card">
-        <h2>You can't delete it yet</h2>
+        <h2>You can't pause or delete it yet</h2>
         <p>You help to run coop-market. Ask another administrator to remove your role first, and then sign in again.</p>
     </section>
 }
@@ -65,7 +74,7 @@ else if (!Model.IsFresh)
 {
     <section class="card">
         <h2>First, sign in again</h2>
-        <p>This makes sure that it is you. Nothing is deleted until you confirm on this page afterwards.</p>
+        <p>This makes sure that it is you. Nothing is paused or deleted until you confirm on this page afterwards.</p>
         <form method="post" asp-page-handler="SignIn">
             <button type="submit" class="btn btn-primary">Sign in again</button>
         </form>
@@ -73,6 +82,16 @@ else if (!Model.IsFresh)
 }
 else if (!Model.ApiFailed || Model.CanRetry)
 {
+    @if (Model.Paused is null)
+    {
+        <section class="card">
+            <h2>Pause it for 90 days?</h2>
+            <p>You are signed out at once and hidden straight away. Sign in and choose <strong>Reopen</strong> within 90 days to come back.</p>
+            <form method="post" asp-page-handler="Pause">
+                <button type="submit" class="btn btn-secondary">Pause my account for 90 days</button>
+            </form>
+        </section>
+    }
     <section class="card">
         <h2>Delete it now?</h2>
         <p>You are signed out at once. It takes a few minutes until everything is deleted, and then we send you one last email.</p>
