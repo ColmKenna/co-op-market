@@ -16,7 +16,7 @@ partial class AlertsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225005128_AddAlertQueryIndexes";
+    public override string LastMigrationId => "20261226232403_AddAlertEmails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -74,6 +74,80 @@ partial class AlertsDbContextModelSnapshot : ModelSnapshot
                 SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "SubjectId" });
 
                 b.ToTable("Alerts", "alerts");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.Data.AlertEmailPreference", b =>
+            {
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Business")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("LoansAndReturns")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("ReportsAndClaims")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("RequestsAndMessages")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("ReviewsAndVouches")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("MemberId");
+
+                b.ToTable("EmailPreferences", "alerts");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.Data.QueuedAlertEmail", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AlertId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("DueAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AlertId")
+                    .IsUnique();
+
+                b.HasIndex("DueAtUtc");
+
+                b.HasIndex("MemberId");
+
+                b.ToTable("EmailQueue", "alerts");
             });
 #pragma warning restore 612, 618
     }

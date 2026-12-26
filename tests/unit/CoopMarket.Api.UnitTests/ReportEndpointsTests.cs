@@ -285,6 +285,9 @@ public sealed class ReportEndpointsTests
         public Task<Dictionary<Guid, string>> FindNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
             Task.FromResult(new Dictionary<Guid, string>());
 
+        public Task<Dictionary<Guid, string>> FindAccountIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+            Task.FromResult(new Dictionary<Guid, string>());
+
         public Task<MemberSummary?> FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
             Task.FromResult(signedIn);
     }

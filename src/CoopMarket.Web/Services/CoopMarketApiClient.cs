@@ -607,6 +607,16 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
             token => httpClient.PostAsync("/api/v1/members/me/reopen", content: null, token),
             Nothing, cancellationToken);
 
+    public Task<ApiResult<EmailPreferencesDto>> GetEmailPreferencesAsync(CancellationToken cancellationToken) =>
+        SendAsync<EmailPreferencesDto>(
+            token => httpClient.GetAsync("/api/v1/alerts/email-preferences", token), cancellationToken);
+
+    public Task<ApiResult<EmailPreferencesDto>> SaveEmailPreferencesAsync(
+        EmailPreferencesDto preferences, CancellationToken cancellationToken) =>
+        SendAsync<EmailPreferencesDto>(
+            token => httpClient.PutAsJsonAsync("/api/v1/alerts/email-preferences", preferences, token),
+            cancellationToken);
+
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,
         CancellationToken cancellationToken) =>

@@ -27,6 +27,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
+        ["alerts.EmailPreferences"] = "Deleted",
+        ["alerts.EmailQueue"] = "Deleted",
         ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
         ["commerce.Businesses"] = "Deleted",
@@ -127,6 +129,14 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
                 WholesalerMemberId = wholesalerId, SalespersonMemberId = salespersonId,
                 Status = AffiliationStatus.Accepted, Note = $"Rep note {Secret}",
                 RequestedAtUtc = Clock.GetUtcNow(), DecidedAtUtc = Clock.GetUtcNow()
+            });
+            return db.SaveChangesAsync();
+        });
+        await WithAsync<AlertsDbContext, int>(db =>
+        {
+            db.EmailPreferences.Add(new AlertEmailPreference
+            {
+                MemberId = leavingId, RequestsAndMessages = false, UpdatedAtUtc = Clock.GetUtcNow()
             });
             return db.SaveChangesAsync();
         });
@@ -525,6 +535,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         JsonElement standing = await Alice.GetFromJsonAsync<JsonElement>("/api/v1/members/me/suspension");
         DateTimeOffset deleteAt = standing.GetProperty("paused").GetProperty("deleteAtUtc").GetDateTimeOffset();
         Assert.InRange((deleteAt - pausedAt).TotalDays, 89.9, 90.1);
+
+        // Clear alert emails queued by earlier setup actions so only the pre-deletion warning is checked below.
+        EmailSender.Sent.Clear();
 
         // Day 75: no warning yet and not deleted.
         Clock.Advance(TimeSpan.FromDays(75));

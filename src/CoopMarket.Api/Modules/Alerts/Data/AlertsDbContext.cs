@@ -7,6 +7,8 @@ internal sealed class AlertsDbContext(DbContextOptions<AlertsDbContext> options)
     public const string Schema = "alerts";
 
     public DbSet<Alert> Alerts => Set<Alert>();
+    public DbSet<AlertEmailPreference> EmailPreferences => Set<AlertEmailPreference>();
+    public DbSet<QueuedAlertEmail> EmailQueue => Set<QueuedAlertEmail>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -24,6 +26,23 @@ internal sealed class AlertsDbContext(DbContextOptions<AlertsDbContext> options)
                 .IncludeProperties(x => x.SubjectId);
             // Every page counts these.
             alert.HasIndex(x => x.MemberId, "IX_Alerts_Unseen").HasFilter("[IsSeen] = 0");
+        });
+
+        modelBuilder.Entity<AlertEmailPreference>(preference =>
+        {
+            preference.ToTable("EmailPreferences");
+            preference.HasKey(x => x.MemberId);
+            preference.Property(x => x.MemberId).ValueGeneratedNever();
+        });
+
+        modelBuilder.Entity<QueuedAlertEmail>(email =>
+        {
+            email.ToTable("EmailQueue");
+            email.Property(x => x.Id).ValueGeneratedNever();
+            email.Property(x => x.Title).HasMaxLength(Alert.TitleMaxLength);
+            email.HasIndex(x => x.AlertId).IsUnique();
+            email.HasIndex(x => x.MemberId);
+            email.HasIndex(x => x.DueAtUtc);
         });
     }
 }

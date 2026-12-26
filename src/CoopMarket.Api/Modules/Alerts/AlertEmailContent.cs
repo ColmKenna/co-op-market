@@ -1,0 +1,180 @@
+using CoopMarket.Api.Modules.Alerts.Data;
+
+namespace CoopMarket.Api.Modules.Alerts;
+
+internal sealed record AlertEmailContentData(string Subject, string Body);
+
+/// <summary>Classifies every <see cref="AlertKind" /> into an optional preference group (or mandatory) and formats its email.</summary>
+internal static class AlertEmailContent
+{
+    /// <returns>The optional group that controls this alert, or <see langword="null" /> when the email is always sent.</returns>
+    public static AlertEmailGroup? GroupFor(AlertKind kind) => kind switch
+    {
+        AlertKind.RequestReceived or
+            AlertKind.RequestAccepted or
+            AlertKind.RequestDeclined or
+            AlertKind.RequestExpiring or
+            AlertKind.RequestExpired or
+            AlertKind.ListingChanged or
+            AlertKind.ListingRemoved or
+            AlertKind.MessageReceived or
+            AlertKind.TermsProposed or
+            AlertKind.TermsAgreed or
+            AlertKind.ExchangeAbandoned or
+            AlertKind.ExchangeCancelled or
+            AlertKind.ListingClosed or
+            AlertKind.MemberUnavailable or
+            AlertKind.HandoverPlanned or
+            AlertKind.HandoverPlanAgreed => AlertEmailGroup.RequestsAndMessages,
+
+        AlertKind.HandoverConfirmed or
+            AlertKind.LoanStarted or
+            AlertKind.ProduceCollected or
+            AlertKind.LoanDueSoon or
+            AlertKind.BorrowedOverdue or
+            AlertKind.LentOverdue or
+            AlertKind.ItemReturned or
+            AlertKind.LoanExtended or
+            AlertKind.LoanGivenUp or
+            AlertKind.MoreTimeAsked or
+            AlertKind.MoreTimeDeclined => AlertEmailGroup.LoansAndReturns,
+
+        AlertKind.ReviewReceived or
+            AlertKind.VouchReceived => AlertEmailGroup.ReviewsAndVouches,
+
+        AlertKind.ListingTakenDown or
+            AlertKind.ReportUpheld or
+            AlertKind.ReportDismissed or
+            AlertKind.ClaimRaised or
+            AlertKind.ClaimSettled or
+            AlertKind.ClaimDisputed or
+            AlertKind.ClaimWithdrawn or
+            AlertKind.ClaimChanged or
+            AlertKind.ClaimQuestion or
+            AlertKind.ClaimDecided => AlertEmailGroup.ReportsAndClaims,
+
+        AlertKind.AffiliationRequested or
+            AlertKind.AffiliationAccepted or
+            AlertKind.AffiliationDeclined or
+            AlertKind.AffiliationEndedByWholesaler or
+            AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
+
+        AlertKind.DataDownloaded or
+            AlertKind.AccountSuspended or
+            AlertKind.AccountReinstated or
+            AlertKind.MemberSuspended or
+            AlertKind.WarningReceived or
+            AlertKind.OwnListingTakenDown or
+            AlertKind.VerificationApproved or
+            AlertKind.VerificationRejected or
+            AlertKind.VerificationExpired => null,
+
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown alert kind.")
+    };
+
+    public static AlertEmailContentData Format(
+        AlertKind kind, Guid subjectId, string title, string? actorName, string websiteUrl)
+    {
+        string baseUrl = websiteUrl.TrimEnd('/');
+        string who = string.IsNullOrWhiteSpace(actorName) ? "A former member" : actorName;
+        string summary = Describe(kind, title, who);
+        string link = $"{baseUrl}{PathFor(kind, subjectId)}";
+        string preferencesUrl = $"{baseUrl}/account/notifications";
+        bool isMandatory = GroupFor(kind) is null;
+
+        string footer = isMandatory
+            ? $"""
+               This is a security or account email, so it is always sent.
+               You can manage your other email notification preferences at {preferencesUrl}
+               """
+            : $"You can turn off this type of email at {preferencesUrl}";
+
+        return new AlertEmailContentData(
+            Subject: $"{summary} — coop-market",
+            Body: $"""
+                   {summary}
+
+                   View details: {link}
+
+                   {footer}
+                   """);
+    }
+
+    private static string Describe(AlertKind kind, string title, string who) => kind switch
+    {
+        AlertKind.RequestReceived => $"{who} asked for your listing: {title}",
+        AlertKind.RequestAccepted => $"{who} said yes to your request: {title}",
+        AlertKind.RequestDeclined => $"{who} said no to your request: {title}",
+        AlertKind.RequestExpiring => $"Your request is about to close without an answer: {title}",
+        AlertKind.RequestExpired => $"Your request closed without an answer: {title}",
+        AlertKind.ListingChanged => $"{who} changed a listing you asked for: {title}",
+        AlertKind.ListingRemoved => $"{who} deleted a listing you asked for: {title}",
+        AlertKind.MessageReceived => $"{who} wrote to you about: {title}",
+        AlertKind.TermsProposed => $"{who} proposed terms for: {title}",
+        AlertKind.TermsAgreed => $"{who} accepted your terms for: {title}",
+        AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {title}",
+        AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {title}",
+        AlertKind.HandoverConfirmed => $"{who} says this changed hands. Do you agree? {title}",
+        AlertKind.LoanStarted => $"{who} confirmed the handover, so the loan has started: {title}",
+        AlertKind.ProduceCollected => $"{who} confirmed that this was collected. You can review each other now: {title}",
+        AlertKind.LoanDueSoon => $"You need to return this soon: {title}",
+        AlertKind.BorrowedOverdue => $"You should have returned this by now: {title}",
+        AlertKind.LentOverdue => $"You should have this back by now: {title}",
+        AlertKind.ListingClosed => $"Someone else collected this, so your request closed: {title}",
+        AlertKind.ItemReturned => $"{who} confirmed that it is back. You can review each other now: {title}",
+        AlertKind.LoanExtended => $"{who} gave you more time to return this: {title}",
+        AlertKind.MoreTimeAsked => $"{who} asks for more time to return this: {title}",
+        AlertKind.MoreTimeDeclined => $"{who} can't give you more time to return this: {title}",
+        AlertKind.HandoverPlanned => $"{who} suggests when and where to hand this over: {title}",
+        AlertKind.HandoverPlanAgreed => $"{who} agreed when and where to hand this over: {title}",
+        AlertKind.ReviewReceived => $"{who} reviewed you after: {title}",
+        AlertKind.ListingTakenDown => $"We removed a listing you asked for: {title}",
+        AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(title, who)}",
+        AlertKind.ReportDismissed => $"We looked into your report about {DescribeReported(title, who)}",
+        AlertKind.OwnListingTakenDown => $"We removed your listing: {title}",
+        AlertKind.WarningReceived => "You received a formal warning",
+        AlertKind.VouchReceived => $"{who} vouches for you",
+        AlertKind.DataDownloaded => "You downloaded a copy of your data. If it wasn't you, change your password",
+        AlertKind.VerificationApproved => "You are verified now",
+        AlertKind.VerificationRejected => "We couldn't verify you. See why",
+        AlertKind.VerificationExpired => "We deleted your evidence before anyone checked it. Please send it again",
+        AlertKind.MemberSuspended => $"{who} was suspended, but your loan carries on: {title}",
+        AlertKind.MemberUnavailable => $"This closed, because {who} is no longer available: {title}",
+        AlertKind.AccountSuspended => "Your account was suspended. See why",
+        AlertKind.AccountReinstated => "Your account is no longer suspended",
+        AlertKind.ClaimRaised => $"{who} raised a claim about something you borrowed. Please answer it: {title}",
+        AlertKind.ClaimSettled => $"{who} accepted your claim, so it is settled: {title}",
+        AlertKind.ClaimDisputed => $"{who} disagrees with your claim: {title}",
+        AlertKind.ClaimWithdrawn => $"{who} withdrew the claim about: {title}",
+        AlertKind.ClaimChanged => $"{who} changed what would settle the claim about: {title}",
+        AlertKind.ClaimQuestion => $"A moderator has a question about a claim. Please answer it: {title}",
+        AlertKind.ClaimDecided => $"A moderator decided the claim about: {title}",
+        AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {title}",
+        AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
+        AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
+        AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
+        AlertKind.AffiliationEndedByWholesaler => $"{title} ended your affiliation",
+        AlertKind.AffiliationEndedBySalesperson => $"{who} ended their affiliation with {title}",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown alert kind.")
+    };
+
+    private static string PathFor(AlertKind kind, Guid subjectId) => kind switch
+    {
+        AlertKind.ListingChanged => $"/listings/{subjectId}",
+        AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
+            $"/reports/{subjectId}",
+        AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
+            or AlertKind.VouchReceived => $"/members/{subjectId}",
+        AlertKind.DataDownloaded => "/account/download",
+        AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/suspension",
+        AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
+            or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => $"/claims/{subjectId}",
+        AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
+        AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
+            "/commerce/wholesalers",
+        _ => $"/requests/{subjectId}"
+    };
+
+    private static string DescribeReported(string title, string who) =>
+        title.Length > 0 ? title : who;
+}

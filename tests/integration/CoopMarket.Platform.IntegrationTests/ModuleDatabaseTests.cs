@@ -91,6 +91,11 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         commerceOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(CommerceDbContext.Schema);
         using var commerceDb = new CommerceDbContext(commerceOptions.Options);
         Assert.False(commerceDb.Database.HasPendingModelChanges());
+
+        var alertsOptions = new DbContextOptionsBuilder<AlertsDbContext>();
+        alertsOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(AlertsDbContext.Schema);
+        using var alertsDb = new AlertsDbContext(alertsOptions.Options);
+        Assert.False(alertsDb.Database.HasPendingModelChanges());
     }
 
     [Fact]

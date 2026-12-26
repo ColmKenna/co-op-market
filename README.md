@@ -200,7 +200,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 | `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, each time an administrator opened it, suspensions and members who are deleting their account |
 | `SharingDbContext` | `sharing` | Listings and their photos |
 | `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans, claims about them and reviews |
-| `AlertsDbContext` | `alerts` | What members see on their activity page |
+| `AlertsDbContext` | `alerts` | What members see on their activity page, queued alert emails (without email addresses) and email notification preferences |
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 | `CommerceDbContext` | `commerce` | Marketplace roles, business profiles, change history and salesperson affiliations |
 
