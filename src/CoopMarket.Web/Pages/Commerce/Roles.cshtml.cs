@@ -1,0 +1,120 @@
+using System.Net;
+using System.Security.Claims;
+using CoopMarket.Web.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace CoopMarket.Web.Pages.Commerce;
+
+[Authorize]
+[NotWhileSuspended]
+public sealed class RolesModel(CoopMarketApiClient apiClient) : PageModel
+{
+    public static readonly (CommerceRole Role, string Label, string Description)[] AllRoles =
+    [
+        (CommerceRole.Wholesaler, "Wholesaler", "Supply goods in bulk to retailers and buying groups. Requires a business profile before buyers can find you."),
+        (CommerceRole.Retailer, "Retailer", "Buy wholesale stock and sell products to customers. Shares the same business profile as Wholesaler."),
+        (CommerceRole.Salesperson, "Salesperson", "Represent wholesalers and work with retailers. Only needs your name — no business profile or VAT number required."),
+        (CommerceRole.Customer, "Customer", "Buy from wholesalers and retailers, and join buying groups.")
+    ];
+
+    [BindProperty] public List<CommerceRole> SelectedRoles { get; set; } = [];
+    [BindProperty] public CommerceRole? DefaultRole { get; set; }
+
+    public IReadOnlyList<CommerceRole> ExistingRoles { get; private set; } = [];
+    public BusinessProfileDto? Business { get; private set; }
+    public bool ApiFailed { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
+    {
+        // An account without a public name has no member profile yet.
+        if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+            return RedirectToPage("/Index");
+
+        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
+        if (profile.Value is null)
+        {
+            ApiFailed = true;
+            return Page();
+        }
+
+        await LoadCommerceAsync(cancellationToken);
+        if (ExistingRoles.Count > 0)
+            SelectedRoles = [.. ExistingRoles];
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
+    {
+        ApiResult<CommerceProfileDto> result = await apiClient.SaveCommerceRolesAsync(SelectedRoles, DefaultRole, cancellationToken);
+        if (result.Value is { } saved)
+        {
+            if (saved.NeedsBusinessProfile && saved.Business?.IsComplete != true)
+            {
+                TempData["StatusMessage"] = "Your marketplace roles are saved. Complete your business profile when you're ready so buyers can find you.";
+                return RedirectToPage("/Commerce/Business");
+            }
+
+            if (saved.Roles.Count == 1 && saved.Roles[0] == CommerceRole.Customer)
+            {
+                TempData["StatusMessage"] = "Your marketplace roles are saved.";
+                return RedirectToPage("/Index");
+            }
+
+            TempData["StatusMessage"] = saved.Roles.Contains(CommerceRole.Salesperson) && !saved.NeedsBusinessProfile
+                ? "Your marketplace roles are saved. As a salesperson, you only need your name — no business profile or VAT number is required."
+                : "Your marketplace roles are saved.";
+            return RedirectToPage();
+        }
+
+        if (result.Status == HttpStatusCode.Forbidden)
+            return RedirectToPage("/Account/AccessDenied");
+
+        if (result.Status == HttpStatusCode.BadRequest && result.Errors is not null)
+        {
+            foreach ((string field, string[] messages) in result.Errors)
+            {
+                string key = field switch
+                {
+                    "roles" => nameof(SelectedRoles),
+                    "defaultRole" => nameof(DefaultRole),
+                    _ => field
+                };
+                foreach (string message in messages)
+                    ModelState.AddModelError(key, message);
+            }
+        }
+        else
+        {
+            ApiFailed = true;
+        }
+
+        await LoadCommerceAsync(cancellationToken);
+        return Page();
+    }
+
+    public static string LabelFor(CommerceRole role) => role switch
+    {
+        CommerceRole.Wholesaler => "Wholesaler",
+        CommerceRole.Retailer => "Retailer",
+        CommerceRole.Salesperson => "Salesperson",
+        CommerceRole.Customer => "Customer",
+        _ => role.ToString()
+    };
+
+    private async Task LoadCommerceAsync(CancellationToken cancellationToken)
+    {
+        CommerceProfileDto? commerce = (await apiClient.GetCommerceProfileAsync(cancellationToken)).Value;
+        if (commerce is null)
+        {
+            ApiFailed = true;
+            return;
+        }
+
+        ExistingRoles = commerce.Roles;
+        Business = commerce.Business;
+        if (HttpMethods.IsGet(Request.Method))
+            DefaultRole = commerce.DefaultRole;
+    }
+}

@@ -574,6 +574,34 @@ public sealed record AccountDto(IReadOnlyList<string> Roles)
     public bool CanModerate => IsAdministrator || Roles.Contains("Moderator");
 }
 
+/// <summary>The marketplace roles a member can choose.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CommerceRole>))]
+public enum CommerceRole
+{
+    Wholesaler,
+    Retailer,
+    Salesperson,
+    Customer
+}
+
+public sealed record BusinessProfileDto(
+    Guid Id, string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
+    string AddressLine1, string? AddressLine2, string Place, string? Postcode,
+    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+
+public sealed record BusinessChangeDto(
+    Guid Id, DateTimeOffset ChangedAtUtc, string ChangedFields, string Name, string ContactEmail,
+    bool IsNotVatRegistered, string? VatNumber, string AddressLine1, string? AddressLine2,
+    string Place, string? Postcode, bool IsComplete);
+
+public sealed record CommerceProfileDto(
+    IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
+    BusinessProfileDto? Business);
+
+public sealed record BusinessProfileInput(
+    string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,
+    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode);
+
 /// <summary>An answer that carries nothing but its status.</summary>
 public sealed record Done
 {

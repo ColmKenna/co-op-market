@@ -6,6 +6,11 @@
     bool signedIn = User.Identity?.IsAuthenticated == true;
 }
 
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
 @if (Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
@@ -49,3 +54,26 @@
         }
     }
 </section>
+
+@if (signedIn && Model.Member is not null && await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
+{
+    <section class="card">
+        <h2>Marketplace</h2>
+        @if (Model.Commerce is { Roles.Count: > 0 } commerce)
+        {
+            <p>Your marketplace roles: <strong>@string.Join(", ", commerce.Roles.Select(CoopMarket.Web.Pages.Commerce.RolesModel.LabelFor))</strong>.</p>
+            <p class="actions">
+                <a class="btn btn-secondary" asp-page="/Commerce/Roles">Manage marketplace roles</a>
+                @if (commerce.NeedsBusinessProfile)
+                {
+                    <a class="btn btn-primary" asp-page="/Commerce/Business">@(commerce.Business?.IsComplete == true ? "Business profile" : "Complete your business profile")</a>
+                }
+            </p>
+        }
+        else
+        {
+            <p>Buy and sell on the marketplace (optional). If you only want to lend and share locally, you don't need a marketplace role.</p>
+            <p><a class="btn btn-secondary" asp-page="/Commerce/Roles">Choose marketplace roles</a></p>
+        }
+    </section>
+}

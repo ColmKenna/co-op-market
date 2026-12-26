@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
@@ -26,6 +27,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
+        ["commerce.BusinessChanges"] = "Deleted with the member and their business",
+        ["commerce.Businesses"] = "Deleted",
+        ["commerce.MemberRoles"] = "Deleted",
         ["exchanges.ClaimPhotos"] = "Deleted",
         ["exchanges.ClaimQuestions"] = "Stay with the claim. Moderators wrote them",
         ["exchanges.ClaimStatements"] = "Stay without what they wrote",
@@ -81,6 +85,28 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         await ReviewAsync(leaving, 4, "Easy to deal with");
         await ReviewAsync(other, 2, "Rather late");
         Guid leavingId = await MemberIdAsync(leaving), otherId = await MemberIdAsync(other);
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            var business = new Business
+            {
+                Id = Guid.NewGuid(), OwnerMemberId = leavingId, Name = $"Farm {Secret}",
+                ContactEmail = "owner@example.ie", IsNotVatRegistered = true, AddressLine1 = Secret,
+                Place = "Cobh, Co. Cork", IsComplete = true, CreatedAtUtc = Clock.GetUtcNow(), UpdatedAtUtc = Clock.GetUtcNow()
+            };
+            db.MemberRoles.Add(new MemberRole
+            {
+                MemberId = leavingId, Role = CommerceRole.Wholesaler, IsDefault = true, AddedAtUtc = Clock.GetUtcNow()
+            });
+            db.Businesses.Add(business);
+            db.BusinessChanges.Add(new BusinessChange
+            {
+                Id = Guid.NewGuid(), BusinessId = business.Id, ChangedByMemberId = leavingId,
+                ChangedAtUtc = Clock.GetUtcNow(), ChangedFields = "Created", Name = business.Name,
+                ContactEmail = business.ContactEmail, IsNotVatRegistered = true, AddressLine1 = business.AddressLine1,
+                Place = business.Place, IsComplete = true
+            });
+            return db.SaveChangesAsync();
+        });
         await WithAsync<MembersDbContext, int>(db =>
         {
             db.Vouches.Add(new Vouch { AuthorId = leavingId, SubjectId = otherId, CreatedAtUtc = Clock.GetUtcNow() });
@@ -240,6 +266,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
 
     [Theory]
     [InlineData("sharing.Listings")]
+    [InlineData("commerce.Businesses")]
     [InlineData("exchanges.Messages")]
     [InlineData("alerts.Alerts")]
     [InlineData("members.Verifications")]

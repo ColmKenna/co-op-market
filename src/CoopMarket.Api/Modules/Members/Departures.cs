@@ -1,4 +1,5 @@
 using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Sharing;
@@ -20,8 +21,8 @@ internal enum DepartureResult
 
 /// <summary>Deletes the accounts of members who ask for it, together with their data in every module.</summary>
 internal sealed class Departures(
-    MembersDbContext db, IListingDirectory listings, IMemberExchanges exchanges, AlertInbox alerts, ISignInAccounts accounts,
-    TimeProvider clock, ILogger<Departures> logger)
+    MembersDbContext db, IListingDirectory listings, IMemberExchanges exchanges, ICommerceDirectory commerce,
+    AlertInbox alerts, ISignInAccounts accounts, TimeProvider clock, ILogger<Departures> logger)
 {
     private const int DuplicatePrimaryKey = 2627;
 
@@ -115,6 +116,7 @@ internal sealed class Departures(
     {
         await listings.EraseAsync(departure.MemberId, cancellationToken);
         await exchanges.EraseAsync(departure.MemberId, cancellationToken);
+        await commerce.EraseAsync(departure.MemberId, cancellationToken);
         await alerts.EraseAsync(departure.MemberId, cancellationToken);
         await EraseProfileAsync(departure.MemberId, cancellationToken);
         await accounts.DeleteAsync(departure.AccountId, cancellationToken);

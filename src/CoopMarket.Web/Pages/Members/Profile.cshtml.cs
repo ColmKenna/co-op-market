@@ -22,6 +22,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What became of the evidence they sent, on their own profile. Null when that couldn't be read.</summary>
     public OwnVerificationDto? OwnVerification { get; private set; }
 
+    /// <summary>Their marketplace roles and business profile status, on their own profile.</summary>
+    public CommerceProfileDto? Commerce { get; private set; }
+
     /// <summary>Whether they tried to vouch for someone without being verified.</summary>
     public bool CannotVouch { get; private set; }
 
@@ -44,6 +47,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
                 ? apiClient.GetOwnVerificationAsync(cancellationToken)
                 : null;
+            Task<ApiResult<CommerceProfileDto>>? commerceTask = Member.IsYou
+                ? apiClient.GetCommerceProfileAsync(cancellationToken)
+                : null;
             Task<bool> askForLocationTask = Member.IsYou
                 ? Task.FromResult(false)
                 : apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
@@ -52,6 +58,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
                 listingsTask,
                 reviewsTask,
                 ownVerificationTask ?? Task.CompletedTask,
+                commerceTask ?? Task.CompletedTask,
                 askForLocationTask);
 
             MemberListingsDto? listings = (await listingsTask).Value;
@@ -60,6 +67,7 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             HasMoreListings = listings?.HasMore == true;
             Reviews = (await reviewsTask).Value;
             OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
+            Commerce = commerceTask is not null ? (await commerceTask).Value : null;
             AskForLocation = await askForLocationTask;
             return;
         }

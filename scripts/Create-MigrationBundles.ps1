@@ -33,6 +33,7 @@ $bundles = @(
     @{ Context = "ExchangesDbContext"; Name = "exchanges"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     @{ Context = "AlertsDbContext"; Name = "alerts"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     @{ Context = "ModerationDbContext"; Name = "moderation"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
+    @{ Context = "CommerceDbContext"; Name = "commerce"; Project = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     @{ Context = "RefusalsDbContext"; Name = "security"; Project = Join-Path $repositoryRoot "src/CoopMarket.Modules/CoopMarket.Modules.csproj"; StartupProject = Join-Path $repositoryRoot "src/CoopMarket.Api/CoopMarket.Api.csproj" }
     @{ Context = "SessionsDbContext"; Name = "website"; Project = Join-Path $repositoryRoot "src/CoopMarket.Web/CoopMarket.Web.csproj" }
 )

@@ -542,6 +542,28 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
         SendAsync(
             token => httpClient.PostAsync($"/api/v1/suspensions/{id}/ending", content: null, token), Nothing, cancellationToken);
 
+    public Task<ApiResult<CommerceProfileDto>> GetCommerceProfileAsync(CancellationToken cancellationToken) =>
+        SendAsync<CommerceProfileDto>(token => httpClient.GetAsync("/api/v1/commerce/me", token), cancellationToken);
+
+    public Task<ApiResult<CommerceProfileDto>> SaveCommerceRolesAsync(
+        IReadOnlyList<CommerceRole> roles, CommerceRole? defaultRole, CancellationToken cancellationToken) =>
+        SendAsync<CommerceProfileDto>(
+            token => httpClient.PutAsJsonAsync(
+                "/api/v1/commerce/me/roles",
+                new { roles = roles.Select(role => role.ToString()).ToArray(), defaultRole = defaultRole?.ToString() },
+                token),
+            cancellationToken);
+
+    public Task<ApiResult<BusinessProfileDto>> SaveBusinessProfileAsync(
+        BusinessProfileInput input, CancellationToken cancellationToken) =>
+        SendAsync<BusinessProfileDto>(
+            token => httpClient.PutAsJsonAsync("/api/v1/commerce/me/business", input, token),
+            cancellationToken);
+
+    public Task<ApiResult<BusinessChangeDto[]>> GetBusinessChangesAsync(CancellationToken cancellationToken) =>
+        SendAsync<BusinessChangeDto[]>(
+            token => httpClient.GetAsync("/api/v1/commerce/me/business/changes", token), cancellationToken);
+
     private Task<ApiResult<Done>> SendFormAsync(
         string address, ListingInput input, IEnumerable<(string Name, string Value)> others,
         CancellationToken cancellationToken) =>

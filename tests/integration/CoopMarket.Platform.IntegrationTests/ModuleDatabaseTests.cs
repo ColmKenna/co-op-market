@@ -2,6 +2,7 @@ using CoopMarket.Api;
 using CoopMarket.Modules;
 using CoopMarket.Modules.Refusals;
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation.Data;
@@ -42,7 +43,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         List<string> schemas = await db.Database
             .SqlQuery<string>($"SELECT TABLE_SCHEMA AS Value FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = '__EFMigrationsHistory' ORDER BY TABLE_SCHEMA")
             .ToListAsync();
-        Assert.Equal(["alerts", "exchanges", "members", "moderation", "security", "sharing"], schemas);
+        Assert.Equal(["alerts", "commerce", "exchanges", "members", "moderation", "security", "sharing"], schemas);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -69,6 +70,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         await MigrateAsync<ExchangesDbContext>(ExchangesDbContext.Schema, options => new ExchangesDbContext(options));
         await MigrateAsync<AlertsDbContext>(AlertsDbContext.Schema, options => new AlertsDbContext(options));
         await MigrateAsync<ModerationDbContext>(ModerationDbContext.Schema, options => new ModerationDbContext(options));
+        await MigrateAsync<CommerceDbContext>(CommerceDbContext.Schema, options => new CommerceDbContext(options));
 
         await using (RefusalsDbContext db = RefusalRecords.OpenDatabase(_connectionString))
             await db.Database.MigrateAsync();
@@ -84,6 +86,11 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
     {
         using MembersDbContext db = CreateContext();
         Assert.False(db.Database.HasPendingModelChanges());
+
+        var commerceOptions = new DbContextOptionsBuilder<CommerceDbContext>();
+        commerceOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(CommerceDbContext.Schema);
+        using var commerceDb = new CommerceDbContext(commerceOptions.Options);
+        Assert.False(commerceDb.Database.HasPendingModelChanges());
     }
 
     [Fact]
