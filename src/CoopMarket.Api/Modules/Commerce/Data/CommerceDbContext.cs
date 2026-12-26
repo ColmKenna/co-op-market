@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +11,8 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<MemberRole> MemberRoles => Set<MemberRole>();
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<BusinessChange> BusinessChanges => Set<BusinessChange>();
+    public DbSet<Affiliation> Affiliations => Set<Affiliation>();
+    public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -30,7 +33,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
                 "CK_Businesses_VatOrNotRegistered", "([IsNotVatRegistered] = 0 OR [VatNumber] IS NULL)"));
             business.Property(x => x.Id).ValueGeneratedNever();
             business.HasIndex(x => x.OwnerMemberId).IsUnique();
-            business.HasIndex(x => x.IsComplete).HasFilter("[IsComplete] = 1");
+            business.HasIndex(x => new { x.IsComplete, x.IsHidden }).HasFilter("[IsComplete] = 1 AND [IsHidden] = 0");
             business.Property(x => x.Name).HasMaxLength(Business.NameMaxLength);
             business.Property(x => x.ContactEmail).HasMaxLength(Business.ContactEmailMaxLength);
             business.Property(x => x.VatNumber).HasMaxLength(Business.VatNumberMaxLength);
@@ -56,5 +59,27 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             change.Property(x => x.Place).HasMaxLength(Area.NameMaxLength);
             change.Property(x => x.Postcode).HasMaxLength(Business.PostcodeMaxLength);
         });
+
+        modelBuilder.Entity<Affiliation>(affiliation =>
+        {
+            affiliation.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_Affiliations_ValidStatus", "[Status] IN (1, 2, 3, 4)");
+                table.HasCheckConstraint("CK_Affiliations_NotSelf", "[WholesalerMemberId] <> [SalespersonMemberId]");
+            });
+            affiliation.Property(x => x.Id).ValueGeneratedNever();
+            affiliation.HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Restrict);
+            // At most one waiting request or active affiliation per salesperson and wholesaler.
+            affiliation.HasIndex(x => new { x.BusinessId, x.SalespersonMemberId })
+                .IsUnique()
+                .HasFilter("[Status] IN (1, 2)")
+                .HasDatabaseName("IX_Affiliations_OnePendingOrActive");
+            affiliation.HasIndex(x => new { x.WholesalerMemberId, x.Status, x.RequestedAtUtc });
+            affiliation.HasIndex(x => new { x.SalespersonMemberId, x.Status, x.RequestedAtUtc });
+            affiliation.Property(x => x.Note).HasMaxLength(Affiliation.NoteMaxLength);
+            affiliation.Property(x => x.Version).IsRowVersion();
+        });
+
+        modelBuilder.AddOutgoingAlerts();
     }
 }

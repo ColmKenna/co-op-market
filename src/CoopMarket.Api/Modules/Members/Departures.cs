@@ -108,6 +108,7 @@ internal sealed class Departures(
         await unconfirmed.ExecuteUpdateAsync(
             update => update.SetProperty(waiting => waiting.ConfirmedAtUtc, now), cancellationToken);
         await listings.SetHiddenAsync(departure.MemberId, isHidden: true, cancellationToken);
+        await commerce.SetHiddenAsync(departure.MemberId, isHidden: true, cancellationToken);
         return true;
     }
 

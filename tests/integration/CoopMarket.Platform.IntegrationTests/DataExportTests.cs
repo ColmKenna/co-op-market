@@ -22,9 +22,11 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "All",
+        ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
+        ["commerce.OutgoingAlerts"] = "None. Delivered within a minute",
         ["exchanges.ClaimPhotos"] = "All, of both members of the loan",
         ["exchanges.ClaimQuestions"] = "All, without who asked",
         ["exchanges.ClaimStatements"] = "All, of both members of the loan",
@@ -80,7 +82,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
-                "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile", "businessProfileChanges"
+                "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile", "businessProfileChanges",
+                "affiliations"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);
@@ -90,7 +93,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                      "Bobby", "Painting", "Saturday", "Eggs", "At the <b>gate</b>", "See you & your van", "I will bring it back",
                      "A rung broke", "It was cracked before", "Mend it", "When did it break?", "Bobby was kind", "Ally was patient",
                      "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me",
-                     "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler"
+                     "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler",
+                     "Experienced in Munster retail"
                  })
         {
             Assert.Contains(expected, words);
@@ -106,7 +110,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         foreach (string held in new[]
                  {
                      "Hidden remark", "Alice frightened me", "Between Carol and Dan", "Somebody else's drill", "Caz", "Only for the staff",
-                     "the-admin", "the-moderator", "Dan Secret Shop"
+                     "the-admin", "the-moderator", "Dan Secret Shop", "Secret Dan Carol deal"
                  })
             Assert.All(files.Values, file => Assert.DoesNotContain(held, Encoding.UTF8.GetString(file)));
         Assert.Contains("Who reported you", page);
@@ -325,6 +329,21 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 ContactEmail = aliceBusiness.ContactEmail, VatNumber = aliceBusiness.VatNumber,
                 AddressLine1 = aliceBusiness.AddressLine1, Place = aliceBusiness.Place, IsComplete = true
             });
+            db.Affiliations.AddRange(
+                new Affiliation
+                {
+                    Id = Guid.NewGuid(), BusinessId = aliceBusiness.Id,
+                    WholesalerMemberId = alice, SalespersonMemberId = bob,
+                    Status = AffiliationStatus.Accepted, Note = "Experienced in Munster retail",
+                    RequestedAtUtc = now, DecidedAtUtc = now
+                },
+                new Affiliation
+                {
+                    Id = Guid.NewGuid(), BusinessId = danBusiness.Id,
+                    WholesalerMemberId = dan, SalespersonMemberId = carol,
+                    Status = AffiliationStatus.Pending, Note = "Secret Dan Carol deal",
+                    RequestedAtUtc = now
+                });
             return db.SaveChangesAsync();
         });
         await WithAsync<MembersDbContext, int>(db =>

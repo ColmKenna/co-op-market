@@ -8,7 +8,10 @@ internal interface ICommerceDirectory
     /// <summary>Returns the marketplace roles a member holds and their default starting role.</summary>
     Task<HeldRoles> GetHeldRolesAsync(Guid memberId, CancellationToken cancellationToken);
 
-    /// <summary>Deletes a leaving member's marketplace roles, business profile and change history. Safe to repeat.</summary>
+    /// <summary>Hides or restores a member's business profile when they are suspended, reinstated or leaving.</summary>
+    Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken);
+
+    /// <summary>Deletes a leaving member's marketplace roles, affiliations, business profile and change history. Safe to repeat.</summary>
     Task EraseAsync(Guid memberId, CancellationToken cancellationToken);
 }
 

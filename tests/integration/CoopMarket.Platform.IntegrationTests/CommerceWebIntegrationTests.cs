@@ -29,6 +29,8 @@ public sealed class CommerceWebIntegrationTests
     [Theory]
     [InlineData("/commerce/roles")]
     [InlineData("/commerce/business")]
+    [InlineData("/commerce/affiliations")]
+    [InlineData("/commerce/wholesalers")]
     [InlineData("/commerce/switch-role?role=Customer")]
     [InlineData("/account/settings")]
     public async Task Should_RequireSignIn(string path)
@@ -45,6 +47,8 @@ public sealed class CommerceWebIntegrationTests
     [Theory]
     [InlineData("/commerce/roles")]
     [InlineData("/commerce/business")]
+    [InlineData("/commerce/affiliations")]
+    [InlineData("/commerce/wholesalers")]
     public async Task Should_RedirectSuspendedMemberToSuspensionPage(string path)
     {
         using var api = new StubApi
@@ -190,7 +194,74 @@ public sealed class CommerceWebIntegrationTests
         using HttpClient wholesalerClient = CreateClient(wholesalerFactory, Alice);
 
         string wholesalerHome = await wholesalerClient.GetStringAsync("/");
-        Assert.DoesNotContain("class=\"side-rail\"", wholesalerHome);
+        Assert.Contains("class=\"side-rail\"", wholesalerHome);
+        Assert.Contains("href=\"/commerce/affiliations\">Affiliations</a>", wholesalerHome, StringComparison.OrdinalIgnoreCase);
+
+        using var salespersonApi = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}""") }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> salespersonFactory = CreateFactory(salespersonApi);
+        using HttpClient salespersonClient = CreateClient(salespersonFactory, Alice);
+
+        string salespersonHome = await salespersonClient.GetStringAsync("/");
+        Assert.Contains("class=\"side-rail\"", salespersonHome);
+        Assert.Contains("href=\"/commerce/wholesalers\">Wholesalers</a>", salespersonHome, StringComparison.OrdinalIgnoreCase);
+
+        using var retailerApi = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Retailer"],"defaultRole":"Retailer","needsBusinessProfile":true,"business":null}""") }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> retailerFactory = CreateFactory(retailerApi);
+        using HttpClient retailerClient = CreateClient(retailerFactory, Alice);
+
+        string retailerHome = await retailerClient.GetStringAsync("/");
+        Assert.DoesNotContain("class=\"side-rail\"", retailerHome);
+    }
+
+    [Fact]
+    public async Task Should_RenderWholesalersAndAffiliationsPages_AndEnforceRoleAccess()
+    {
+        using var spApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/commerce/wholesalers"] = (HttpStatusCode.OK, """{"wholesalers":[{"businessId":"11111111-1111-1111-1111-111111111111","name":"Emerald Growers","place":"Cobh, Co. Cork","affiliationId":null,"affiliationStatus":null}],"hasMore":false}"""),
+                ["/api/v1/commerce/me/wholesalers"] = (HttpStatusCode.OK, """{"active":[],"pending":[{"id":"22222222-2222-2222-2222-222222222222","businessId":"33333333-3333-3333-3333-333333333333","businessName":"Atlantic Catch","place":"Killybegs, Co. Donegal","status":"Pending","note":"Covering west coast","requestedAtUtc":"2026-12-26T12:00:00+00:00","decidedAtUtc":null}]}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> spFactory = CreateFactory(spApi);
+        using HttpClient spClient = CreateClient(spFactory, Alice);
+
+        string wholesalersHtml = await spClient.GetStringAsync("/commerce/wholesalers");
+        Assert.Contains("Emerald Growers", wholesalersHtml);
+        Assert.Contains("Ask to represent", wholesalersHtml);
+        Assert.Contains("Atlantic Catch", wholesalersHtml);
+        Assert.Contains("Withdraw request", wholesalersHtml);
+        Assert.Contains("You don't represent any wholesalers yet.", WebUtility.HtmlDecode(wholesalersHtml));
+        Assert.Equal(HttpStatusCode.Forbidden, (await spClient.GetAsync("/commerce/affiliations")).StatusCode);
+
+        using var wApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, IncompleteWholesalerJson),
+                ["/api/v1/commerce/me/affiliations"] = (HttpStatusCode.OK, """{"businessId":"11111111-1111-1111-1111-111111111111","businessName":"Emerald Growers","isBusinessComplete":false,"pending":[{"id":"44444444-4444-4444-4444-444444444444","salespersonMemberId":"55555555-5555-5555-5555-555555555555","salespersonName":"Sam Rep","status":"Pending","note":"10 years in Munster","requestedAtUtc":"2026-12-26T12:00:00+00:00","decidedAtUtc":null}],"active":[{"id":"66666666-6666-6666-6666-666666666666","salespersonMemberId":"77777777-7777-7777-7777-777777777777","salespersonName":"Pat Rep","status":"Accepted","note":null,"requestedAtUtc":"2026-12-25T12:00:00+00:00","decidedAtUtc":"2026-12-26T10:00:00+00:00"}]}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> wFactory = CreateFactory(wApi);
+        using HttpClient wClient = CreateClient(wFactory, Alice);
+
+        string affiliationsHtml = await wClient.GetStringAsync("/commerce/affiliations");
+        Assert.Contains("business profile", affiliationsHtml);
+        Assert.Contains("Sam Rep", affiliationsHtml);
+        Assert.Contains("10 years in Munster", affiliationsHtml);
+        Assert.Contains("Accept", affiliationsHtml);
+        Assert.Contains("Decline", affiliationsHtml);
+        Assert.Contains("Pat Rep", affiliationsHtml);
+        Assert.Contains("End affiliation", affiliationsHtml);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wClient.GetAsync("/commerce/wholesalers")).StatusCode);
     }
 
     [Fact]

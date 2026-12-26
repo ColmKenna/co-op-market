@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Commerce;
 
@@ -17,6 +18,13 @@ internal static class CommerceEndpoints
         commerce.MapPut("/me/roles", SaveRolesAsync);
         commerce.MapPut("/me/business", SaveBusinessAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
         commerce.MapGet("/me/business/changes", GetBusinessChangesAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
+        commerce.MapGet("/wholesalers", SearchWholesalersAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        commerce.MapGet("/me/wholesalers", GetSalespersonAffiliationsAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        commerce.MapGet("/me/affiliations", GetWholesalerAffiliationsAsync).RequireCommerceRole(CommerceRole.Wholesaler);
+        commerce.MapPut("/affiliations/{id:guid}", RequestAffiliationAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        commerce.MapPost("/affiliations/{id:guid}/decision", DecideAffiliationAsync).RequireCommerceRole(CommerceRole.Wholesaler);
+        commerce.MapPost("/affiliations/{id:guid}/ending", EndAffiliationAsync)
+            .RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Salesperson);
     }
 
     private static async Task<IResult> GetAsync(
@@ -84,6 +92,90 @@ internal static class CommerceEndpoints
 
         return Results.Ok(changes.Select(BusinessChangeResponse.From).ToArray());
     }
+
+    private static async Task<IResult> SearchWholesalersAsync(
+        string? query, int? page, ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        PageNumberValidation.AddErrorIfInvalid(page, errors);
+        if ((query?.Trim().Length ?? 0) > Affiliations.QueryMaxLength)
+            errors["query"] = [$"Enter a search of up to {Affiliations.QueryMaxLength} characters."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        (IReadOnlyList<WholesalerDirectoryItem> wholesalers, bool hasMore) =
+            await affiliations.FindWholesalersAsync(member.Id, query, page ?? 1, cancellationToken);
+        return Results.Ok(new WholesalerSearchResponse(wholesalers, hasMore));
+    }
+
+    private static async Task<IResult> GetSalespersonAffiliationsAsync(
+        ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        return Results.Ok(await affiliations.GetForSalespersonAsync(member.Id, cancellationToken));
+    }
+
+    private static async Task<IResult> GetWholesalerAffiliationsAsync(
+        ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        return Results.Ok(await affiliations.GetForWholesalerAsync(member.Id, cancellationToken));
+    }
+
+    private static async Task<IResult> RequestAffiliationAsync(
+        Guid id, RequestAffiliationRequest request, ClaimsPrincipal user, IMemberDirectory members,
+        Affiliations affiliations, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        return MapAffiliationOutcome(await affiliations.RequestAsync(
+            id, member.Id, request.BusinessId, request.Note, cancellationToken));
+    }
+
+    private static async Task<IResult> DecideAffiliationAsync(
+        Guid id, DecideAffiliationRequest request, ClaimsPrincipal user, IMemberDirectory members,
+        Affiliations affiliations, CancellationToken cancellationToken)
+    {
+        if (request.Accept is not { } accept)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["accept"] = ["Choose whether to accept or decline."]
+            });
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        return MapAffiliationOutcome(await affiliations.DecideAsync(id, member.Id, accept, cancellationToken));
+    }
+
+    private static async Task<IResult> EndAffiliationAsync(
+        Guid id, HttpContext context, IMemberDirectory members, Affiliations affiliations,
+        CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(context.User, cancellationToken) is not { } member
+            || context.GetActiveCommerceRole() is not { } activeRole)
+            return Results.Forbid();
+
+        return MapAffiliationOutcome(await affiliations.EndAsync(id, member.Id, activeRole, cancellationToken));
+    }
+
+    private static IResult MapAffiliationOutcome(AffiliationOutcome outcome) => outcome.Kind switch
+    {
+        AffiliationOutcomeKind.Ok => Results.NoContent(),
+        AffiliationOutcomeKind.Invalid => Results.ValidationProblem(outcome.Errors!),
+        AffiliationOutcomeKind.NotFound => Results.NotFound(),
+        AffiliationOutcomeKind.Forbidden => Results.Forbid(),
+        AffiliationOutcomeKind.Conflict => Results.Conflict(),
+        _ => throw new InvalidOperationException($"Unexpected affiliation outcome: {outcome.Kind}")
+    };
 
     private static Dictionary<string, string[]> ParseRolesRequest(
         SaveRolesRequest request, out List<CommerceRole> roles, out CommerceRole? defaultRole)
@@ -197,3 +289,9 @@ internal sealed record CommerceProfileResponse(
             snapshot.NeedsBusinessProfile,
             snapshot.Business is null ? null : BusinessProfileResponse.From(snapshot.Business));
 }
+
+internal sealed record RequestAffiliationRequest(Guid BusinessId, string? Note);
+
+internal sealed record DecideAffiliationRequest(bool? Accept);
+
+internal sealed record WholesalerSearchResponse(IReadOnlyList<WholesalerDirectoryItem> Wholesalers, bool HasMore);

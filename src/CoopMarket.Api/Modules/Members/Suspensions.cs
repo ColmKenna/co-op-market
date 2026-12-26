@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
@@ -23,8 +24,9 @@ internal sealed record RunningSuspension(Guid MemberId, string MemberName, DateT
 
 /// <summary>Who may not take part, and why.</summary>
 internal sealed class Suspensions(
-    MembersDbContext db, IListingDirectory listings, IMemberExchanges exchanges, IEscalations escalations,
-    AlertSender<MembersDbContext> alerts, IOptions<SuspensionOptions> options, TimeProvider clock, ILogger<Suspensions> logger)
+    MembersDbContext db, IListingDirectory listings, IMemberExchanges exchanges, ICommerceDirectory commerce,
+    IEscalations escalations, AlertSender<MembersDbContext> alerts, IOptions<SuspensionOptions> options,
+    TimeProvider clock, ILogger<Suspensions> logger)
 {
     public const int PageSize = 20;
 
@@ -130,11 +132,15 @@ internal sealed class Suspensions(
                 if (suspension.EndedAtUtc is null)
                 {
                     await listings.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
+                    await commerce.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
                     await exchanges.SuspendAsync(suspension.MemberId, suspension.Id, cancellationToken);
                     await escalations.SettleForSuspendedAsync(suspension.MemberId, suspension.StartedBy, cancellationToken);
                 }
                 else if (await FindRunningAsync(suspension.MemberId, cancellationToken) is null)
+                {
                     await listings.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
+                    await commerce.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
+                }
 
                 if (clock.GetUtcNow() >= (suspension.EndedAtUtc ?? suspension.StartedAtUtc) + SettlesAfter)
                     await db.Suspensions.Where(done => done.Id == suspension.Id && done.EndedAtUtc == suspension.EndedAtUtc)

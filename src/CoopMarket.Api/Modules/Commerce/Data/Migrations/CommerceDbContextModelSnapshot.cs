@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226122631_AddCommerceRolesAndBusiness";
+    public override string LastMigrationId => "20261226175010_AddAffiliations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,100 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.OutgoingAlert", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AlertId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.HasKey("Id");
+
+                b.ToTable("OutgoingAlerts", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.Affiliation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("DecidedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("EndedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset>("RequestedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<Guid>("WholesalerMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BusinessId", "SalespersonMemberId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_Affiliations_OnePendingOrActive")
+                    .HasFilter("[Status] IN (1, 2)");
+
+                b.HasIndex("SalespersonMemberId", "Status", "RequestedAtUtc");
+
+                b.HasIndex("WholesalerMemberId", "Status", "RequestedAtUtc");
+
+                b.ToTable("Affiliations", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_Affiliations_NotSelf", "[WholesalerMemberId] <> [SalespersonMemberId]");
+
+                        t.HasCheckConstraint("CK_Affiliations_ValidStatus", "[Status] IN (1, 2, 3, 4)");
+                    });
+            });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.Business", b =>
             {
@@ -51,6 +145,9 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("datetimeoffset");
 
                 b.Property<bool>("IsComplete")
+                    .HasColumnType("bit");
+
+                b.Property<bool>("IsHidden")
                     .HasColumnType("bit");
 
                 b.Property<bool>("IsNotVatRegistered")
@@ -88,11 +185,11 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("IsComplete")
-                    .HasFilter("[IsComplete] = 1");
-
                 b.HasIndex("OwnerMemberId")
                     .IsUnique();
+
+                b.HasIndex("IsComplete", "IsHidden")
+                    .HasFilter("[IsComplete] = 1 AND [IsHidden] = 0");
 
                 b.ToTable("Businesses", "commerce", t =>
                     {
@@ -191,6 +288,15 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_MemberRoles_ValidRole", "[Role] IN (1, 2, 3, 4)");
                     });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.Affiliation", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.Business", null)
+                    .WithMany()
+                    .HasForeignKey("BusinessId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.BusinessChange", b =>

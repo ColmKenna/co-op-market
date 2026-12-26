@@ -1,0 +1,103 @@
+@page "/commerce/affiliations"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Commerce.AffiliationsModel
+@{
+    ViewData["Title"] = "Affiliations";
+}
+
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
+@if (TempData["ErrorMessage"] is string errorMessage)
+{
+    <div class="alert alert-error" role="alert">@errorMessage</div>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<h1>Affiliations</h1>
+<p>Review salespeople who asked to represent your business and manage your active affiliations.</p>
+
+@if (Model.Affiliations is { } affiliations)
+{
+    @if (!affiliations.IsBusinessComplete)
+    {
+        <div class="alert alert-error" role="note">
+            Salespeople can only find your business once your <a asp-page="/Commerce/Business">business profile</a> is complete.
+        </div>
+    }
+
+    <section class="card">
+        <h2>Pending requests</h2>
+        @if (affiliations.Pending.Count == 0)
+        {
+            <p>No pending requests.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (WholesalerAffiliationDto request in affiliations.Pending)
+                {
+                    <li>
+                        <div>
+                            <strong>@(request.SalespersonName ?? "A former member")</strong>
+                            <div class="hint">Requested @IrishTime.Describe(request.RequestedAtUtc)</div>
+                            @if (!string.IsNullOrWhiteSpace(request.Note))
+                            {
+                                <p class="multiline">@request.Note</p>
+                            }
+                        </div>
+                        <div class="actions">
+                            <form method="post" asp-page-handler="Accept">
+                                <input type="hidden" name="affiliationId" value="@request.Id" />
+                                <button type="submit" class="btn btn-primary">Accept</button>
+                            </form>
+                            <form method="post" asp-page-handler="Decline">
+                                <input type="hidden" name="affiliationId" value="@request.Id" />
+                                <button type="submit" class="btn btn-secondary">Decline</button>
+                            </form>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Active salespeople</h2>
+        @if (affiliations.Active.Count == 0)
+        {
+            <p>No salespeople represent your business yet.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (WholesalerAffiliationDto item in affiliations.Active)
+                {
+                    <li>
+                        <div>
+                            <strong>@(item.SalespersonName ?? "A former member")</strong>
+                            @if (item.DecidedAtUtc is { } since)
+                            {
+                                <div class="hint">Affiliated since @IrishTime.Describe(since)</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(item.Note))
+                            {
+                                <p class="multiline">@item.Note</p>
+                            }
+                        </div>
+                        <form method="post" asp-page-handler="End">
+                            <input type="hidden" name="affiliationId" value="@item.Id" />
+                            <button type="submit" class="btn btn-secondary">End affiliation</button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}

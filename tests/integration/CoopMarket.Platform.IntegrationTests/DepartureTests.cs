@@ -27,9 +27,11 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
+        ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
         ["commerce.Businesses"] = "Deleted",
         ["commerce.MemberRoles"] = "Deleted",
+        ["commerce.OutgoingAlerts"] = "Delivered within a minute",
         ["exchanges.ClaimPhotos"] = "Deleted",
         ["exchanges.ClaimQuestions"] = "Stay with the claim. Moderators wrote them",
         ["exchanges.ClaimStatements"] = "Stay without what they wrote",
@@ -104,6 +106,27 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
                 ChangedAtUtc = Clock.GetUtcNow(), ChangedFields = "Created", Name = business.Name,
                 ContactEmail = business.ContactEmail, IsNotVatRegistered = true, AddressLine1 = business.AddressLine1,
                 Place = business.Place, IsComplete = true
+            });
+            Business affiliationBusiness = business;
+            Guid wholesalerId = leavingId, salespersonId = otherId;
+            if (!isSharer)
+            {
+                affiliationBusiness = new Business
+                {
+                    Id = Guid.NewGuid(), OwnerMemberId = otherId, Name = "Kept Wholesale",
+                    ContactEmail = "kept@example.ie", IsNotVatRegistered = true, AddressLine1 = "1 Main Street",
+                    Place = "Cork", IsComplete = true, CreatedAtUtc = Clock.GetUtcNow(), UpdatedAtUtc = Clock.GetUtcNow()
+                };
+                db.Businesses.Add(affiliationBusiness);
+                wholesalerId = otherId;
+                salespersonId = leavingId;
+            }
+            db.Affiliations.Add(new Affiliation
+            {
+                Id = Guid.NewGuid(), BusinessId = affiliationBusiness.Id,
+                WholesalerMemberId = wholesalerId, SalespersonMemberId = salespersonId,
+                Status = AffiliationStatus.Accepted, Note = $"Rep note {Secret}",
+                RequestedAtUtc = Clock.GetUtcNow(), DecidedAtUtc = Clock.GetUtcNow()
             });
             return db.SaveChangesAsync();
         });

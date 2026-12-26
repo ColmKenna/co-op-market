@@ -23,6 +23,7 @@ internal sealed class Business
     public string Place { get; set; } = "";
     public string? Postcode { get; set; }
     public bool IsComplete { get; set; }
+    public bool IsHidden { get; set; }
     public required DateTimeOffset CreatedAtUtc { get; init; }
     public required DateTimeOffset UpdatedAtUtc { get; set; }
     public byte[] Version { get; init; } = [];
