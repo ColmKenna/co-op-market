@@ -22,7 +22,7 @@
             {
                 <p><a asp-page="/Members/Location">@(member.Area is null ? "Set your location" : "Change your location")</a></p>
                 <p><a asp-page="/Commerce/Roles">Marketplace roles</a></p>
-                @if (Model.Commerce?.NeedsBusinessProfile == true)
+                @if (Model.ActiveRole is CommerceRole.Wholesaler or CommerceRole.Retailer)
                 {
                     <p><a asp-page="/Commerce/Business">Business profile</a></p>
                 }

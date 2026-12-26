@@ -3,6 +3,7 @@
 @model VerifyModel
 @{
     ViewData["Title"] = "Get verified";
+    ViewData["HasForm"] = true;
     bool isPending = Model.Current?.Latest?.Status == VerificationStatus.Pending;
 }
 

@@ -3,6 +3,7 @@
 @model CoopMarket.Web.Pages.Commerce.RolesModel
 @{
     ViewData["Title"] = "Marketplace roles";
+    ViewData["HasForm"] = true;
 }
 
 @if (TempData["StatusMessage"] is string statusMessage)
@@ -66,7 +67,7 @@
 
         <div class="actions">
             <button type="submit" class="btn btn-primary">Save roles</button>
-            @if (Model.ExistingRoles.Any(role => role is CommerceRole.Wholesaler or CommerceRole.Retailer))
+            @if (Model.ActiveRole is CommerceRole.Wholesaler or CommerceRole.Retailer)
             {
                 <a class="btn btn-secondary" asp-page="/Commerce/Business">Business profile</a>
             }

@@ -62,9 +62,13 @@
         @if (Model.Commerce is { Roles.Count: > 0 } commerce)
         {
             <p>Your marketplace roles: <strong>@string.Join(", ", commerce.Roles.Select(CoopMarket.Web.Pages.Commerce.RolesModel.LabelFor))</strong>.</p>
+            @if (Model.ActiveRole is { } activeRole)
+            {
+                <p>Active role: <strong>@CoopMarket.Web.Pages.Commerce.RolesModel.LabelFor(activeRole)</strong>.</p>
+            }
             <p class="actions">
                 <a class="btn btn-secondary" asp-page="/Commerce/Roles">Manage marketplace roles</a>
-                @if (commerce.NeedsBusinessProfile)
+                @if (Model.ActiveRole is CoopMarket.Web.Services.CommerceRole.Wholesaler or CoopMarket.Web.Services.CommerceRole.Retailer)
                 {
                     <a class="btn btn-primary" asp-page="/Commerce/Business">@(commerce.Business?.IsComplete == true ? "Business profile" : "Complete your business profile")</a>
                 }

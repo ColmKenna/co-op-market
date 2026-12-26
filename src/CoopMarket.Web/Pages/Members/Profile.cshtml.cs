@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Members;
 
 [Authorize]
-public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class ProfileModel(CoopMarketApiClient apiClient, ActiveCommerceSession commerceSession) : PageModel
 {
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
@@ -24,6 +24,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
 
     /// <summary>Their marketplace roles and business profile status, on their own profile.</summary>
     public CommerceProfileDto? Commerce { get; private set; }
+
+    /// <summary>Their active marketplace role, on their own profile.</summary>
+    public CommerceRole? ActiveRole { get; private set; }
 
     /// <summary>Whether they tried to vouch for someone without being verified.</summary>
     public bool CannotVouch { get; private set; }
@@ -47,8 +50,8 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
                 ? apiClient.GetOwnVerificationAsync(cancellationToken)
                 : null;
-            Task<ApiResult<CommerceProfileDto>>? commerceTask = Member.IsYou
-                ? apiClient.GetCommerceProfileAsync(cancellationToken)
+            Task<ActiveCommerceState?>? commerceTask = Member.IsYou
+                ? commerceSession.GetAsync(HttpContext, cancellationToken)
                 : null;
             Task<bool> askForLocationTask = Member.IsYou
                 ? Task.FromResult(false)
@@ -67,7 +70,9 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient) : PageModel
             HasMoreListings = listings?.HasMore == true;
             Reviews = (await reviewsTask).Value;
             OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
-            Commerce = commerceTask is not null ? (await commerceTask).Value : null;
+            ActiveCommerceState? commerceState = commerceTask is not null ? await commerceTask : null;
+            Commerce = commerceState?.Profile;
+            ActiveRole = commerceState?.ActiveRole;
             AskForLocation = await askForLocationTask;
             return;
         }

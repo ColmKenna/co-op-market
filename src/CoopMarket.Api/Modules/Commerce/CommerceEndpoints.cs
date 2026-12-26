@@ -15,8 +15,8 @@ internal static class CommerceEndpoints
 
         commerce.MapGet("/me", GetAsync);
         commerce.MapPut("/me/roles", SaveRolesAsync);
-        commerce.MapPut("/me/business", SaveBusinessAsync);
-        commerce.MapGet("/me/business/changes", GetBusinessChangesAsync);
+        commerce.MapPut("/me/business", SaveBusinessAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
+        commerce.MapGet("/me/business/changes", GetBusinessChangesAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
     }
 
     private static async Task<IResult> GetAsync(
@@ -121,7 +121,7 @@ internal static class CommerceEndpoints
         return errors;
     }
 
-    private static bool TryParseRole(string? raw, out CommerceRole role)
+    internal static bool TryParseRole(string? raw, out CommerceRole role)
     {
         role = default;
         if (string.IsNullOrWhiteSpace(raw))

@@ -1,0 +1,91 @@
+const { randomUUID } = require('node:crypto');
+const { test, expect } = require('@playwright/test');
+
+const mailbox = 'http://localhost:8025';
+const password = 'Browser123!';
+
+async function linkFromEmail(request, address, subject) {
+  let link;
+  await expect(async () => {
+    const query = encodeURIComponent(`to:"${address}" subject:"${subject}"`);
+    const { messages } = await (await request.get(`${mailbox}/api/v1/search?query=${query}`)).json();
+    expect(messages.length).toBe(1);
+    const { Text } = await (await request.get(`${mailbox}/api/v1/message/${messages[0].ID}`)).json();
+    link = Text.match(/https:\/\/\S+/g).at(-1);
+  }).toPass();
+  return link;
+}
+
+test('a member takes two roles, completes a business profile, switches roles and is refused a page', async ({ page, request }) => {
+  test.setTimeout(180000);
+  const address = `commerce-${randomUUID()}@example.com`;
+
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByLabel('Full name').fill('Cora Commerce');
+  await page.getByLabel('Name others will see').fill('Cora');
+  await page.getByLabel('Email').fill(address);
+  await page.getByLabel('Password', { exact: false }).first().fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByLabel('I am 18 or older').check();
+  await page.getByText('Read the privacy notice').click();
+  await page.getByLabel('I agree to the privacy notice').check();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+
+  await page.goto(await linkFromEmail(request, address, 'Confirm'));
+  await page.getByRole('button', { name: 'Confirm email address' }).click();
+  await page.getByRole('link', { name: 'Sign in to coop-market' }).click();
+  await page.getByLabel('Email address').fill(address);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Welcome, Cora Commerce' })).toBeVisible();
+  await page.getByRole('link', { name: 'Choose marketplace roles' }).click();
+
+  // Select Wholesaler and Customer with Wholesaler as the starting role.
+  await page.getByRole('checkbox', { name: /^Wholesaler\b/ }).check();
+  await page.getByRole('checkbox', { name: /^Customer\b/ }).check();
+  await page.getByRole('radio', { name: 'Wholesaler' }).check();
+  await page.getByRole('button', { name: 'Save roles' }).click();
+
+  await expect(page).toHaveURL(/\/commerce\/business/i);
+  await expect(page.getByText('Shown publicly:')).toBeVisible();
+
+  // On a form page, switching asks for confirmation first.
+  await page.getByText('Role: Wholesaler', { exact: true }).click();
+  await page.getByRole('link', { name: 'Switch to Customer' }).click();
+  await expect(page.getByRole('heading', { name: 'Switch to Customer?' })).toBeVisible();
+  await expect(page.getByText('Any unsaved input on the previous page will be lost')).toBeVisible();
+  await page.getByRole('link', { name: 'Go back' }).click();
+  await expect(page).toHaveURL(/\/commerce\/business/i);
+
+  // Complete the business profile.
+  await page.getByLabel('Business name').fill('Shannon Valley Foods');
+  await page.getByLabel('Contact email').fill('trade@shannonvalley.ie');
+  await page.getByLabel('VAT number').fill('IE1234567T');
+  await page.getByLabel('Address line 1').fill('12 Quay Street');
+  await page.getByLabel('Town or village').fill('Athlone, Co. Westmeath');
+  await page.getByRole('button', { name: 'Save business profile' }).click();
+  await expect(page.getByText('Your business profile is complete.')).toBeVisible();
+
+  // Switch to Customer in one click from the home page.
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Business profile' })).toBeVisible();
+  await page.getByText('Role: Wholesaler', { exact: true }).click();
+  await page.getByRole('button', { name: 'Switch to Customer' }).click();
+  await expect(page.getByText('Role: Customer', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Business profile' })).toHaveCount(0);
+
+  // Business profile page is refused while active role is Customer.
+  const denied = await page.goto('/commerce/business');
+  expect(denied.status()).toBe(403);
+  await expect(page.getByRole('heading', { name: "You can't open this page" })).toBeVisible();
+
+  // Switch back to Wholesaler without signing in again.
+  await page.getByText('Role: Customer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Switch to Wholesaler' }).click();
+  await expect(page.getByText('Role: Wholesaler', { exact: true })).toBeVisible();
+  await page.goto('/commerce/business');
+  await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
+});

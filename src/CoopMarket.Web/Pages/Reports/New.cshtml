@@ -3,6 +3,7 @@
 @model NewModel
 @{
     ViewData["Title"] = $"Report this {Model.Subject}";
+    ViewData["HasForm"] = true;
 }
 
 @if (Model.ApiFailed)

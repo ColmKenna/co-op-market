@@ -307,6 +307,75 @@ public sealed class CommerceTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await noProfile.PutAsJsonAsync("/api/v1/commerce/me/roles", new { roles = new[] { "Customer" } })).StatusCode);
     }
 
+    [Fact]
+    public async Task Should_EnforceActiveRoleHeaderAndLogRefusalsWithoutReLogin()
+    {
+        using HttpClient alice = await SignInAsync("alice", "Ally");
+        using HttpResponseMessage assign = await alice.PutAsJsonAsync(
+            "/api/v1/commerce/me/roles",
+            new { roles = new[] { "Wholesaler", "Customer" }, defaultRole = "Wholesaler" });
+        Assert.Equal(HttpStatusCode.OK, assign.StatusCode);
+
+        // Active Wholesaler can save and read business profile changes.
+        using (var request = new HttpRequestMessage(HttpMethod.Put, "/api/v1/commerce/me/business")
+               {
+                   Content = JsonContent.Create(new { name = "Harbour Trade", isNotVatRegistered = true })
+               })
+        {
+            request.Headers.Add("X-Active-Role", "Wholesaler");
+            using HttpResponseMessage ok = await alice.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
+        // Switching to Customer immediately refuses business profile writes and reads.
+        using (var write = new HttpRequestMessage(HttpMethod.Put, "/api/v1/commerce/me/business")
+               {
+                   Content = JsonContent.Create(new { name = "Blocked", isNotVatRegistered = true })
+               })
+        {
+            write.Headers.Add("X-Active-Role", "Customer");
+            Assert.Equal(HttpStatusCode.Forbidden, (await alice.SendAsync(write)).StatusCode);
+        }
+
+        using (var read = new HttpRequestMessage(HttpMethod.Get, "/api/v1/commerce/me/business/changes"))
+        {
+            read.Headers.Add("X-Active-Role", "Customer");
+            Assert.Equal(HttpStatusCode.Forbidden, (await alice.SendAsync(read)).StatusCode);
+        }
+
+        // Switching back to Wholesaler immediately works again.
+        using (var back = new HttpRequestMessage(HttpMethod.Get, "/api/v1/commerce/me/business/changes"))
+        {
+            back.Headers.Add("X-Active-Role", "Wholesaler");
+            Assert.Equal(HttpStatusCode.OK, (await alice.SendAsync(back)).StatusCode);
+        }
+
+        RefusedRequest[] refused = [.. await RefusalRecords.ReadAsync(_connectionString)];
+        Assert.Equal(2, refused.Length);
+        Assert.All(refused, item => Assert.Equal("alice", item.AccountId));
+        Assert.Contains(refused, item => item.Address == "/api/v1/commerce/me/business");
+        Assert.Contains(refused, item => item.Address == "/api/v1/commerce/me/business/changes");
+    }
+
+    [Theory]
+    [InlineData("Salesperson")]
+    [InlineData("InvalidRole")]
+    [InlineData("1")]
+    public async Task Should_RejectUnheldOrMalformedActiveRoleHeaderAndLogIt(string headerValue)
+    {
+        using HttpClient alice = await SignInAsync("alice", "Ally");
+        await alice.PutAsJsonAsync("/api/v1/commerce/me/roles", new { roles = new[] { "Customer" } });
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/commerce/me");
+        request.Headers.Add("X-Active-Role", headerValue);
+        using HttpResponseMessage response = await alice.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        RefusedRequest recorded = Assert.Single(await RefusalRecords.ReadAsync(_connectionString));
+        Assert.Equal("alice", recorded.AccountId);
+        Assert.Equal("/api/v1/commerce/me", recorded.Address);
+    }
+
     private async Task<HttpClient> SignInAsync(string account, string displayName)
     {
         HttpClient client = _factory.CreateClient();

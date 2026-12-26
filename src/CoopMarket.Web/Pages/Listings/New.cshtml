@@ -4,6 +4,7 @@
 @{
     bool isProduce = Model.OfferedKind == ListingKind.Produce;
     ViewData["Title"] = isProduce ? "Share produce" : "Lend an item";
+    ViewData["HasForm"] = true;
 }
 
 @if (Model.ApiFailed)

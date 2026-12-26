@@ -9,7 +9,7 @@ namespace CoopMarket.Web.Pages.Commerce;
 
 [Authorize]
 [NotWhileSuspended]
-public sealed class RolesModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSession commerceSession) : PageModel
 {
     public static readonly (CommerceRole Role, string Label, string Description)[] AllRoles =
     [
@@ -23,6 +23,7 @@ public sealed class RolesModel(CoopMarketApiClient apiClient) : PageModel
     [BindProperty] public CommerceRole? DefaultRole { get; set; }
 
     public IReadOnlyList<CommerceRole> ExistingRoles { get; private set; } = [];
+    public CommerceRole? ActiveRole { get; private set; }
     public BusinessProfileDto? Business { get; private set; }
     public bool ApiFailed { get; private set; }
 
@@ -50,6 +51,7 @@ public sealed class RolesModel(CoopMarketApiClient apiClient) : PageModel
         ApiResult<CommerceProfileDto> result = await apiClient.SaveCommerceRolesAsync(SelectedRoles, DefaultRole, cancellationToken);
         if (result.Value is { } saved)
         {
+            commerceSession.SetInitialRoleIfUnset(HttpContext, saved.DefaultRole);
             if (saved.NeedsBusinessProfile && saved.Business?.IsComplete != true)
             {
                 TempData["StatusMessage"] = "Your marketplace roles are saved. Complete your business profile when you're ready so buyers can find you.";
@@ -105,16 +107,17 @@ public sealed class RolesModel(CoopMarketApiClient apiClient) : PageModel
 
     private async Task LoadCommerceAsync(CancellationToken cancellationToken)
     {
-        CommerceProfileDto? commerce = (await apiClient.GetCommerceProfileAsync(cancellationToken)).Value;
-        if (commerce is null)
+        ActiveCommerceState? state = await commerceSession.GetAsync(HttpContext, cancellationToken);
+        if (state is null)
         {
             ApiFailed = true;
             return;
         }
 
-        ExistingRoles = commerce.Roles;
-        Business = commerce.Business;
+        ExistingRoles = state.Profile.Roles;
+        ActiveRole = state.ActiveRole;
+        Business = state.Profile.Business;
         if (HttpMethods.IsGet(Request.Method))
-            DefaultRole = commerce.DefaultRole;
+            DefaultRole = state.Profile.DefaultRole;
     }
 }

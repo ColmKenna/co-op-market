@@ -2,6 +2,7 @@
 @model EditModel
 @{
     ViewData["Title"] = Model.Existing is null && Model.ApiFailed ? "Listing unavailable" : "Edit your listing";
+    ViewData["HasForm"] = true;
 }
 
 @if (Model.Existing is { } listing)
