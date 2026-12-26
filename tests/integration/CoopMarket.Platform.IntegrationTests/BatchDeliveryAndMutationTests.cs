@@ -17,7 +17,7 @@ namespace CoopMarket.Platform.IntegrationTests;
 public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
 {
     [Fact]
-    public async Task Should_Deliver200AlertsInAtMost5SqlRoundTrips_AndDeleteOutboxInOneQuery()
+    public async Task Should_Deliver200AlertsInAtMost6SqlRoundTrips_AndDeleteOutboxInOneQuery()
     {
         Guid aliceId = await MemberIdAsync("alice");
         await WithAsync<ExchangesDbContext, int>(db =>
@@ -44,12 +44,14 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
             return true;
         });
 
-        Assert.InRange(counter.Commands.Count, 1, 5);
+        // Constant round-trips: SELECT outbox, SELECT names, SELECT existing alerts, 2 batched INSERTs (Alerts + EmailQueue), DELETE outbox.
+        Assert.InRange(counter.Commands.Count, 1, 6);
         Assert.Single(counter.Commands, sql =>
             sql.Contains("DELETE", StringComparison.OrdinalIgnoreCase) &&
             sql.Contains("OutgoingAlerts", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(0, await WithAsync<ExchangesDbContext, int>(db => db.OutgoingAlerts.CountAsync()));
         Assert.Equal(200, await WithAsync<AlertsDbContext, int>(db => db.Alerts.CountAsync(a => a.MemberId == aliceId)));
+        Assert.Equal(200, await WithAsync<AlertsDbContext, int>(db => db.EmailQueue.CountAsync(e => e.MemberId == aliceId)));
     }
 
     [Fact]
