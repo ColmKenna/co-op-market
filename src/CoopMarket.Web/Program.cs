@@ -15,12 +15,17 @@ builder.AddOidcClientAuthentication("coopmarket-web", "CoopMarket.Web.Auth", Web
 builder.AddWebsiteSessions();
 builder.AddRefusalLog();
 
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<PlacesCache>();
+builder.Services.AddSingleton<RoleSessionCookie>();
+builder.Services.AddScoped<ActiveCommerceSession>();
+builder.Services.AddTransient<ActiveRoleHeaderHandler>();
 builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 {
     client.BaseAddress = new Uri("https+http://coopmarket-api");
 })
-.AddUserAccessTokenHandler();
+.AddUserAccessTokenHandler()
+.AddHttpMessageHandler<ActiveRoleHeaderHandler>();
 
 builder.Services.AddScoped<MemberStanding>();
 builder.Services.AddScoped<UnseenAlerts>();

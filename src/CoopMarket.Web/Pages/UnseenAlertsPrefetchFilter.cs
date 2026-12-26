@@ -17,12 +17,29 @@ internal sealed class UnseenAlertsPrefetchFilter : IAsyncPageFilter, IOrderedFil
     public async Task OnPageHandlerExecutionAsync(PageHandlerExecutingContext context, PageHandlerExecutionDelegate next)
     {
         string method = context.HttpContext.Request.Method;
+        string path = context.ActionDescriptor.ViewEnginePath;
+        bool isActivity = string.Equals(path, "/Activity", StringComparison.OrdinalIgnoreCase);
+        ActiveCommerceSession? commerceSession = null;
+
         if ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method)) &&
-            !string.Equals(context.ActionDescriptor.ViewEnginePath, "/Activity", StringComparison.OrdinalIgnoreCase) &&
             context.HttpContext.User.Identity?.IsAuthenticated == true &&
             context.HttpContext.User.FindFirstValue("nickname") is { Length: > 0 })
-            context.HttpContext.RequestServices.GetRequiredService<UnseenAlerts>().Prefetch(context.HttpContext);
+        {
+            if (!isActivity)
+                context.HttpContext.RequestServices.GetRequiredService<UnseenAlerts>().Prefetch(context.HttpContext);
+
+            // On /Index and /Commerce/Roles, EnsureOwnProfileAsync runs in the handler first.
+            if (!string.Equals(path, "/Index", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(path, "/Commerce/Roles", StringComparison.OrdinalIgnoreCase))
+            {
+                commerceSession = context.HttpContext.RequestServices.GetRequiredService<ActiveCommerceSession>();
+                commerceSession.Prefetch(context.HttpContext);
+            }
+        }
 
         await next();
+
+        if (isActivity && commerceSession is not null)
+            await commerceSession.WaitIfPrefetchedAsync(context.HttpContext);
     }
 }

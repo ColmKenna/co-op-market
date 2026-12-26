@@ -78,6 +78,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseSuspensionGate();
+app.UseCommerceRoleGate();
 
 if (app.Environment.IsDevelopment())
     app.MapOpenApi().AllowAnonymous();

@@ -159,6 +159,46 @@ public sealed class WebsiteAccessTests : IAsyncLifetime
         Assert.Empty(await RefusalRecords.ReadAsync(_connectionString));
     }
 
+    [Fact]
+    public async Task Should_RecordRefusalAndShowAccessDenied_When_ActiveRoleForbidsBusinessPage()
+    {
+        await UseSiteAsync(services => services
+            .AddHttpClient<CoopMarket.Web.Services.CoopMarketApiClient>()
+            .ConfigureAdditionalHttpMessageHandlers((handlers, _) => handlers.Clear())
+            .ConfigurePrimaryHttpMessageHandler(() => new CustomerCommerceApi()));
+        using WebsiteBrowser browser = _site.OpenBrowser();
+        await browser.SignInAsync("alice", "s1");
+
+        using HttpResponseMessage refusal = await browser.OpenAsync("/commerce/business");
+        Assert.Equal(HttpStatusCode.Redirect, refusal.StatusCode);
+        using HttpResponseMessage page = await browser.OpenAsync(refusal.Headers.Location!.PathAndQuery);
+        string html = await page.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, page.StatusCode);
+        Assert.Contains("You can't open this page", WebUtility.HtmlDecode(html));
+        RefusedRequest refused = Assert.Single(await RefusalRecords.ReadAsync(_connectionString));
+        Assert.Equal(("alice", "CoopMarket.Web", "GET", "/commerce/business"),
+            (refused.AccountId, refused.Site, refused.Method, refused.Address));
+    }
+
+    private sealed class CustomerCommerceApi : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string json = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/commerce/me" => """{"roles":["Wholesaler","Customer"],"defaultRole":"Customer","needsBusinessProfile":true,"business":null}""",
+                "/api/v1/members/me/suspension" => """{"current":null}""",
+                "/api/v1/alerts/unseen" => """{"count":0}""",
+                _ => "{}"
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
     private async Task UseSiteAsync(Action<IServiceCollection> configure)
     {
         await _site.DisposeAsync();

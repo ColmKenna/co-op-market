@@ -6,6 +6,7 @@ using System.Text;
 using CoopMarket.Web.Pages;
 using CoopMarket.Web.Pages.Members;
 using CoopMarket.Web.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -71,7 +72,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
-        var model = AttachContext(new ProfileModel(CreateApiClient(handler)));
+        var model = AttachContext(CreateProfileModel(handler));
         model.PageNumber = 9999;
 
         var sw = Stopwatch.StartNew();
@@ -101,7 +102,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/commerce/me" => JsonResponse("""{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
-        var model = AttachContext(new ProfileModel(CreateApiClient(handler)));
+        var model = AttachContext(CreateProfileModel(handler));
 
         await model.OnGetAsync(MemberId, CancellationToken.None);
 
@@ -123,7 +124,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
-        var partialModel = AttachContext(new ProfileModel(CreateApiClient(listingsFailHandler)));
+        var partialModel = AttachContext(CreateProfileModel(listingsFailHandler));
         await partialModel.OnGetAsync(MemberId, CancellationToken.None);
         Assert.False(partialModel.ApiFailed);
         Assert.True(partialModel.ListingsFailed);
@@ -132,14 +133,14 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.True(partialModel.AskForLocation);
 
         using var notFoundHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.NotFound));
-        var notFoundModel = AttachContext(new ProfileModel(CreateApiClient(notFoundHandler)));
+        var notFoundModel = AttachContext(CreateProfileModel(notFoundHandler));
         await notFoundModel.OnGetAsync(MemberId, CancellationToken.None);
         Assert.False(notFoundModel.ApiFailed);
         Assert.Equal(StatusCodes.Status404NotFound, notFoundModel.Response.StatusCode);
         Assert.Single(notFoundHandler.Paths);
 
         using var unavailableHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        var unavailableModel = AttachContext(new ProfileModel(CreateApiClient(unavailableHandler)));
+        var unavailableModel = AttachContext(CreateProfileModel(unavailableHandler));
         await unavailableModel.OnGetAsync(MemberId, CancellationToken.None);
         Assert.True(unavailableModel.ApiFailed);
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, unavailableModel.Response.StatusCode);
@@ -156,7 +157,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             cts.Cancel();
             throw new OperationCanceledException(cts.Token);
         });
-        var model = AttachContext(new ProfileModel(CreateApiClient(handler)));
+        var model = AttachContext(CreateProfileModel(handler));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => model.OnGetAsync(MemberId, cts.Token));
     }
@@ -581,6 +582,12 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
 
     private static CoopMarketApiClient CreateApiClient(HttpMessageHandler handler) =>
         new(new HttpClient(handler) { BaseAddress = new Uri("https://coopmarket.test") });
+
+    private static ProfileModel CreateProfileModel(HttpMessageHandler handler)
+    {
+        CoopMarketApiClient apiClient = CreateApiClient(handler);
+        return new ProfileModel(apiClient, new ActiveCommerceSession(apiClient, new RoleSessionCookie(new EphemeralDataProtectionProvider())));
+    }
 
     private static IConfiguration EmptyConfig() => new ConfigurationBuilder().Build();
 

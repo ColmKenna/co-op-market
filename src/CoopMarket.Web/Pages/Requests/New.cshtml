@@ -8,6 +8,7 @@
         : Model.Listing is { } available && Model.IsAvailable ? $"{action}: {available.Title}"
         : Model.Listing is null && Model.ApiFailed ? "Request unavailable"
         : "No longer available";
+    ViewData["HasForm"] = true;
 }
 
 @if (Model.HasOverdue)

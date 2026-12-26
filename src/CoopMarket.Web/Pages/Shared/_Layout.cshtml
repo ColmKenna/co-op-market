@@ -24,6 +24,7 @@
             <div class="auth-controls">
                 @if (User.Identity?.IsAuthenticated == true)
                 {
+                    <vc:role-switcher has-form="@(ViewData["HasForm"] is true)" />
                     <span class="user-badge">@(User.Identity?.Name ?? "Signed in")</span>
                     <form method="post" asp-page="/Account/Logout">
                         <button type="submit" class="btn btn-secondary">Sign out</button>

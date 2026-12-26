@@ -456,3 +456,37 @@ legend {
 .field .choice input {
     width: auto;
 }
+
+.role-switcher {
+    position: relative;
+    margin-top: 0;
+}
+
+.role-switcher > summary {
+    list-style: none;
+}
+
+.role-switcher > summary::-webkit-details-marker {
+    display: none;
+}
+
+.role-switcher-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.35rem);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 12rem;
+    padding: 0.75rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.role-switcher-menu .btn {
+    width: 100%;
+    text-align: left;
+    white-space: nowrap;
+}

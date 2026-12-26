@@ -6,13 +6,14 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages;
 
 [AllowAnonymous]
-public sealed class IndexModel(CoopMarketApiClient apiClient, IConfiguration configuration) : PageModel
+public sealed class IndexModel(CoopMarketApiClient apiClient, ActiveCommerceSession commerceSession, IConfiguration configuration) : PageModel
 {
     /// <summary>Matches the sign-in server's setting, so the button never leads to a page that is turned off.</summary>
     public bool AllowRegistration { get; } = configuration.GetValue<bool>("Accounts:AllowRegistration");
 
     public MemberDto? Member { get; private set; }
     public CommerceProfileDto? Commerce { get; private set; }
+    public CommerceRole? ActiveRole { get; private set; }
     public bool ApiFailed { get; private set; }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
@@ -25,6 +26,10 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, IConfiguration con
         Member = (await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken)).Value;
         ApiFailed = Member is null;
         if (Member is not null)
-            Commerce = (await apiClient.GetCommerceProfileAsync(cancellationToken)).Value;
+        {
+            ActiveCommerceState? state = await commerceSession.GetAsync(HttpContext, cancellationToken);
+            Commerce = state?.Profile;
+            ActiveRole = state?.ActiveRole;
+        }
     }
 }

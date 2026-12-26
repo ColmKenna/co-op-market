@@ -1,0 +1,30 @@
+@page "/commerce/switch-role"
+@using CoopMarket.Web.Pages.Commerce
+@model CoopMarket.Web.Pages.Commerce.SwitchRoleModel
+@{
+    ViewData["Title"] = Model.ApiFailed ? "Switch role unavailable" : $"Switch to {RolesModel.LabelFor(Model.TargetRole)}?";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+    <section class="card">
+        <h1>Switch role unavailable</h1>
+        <p><a asp-page="/Index">Return to the home page</a></p>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h1>Switch to @RolesModel.LabelFor(Model.TargetRole)?</h1>
+        <p>Any unsaved input on the previous page will be lost if you switch roles now.</p>
+        <div class="actions">
+            <form method="post">
+                <input type="hidden" name="role" value="@Model.TargetRole" />
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <button type="submit" class="btn btn-primary">Switch to @RolesModel.LabelFor(Model.TargetRole)</button>
+            </form>
+            <a class="btn btn-secondary" href="@Model.ReturnUrl">Go back</a>
+        </div>
+    </section>
+}

@@ -11,6 +11,17 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 {
     private const int MaxChangeHistory = 50;
 
+    public async Task<HeldRoles> GetHeldRolesAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        List<MemberRole> roles = await db.MemberRoles.AsNoTracking()
+            .Where(role => role.MemberId == memberId)
+            .OrderBy(role => role.Role)
+            .ToListAsync(cancellationToken);
+        return new HeldRoles(
+            [.. roles.Select(role => role.Role)],
+            roles.FirstOrDefault(role => role.IsDefault)?.Role);
+    }
+
     public async Task<CommerceProfileSnapshot> GetAsync(Guid memberId, CancellationToken cancellationToken)
     {
         List<MemberRole> roles = await db.MemberRoles.AsNoTracking()

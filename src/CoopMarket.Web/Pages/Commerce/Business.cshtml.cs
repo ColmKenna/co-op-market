@@ -9,7 +9,8 @@ namespace CoopMarket.Web.Pages.Commerce;
 
 [Authorize]
 [NotWhileSuspended]
-public sealed class BusinessModel(CoopMarketApiClient apiClient) : PageModel
+[RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)]
+public sealed class BusinessModel(CoopMarketApiClient apiClient, ActiveCommerceSession commerceSession) : PageModel
 {
     [BindProperty] public string? Name { get; set; }
     [BindProperty] public string? ContactEmail { get; set; }
@@ -38,17 +39,14 @@ public sealed class BusinessModel(CoopMarketApiClient apiClient) : PageModel
             return Page();
         }
 
-        ApiResult<CommerceProfileDto> commerceResult = await apiClient.GetCommerceProfileAsync(cancellationToken);
-        if (commerceResult.Value is not { } commerce)
+        ActiveCommerceState? state = await commerceSession.GetAsync(HttpContext, cancellationToken);
+        if (state is null)
         {
             ApiFailed = true;
             return Page();
         }
 
-        if (!commerce.NeedsBusinessProfile)
-            return RedirectToPage("/Commerce/Roles");
-
-        PopulateFrom(commerce.Business);
+        PopulateFrom(state.Profile.Business);
         await LoadSupportingDataAsync(cancellationToken);
         return Page();
     }
