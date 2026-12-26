@@ -1,8 +1,34 @@
+@using CoopMarket.Web.Pages
+@using CoopMarket.Web.Services
 @model CoopMarket.Web.Components.ActivityLink
-<a asp-page="/Activity" aria-current="@(Model.IsCurrent ? "page" : null)">
-    Activity
-    @if (Model.Unseen > 0)
-    {
-        <span class="count">@Model.Unseen<span class="sr-only"> new</span></span>
-    }
-</a>
+
+<details class="notifications-menu">
+    <summary class="btn btn-secondary notifications-trigger">
+        Notifications
+        @if (Model.Unseen > 0)
+        {
+            <span class="count">@Model.Unseen<span class="sr-only"> new</span></span>
+        }
+    </summary>
+    <div class="dropdown-panel notifications-panel">
+        @if (Model.Recent.Count > 0)
+        {
+            <ul class="notifications-list">
+                @foreach (AlertDto alert in Model.Recent)
+                {
+                    <li class="@(alert.IsSeen ? null : "new")">
+                        <a asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
+                        <div class="hint">@IrishTime.Describe(alert.CreatedAtUtc)</div>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="hint">No recent notifications.</p>
+        }
+        <p class="notifications-footer">
+            <a asp-page="/Activity" aria-current="@(Model.IsCurrent ? "page" : null)">See all</a>
+        </p>
+    </div>
+</details>

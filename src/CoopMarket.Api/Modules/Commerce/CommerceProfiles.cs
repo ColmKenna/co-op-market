@@ -30,7 +30,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             .ToListAsync(cancellationToken);
         Business? business = await db.Businesses.AsNoTracking()
             .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
-        return ToSnapshot(roles, business);
+        return ToSnapshot(memberId, roles, business);
     }
 
     public async Task<CommerceSaveResult<CommerceProfileSnapshot>> SaveRolesAsync(
@@ -104,7 +104,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
                     Business? business = await db.Businesses.AsNoTracking()
                         .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
                     return CommerceSaveResult<CommerceProfileSnapshot>.Ok(
-                        ToSnapshot([.. existing.OrderBy(role => role.Role)], business));
+                        ToSnapshot(memberId, [.. existing.OrderBy(role => role.Role)], business));
                 }
                 catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
                 {
@@ -376,11 +376,12 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             IsComplete = business.IsComplete
         };
 
-    private static CommerceProfileSnapshot ToSnapshot(List<MemberRole> roles, Business? business)
+    private static CommerceProfileSnapshot ToSnapshot(Guid memberId, List<MemberRole> roles, Business? business)
     {
         CommerceRole[] roleList = [.. roles.Select(role => role.Role)];
         CommerceRole? defaultRole = roles.FirstOrDefault(role => role.IsDefault)?.Role;
         return new CommerceProfileSnapshot(
+            memberId,
             roleList,
             defaultRole,
             CommerceRoles.NeedsBusinessProfile(roleList),
@@ -423,7 +424,7 @@ internal sealed record BusinessChangeSnapshot(
     string Place, string? Postcode, bool IsComplete);
 
 internal sealed record CommerceProfileSnapshot(
-    IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
+    Guid MemberId, IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,
     BusinessProfileSnapshot? Business);
 
 internal sealed class CommerceSaveResult<T> where T : class

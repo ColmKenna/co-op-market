@@ -116,7 +116,7 @@ test('a member shares produce, and edits it', async ({ page }) => {
   await page.goto('/listings?place=Birr, Co. Offaly&radius=10');
   await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('1 bag, use by');
   await page.getByLabel('Show').selectOption('Items to borrow');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('main').getByRole('button', { name: 'Search' }).click();
   await expect(page.getByLabel('Show')).toHaveValue('Item');
   await expect(page.getByRole('link', { name: title })).toHaveCount(0);
 

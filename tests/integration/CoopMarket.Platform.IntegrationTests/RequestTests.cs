@@ -239,6 +239,11 @@ public sealed class RequestTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
 
         await MarkSeenAsync(Alice, alerts[0]);
         Assert.Equal(1, await CountUnseenAsync(Alice));
+        JsonElement unseen = await Alice.GetFromJsonAsync<JsonElement>("/api/v1/alerts/unseen");
+        Assert.Equal(1, unseen.GetProperty("count").GetInt32());
+        Assert.Equal(
+            ["Caz", "Bobby"],
+            unseen.GetProperty("recent").EnumerateArray().Select(alert => alert.GetProperty("actorName").GetString()));
         Assert.Equal([true, false], (await AlertsAsync(Alice)).Select(alert => alert.GetProperty("isSeen").GetBoolean()));
     }
 

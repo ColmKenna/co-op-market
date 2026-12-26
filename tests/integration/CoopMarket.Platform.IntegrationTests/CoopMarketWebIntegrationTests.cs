@@ -47,7 +47,7 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Sign out", html);
         Assert.DoesNotContain("role=\"alert\"", html);
-        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*</a>", html); // no count, because there is nothing new
+        Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*</summary>", html); // no count, because there is nothing new
     }
 
     [Fact]
@@ -1280,7 +1280,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.True(profileStarted.Task.IsCompletedSuccessfully);
         Assert.True(unseenStarted.Task.IsCompletedSuccessfully);
-        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*<span class=\"count\">2<span class=\"sr-only\"> new</span></span>\\s*</a>", html);
+        Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*<span class=\"count\">2<span class=\"sr-only\"> new</span></span>\\s*</summary>", html);
     }
 
     [Fact]
@@ -1464,7 +1464,7 @@ public sealed class CoopMarketWebIntegrationTests
         using HttpResponseMessage first = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         string firstHtml = await first.Content.ReadAsStringAsync();
-        Assert.Matches("href=\"/Activity\">\\s*Activity\\s*</a>", firstHtml);
+        Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*</summary>", firstHtml);
         Assert.DoesNotContain("class=\"count\"", firstHtml);
 
         // Timeout fallback must not poison the cache with 0.
@@ -1505,7 +1505,8 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"href=\"{ListingPath}\"", html);
         Assert.Equal(6, System.Text.RegularExpressions.Regex.Count(html, $"href=\"{RequestPath}\""));
         Assert.Contains(">Older</a>", html);
-        Assert.Matches("aria-current=\"page\" href=\"/Activity\">\\s*Activity\\s*<span class=\"count\">3<span class=\"sr-only\"> new</span></span>\\s*</a>", html);
+        Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*<span class=\"count\">3<span class=\"sr-only\"> new</span></span>\\s*</summary>", html);
+        Assert.Matches("aria-current=\"page\" href=\"/Activity\">See all</a>", html);
 
         // The count comes last, so it no longer includes what this page shows.
         Assert.Equal("GET /api/v1/alerts/unseen", api.Requests[^1]);
@@ -2463,7 +2464,7 @@ public sealed class CoopMarketWebIntegrationTests
         string html = await GetHomePageAsync(api, user: null);
 
         Assert.Contains("<a class=\"skip-link\" href=\"#main-content\">Skip to main content</a>", html);
-        Assert.Contains("<main id=\"main-content\" class=\"container main-content\" tabindex=\"-1\">", html);
+        Assert.Contains("<main id=\"main-content\" class=\"main-content\" tabindex=\"-1\">", html);
         Assert.Contains("<nav class=\"nav-links\" aria-label=\"Primary\">", html);
         Assert.Matches("<a[^>]*aria-current=\"page\"[^>]*>Home</a>", html);
     }

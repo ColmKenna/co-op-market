@@ -2,6 +2,7 @@
     string? currentPage = ViewContext.RouteData.Values["page"]?.ToString();
     string? AriaCurrent(string page) =>
         string.Equals(currentPage, page, StringComparison.OrdinalIgnoreCase) ? "page" : null;
+    bool signedIn = User.Identity?.IsAuthenticated == true;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -18,17 +19,20 @@
             <a class="brand" asp-page="/Index">coop-market</a>
             <nav class="nav-links" aria-label="Primary">
                 <a asp-page="/Index" aria-current="@AriaCurrent("/Index")">Home</a>
-                <a asp-page="/Listings/Index" aria-current="@AriaCurrent("/Listings/Index")">Browse</a>
-                <vc:activity-link is-current="@(AriaCurrent("/Activity") is not null)" />
-            </nav>
-            <div class="auth-controls">
-                @if (User.Identity?.IsAuthenticated == true)
+                @if (!signedIn)
                 {
-                    <vc:role-switcher has-form="@(ViewData["HasForm"] is true)" />
-                    <span class="user-badge">@(User.Identity?.Name ?? "Signed in")</span>
-                    <form method="post" asp-page="/Account/Logout">
-                        <button type="submit" class="btn btn-secondary">Sign out</button>
-                    </form>
+                    <a asp-page="/Listings/Index" aria-current="@AriaCurrent("/Listings/Index")">Browse</a>
+                }
+            </nav>
+            @if (signedIn)
+            {
+                <vc:header-search />
+            }
+            <div class="auth-controls">
+                @if (signedIn)
+                {
+                    <vc:activity-link is-current="@(AriaCurrent("/Activity") is not null)" />
+                    <vc:account-menu has-form="@(ViewData["HasForm"] is true)" />
                 }
                 else
                 {
@@ -37,9 +41,15 @@
             </div>
         </div>
     </header>
-    <main id="main-content" class="container main-content" tabindex="-1">
-        <vc:suspension-notice />
-        @RenderBody()
-    </main>
+    <div class="container app-shell">
+        @if (signedIn)
+        {
+            <vc:role-rail current-page="@currentPage" />
+        }
+        <main id="main-content" class="main-content" tabindex="-1">
+            <vc:suspension-notice />
+            @RenderBody()
+        </main>
+    </div>
 </body>
 </html>
