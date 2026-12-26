@@ -95,6 +95,7 @@ public sealed class CommerceWebIntegrationTests
         string profile = await client.GetStringAsync($"/members/{MemberId}");
         Assert.Contains("Marketplace roles", profile);
         Assert.Contains("href=\"/commerce/roles\"", profile, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"/Account/Manage?client=coopmarket-web&amp;returnPage=%2Fmembers%2F{MemberId}", profile);
         Assert.DoesNotContain("href=\"/commerce/business\"", profile, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -277,6 +278,8 @@ public sealed class CommerceWebIntegrationTests
         string html = await client.GetStringAsync("/account/settings");
 
         Assert.Contains("<h1>Account settings</h1>", html);
+        Assert.Contains("/Account/Manage?client=coopmarket-web&amp;returnPage=%2Faccount%2Fsettings", html);
+        Assert.Contains("Name, email and password", html);
         Assert.Contains("href=\"/commerce/roles\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/commerce/business\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Members/Location\"", html, StringComparison.OrdinalIgnoreCase);
