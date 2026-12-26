@@ -73,7 +73,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.goto('/');
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
   await expect(page.locator('#header-search-input')).toHaveAttribute('placeholder', 'Search products, orders and customers');
-  await expect(page.locator('.side-rail')).toHaveCount(0);
+  await expect(page.locator('.side-rail').getByRole('link', { name: 'Affiliations' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Business profile' })).toBeVisible();
   await page.locator('.account-menu > summary').click();
   await expect(page.locator('.account-menu-panel').getByRole('link', { name: 'Account settings' })).toBeVisible();
@@ -93,7 +93,10 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.locator('.account-menu > summary').click();
   await page.getByRole('button', { name: 'Switch to Wholesaler' }).click();
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
-  await expect(page.locator('.side-rail')).toHaveCount(0);
+  await expect(page.locator('.side-rail').getByRole('link', { name: 'Affiliations' })).toBeVisible();
+  await page.locator('.side-rail').getByRole('link', { name: 'Affiliations' }).click();
+  await expect(page).toHaveURL(/\/commerce\/affiliations/i);
+  await expect(page.getByRole('heading', { name: 'Affiliations' })).toBeVisible();
   await page.goto('/commerce/business');
   await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
 });

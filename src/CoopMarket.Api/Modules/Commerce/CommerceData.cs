@@ -1,10 +1,11 @@
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Commerce;
 
-internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
+internal sealed class CommerceData(CommerceDbContext db, IMemberDirectory members) : IMemberDataSource
 {
     public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
@@ -20,6 +21,26 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 .Where(change => change.BusinessId == business.Id)
                 .OrderBy(change => change.ChangedAtUtc)
                 .ToListAsync(cancellationToken);
+        List<Affiliation> affiliations = await db.Affiliations.AsNoTracking()
+            .Where(affiliation => affiliation.WholesalerMemberId == member.Id || affiliation.SalespersonMemberId == member.Id)
+            .OrderBy(affiliation => affiliation.RequestedAtUtc)
+            .ThenBy(affiliation => affiliation.Id)
+            .ToListAsync(cancellationToken);
+        Guid[] businessIds = [.. affiliations.Select(affiliation => affiliation.BusinessId).Distinct()];
+        Dictionary<Guid, string> businessNames = businessIds.Length == 0
+            ? []
+            : await db.Businesses.AsNoTracking()
+                .Where(profile => businessIds.Contains(profile.Id))
+                .ToDictionaryAsync(profile => profile.Id, profile => profile.Name, cancellationToken);
+        Guid[] otherMemberIds =
+        [
+            .. affiliations.Select(affiliation =>
+                affiliation.WholesalerMemberId == member.Id ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId)
+                .Distinct()
+        ];
+        Dictionary<Guid, string> otherNames = otherMemberIds.Length == 0
+            ? []
+            : await members.FindNamesAsync(otherMemberIds, cancellationToken);
 
         return
         [
@@ -61,6 +82,22 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 TownOrVillage = change.Place,
                 change.Postcode,
                 Complete = change.IsComplete
+            }).ToArray()),
+            new ExportSection("affiliations", "Your affiliations", affiliations.Select(affiliation =>
+            {
+                bool isWholesaler = affiliation.WholesalerMemberId == member.Id;
+                Guid otherId = isWholesaler ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId;
+                return new
+                {
+                    Role = isWholesaler ? "Wholesaler" : "Salesperson",
+                    BusinessName = businessNames.GetValueOrDefault(affiliation.BusinessId) ?? "",
+                    OtherMember = otherNames.GetValueOrDefault(otherId) ?? "A former member",
+                    affiliation.Status,
+                    affiliation.Note,
+                    RequestedAt = affiliation.RequestedAtUtc,
+                    DecidedAt = affiliation.DecidedAtUtc,
+                    EndedAt = affiliation.EndedAtUtc
+                };
             }).ToArray())
         ];
     }

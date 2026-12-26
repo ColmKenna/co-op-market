@@ -208,8 +208,16 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             .ToListAsync(cancellationToken);
     }
 
+    public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken) =>
+        db.Businesses.Where(business => business.OwnerMemberId == memberId && business.IsHidden != isHidden)
+            .ExecuteUpdateAsync(update => update.SetProperty(business => business.IsHidden, isHidden), cancellationToken);
+
     public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
     {
+        // Delete affiliations first because Businesses uses DeleteBehavior.Restrict.
+        await db.Affiliations
+            .Where(affiliation => affiliation.WholesalerMemberId == memberId || affiliation.SalespersonMemberId == memberId)
+            .ExecuteDeleteAsync(cancellationToken);
         await db.BusinessChanges
             .Where(change => change.ChangedByMemberId == memberId ||
                              db.Businesses.Any(business => business.Id == change.BusinessId && business.OwnerMemberId == memberId))

@@ -1,10 +1,11 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Modules;
 
 namespace CoopMarket.Api.Modules.Commerce;
 
-/// <summary>Marketplace roles and business profiles.</summary>
+/// <summary>Marketplace roles, business profiles and salesperson affiliations.</summary>
 internal static class CommerceModule
 {
     public const string Name = "Commerce";
@@ -12,9 +13,12 @@ internal static class CommerceModule
     public static IHostApplicationBuilder AddCommerceModule(this IHostApplicationBuilder builder)
     {
         builder.Services.AddScoped<CommerceProfiles>();
+        builder.Services.AddScoped<Affiliations>();
         builder.Services.AddScoped<ICommerceDirectory>(services => services.GetRequiredService<CommerceProfiles>());
         builder.Services.AddScoped<IMemberDataSource, CommerceData>();
         builder.AddModuleDatabase<CommerceDbContext>(CommerceDbContext.Schema, bundleName: "commerce");
+        builder.Services.AddEveryMinute((services, cancellationToken) =>
+            services.GetRequiredService<AlertSender<CommerceDbContext>>().DeliverAsync(cancellationToken));
         return builder;
     }
 }

@@ -137,7 +137,22 @@ public enum AlertKind
     VouchReceived = 46,
 
     /// <summary>Someone signed in as this member downloaded a copy of their data. It is about the member's own profile.</summary>
-    DataDownloaded = 47
+    DataDownloaded = 47,
+
+    /// <summary>For a wholesaler. A salesperson asked to represent their business.</summary>
+    AffiliationRequested = 48,
+
+    /// <summary>For a salesperson. A wholesaler accepted their request.</summary>
+    AffiliationAccepted = 49,
+
+    /// <summary>For a salesperson. A wholesaler declined their request.</summary>
+    AffiliationDeclined = 50,
+
+    /// <summary>For a salesperson. A wholesaler ended their affiliation.</summary>
+    AffiliationEndedByWholesaler = 51,
+
+    /// <summary>For a wholesaler. A salesperson ended their affiliation or withdrew a waiting request.</summary>
+    AffiliationEndedBySalesperson = 52
 }
 
 /// <summary>Something a member should know about.</summary>

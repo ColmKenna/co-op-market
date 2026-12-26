@@ -1,0 +1,170 @@
+@page "/commerce/wholesalers"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Commerce.WholesalersModel
+@{
+    ViewData["Title"] = "Wholesalers";
+}
+
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
+@if (TempData["ErrorMessage"] is string errorMessage)
+{
+    <div class="alert alert-error" role="alert">@errorMessage</div>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<h1>Wholesalers</h1>
+<p>Find a wholesaler by business name and ask to represent them. Only wholesalers with a complete business profile are listed.</p>
+
+<partial name="_ValidationAlert" />
+
+<section class="card">
+    <h2>Find wholesalers</h2>
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="query">Business name</label>
+            <input id="query" name="query" value="@Model.Query" maxlength="120" placeholder="Search by business name" />
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        @if (!string.IsNullOrWhiteSpace(Model.Query))
+        {
+            <a class="btn btn-secondary" asp-page="/Commerce/Wholesalers">Clear</a>
+        }
+    </form>
+
+    @if (Model.SearchResults is { } results)
+    {
+        @if (results.Wholesalers.Count == 0)
+        {
+            <p class="hint">
+                @(string.IsNullOrWhiteSpace(Model.Query)
+                    ? "No wholesalers with complete business profiles are available yet."
+                    : "No wholesalers matched that business name.")
+            </p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (WholesalerDirectoryItemDto wholesaler in results.Wholesalers)
+                {
+                    <li>
+                        <div>
+                            <strong>@wholesaler.Name</strong>
+                            <div class="hint">@wholesaler.Place</div>
+                        </div>
+                        @if (wholesaler.AffiliationStatus == AffiliationStatus.Accepted)
+                        {
+                            <p class="hint"><strong>Affiliated</strong></p>
+                        }
+                        else if (wholesaler.AffiliationStatus == AffiliationStatus.Pending)
+                        {
+                            <p class="hint"><strong>Request pending</strong></p>
+                        }
+                        else
+                        {
+                            <form method="post" asp-page-handler="Request" class="form-stack">
+                                <input type="hidden" name="requestId" value="@Guid.NewGuid()" />
+                                <input type="hidden" name="businessId" value="@wholesaler.BusinessId" />
+                                <input type="hidden" name="query" value="@Model.Query" />
+                                <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                                <div class="field">
+                                    <label for="note-@wholesaler.BusinessId">Note <span class="hint">(optional)</span></label>
+                                    <textarea id="note-@wholesaler.BusinessId" name="note" rows="2" maxlength="500"
+                                              placeholder="Tell them about your territory or experience"></textarea>
+                                </div>
+                                <div>
+                                    <button type="submit" class="btn btn-primary">Ask to represent</button>
+                                </div>
+                            </form>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (Model.PageNumber > 1 || results.HasMore)
+        {
+            <nav class="pages" aria-label="Wholesaler pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (results.HasMore)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    }
+</section>
+
+@if (Model.Affiliations is { Pending.Count: > 0 } pendingAffiliations)
+{
+    <section class="card">
+        <h2>Pending requests</h2>
+        <ul class="activity">
+            @foreach (SalespersonAffiliationDto request in pendingAffiliations.Pending)
+            {
+                <li>
+                    <div>
+                        <strong>@request.BusinessName</strong>
+                        <div class="hint">@request.Place. Requested @IrishTime.Describe(request.RequestedAtUtc)</div>
+                        @if (!string.IsNullOrWhiteSpace(request.Note))
+                        {
+                            <p class="multiline">@request.Note</p>
+                        }
+                    </div>
+                    <form method="post" asp-page-handler="End">
+                        <input type="hidden" name="affiliationId" value="@request.Id" />
+                        <input type="hidden" name="query" value="@Model.Query" />
+                        <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                        <button type="submit" class="btn btn-secondary">Withdraw request</button>
+                    </form>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@if (Model.Affiliations is { } activeAffiliations)
+{
+    <section class="card">
+        <h2>Your wholesalers</h2>
+        @if (activeAffiliations.Active.Count == 0)
+        {
+            <p>You don't represent any wholesalers yet.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (SalespersonAffiliationDto item in activeAffiliations.Active)
+                {
+                    <li>
+                        <div>
+                            <strong>@item.BusinessName</strong>
+                            <div class="hint">
+                                @item.Place@if (item.DecidedAtUtc is { } since)
+                                {
+                                    <text>. Affiliated since @IrishTime.Describe(since)</text>
+                                }
+                            </div>
+                        </div>
+                        <form method="post" asp-page-handler="End">
+                            <input type="hidden" name="affiliationId" value="@item.Id" />
+                            <input type="hidden" name="query" value="@Model.Query" />
+                            <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                            <button type="submit" class="btn btn-secondary">End affiliation</button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}

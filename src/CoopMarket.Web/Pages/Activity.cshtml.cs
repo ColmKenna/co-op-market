@@ -107,6 +107,11 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.ClaimQuestion => $"A moderator has a question about a claim. Please answer it: {alert.Title}",
             AlertKind.ClaimDecided => $"A moderator decided the claim about: {alert.Title}",
             AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
+            AlertKind.AffiliationRequested => $"{who} asked to represent {alert.Title}",
+            AlertKind.AffiliationAccepted => $"{alert.Title} accepted your affiliation request",
+            AlertKind.AffiliationDeclined => $"{alert.Title} declined your affiliation request",
+            AlertKind.AffiliationEndedByWholesaler => $"{alert.Title} ended your affiliation",
+            AlertKind.AffiliationEndedBySalesperson => $"{who} ended their affiliation with {alert.Title}",
             _ => alert.Title
         };
     }
@@ -145,6 +150,9 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
             AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",
+            AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
+            AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
+                "/Commerce/Wholesalers",
             _ => "/Requests/Details"
         };
 }

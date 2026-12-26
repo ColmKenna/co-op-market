@@ -1,3 +1,4 @@
+using CoopMarket.Web.Pages;
 using CoopMarket.Web.Services;
 
 namespace CoopMarket.Api.UnitTests;
@@ -23,9 +24,11 @@ public sealed class RoleNavigationTests
     public void Should_ShowOnlyEntriesWhosePagesExist()
     {
         Assert.Empty(RoleNavigation.VisibleEntriesFor(null));
-        Assert.Empty(RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler));
+        RoleNavItem wholesalerItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler));
+        Assert.Equal(("Affiliations", "/Commerce/Affiliations"), (wholesalerItem.Label, wholesalerItem.Page));
         Assert.Empty(RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer));
-        Assert.Empty(RoleNavigation.VisibleEntriesFor(CommerceRole.Salesperson));
+        RoleNavItem salespersonItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Salesperson));
+        Assert.Equal(("Wholesalers", "/Commerce/Wholesalers"), (salespersonItem.Label, salespersonItem.Page));
         RoleNavItem customerItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Customer));
         Assert.Equal(("Local sharing", "/Listings/Index"), (customerItem.Label, customerItem.Page));
     }
@@ -49,8 +52,27 @@ public sealed class RoleNavigationTests
     [Theory]
     [InlineData("/Listings/Index", "/Listings/Index", true)]
     [InlineData("/Listings/Details", "/Listings/Index", true)]
+    [InlineData("/Commerce/Affiliations", "/Commerce/Affiliations", true)]
+    [InlineData("/Commerce/Wholesalers", "/Commerce/Wholesalers", true)]
+    [InlineData("/Commerce/Affiliations", "/Commerce/Wholesalers", false)]
     [InlineData("/Activity", "/Listings/Index", false)]
     [InlineData(null, "/Listings/Index", false)]
     public void Should_HighlightActiveRailEntry(string? currentPage, string itemPage, bool expected) =>
         Assert.Equal(expected, RoleNavigation.IsActivePage(currentPage, itemPage));
+
+    [Theory]
+    [InlineData(AlertKind.AffiliationRequested, "/Commerce/Affiliations", "Sam asked to represent Emerald Growers")]
+    [InlineData(AlertKind.AffiliationAccepted, "/Commerce/Wholesalers", "Emerald Growers accepted your affiliation request")]
+    [InlineData(AlertKind.AffiliationDeclined, "/Commerce/Wholesalers", "Emerald Growers declined your affiliation request")]
+    [InlineData(AlertKind.AffiliationEndedByWholesaler, "/Commerce/Wholesalers", "Emerald Growers ended your affiliation")]
+    [InlineData(AlertKind.AffiliationEndedBySalesperson, "/Commerce/Affiliations", "Sam ended their affiliation with Emerald Growers")]
+    public void Should_DescribeAndRouteAffiliationAlerts(AlertKind kind, string expectedPage, string expectedText)
+    {
+        var alert = new AlertDto(
+            Guid.NewGuid(), kind, Guid.NewGuid(), "Emerald Growers", "Sam",
+            new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero), IsSeen: false);
+
+        Assert.Equal(expectedPage, ActivityModel.PageFor(alert));
+        Assert.Equal(expectedText, ActivityModel.Describe(alert));
+    }
 }
