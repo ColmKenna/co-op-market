@@ -44,8 +44,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('link', { name: 'Choose marketplace roles' }).click();
 
   // Select Wholesaler and Customer with Wholesaler as the starting role.
-  await page.getByRole('checkbox', { name: /Wholesaler/ }).check();
-  await page.getByRole('checkbox', { name: /Customer/ }).check();
+  await page.getByRole('checkbox', { name: /^Wholesaler\b/ }).check();
+  await page.getByRole('checkbox', { name: /^Customer\b/ }).check();
   await page.getByRole('radio', { name: 'Wholesaler' }).check();
   await page.getByRole('button', { name: 'Save roles' }).click();
 
