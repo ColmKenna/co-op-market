@@ -1,24 +1,49 @@
+using System.Net.Mail;
+using System.Security.Claims;
+using CoopMarket.Configuration;
 using CoopMarket.Data;
+using CoopMarket.Email;
 using CoopMarket.Security;
+using Duende.IdentityServer.Stores;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Pages.Account.Manage;
 
-/// <summary>A signed-in user's own security settings. The fallback policy requires sign-in.</summary>
+/// <summary>A signed-in user's own account details and security settings. The fallback policy requires sign-in.</summary>
 public sealed class IndexModel(
     SignInManager<ApplicationUser> signInManager,
-    ISecurityStampCacheInvalidator stampCache) : PageModel
+    ISecurityStampCacheInvalidator stampCache,
+    IClientStore clients,
+    AccountEmailSender emails,
+    IOptions<EmailOptions> emailOptions) : PageModel
 {
+    private const int MaxFullNameLength = 100;
+    private const int MaxEmailLength = 256;
+    private const int MaxPasswordLength = 128;
+
     private readonly UserManager<ApplicationUser> _userManager = signInManager.UserManager;
 
+    [BindProperty(SupportsGet = true)] public string? Client { get; set; }
+    [BindProperty(SupportsGet = true)] public string? ReturnPage { get; set; }
+
+    [BindProperty] public string? FullName { get; set; }
+    [BindProperty] public string? NewEmail { get; set; }
+    [BindProperty] public string? CurrentPassword { get; set; }
+    [BindProperty] public string? NewPassword { get; set; }
+    [BindProperty] public string? ConfirmNewPassword { get; set; }
     [BindProperty] public string? Code { get; set; }
     [TempData] public string? StatusMessage { get; set; }
     [TempData] public string? ErrorMessage { get; set; }
 
     public string? UserName { get; private set; }
+    public string? CurrentEmail { get; private set; }
+    public bool HasPassword { get; private set; }
+    public bool AllowEmailChange { get; } = emailOptions.Value.IsConfigured;
+    public (string Url, string ClientName)? WayBack { get; private set; }
     public bool TwoFactorEnabled { get; private set; }
     public int RecoveryCodesLeft { get; private set; }
     public IReadOnlyList<string> RecoveryCodes { get; private set; } = [];
@@ -29,6 +54,132 @@ public sealed class IndexModel(
     public bool CanRemoveLogin { get; private set; }
 
     public Task<IActionResult> OnGetAsync() => WithUserAsync(ShowAsync);
+
+    public Task<IActionResult> OnPostUpdateNameAsync() => WithUserAsync(async user =>
+    {
+        string trimmed = FullName?.Trim() ?? string.Empty;
+        if (trimmed.Length is 0 or > MaxFullNameLength)
+        {
+            ModelState.AddModelError(nameof(FullName), $"Enter a full name of 1 to {MaxFullNameLength} characters.");
+            return await ShowAsync(user);
+        }
+
+        user.FullName = trimmed;
+        (await _userManager.UpdateAsync(user)).EnsureSucceeded();
+
+        Claim[] nameClaims = [.. (await _userManager.GetClaimsAsync(user)).Where(claim => claim.Type == "name")];
+        var updatedClaim = new Claim("name", trimmed);
+        if (nameClaims.Length == 0)
+        {
+            (await _userManager.AddClaimAsync(user, updatedClaim)).EnsureSucceeded();
+        }
+        else
+        {
+            if (!string.Equals(nameClaims[0].Value, trimmed, StringComparison.Ordinal))
+                (await _userManager.ReplaceClaimAsync(user, nameClaims[0], updatedClaim)).EnsureSucceeded();
+            if (nameClaims.Length > 1)
+                (await _userManager.RemoveClaimsAsync(user, nameClaims[1..])).EnsureSucceeded();
+        }
+
+        await signInManager.RefreshSignInAsync(user);
+        StatusMessage = "Your name was updated.";
+        return RedirectToPage(RouteValues());
+    });
+
+    public Task<IActionResult> OnPostChangeEmailAsync() => WithUserAsync(async user =>
+    {
+        if (!AllowEmailChange)
+        {
+            ErrorMessage = "Email changes are not available right now.";
+            return RedirectToPage(RouteValues());
+        }
+
+        string trimmed = NewEmail?.Trim() ?? string.Empty;
+        if (trimmed.Length is 0 or > MaxEmailLength || !IsValidEmail(trimmed))
+        {
+            ModelState.AddModelError(nameof(NewEmail), "Enter a valid email address.");
+            return await ShowAsync(user);
+        }
+
+        if (string.Equals(trimmed, user.Email, StringComparison.OrdinalIgnoreCase))
+        {
+            ModelState.AddModelError(nameof(NewEmail), "Enter a different email address.");
+            return await ShowAsync(user);
+        }
+
+        ApplicationUser? existingByEmail = await _userManager.FindByEmailAsync(trimmed);
+        ApplicationUser? existingByName = await _userManager.FindByNameAsync(trimmed);
+        bool takenByOther = (existingByEmail is not null && existingByEmail.Id != user.Id)
+                            || (existingByName is not null && existingByName.Id != user.Id);
+
+        if (takenByOther)
+        {
+            emails.SendAlreadyRegistered(
+                trimmed, this.AbsolutePageUrl("/Account/Login"), this.AbsolutePageUrl("/Account/ForgotPassword"));
+        }
+        else
+        {
+            await emails.SendEmailChangeConfirmationAsync(
+                trimmed, () => this.CreateEmailChangeLinkAsync(_userManager, user, trimmed, Client, ReturnPage));
+        }
+
+        // Answer identically whether or not another account already uses the address.
+        StatusMessage = $"Check {trimmed} for a confirmation link. Your email address won't change until you confirm it.";
+        return RedirectToPage(RouteValues());
+    });
+
+    public Task<IActionResult> OnPostChangePasswordAsync(CancellationToken cancellationToken) => WithUserAsync(async user =>
+    {
+        if (user.PasswordHash is null)
+        {
+            ErrorMessage = "You don't have a password set on this account.";
+            return RedirectToPage(RouteValues());
+        }
+
+        if (string.IsNullOrEmpty(CurrentPassword))
+            ModelState.AddModelError(nameof(CurrentPassword), "Enter your current password.");
+
+        if (string.IsNullOrEmpty(NewPassword))
+            ModelState.AddModelError(nameof(NewPassword), "Enter a new password.");
+        else if (NewPassword.Length > MaxPasswordLength)
+            ModelState.AddModelError(nameof(NewPassword), $"Enter a password of up to {MaxPasswordLength} characters.");
+
+        if (string.IsNullOrEmpty(ConfirmNewPassword))
+            ModelState.AddModelError(nameof(ConfirmNewPassword), "Enter the new password again.");
+        else if (!string.Equals(NewPassword, ConfirmNewPassword, StringComparison.Ordinal))
+            ModelState.AddModelError(nameof(ConfirmNewPassword), "The passwords do not match.");
+
+        if (!ModelState.IsValid)
+            return await ShowAsync(user);
+
+        if (await _userManager.IsLockedOutAsync(user))
+        {
+            ModelState.AddModelError(nameof(CurrentPassword), "Too many attempts. Wait 15 minutes, then try again.");
+            return await ShowAsync(user);
+        }
+
+        if (!await _userManager.CheckPasswordAsync(user, CurrentPassword!))
+        {
+            await _userManager.AccessFailedAsync(user);
+            ModelState.AddModelError(nameof(CurrentPassword), "That password did not work, so nothing was changed.");
+            return await ShowAsync(user);
+        }
+
+        IdentityResult result = await _userManager.ChangePasswordAsync(user, CurrentPassword!, NewPassword!);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(nameof(NewPassword), AccountPageExtensions.Describe(result.Errors));
+            return await ShowAsync(user);
+        }
+
+        await _userManager.ResetAccessFailedCountAsync(user);
+        await signInManager.RefreshCurrentSessionAsync(stampCache, user, cancellationToken);
+        if (emailOptions.Value.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
+            emails.SendPasswordChangedNotice(user.Email, this.AbsolutePageUrl("/Account/ForgotPassword"));
+
+        StatusMessage = "Your password was changed.";
+        return RedirectToPage(RouteValues());
+    });
 
     public Task<IActionResult> OnPostNewRecoveryCodesAsync() => WithUserAsync(async user =>
     {
@@ -49,7 +200,7 @@ public sealed class IndexModel(
         (await _userManager.ResetAuthenticatorKeyAsync(user)).EnsureSucceeded();
         await signInManager.RefreshCurrentSessionAsync(stampCache, user, cancellationToken);
         StatusMessage = "Two-factor sign-in is off.";
-        return RedirectToPage();
+        return RedirectToPage(RouteValues());
     });
 
     public Task<IActionResult> OnPostLinkLoginAsync(string? provider) => WithUserAsync(async user =>
@@ -61,7 +212,7 @@ public sealed class IndexModel(
 
         // The user id is checked on return, so a link cannot be completed in someone else's session.
         AuthenticationProperties properties = signInManager.ConfigureExternalAuthenticationProperties(
-            provider, Url.Page("./Index", "LinkLoginCallback"), user.Id);
+            provider, Url.Page("./Index", "LinkLoginCallback", RouteValues()), user.Id);
         return Challenge(properties, provider!);
     });
 
@@ -80,7 +231,7 @@ public sealed class IndexModel(
             StatusMessage = $"You can now sign in with {login.ProviderDisplayName}.";
         }
 
-        return RedirectToPage();
+        return RedirectToPage(RouteValues());
     });
 
     public Task<IActionResult> OnPostRemoveLoginAsync(string? provider, string? key, CancellationToken cancellationToken) =>
@@ -92,13 +243,13 @@ public sealed class IndexModel(
             if (!CanRemove(user, await _userManager.GetLoginsAsync(user)))
             {
                 ErrorMessage = "This is the only way you can sign in. Set a password first.";
-                return RedirectToPage();
+                return RedirectToPage(RouteValues());
             }
 
             (await _userManager.RemoveLoginAsync(user, provider, key)).EnsureSucceeded();
             await signInManager.RefreshCurrentSessionAsync(stampCache, user, cancellationToken);
             StatusMessage = "The sign-in was removed.";
-            return RedirectToPage();
+            return RedirectToPage(RouteValues());
         });
 
     private async Task<IActionResult> WithUserAsync(Func<ApplicationUser, Task<IActionResult>> action) =>
@@ -107,6 +258,11 @@ public sealed class IndexModel(
     private async Task<IActionResult> ShowAsync(ApplicationUser user)
     {
         UserName = user.UserName;
+        CurrentEmail = user.Email;
+        HasPassword = user.PasswordHash is not null;
+        if (!ModelState.ContainsKey(nameof(FullName)))
+            FullName = user.FullName;
+        WayBack = await this.FindWayBackAsync(clients, Client, ReturnPage);
         TwoFactorEnabled = user.TwoFactorEnabled;
         RecoveryCodesLeft = TwoFactorEnabled ? await _userManager.CountRecoveryCodesAsync(user) : 0;
         Logins = await _userManager.GetLoginsAsync(user);
@@ -116,6 +272,8 @@ public sealed class IndexModel(
             .ToList();
         return Page();
     }
+
+    private object RouteValues() => new { client = Client, returnPage = ReturnPage };
 
     /// <summary>
     ///     Asks for a code again before weakening the account, so an unattended browser is not enough.
@@ -152,4 +310,10 @@ public sealed class IndexModel(
 
     private static bool CanRemove(ApplicationUser user, IList<UserLoginInfo> logins) =>
         user.PasswordHash is not null || logins.Count > 1;
+
+    private static bool IsValidEmail(string email) =>
+        !email.Any(char.IsWhiteSpace)
+        && MailAddress.TryCreate(email, out MailAddress? parsed)
+        && string.Equals(parsed.Address, email, StringComparison.Ordinal)
+        && parsed.Host.Contains('.');
 }

@@ -101,6 +101,19 @@ internal static class AccountPageExtensions
             returnPage = page.IsPath(returnPage) ? returnPage : null
         });
 
+    /// <summary>Builds a confirmation link for changing a signed-in user's email address.</summary>
+    public static async Task<string> CreateEmailChangeLinkAsync(
+        this PageModel page, UserManager<ApplicationUser> userManager, ApplicationUser user, string newEmail,
+        string? client, string? returnPage) =>
+        page.AbsolutePageUrl("/Account/ConfirmEmailChange", new
+        {
+            userId = user.Id,
+            email = newEmail,
+            code = EncodeToken(await userManager.GenerateChangeEmailTokenAsync(user, newEmail)),
+            client,
+            returnPage = page.IsPath(returnPage) ? returnPage : null
+        });
+
     public static async Task<IReadOnlyList<AuthenticationScheme>> GetExternalProvidersAsync(
         this SignInManager<ApplicationUser> signInManager) =>
         (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();

@@ -7,8 +7,12 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Members;
 
 [Authorize]
-public sealed class ProfileModel(CoopMarketApiClient apiClient, ActiveCommerceSession commerceSession) : PageModel
+public sealed class ProfileModel(
+    CoopMarketApiClient apiClient,
+    ActiveCommerceSession commerceSession,
+    IConfiguration configuration) : PageModel
 {
+    public string? ManageAccountUrl { get; private set; }
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
     public bool HasMoreListings { get; private set; }
@@ -43,6 +47,8 @@ public sealed class ProfileModel(CoopMarketApiClient apiClient, ActiveCommerceSe
         Member = result.Value;
         if (Member is not null)
         {
+            if (Member.IsYou)
+                ManageAccountUrl = AccountServerLinks.ManageAccountUrl(configuration, $"/members/{id}");
             ListingsPage = PageNumberClamp.Clamp(ListingsPage);
             PageNumber = PageNumberClamp.Clamp(PageNumber);
             Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
