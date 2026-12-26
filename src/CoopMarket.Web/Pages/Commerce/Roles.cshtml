@@ -1,0 +1,75 @@
+@page "/commerce/roles"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Commerce.RolesModel
+@{
+    ViewData["Title"] = "Marketplace roles";
+}
+
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Marketplace roles</h1>
+    <p>Choosing a marketplace role is optional. If you only want to lend and share locally, you don't need one.</p>
+    <p>You can add more roles later, but roles can't be removed once added.</p>
+    <partial name="_ValidationAlert" />
+    <form method="post" class="form-stack" novalidate>
+        <fieldset class="field">
+            <legend>Which roles do you want?</legend>
+            <span asp-validation-for="SelectedRoles"></span>
+            @foreach ((CommerceRole role, string label, string description) in RolesModel.AllRoles)
+            {
+                bool isExisting = Model.ExistingRoles.Contains(role);
+                bool isChecked = isExisting || Model.SelectedRoles.Contains(role);
+                <label class="choice">
+                    @if (isExisting)
+                    {
+                        <input type="hidden" name="SelectedRoles" value="@role" />
+                        <input type="checkbox" checked="checked" disabled="disabled" />
+                    }
+                    else
+                    {
+                        <input type="checkbox" name="SelectedRoles" value="@role" checked="@(isChecked ? "checked" : null)" />
+                    }
+                    <span>
+                        <strong>@label</strong>@if (isExisting)
+                        {
+                            <span class="hint"> (already added)</span>
+                        }
+                        <br />
+                        <span class="hint">@description</span>
+                    </span>
+                </label>
+            }
+        </fieldset>
+
+        <fieldset class="field">
+            <legend>Starting role</legend>
+            <span class="hint">If you choose more than one role, pick which one to start in.</span>
+            <span asp-validation-for="DefaultRole"></span>
+            @foreach ((CommerceRole role, string label, _) in RolesModel.AllRoles)
+            {
+                bool isSelected = Model.DefaultRole == role;
+                <label class="choice">
+                    <input type="radio" name="DefaultRole" value="@role" checked="@(isSelected ? "checked" : null)" />
+                    <span>@label</span>
+                </label>
+            }
+        </fieldset>
+
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Save roles</button>
+            @if (Model.ExistingRoles.Any(role => role is CommerceRole.Wholesaler or CommerceRole.Retailer))
+            {
+                <a class="btn btn-secondary" asp-page="/Commerce/Business">Business profile</a>
+            }
+        </div>
+    </form>
+</section>

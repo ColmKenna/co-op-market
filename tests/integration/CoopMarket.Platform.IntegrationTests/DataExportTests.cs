@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Members.DataExport;
@@ -21,6 +22,9 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "All",
+        ["commerce.BusinessChanges"] = "All for the member's business",
+        ["commerce.Businesses"] = "All for the member's business",
+        ["commerce.MemberRoles"] = "All",
         ["exchanges.ClaimPhotos"] = "All, of both members of the loan",
         ["exchanges.ClaimQuestions"] = "All, without who asked",
         ["exchanges.ClaimStatements"] = "All, of both members of the loan",
@@ -76,7 +80,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
-                "reportsSent", "decisionsAboutYou"
+                "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile", "businessProfileChanges"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);
@@ -85,7 +89,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                      "alice O'Néill", "alice@example.com", "2026-06-01", "Ally", "Cobh, Co. Cork", "Identity checked", "Ladder", "Six metres",
                      "Bobby", "Painting", "Saturday", "Eggs", "At the <b>gate</b>", "See you & your van", "I will bring it back",
                      "A rung broke", "It was cracked before", "Mend it", "When did it break?", "Bobby was kind", "Ally was patient",
-                     "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me"
+                     "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me",
+                     "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler"
                  })
         {
             Assert.Contains(expected, words);
@@ -101,7 +106,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         foreach (string held in new[]
                  {
                      "Hidden remark", "Alice frightened me", "Between Carol and Dan", "Somebody else's drill", "Caz", "Only for the staff",
-                     "the-admin", "the-moderator"
+                     "the-admin", "the-moderator", "Dan Secret Shop"
                  })
             Assert.All(files.Values, file => Assert.DoesNotContain(held, Encoding.UTF8.GetString(file)));
         Assert.Contains("Who reported you", page);
@@ -209,6 +214,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
 
     [Theory]
     [InlineData("alerts.Alerts")]
+    [InlineData("commerce.Businesses")]
     [InlineData("exchanges.Claims")]
     [InlineData("moderation.Reports")]
     [InlineData("sharing.Photos")]
@@ -292,6 +298,35 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private async Task ArrangeWhatOthersDidAsync(Guid alice, Guid bob, Guid carol, Guid dan)
     {
         DateTimeOffset now = Clock.GetUtcNow();
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            var aliceBusiness = new Business
+            {
+                Id = Guid.NewGuid(), OwnerMemberId = alice, Name = "Ally Wholesale",
+                ContactEmail = "ally-trade@example.ie", VatNumber = "IE1234567T",
+                AddressLine1 = "1 Quay Road", Place = "Cobh, Co. Cork", IsComplete = true,
+                CreatedAtUtc = now, UpdatedAtUtc = now
+            };
+            var danBusiness = new Business
+            {
+                Id = Guid.NewGuid(), OwnerMemberId = dan, Name = "Dan Secret Shop",
+                ContactEmail = "dan-secret@example.ie", IsNotVatRegistered = true,
+                AddressLine1 = "9 Private Street", Place = "Cork", IsComplete = true,
+                CreatedAtUtc = now, UpdatedAtUtc = now
+            };
+            db.MemberRoles.AddRange(
+                new MemberRole { MemberId = alice, Role = CommerceRole.Wholesaler, IsDefault = true, AddedAtUtc = now },
+                new MemberRole { MemberId = dan, Role = CommerceRole.Retailer, IsDefault = true, AddedAtUtc = now });
+            db.Businesses.AddRange(aliceBusiness, danBusiness);
+            db.BusinessChanges.Add(new BusinessChange
+            {
+                Id = Guid.NewGuid(), BusinessId = aliceBusiness.Id, ChangedByMemberId = alice,
+                ChangedAtUtc = now, ChangedFields = "Created", Name = aliceBusiness.Name,
+                ContactEmail = aliceBusiness.ContactEmail, VatNumber = aliceBusiness.VatNumber,
+                AddressLine1 = aliceBusiness.AddressLine1, Place = aliceBusiness.Place, IsComplete = true
+            });
+            return db.SaveChangesAsync();
+        });
         await WithAsync<MembersDbContext, int>(db =>
         {
             var check = new Verification { Id = Guid.NewGuid(), MemberId = alice, Kind = VerificationKind.Identity, SentAtUtc = now };

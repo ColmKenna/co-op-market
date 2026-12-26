@@ -98,6 +98,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
+            "/api/v1/commerce/me" => JsonResponse("""{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         var model = AttachContext(new ProfileModel(CreateApiClient(handler)));
@@ -106,8 +107,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
 
         Assert.False(model.AskForLocation);
         Assert.NotNull(model.OwnVerification);
+        Assert.NotNull(model.Commerce);
         Assert.DoesNotContain("/api/v1/members/me/area-prompt", handler.Paths);
-        Assert.True(handler.MaxInFlight >= 3, $"Expected >= 3 concurrent follow-up calls, observed {handler.MaxInFlight}.");
+        Assert.True(handler.MaxInFlight >= 4, $"Expected >= 4 concurrent follow-up calls, observed {handler.MaxInFlight}.");
     }
 
     [Fact]

@@ -12,6 +12,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, IConfiguration con
     public bool AllowRegistration { get; } = configuration.GetValue<bool>("Accounts:AllowRegistration");
 
     public MemberDto? Member { get; private set; }
+    public CommerceProfileDto? Commerce { get; private set; }
     public bool ApiFailed { get; private set; }
 
     public async Task OnGetAsync(CancellationToken cancellationToken)
@@ -23,5 +24,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, IConfiguration con
         // Members arrive here after signing in. Asking every time also covers a sign-in while the API was down.
         Member = (await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken)).Value;
         ApiFailed = Member is null;
+        if (Member is not null)
+            Commerce = (await apiClient.GetCommerceProfileAsync(cancellationToken)).Value;
     }
 }

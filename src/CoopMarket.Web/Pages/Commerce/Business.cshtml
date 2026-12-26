@@ -1,0 +1,129 @@
+@page "/commerce/business"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Commerce.BusinessModel
+@{
+    ViewData["Title"] = "Business profile";
+}
+
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Business profile</h1>
+    <p>Wholesalers and retailers share one business profile per member.</p>
+    <div class="alert alert-error" role="note">
+        <strong>Shown publicly:</strong> Your business name, address, contact email and any VAT number will be shown to everyone who can see your products. If you are a sole trader, keep in mind that this may be your home address.
+    </div>
+
+    @if (Model.IsComplete)
+    {
+        <div class="alert alert-success">Your business profile is complete. Buyers will be able to find your business once you list products.</div>
+    }
+    else
+    {
+        <div class="card">
+            <p><strong>Unfinished:</strong> You can save your progress now, but buyers won't be able to find your business until every required detail is filled in.</p>
+            @if (Model.MissingFields.Count > 0)
+            {
+                <p>Still needed:</p>
+                <ul>
+                    @foreach (string missing in Model.MissingFields)
+                    {
+                        <li>@BusinessModel.DescribeMissing(missing)</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <partial name="_ValidationAlert" />
+
+    <form method="post" class="form-stack" novalidate>
+        <div class="field">
+            <label for="name">Business name</label>
+            <input id="name" name="name" value="@Model.Name" maxlength="120" autocomplete="organization"
+                   aria-describedby="name-error" />
+            <span id="name-error" asp-validation-for="Name"></span>
+        </div>
+
+        <div class="field">
+            <label for="contactEmail">Contact email</label>
+            <input id="contactEmail" name="contactEmail" type="email" value="@Model.ContactEmail" maxlength="254"
+                   autocomplete="email" aria-describedby="contactEmail-error" />
+            <span id="contactEmail-error" asp-validation-for="ContactEmail"></span>
+        </div>
+
+        <div class="field check">
+            <input id="isNotVatRegistered" name="isNotVatRegistered" type="checkbox" value="true"
+                   checked="@(Model.IsNotVatRegistered ? "checked" : null)"
+                   aria-describedby="isNotVatRegistered-hint" />
+            <label for="isNotVatRegistered">I'm not registered for VAT</label>
+        </div>
+        <span id="isNotVatRegistered-hint" class="hint">Tick this if you don't have a VAT number. Your invoices will carry no VAT.</span>
+
+        <div class="field">
+            <label for="vatNumber">VAT number</label>
+            <input id="vatNumber" name="vatNumber" value="@Model.VatNumber" maxlength="20"
+                   aria-describedby="vatNumber-hint vatNumber-error" />
+            <span id="vatNumber-hint" class="hint">Start with IE, XI or GB, for example IE1234567T or XI123456789. Leave blank if you ticked the box above. We check the form of the number, not whether it exists.</span>
+            <span id="vatNumber-error" asp-validation-for="VatNumber"></span>
+        </div>
+
+        <div class="field">
+            <label for="addressLine1">Address line 1</label>
+            <input id="addressLine1" name="addressLine1" value="@Model.AddressLine1" maxlength="120"
+                   autocomplete="address-line1" aria-describedby="addressLine1-error" />
+            <span id="addressLine1-error" asp-validation-for="AddressLine1"></span>
+        </div>
+
+        <div class="field">
+            <label for="addressLine2">Address line 2 <span class="hint">(optional)</span></label>
+            <input id="addressLine2" name="addressLine2" value="@Model.AddressLine2" maxlength="120"
+                   autocomplete="address-line2" aria-describedby="addressLine2-error" />
+            <span id="addressLine2-error" asp-validation-for="AddressLine2"></span>
+        </div>
+
+        <div class="field">
+            <label for="place">Town or village</label>
+            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="address-level2"
+                   aria-describedby="place-hint place-error" />
+            <span id="place-hint" class="hint">Start typing, then choose from the list.</span>
+            <span id="place-error" asp-validation-for="Place"></span>
+        </div>
+
+        <div class="field">
+            <label for="postcode">Eircode or postcode <span class="hint">(optional)</span></label>
+            <input id="postcode" name="postcode" value="@Model.Postcode" maxlength="16"
+                   autocomplete="postal-code" aria-describedby="postcode-error" />
+            <span id="postcode-error" asp-validation-for="Postcode"></span>
+        </div>
+
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Save business profile</button>
+            <a class="btn btn-secondary" asp-page="/Commerce/Roles">Marketplace roles</a>
+        </div>
+    </form>
+
+    <partial name="_PlaceOptions" model="Model.Places" />
+    <partial name="_PlaceCredit" />
+
+    @if (Model.Changes.Count > 0)
+    {
+        <details>
+            <summary>Change history (@Model.Changes.Count)</summary>
+            <ul>
+                @foreach (BusinessChangeDto change in Model.Changes)
+                {
+                    <li><strong>@IrishTime.Describe(change.ChangedAtUtc)</strong>: @change.ChangedFields</li>
+                }
+            </ul>
+        </details>
+    }
+</section>

@@ -16,7 +16,7 @@ public sealed class CoopMarketApiIntegrationTests
 
         JsonElement info = await client.GetFromJsonAsync<JsonElement>("/api/v1/info");
 
-        Assert.Equal(["Members", "Sharing", "Exchanges", "Alerts", "Moderation"], info.GetProperty("modules").EnumerateArray().Select(module => module.GetString()));
+        Assert.Equal(["Members", "Sharing", "Exchanges", "Alerts", "Moderation", "Commerce"], info.GetProperty("modules").EnumerateArray().Select(module => module.GetString()));
     }
 
     [Fact]

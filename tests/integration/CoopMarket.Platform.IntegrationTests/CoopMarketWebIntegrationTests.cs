@@ -41,7 +41,7 @@ public sealed class CoopMarketWebIntegrationTests
         string html = await GetHomePageAsync(api, Alice);
 
         Assert.Equal(
-            ["GET /api/v1/alerts/unseen", $"GET {SuspensionAddress}", "PUT /api/v1/members/me {\"displayName\":\"Ally\"}"],
+            ["GET /api/v1/alerts/unseen", "GET /api/v1/commerce/me", $"GET {SuspensionAddress}", "PUT /api/v1/members/me {\"displayName\":\"Ally\"}"],
             api.Requests.Order(StringComparer.Ordinal));
         Assert.Contains("<h1>Welcome, alice</h1>", html);
         Assert.Contains($"href=\"{ProfilePath}\"", html, StringComparison.OrdinalIgnoreCase);
@@ -2712,6 +2712,7 @@ public sealed class CoopMarketWebIntegrationTests
         public Dictionary<string, string> Others { get; init; } = new()
         {
             ["/api/v1/loans"] = "[]",
+            ["/api/v1/commerce/me"] = """{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}""",
             [SuspensionAddress] = """{"current":null}"""
         };
 
