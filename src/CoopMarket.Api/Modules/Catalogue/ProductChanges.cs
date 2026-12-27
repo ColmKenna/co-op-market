@@ -20,7 +20,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
             .DisableAntiforgery(); // Bearer token endpoint. The web form validates its antiforgery token.
     }
 
-    private async Task<(Product Product, SellerBusiness Business)?> FindAsync(
+    internal async Task<(Product Product, SellerBusiness Business)?> FindAsync(
         HttpContext context, Guid id, CancellationToken token)
     {
         if (await members.FindAsync(context.User, token) is not { } member ||
@@ -81,6 +81,10 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
                     return Error("Complete your business profile before publishing.");
                 if (!await db.ProductImages.AnyAsync(i => i.ProductId == id, token))
                     return Error("At least one product image is required to publish.");
+                if (product.UnitPrice is null)
+                    return Error("Set a unit price before publishing.");
+                if (product.State == ProductState.Active)
+                    return Results.NoContent();
                 product.State = ProductState.Active;
                 product.PublishedAtUtc = clock.GetUtcNow();
                 product.PublishOnCompletion = false;
@@ -135,7 +139,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
     private static IResult Error(string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["product"] = [message] });
 
-    private async Task<IResult> SaveAsync(Product product, CancellationToken token)
+    internal async Task<IResult> SaveAsync(Product product, CancellationToken token)
     {
         // Use the product rowversion for all image changes, including two concurrent attempts to add image ten.
         if (db.Entry(product).State != EntityState.Deleted)

@@ -122,6 +122,14 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(HttpStatusCode.Forbidden, (await Bob.PutAsJsonAsync(url, Draft("OTHER"))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("earlier", ids[1]));
         Assert.Equal(ids[1], (await ReadProductAsync()).GetProperty("imageIds")[0].GetGuid());
+        Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync("publish"));
+        var price = new PriceInput((await ReadProductAsync()).GetProperty("version").GetString()!,
+            8m, 0m, null, null, null, []);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Alice.PutAsJsonAsync($"{url}/prices",
+            price with { Tiers = [new(null, 2, 5m)] })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Alice.PutAsJsonAsync($"{url}/prices",
+            price with { VatRate = 23m })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync($"{url}/prices", price)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("publish"));
         Assert.Equal(HttpStatusCode.Conflict, (await Alice.PutAsJsonAsync(url,
             Draft("STALE") with { Version = original.GetProperty("version").GetString() })).StatusCode);
@@ -143,6 +151,30 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync("delete"));
         Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("delete", confirm: true));
         Assert.Empty((await Alice.GetFromJsonAsync<JsonElement>(Path)).GetProperty("products").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Should_KeepPricingConfigurationPrivate_AndReplaceTiers()
+    {
+        await ChooseAsync(Alice, "Wholesaler");
+        await ChooseAsync(Bob, "Wholesaler");
+        using var response = await Alice.PostAsJsonAsync(Path, Draft("WHOLESALE"));
+        response.EnsureSuccessStatusCode();
+        var product = await ReadProductAsync();
+        string url = $"{Path}/{product.GetProperty("id").GetGuid()}/prices";
+        var price = new PriceInput(product.GetProperty("version").GetString()!, 10, 23, null, null, null,
+            [new(null, 5, 9), new(CoopMarket.Api.Modules.Commerce.Data.CommerceRole.Retailer, 1, 7)]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.PutAsJsonAsync(url, price)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync(url, price)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Alice.PutAsJsonAsync(url, price)).StatusCode);
+        var saved = await Alice.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(2, saved.GetProperty("tiers").GetArrayLength());
+        Assert.Equal(4, saved.GetProperty("preview").GetArrayLength());
+        var next = price with { Version = saved.GetProperty("version").GetString()!, Tiers = [new(null, 5, 8)] };
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync(url, next)).StatusCode);
+        var updated = await Alice.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(8m, Assert.Single(updated.GetProperty("tiers").EnumerateArray()).GetProperty("price").GetDecimal());
     }
 
     private async Task<JsonElement> ReadProductAsync() =>

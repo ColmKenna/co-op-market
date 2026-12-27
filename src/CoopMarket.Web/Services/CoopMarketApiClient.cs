@@ -542,6 +542,12 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
         SendAsync(
             token => httpClient.PostAsync($"/api/v1/suspensions/{id}/ending", content: null, token), Nothing, cancellationToken);
 
+    public Task<ApiResult<SellerPricingDto>> GetPricesAsync(Guid id, CancellationToken token) =>
+        SendAsync<SellerPricingDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/prices", ct), token);
+
+    public Task<ApiResult<Done>> SavePricesAsync(Guid id, PriceChangeDto input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}/prices", input, ct), Nothing, token);
+
     public Task<ApiResult<SellerCatalogueDto>> GetProductsAsync(CancellationToken cancellationToken) =>
         SendAsync<SellerCatalogueDto>(
             token => httpClient.GetAsync("/api/v1/catalogue/me/products", token), cancellationToken);

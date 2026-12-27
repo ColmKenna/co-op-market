@@ -540,6 +540,43 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("At least one product image is required to publish.", await result.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_OfferVolumePricingOnlyToWholesalers(bool wholesale)
+    {
+        Guid id = Guid.NewGuid();
+        string role = wholesale ? "Wholesaler" : "Retailer";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", role)),
+                [$"/api/v1/catalogue/me/products/{id}/prices"] = (HttpStatusCode.OK, $$"""
+                    {"name":"Carrots","version":"AQ==","sellerRole":"{{role}}","minimumOrderQuantity":5,
+                     "noVat":false,"vatRate":23,"unitPrice":10,"tiers":[],"preview":[]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string path = $"/products/{id}/prices";
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, path);
+        Assert.Contains("Prices for Carrots", html);
+        Assert.Contains($"?edit={id}", html);
+        Assert.Contains("Sale price", html);
+        Assert.Equal(wholesale, html.Contains("From quantity"));
+        Assert.Equal(wholesale, html.Contains("Buyer role"));
+        api.Responses[$"/api/v1/catalogue/me/products/{id}/prices"] = (HttpStatusCode.NoContent, "");
+        using var result = await SendFormAsync(client, cookies, path, new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html),
+            ["Version"] = "AQ==", ["UnitPrice"] = "10.00", ["VatRate"] = "23"
+        });
+        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+    }
+
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>
         new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
         {
