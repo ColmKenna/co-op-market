@@ -1,12 +1,30 @@
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
 using CoopMarket.Api.Validation;
 
 namespace CoopMarket.Api.Modules.Sharing;
 
+internal sealed record NearbyListingsQuery(string? Place, int RadiusKm, ListingKind? Kind, bool? AvailableOnly, int? Page);
+
 internal static class ListingFormValidator
 {
+    public static (Area? Centre, Dictionary<string, string[]> Errors) CheckNearby(
+        NearbyListingsQuery query, PlaceDirectory places)
+    {
+        Area? centre = places.Find(query.Place);
+        var errors = new Dictionary<string, string[]>();
+        if (centre is null)
+            errors["place"] = [PlacesEndpoints.Unknown];
+        if (query.RadiusKm is < 1 or > SharingEndpoints.MaxRadiusKm)
+            errors["radiusKm"] = [$"Choose a distance of 1 to {SharingEndpoints.MaxRadiusKm} km."];
+        if (query.Kind is { } wanted && !Enum.IsDefined(wanted))
+            errors["kind"] = ["Choose Item or Produce."];
+        PageNumberValidation.AddErrorIfInvalid(query.Page, errors);
+        return (centre, errors);
+    }
+
     /// <summary>Checks what a member typed, and cleans the photos once everything else is right.</summary>
     public static async Task<(CheckedForm? Details, Dictionary<string, string[]> Errors)> CheckAsync(
         ListingForm form, ListingKind kind, int keptPhotos, DateOnly today, PlaceDirectory places, PhotoCleaner cleaner,
