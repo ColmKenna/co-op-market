@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using ListingsIndexModel = CoopMarket.Web.Pages.Listings.IndexModel;
 using RequestDetailsModel = CoopMarket.Web.Pages.Requests.DetailsModel;
@@ -366,8 +367,9 @@ public sealed class PageModelHandlerCharacterizationTests
         });
 
         CoopMarketApiClient apiClient = CreateApiClient(handler);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
         RequestDetailsModel model = AttachContext(
-            new RequestDetailsModel(apiClient, new MemberStanding(apiClient), TimeProvider.System),
+            new RequestDetailsModel(apiClient, new MemberStanding(apiClient, cache, TimeProvider.System), TimeProvider.System),
             nickname: "Ally");
 
         Assert.IsType<PageResult>(await model.OnGetAsync(RequestId, CancellationToken.None));

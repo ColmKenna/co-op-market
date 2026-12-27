@@ -176,7 +176,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(
-            new ListingDetailsModel(apiClient, new MemberStanding(apiClient), EmptyConfig()),
+            new ListingDetailsModel(apiClient, CreateMemberStanding(apiClient), EmptyConfig()),
             nickname: "Ally");
 
         var sw = Stopwatch.StartNew();
@@ -207,7 +207,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient openApi = CreateApiClient(openRequestHandler);
         var openModel = AttachContext(
-            new ListingDetailsModel(openApi, new MemberStanding(openApi), EmptyConfig()),
+            new ListingDetailsModel(openApi, CreateMemberStanding(openApi), EmptyConfig()),
             nickname: "Ally");
 
         await openModel.OnGetAsync(ListingId, CancellationToken.None);
@@ -228,7 +228,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient suspendedApi = CreateApiClient(suspendedHandler);
         var suspendedModel = AttachContext(
-            new ListingDetailsModel(suspendedApi, new MemberStanding(suspendedApi), EmptyConfig()),
+            new ListingDetailsModel(suspendedApi, CreateMemberStanding(suspendedApi), EmptyConfig()),
             nickname: "Ally");
 
         await suspendedModel.OnGetAsync(ListingId, CancellationToken.None);
@@ -252,7 +252,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient unavailableApi = CreateApiClient(unavailableHandler);
         var unavailableModel = AttachContext(
-            new ListingDetailsModel(unavailableApi, new MemberStanding(unavailableApi), EmptyConfig()),
+            new ListingDetailsModel(unavailableApi, CreateMemberStanding(unavailableApi), EmptyConfig()),
             nickname: "Ally");
 
         await unavailableModel.OnGetAsync(ListingId, CancellationToken.None);
@@ -271,7 +271,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient overdueApi = CreateApiClient(overdueHandler);
         var overdueModel = AttachContext(
-            new ListingDetailsModel(overdueApi, new MemberStanding(overdueApi), EmptyConfig()),
+            new ListingDetailsModel(overdueApi, CreateMemberStanding(overdueApi), EmptyConfig()),
             nickname: "Ally");
 
         await overdueModel.OnGetAsync(ListingId, CancellationToken.None);
@@ -294,7 +294,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(
-            new ListingDetailsModel(apiClient, new MemberStanding(apiClient), EmptyConfig()),
+            new ListingDetailsModel(apiClient, CreateMemberStanding(apiClient), EmptyConfig()),
             nickname: "Ally",
             requestAborted: cts.Token);
 
@@ -321,7 +321,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             });
         using var cache = new MemoryCache(new MemoryCacheOptions());
         CoopMarketApiClient client = CreateApiClient(handler);
-        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
+        var model = AttachContext(
+            new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System), new MemberRequests(client)),
+            nickname: "Ally");
 
         var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
@@ -355,7 +357,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
         CoopMarketApiClient client = CreateApiClient(seenHandler);
-        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
+        var model = AttachContext(
+            new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System), new MemberRequests(client)),
+            nickname: "Ally");
 
         await model.OnGetAsync(CancellationToken.None);
 
@@ -379,7 +383,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         using var cache = new MemoryCache(new MemoryCacheOptions());
         CoopMarketApiClient client = CreateApiClient(handler);
-        var model = AttachContext(new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System)), nickname: "Ally");
+        var model = AttachContext(
+            new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System), new MemberRequests(client)),
+            nickname: "Ally");
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => model.OnGetAsync(cts.Token));
     }
@@ -396,7 +402,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
-        var model = AttachContext(new RequestDetailsModel(apiClient, new MemberStanding(apiClient), TimeProvider.System), nickname: "Ally");
+        var model = AttachContext(new RequestDetailsModel(apiClient, CreateMemberStanding(apiClient), TimeProvider.System), nickname: "Ally");
 
         var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(RequestId, CancellationToken.None);
@@ -419,7 +425,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     {
         using var forbiddenHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.Forbidden));
         CoopMarketApiClient forbiddenApi = CreateApiClient(forbiddenHandler);
-        var forbiddenModel = AttachContext(new RequestDetailsModel(forbiddenApi, new MemberStanding(forbiddenApi), TimeProvider.System), nickname: "Ally");
+        var forbiddenModel = AttachContext(new RequestDetailsModel(forbiddenApi, CreateMemberStanding(forbiddenApi), TimeProvider.System), nickname: "Ally");
         var redirect = Assert.IsType<RedirectToPageResult>(await forbiddenModel.OnGetAsync(RequestId, CancellationToken.None));
         Assert.Equal("/Account/AccessDenied", redirect.PageName);
         Assert.Single(forbiddenHandler.Paths);
@@ -432,7 +438,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient openApi = CreateApiClient(openHandler);
-        var openModel = AttachContext(new RequestDetailsModel(openApi, new MemberStanding(openApi), TimeProvider.System), nickname: "Ally");
+        var openModel = AttachContext(new RequestDetailsModel(openApi, CreateMemberStanding(openApi), TimeProvider.System), nickname: "Ally");
         await openModel.OnGetAsync(RequestId, CancellationToken.None);
         Assert.DoesNotContain($"/api/v1/exchanges/{RequestId}", openHandler.Paths);
         Assert.True(openModel.AskForLocation);
@@ -446,7 +452,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         CoopMarketApiClient exchangeFailApi = CreateApiClient(exchangeFailHandler);
-        var exchangeFailModel = AttachContext(new RequestDetailsModel(exchangeFailApi, new MemberStanding(exchangeFailApi), TimeProvider.System), nickname: "Ally");
+        var exchangeFailModel = AttachContext(new RequestDetailsModel(exchangeFailApi, CreateMemberStanding(exchangeFailApi), TimeProvider.System), nickname: "Ally");
         await exchangeFailModel.OnGetAsync(RequestId, CancellationToken.None);
         Assert.True(exchangeFailModel.ApiFailed);
         Assert.Null(exchangeFailModel.Exchange);
@@ -466,7 +472,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         });
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(
-            new RequestDetailsModel(apiClient, new MemberStanding(apiClient), TimeProvider.System),
+            new RequestDetailsModel(apiClient, CreateMemberStanding(apiClient), TimeProvider.System),
             nickname: "Ally",
             requestAborted: cts.Token);
 
@@ -582,6 +588,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
 
     private static CoopMarketApiClient CreateApiClient(HttpMessageHandler handler) =>
         new(new HttpClient(handler) { BaseAddress = new Uri("https://coopmarket.test") });
+
+    private static MemberStanding CreateMemberStanding(CoopMarketApiClient apiClient) =>
+        new(apiClient, new MemoryCache(new MemoryCacheOptions()), TimeProvider.System);
 
     private static ProfileModel CreateProfileModel(HttpMessageHandler handler)
     {

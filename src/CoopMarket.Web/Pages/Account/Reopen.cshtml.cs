@@ -27,12 +27,16 @@ public sealed class ReopenModel(CoopMarketApiClient apiClient, MemberStanding st
         ApiResult<Done> result = await apiClient.ReopenAccountAsync(cancellationToken);
         if (result.Value is not null)
         {
+            standing.Invalidate(User);
             TempData["StatusMessage"] = "Your account is open again.";
             return RedirectToPage("/Index");
         }
 
         if (result.Status == HttpStatusCode.Conflict)
+        {
+            standing.Invalidate(User);
             return RedirectToPage("/Index");
+        }
 
         Paused = await standing.FindPauseAsync(HttpContext);
         ApiFailed = true;
