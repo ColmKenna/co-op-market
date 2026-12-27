@@ -23,7 +23,7 @@ internal sealed class DeleteModel(
     MemberRequests memberRequests,
     TimeProvider clock) : PageModel
 {
-    public string DisplayName => User.FindFirstValue("nickname") ?? "";
+    public string DisplayName => User.TryGetDisplayName(out string displayName) ? displayName : "";
 
     /// <summary>What they still have to finish with other members.</summary>
     public IReadOnlyList<RequestSummaryDto> Unfinished { get; private set; } = [];

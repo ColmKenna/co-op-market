@@ -39,7 +39,7 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
     /// </summary>
     public bool IsKnownSuspended(HttpContext context)
     {
-        if (context.User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!context.User.HasDisplayName())
             return false;
 
         if (_standing is { IsCompletedSuccessfully: true } completed)
@@ -100,7 +100,7 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
     private Task<OwnSuspensionDto?> FindStandingAsync(HttpContext context)
     {
         // An account without a public name has no profile, so nobody can suspend or pause it.
-        if (context.User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!context.User.HasDisplayName())
             return Task.FromResult<OwnSuspensionDto?>(null);
 
         if (_standing is not null)

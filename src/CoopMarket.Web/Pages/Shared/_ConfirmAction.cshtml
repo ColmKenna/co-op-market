@@ -1,0 +1,24 @@
+@model ConfirmAction
+@{
+    string buttonClass = Model.IsPrimary ? "btn btn-primary" : "btn btn-secondary";
+    Dictionary<string, string>? routeValues = Model.RouteValues is { Count: > 0 } values
+        ? new Dictionary<string, string>(values)
+        : null;
+}
+<details class="prompt">
+    <summary class="@buttonClass">@Model.TriggerText</summary>
+    <div class="prompt-panel">
+        <p>@Model.Consequence</p>
+        <p class="hint">Select &ldquo;@Model.TriggerText&rdquo; again to cancel.</p>
+        <form method="post" asp-page="@Model.Page" asp-page-handler="@Model.Handler" asp-all-route-data="routeValues">
+            @if (Model.HiddenFields is { Count: > 0 } hiddenFields)
+            {
+                @foreach (KeyValuePair<string, string?> field in hiddenFields)
+                {
+                    <input type="hidden" name="@field.Key" value="@field.Value" />
+                }
+            }
+            <button type="submit" class="@buttonClass">@Model.ConfirmText</button>
+        </form>
+    </div>
+</details>

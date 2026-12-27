@@ -1,0 +1,75 @@
+namespace CoopMarket.Web.Services;
+
+public sealed partial class CoopMarketApiClient
+{
+    public Task<ApiResult<RestockDto[]>> RestockRequestsAsync(CancellationToken token) =>
+        SendAsync<RestockDto[]>(ct => httpClient.GetAsync("/api/v1/catalogue/me/restock", ct), token);
+
+    public Task<ApiResult<Done>> SetRestockAsync(Guid id, bool subscribe, CancellationToken token)
+    {
+        string url = $"/api/v1/catalogue/products/{id}/restock";
+        return SendAsync(ct => subscribe ? httpClient.PutAsync(url, null, ct) : httpClient.DeleteAsync(url, ct), Nothing, token);
+    }
+
+    public Task<ApiResult<ProductDetailsDto>> BrowseProductAsync(Guid id, int? quantity, CancellationToken token) =>
+        SendAsync<ProductDetailsDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/products/{id}" +
+            (quantity is null ? "" : $"?quantity={quantity}"), ct), token);
+
+    public Task<ApiResult<SellerProfileDto>> BrowseSellerAsync(Guid id, CommerceRole role, CancellationToken token) =>
+        SendAsync<SellerProfileDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}", ct), token);
+
+    public Task<ApiResult<SearchPageDto>> SearchProductsAsync(QueryString query, CancellationToken token) =>
+        SendAsync<SearchPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/products{query}", ct), token);
+
+    public Task<ApiResult<byte[]>> CatalogueImageAsync(Guid id, Guid imageId, CancellationToken token) =>
+        SendAsync<byte[]>(ct => httpClient.GetAsync($"/api/v1/catalogue/products/{id}/images/{imageId}", ct),
+            async (content, ct) => await content.ReadAsByteArrayAsync(ct), token);
+
+    public Task<ApiResult<DeliveryDto>> GetDeliveryAsync(CancellationToken token) =>
+        SendAsync<DeliveryDto>(ct => httpClient.GetAsync("/api/v1/catalogue/me/delivery", ct), token);
+
+    public Task<ApiResult<Done>> SaveDeliveryAsync(DeliveryDto input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync("/api/v1/catalogue/me/delivery", input, ct), Nothing, token);
+
+    public Task<ApiResult<InventoryDto>> GetInventoryAsync(Guid id, CancellationToken token) =>
+        SendAsync<InventoryDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/inventory", ct), token);
+
+    public Task<ApiResult<Done>> SaveInventoryAsync(Guid id, StockInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}/inventory", input, ct), Nothing, token);
+
+    public Task<ApiResult<SellerPricingDto>> GetPricesAsync(Guid id, CancellationToken token) =>
+        SendAsync<SellerPricingDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/prices", ct), token);
+
+    public Task<ApiResult<Done>> SavePricesAsync(Guid id, PriceChangeDto input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}/prices", input, ct), Nothing, token);
+
+    public Task<ApiResult<SellerCatalogueDto>> GetProductsAsync(CancellationToken cancellationToken) =>
+        SendAsync<SellerCatalogueDto>(
+            token => httpClient.GetAsync("/api/v1/catalogue/me/products", token), cancellationToken);
+
+    public Task<ApiResult<ProductCreatedDto>> EditProductAsync(Guid id, DraftInput input, CancellationToken token) =>
+        SendAsync<ProductCreatedDto>(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}", input, ct), token);
+
+    public Task<ApiResult<Done>> ChangeProductAsync(Guid id, string version, string action, Guid? imageId,
+        bool confirm, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"/api/v1/catalogue/me/products/{id}/actions",
+            new { version, action, imageId, confirm }, ct), Nothing, token);
+
+    public Task<ApiResult<byte[]>> ProductImageAsync(Guid id, Guid imageId, CancellationToken token) =>
+        SendAsync<byte[]>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/images/{imageId}", ct),
+            async (content, ct) => await content.ReadAsByteArrayAsync(ct), token);
+
+    public Task<ApiResult<Done>> UploadProductImagesAsync(Guid id, string version,
+        IEnumerable<IFormFile> photos, CancellationToken token) =>
+        SendAsync(async ct =>
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(version), "version");
+            await AddPhotosAsync(form, photos, ct);
+            return await httpClient.PostAsync($"/api/v1/catalogue/me/products/{id}/images", form, ct);
+        }, Nothing, token);
+
+    public Task<ApiResult<ProductCreatedDto>> CreateDraftAsync(DraftInput input, CancellationToken cancellationToken) =>
+        SendAsync<ProductCreatedDto>(
+            token => httpClient.PostAsJsonAsync("/api/v1/catalogue/me/products", input, token), cancellationToken);
+}

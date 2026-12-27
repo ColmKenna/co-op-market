@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +9,7 @@ public sealed class AccountMenuViewComponent(ActiveCommerceSession commerceSessi
     public async Task<IViewComponentResult> InvokeAsync(bool hasForm)
     {
         string identityName = UserClaimsPrincipal.Identity?.Name ?? "Signed in";
-        bool hasProfile = UserClaimsPrincipal.FindFirstValue("nickname") is { Length: > 0 };
+        bool hasProfile = UserClaimsPrincipal.HasDisplayName();
 
         if (!hasProfile)
         {

@@ -23,7 +23,7 @@
 <h1>Wholesalers</h1>
 <p>Find a wholesaler by business name and ask to represent them. Only wholesalers with a complete business profile are listed.</p>
 
-<partial name="_ValidationAlert" />
+<partial name="_ValidationAlert" model="Model.SummaryErrorMessage" />
 
 <section class="card">
     <h2>Find wholesalers</h2>
@@ -31,6 +31,7 @@
         <div class="field">
             <label for="query">Business name</label>
             <input id="query" name="query" value="@Model.Query" maxlength="120" placeholder="Search by business name" />
+            <span id="query-error" asp-validation-for="Query"></span>
         </div>
         <button type="submit" class="btn btn-primary">Search</button>
         @if (!string.IsNullOrWhiteSpace(Model.Query))
@@ -69,6 +70,10 @@
                         }
                         else
                         {
+                            bool isFailedCard = Model.FailedBusinessId == wholesaler.BusinessId;
+                            string? noteError = isFailedCard ? Model.GetNoteError(wholesaler.BusinessId) : null;
+                            bool hasNoteError = !string.IsNullOrEmpty(noteError);
+                            string noteErrorId = $"note-{wholesaler.BusinessId}-error";
                             <form method="post" asp-page-handler="Request" class="form-stack">
                                 <input type="hidden" name="requestId" value="@Guid.NewGuid()" />
                                 <input type="hidden" name="businessId" value="@wholesaler.BusinessId" />
@@ -76,8 +81,18 @@
                                 <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
                                 <div class="field">
                                     <label for="note-@wholesaler.BusinessId">Note <span class="hint">(optional)</span></label>
-                                    <textarea id="note-@wholesaler.BusinessId" name="note" rows="2" maxlength="500"
-                                              placeholder="Tell them about your territory or experience"></textarea>
+                                    <textarea id="note-@wholesaler.BusinessId"
+                                              name="note"
+                                              rows="2"
+                                              maxlength="500"
+                                              placeholder="Tell them about your territory or experience"
+                                              aria-invalid="@(hasNoteError ? "true" : null)"
+                                              class="@(hasNoteError ? "input-validation-error" : null)"
+                                              aria-describedby="@(hasNoteError ? noteErrorId : null)">@(isFailedCard ? Model.FailedNote : null)</textarea>
+                                    @if (hasNoteError)
+                                    {
+                                        <span id="@noteErrorId" class="field-validation-error">@noteError</span>
+                                    }
                                 </div>
                                 <div>
                                     <button type="submit" class="btn btn-primary">Ask to represent</button>
@@ -121,12 +136,17 @@
                             <p class="multiline">@request.Note</p>
                         }
                     </div>
-                    <form method="post" asp-page-handler="End">
-                        <input type="hidden" name="affiliationId" value="@request.Id" />
-                        <input type="hidden" name="query" value="@Model.Query" />
-                        <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
-                        <button type="submit" class="btn btn-secondary">Withdraw request</button>
-                    </form>
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Withdraw request",
+                        Consequence: "This permanently withdraws your pending request and notifies the wholesaler.",
+                        ConfirmText: "Confirm withdrawal",
+                        Handler: "End",
+                        HiddenFields: new Dictionary<string, string?>
+                        {
+                            ["affiliationId"] = request.Id.ToString(),
+                            ["query"] = Model.Query,
+                            ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        })' />
                 </li>
             }
         </ul>
@@ -156,12 +176,17 @@
                                 }
                             </div>
                         </div>
-                        <form method="post" asp-page-handler="End">
-                            <input type="hidden" name="affiliationId" value="@item.Id" />
-                            <input type="hidden" name="query" value="@Model.Query" />
-                            <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
-                            <button type="submit" class="btn btn-secondary">End affiliation</button>
-                        </form>
+                        <partial name="_ConfirmAction" model='new ConfirmAction(
+                            TriggerText: "End affiliation",
+                            Consequence: "This permanently ends your affiliation and notifies the wholesaler.",
+                            ConfirmText: "Confirm end affiliation",
+                            Handler: "End",
+                            HiddenFields: new Dictionary<string, string?>
+                            {
+                                ["affiliationId"] = item.Id.ToString(),
+                                ["query"] = Model.Query,
+                                ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            })' />
                     </li>
                 }
             </ul>
