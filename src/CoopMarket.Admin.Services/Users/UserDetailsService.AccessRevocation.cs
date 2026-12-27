@@ -44,12 +44,7 @@ public sealed partial class UserDetailsService
                     message, UserAccessRevokeResult.Failed(message), cancellationToken);
             }
 
-            (revokedCount, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
-
-            await _audit.AuditSucceededAsync(
-                AuditAction.RevokeUserAccess, userId, targetName,
-                $"Rotated the security stamp and revoked {revokedCount} persisted grant(s)",
-                cancellationToken);
+            (revokedCount, clientIds) = await DeleteGrantsAndAuditRevocationAsync(userId, targetName, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -60,13 +55,26 @@ public sealed partial class UserDetailsService
         // External I/O is deliberately outside both database transactions. A failed client
         // notification cannot roll back the committed security-stamp rotation or grant deletion.
         string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
-            userId,
-            targetName,
-            clientIds,
+            userId, targetName, clientIds,
             "Access was revoked locally, but one or more clients could not be notified.",
             cancellationToken);
 
         return UserAccessRevokeResult.Succeeded(revokedCount, warningMessage);
+    }
+
+    private async Task<(int RevokedCount, List<string> ClientIds)> DeleteGrantsAndAuditRevocationAsync(
+        UserId userId,
+        string targetName,
+        CancellationToken cancellationToken)
+    {
+        (int revokedCount, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+
+        await _audit.AuditSucceededAsync(
+            AuditAction.RevokeUserAccess, userId, targetName,
+            $"Rotated the security stamp and revoked {revokedCount} persisted grant(s)",
+            cancellationToken);
+
+        return (revokedCount, clientIds);
     }
 
     private async Task<(int RevokedCount, List<string> ClientIds)> DeletePersistedGrantsAsync(
