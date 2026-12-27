@@ -51,7 +51,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('checkbox', { name: /^Wholesaler\b/ }).check();
   await page.getByRole('checkbox', { name: /^Customer\b/ }).check();
   await page.getByRole('radio', { name: 'Wholesaler' }).check();
-  await page.getByRole('button', { name: 'Save roles' }).click();
+  await page.locator('summary', { hasText: 'Save roles' }).click();
+  await page.getByLabel('I understand that added marketplace roles cannot be removed.').check();
+  await page.getByRole('button', { name: 'Confirm and save roles' }).click();
 
   await expect(page).toHaveURL(/\/commerce\/business/i);
   await expect(page.getByText('Shown publicly:')).toBeVisible();
@@ -234,7 +236,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.locator('.cart-link')).toHaveCount(0);
   await buyer.getByRole('link', { name: 'Choose marketplace roles' }).click();
   await buyer.getByRole('checkbox', { name: /^Customer\b/ }).check();
-  await buyer.getByRole('button', { name: 'Save roles' }).click();
+  await buyer.locator('summary', { hasText: 'Save roles' }).click();
+  await buyer.getByLabel('I understand that added marketplace roles cannot be removed.').check();
+  await buyer.getByRole('button', { name: 'Confirm and save roles' }).click();
   await buyer.goto(buyerPage);
   await expect(buyer.locator('.cart-link')).toContainText('0 products');
   // With a marketplace role the cart is the next focus stop after notifications.

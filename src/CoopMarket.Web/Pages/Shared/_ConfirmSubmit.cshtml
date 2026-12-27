@@ -1,0 +1,30 @@
+@model ConfirmSubmit
+@{
+    string buttonClass = Model.IsPrimary ? "btn btn-primary" : "btn btn-secondary";
+    string? checkboxError = Model.CheckboxName is { Length: > 0 } fieldName &&
+        ViewData.ModelState.TryGetValue(fieldName, out var entry) &&
+        entry.Errors.Count > 0
+        ? entry.Errors[0].ErrorMessage
+        : null;
+}
+<details class="prompt" open="@Model.Open">
+    <summary class="@buttonClass">@Model.TriggerText</summary>
+    <div class="prompt-panel">
+        <p>@Model.Consequence</p>
+        <p class="hint">Select &ldquo;@Model.TriggerText&rdquo; again to cancel.</p>
+        @if (Model.CheckboxName is { Length: > 0 } checkboxName && Model.CheckboxLabel is { Length: > 0 } checkboxLabel)
+        {
+            <div class="field">
+                <label class="choice">
+                    <input id="@checkboxName" type="checkbox" name="@checkboxName" value="true" checked="@(Model.CheckboxChecked ? "checked" : null)" />
+                    <span>@checkboxLabel</span>
+                </label>
+                @if (checkboxError is not null)
+                {
+                    <span id="@(checkboxName)-error" class="field-validation-error">@checkboxError</span>
+                }
+            </div>
+        }
+        <button type="submit" class="@buttonClass">@Model.ConfirmText</button>
+    </div>
+</details>
