@@ -4,6 +4,11 @@ public sealed partial class CoopMarketApiClient
 {
     /// <summary>Creates the signed-in member's profile the first time, and returns it unchanged after that.</summary>
     public Task<ApiResult<MemberDto>> EnsureOwnProfileAsync(string displayName, CancellationToken cancellationToken) =>
+        ownProfileCache is null
+            ? FetchOwnProfileAsync(displayName, cancellationToken)
+            : ownProfileCache.GetOrFetchAsync(token => FetchOwnProfileAsync(displayName, token), cancellationToken);
+
+    private Task<ApiResult<MemberDto>> FetchOwnProfileAsync(string displayName, CancellationToken cancellationToken) =>
         SendAsync<MemberDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/members/me", new { displayName }, token), cancellationToken);
 
@@ -11,8 +16,14 @@ public sealed partial class CoopMarketApiClient
     ///     Starts deleting the signed-in member's account for good. The answer is 401 when they signed in too long ago, 409
     ///     when something isn't finished with another member, and 403 for the staff. Safe to repeat.
     /// </summary>
-    public Task<ApiResult<Done>> DeleteAccountAsync(CancellationToken cancellationToken) =>
-        SendAsync(token => httpClient.DeleteAsync("/api/v1/members/me", token), Nothing, cancellationToken);
+    public async Task<ApiResult<Done>> DeleteAccountAsync(CancellationToken cancellationToken)
+    {
+        ApiResult<Done> result = await SendAsync(
+            token => httpClient.DeleteAsync("/api/v1/members/me", token), Nothing, cancellationToken);
+        if (result.Status is { } status && (int)status is >= 200 and <= 299)
+            ownProfileCache?.InvalidateCurrent();
+        return result;
+    }
 
     /// <summary>
     ///     Streams a copy of the signed-in member's data, as a ZIP file. The answer is 401 when they signed in too long
@@ -47,9 +58,14 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> UnblockAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.DeleteAsync($"/api/v1/members/{id}/block", token), Nothing, cancellationToken);
 
-    public Task<ApiResult<MemberDto>> SetAreaAsync(string? place, CancellationToken cancellationToken) =>
-        SendAsync<MemberDto>(
+    public async Task<ApiResult<MemberDto>> SetAreaAsync(string? place, CancellationToken cancellationToken)
+    {
+        ApiResult<MemberDto> result = await SendAsync<MemberDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/members/me/area", new { place }, token), cancellationToken);
+        if (result.Status is { } status && (int)status is >= 200 and <= 299 && result.Value is { } member)
+            ownProfileCache?.SetCurrent(member);
+        return result;
+    }
 
     public Task<ApiResult<AreaPromptDto>> TakeAreaPromptAsync(CancellationToken cancellationToken) =>
         SendAsync<AreaPromptDto>(
