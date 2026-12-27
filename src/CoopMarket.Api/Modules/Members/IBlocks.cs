@@ -8,4 +8,7 @@ internal interface IBlocks
 
     /// <summary>The same for the member behind an account, if it has a profile.</summary>
     Task<HashSet<Guid>> FindForAccountAsync(string accountId, CancellationToken cancellationToken);
+
+    /// <summary>Whether either member has blocked the other.</summary>
+    Task<bool> AreBlockedAsync(Guid firstMemberId, Guid secondMemberId, CancellationToken cancellationToken);
 }
