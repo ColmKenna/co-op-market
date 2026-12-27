@@ -15,6 +15,9 @@ internal interface IClaimDesk
 
     Task<ClaimFile?> FindAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <returns>Who is part of a claim and whether it is still open, or null.</returns>
+    Task<ClaimParties?> FindPartiesAsync(Guid id, CancellationToken cancellationToken);
+
     /// <returns>A JPEG file, or null.</returns>
     Task<byte[]?> ReadPhotoAsync(Guid id, Guid photoId, CancellationToken cancellationToken);
 
@@ -40,4 +43,14 @@ internal interface IClaimDesk
 internal sealed record ClaimFile(Claim Claim, ExchangeMessage? Agreed, ILookup<Guid, Guid> Photos)
 {
     public ListingRequest Request => Claim.Exchange.Request;
+}
+
+/// <param name="Id">The claim.</param>
+/// <param name="ExchangeId">The loan that it is about.</param>
+/// <param name="SharerId">Who lent the item.</param>
+/// <param name="SeekerId">Who borrowed it.</param>
+/// <param name="IsOpen">Whether the claim is still open.</param>
+internal sealed record ClaimParties(Guid Id, Guid ExchangeId, Guid SharerId, Guid SeekerId, bool IsOpen)
+{
+    public bool IsParty(Guid memberId) => memberId == SeekerId || memberId == SharerId;
 }

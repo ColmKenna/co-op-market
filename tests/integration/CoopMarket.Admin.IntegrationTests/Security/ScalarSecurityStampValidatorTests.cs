@@ -620,6 +620,56 @@ public sealed class ScalarSecurityStampValidatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_RecoverWaitingCallers_When_LeaderThrowsOperationCanceledWithoutToken()
+    {
+        var leaderStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLeader = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var leaderCts = new CancellationTokenSource();
+
+        Task<string?> leaderTask = _securityStampCache.GetOrFetchAsync(
+            "user-leader-cancel-no-token",
+            async _ =>
+            {
+                leaderStarted.TrySetResult();
+                await releaseLeader.Task;
+                throw new OperationCanceledException();
+            },
+            leaderCts.Token).AsTask();
+
+        await leaderStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        int recoveryFetchCount = 0;
+        Task<string?> waiterTask = _securityStampCache.GetOrFetchAsync(
+            "user-leader-cancel-no-token",
+            _ =>
+            {
+                Interlocked.Increment(ref recoveryFetchCount);
+                return Task.FromResult<string?>("stamp-recovered-fallback");
+            }).AsTask();
+
+        await leaderCts.CancelAsync();
+        releaseLeader.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => leaderTask.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        string? recovered = await waiterTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("stamp-recovered-fallback", recovered);
+        Assert.Equal(1, Volatile.Read(ref recoveryFetchCount));
+
+        // Recovered stamp is cached for subsequent callers.
+        string? cached = await _securityStampCache.GetOrFetchAsync(
+            "user-leader-cancel-no-token",
+            _ =>
+            {
+                Interlocked.Increment(ref recoveryFetchCount);
+                return Task.FromResult<string?>("unexpected");
+            });
+        Assert.Equal("stamp-recovered-fallback", cached);
+        Assert.Equal(1, Volatile.Read(ref recoveryFetchCount));
+    }
+
+    [Fact]
     public async Task Should_RemoveInFlightEntryAndNotCacheException_When_LeaderFetchFaults()
     {
         int fetchCount = 0;

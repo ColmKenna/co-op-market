@@ -24,12 +24,7 @@
         <span id="quantity-hint" class="hint">For example, "3 kg" or "2 bags".</span>
         <span id="quantity-error" asp-validation-for="Quantity"></span>
     </div>
-    <div class="field">
-        <label for="useBy">Use by</label>
-        <input id="useBy" name="useBy" type="date" value="@Model.UseBy" required aria-describedby="useBy-hint useBy-error" />
-        <span id="useBy-hint" class="hint">The last day it will be good. People can't find it after that.</span>
-        <span id="useBy-error" asp-validation-for="UseBy"></span>
-    </div>
+    <partial name="_DateRangeField" model="Model.UseByField" />
 }
 @if (Model.Existing is { } existing)
 {
