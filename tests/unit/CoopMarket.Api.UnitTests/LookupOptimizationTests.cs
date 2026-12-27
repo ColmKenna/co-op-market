@@ -137,6 +137,49 @@ public sealed class LookupOptimizationTests
         Assert.Equal(0, interceptor.CommandCount);
     }
 
+    [Fact]
+    public async Task Should_NotExecuteSql_When_ClaimsFindPhotoIdsAsyncGivenEmptyClaims()
+    {
+        var interceptor = new CountingCommandInterceptor();
+        DbContextOptions<ExchangesDbContext> options = new DbContextOptionsBuilder<ExchangesDbContext>()
+            .UseSqlServer(UnusedSqlServer)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var db = new ExchangesDbContext(options);
+        var claims = new Claims(db, null!, null!, TimeProvider.System);
+
+        ILookup<Guid, Guid> result = await claims.FindPhotoIdsAsync([], CancellationToken.None);
+
+        Assert.Empty(result);
+        Assert.Equal(0, interceptor.CommandCount);
+    }
+
+    [Fact]
+    public async Task Should_NotExecuteSql_When_ClaimsFindPhotoIdsAsyncGivenClaimsWithoutStatements()
+    {
+        var interceptor = new CountingCommandInterceptor();
+        DbContextOptions<ExchangesDbContext> options = new DbContextOptionsBuilder<ExchangesDbContext>()
+            .UseSqlServer(UnusedSqlServer)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var db = new ExchangesDbContext(options);
+        var claims = new Claims(db, null!, null!, TimeProvider.System);
+        var claim = new Modules.Exchanges.Data.Claim
+        {
+            Id = Guid.NewGuid(),
+            ExchangeId = Guid.NewGuid(),
+            Kind = ClaimKind.Damaged,
+            RaisedAtUtc = DateTimeOffset.UnixEpoch,
+            Wanted = "Mend it",
+            WantedId = Guid.NewGuid()
+        };
+
+        ILookup<Guid, Guid> result = await claims.FindPhotoIdsAsync([claim], CancellationToken.None);
+
+        Assert.Empty(result);
+        Assert.Equal(0, interceptor.CommandCount);
+    }
+
     private sealed class CountingCommandInterceptor : DbCommandInterceptor
     {
         private int _commandCount;

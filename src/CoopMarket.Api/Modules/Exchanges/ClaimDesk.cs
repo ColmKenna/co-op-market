@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Pagination;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;

@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
 
 const mailbox = 'http://localhost:8025';
-const password = 'Browser123!';
+const password = randomUUID() + 'aA1!';
 
 async function linkFromEmail(request, address, subject) {
   let link;
@@ -222,6 +222,14 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · ACTIVE' })).toBeVisible();
 
+  await page.locator('.side-rail').getByRole('link', { name: 'Customers' }).click();
+  await expect(page.getByLabel('Private customers pay')).toHaveValue('DueOnReceipt');
+  await page.getByLabel('Private customers pay').selectOption({ label: 'Within 14 days' });
+  await page.getByLabel('Credit limit (€)').fill('500');
+  await page.getByRole('button', { name: 'Save payment terms' }).click();
+  await expect(page.getByText('Payment terms saved.')).toBeVisible();
+  await page.goto(sellerPage);
+
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const buyer = await context.newPage();
   await register(buyer, request, `buyer-${randomUUID()}@example.com`, 'Brid Buyer', 'Brid');
@@ -251,6 +259,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.locator('.cart-link')).toContainText('1 product');
   await buyer.locator('.cart-link').click();
   await expect(buyer.getByRole('heading', { name: 'Shannon Valley Foods' })).toBeVisible();
+  await expect(buyer.getByText('Payment: Within 14 days')).toBeVisible();
   await expect(buyer.locator('.cart-line-total')).toHaveText('€73.80');
   await buyer.getByLabel('Quantity of Carrots').fill('10');
   await buyer.getByRole('button', { name: 'Update quantity of Carrots' }).click();
@@ -272,4 +281,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByRole('button', { name: 'Remove Carrots' }).click();
   await expect(buyer.getByText('Your cart is empty.')).toBeVisible();
   await context.close();
+
+  // Leave nothing for sale, so that the test can run again on the same database.
+  await page.goto(sellerPage);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Carrots · PAUSED' })).toBeVisible();
 });

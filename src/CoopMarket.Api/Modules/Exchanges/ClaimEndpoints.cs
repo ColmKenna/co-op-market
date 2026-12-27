@@ -12,7 +12,7 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>Only the two members of a loan can see a claim about it. The owner raises it, and the borrower answers.</summary>
 internal static class ClaimEndpoints
 {
-    private const long MaxRequestBytes = (ClaimStatement.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private static readonly long MaxRequestBytes = PhotoUploadValidation.MaxRequestBytes(ClaimStatement.MaxPhotos);
 
     public static void MapClaimEndpoints(this IEndpointRouteBuilder app)
     {
@@ -56,13 +56,13 @@ internal static class ClaimEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
                 if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
-                    return NotAPhoto();
+                    return PhotoUploadValidation.NotAPhotoProblem();
                 // Nobody could answer it.
                 if (await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is null)
                     return Results.Conflict();
 
                 DateTimeOffset now = clock.GetUtcNow();
-                return Answer(await claims.RaiseAsync(
+                return ApiResults.NoContentOrConflict(await claims.RaiseAsync(
                     new Claim
                     {
                         Id = claimId,
@@ -84,7 +84,7 @@ internal static class ClaimEndpoints
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? Answer(await loans.GiveUpAsync(id, cancellationToken))
+                ? ApiResults.NoContentOrConflict(await loans.GiveUpAsync(id, cancellationToken))
                 : Results.Forbid(),
             cancellationToken);
 
@@ -92,16 +92,21 @@ internal static class ClaimEndpoints
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, IOptions<SuspensionOptions> options,
         CancellationToken cancellationToken)
     {
-        if (await claims.FindAsync(id, cancellationToken) is not { } claim)
+        Task<Claim?> claimTask = claims.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(claimTask, memberTask);
+
+        if (await claimTask is not { } claim)
             return Results.NotFound();
         ListingRequest request = claim.Exchange.Request;
-        if (await members.FindAsync(user, cancellationToken) is not { } member || !request.IsParty(member.Id))
+        if (await memberTask is not { } member || !request.IsParty(member.Id))
             return Results.Forbid();
 
-        return Results.Ok(ClaimResponse.From(
-            claim, request, member.Id,
-            (await members.FindAsync(request.OtherMember(member.Id), cancellationToken))?.DisplayName,
-            await claims.FindPhotoIdsAsync([claim], cancellationToken))
+        Task<MemberSummary?> otherMemberTask = members.FindAsync(request.OtherMember(member.Id), cancellationToken);
+        Task<ILookup<Guid, Guid>> photosTask = claims.FindPhotoIdsAsync([claim], cancellationToken);
+        await Task.WhenAll(otherMemberTask, photosTask);
+
+        return Results.Ok(ClaimResponse.From(claim, request, member.Id, (await otherMemberTask)?.DisplayName, await photosTask)
             with { ContactEmail = claim.Status == ClaimStatus.Decided ? options.Value.ContactEmail : null });
     }
 
@@ -131,7 +136,7 @@ internal static class ClaimEndpoints
                 string wanted = CheckWanted(form.Wanted, errors);
                 return errors.Count > 0
                     ? Results.ValidationProblem(errors)
-                    : Answer(await claims.AskAsync(id, wanted, cancellationToken));
+                    : ApiResults.NoContentOrConflict(await claims.AskAsync(id, wanted, cancellationToken));
             },
             cancellationToken);
 
@@ -141,7 +146,7 @@ internal static class ClaimEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, claims, members, claim => claim.SeekerId,
-            async (_, _) => Answer(await claims.AcceptAsync(id, form.WantedId, cancellationToken)), cancellationToken);
+            async (_, _) => ApiResults.NoContentOrConflict(await claims.AcceptAsync(id, form.WantedId, cancellationToken)), cancellationToken);
 
     /// <summary>Disagrees, and says why. Only the borrower may.</summary>
     private static Task<IResult> DisputeAsync(
@@ -155,9 +160,9 @@ internal static class ClaimEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
                 if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
-                    return NotAPhoto();
+                    return PhotoUploadValidation.NotAPhotoProblem();
 
-                return Answer(await claims.DisputeAsync(
+                return ApiResults.NoContentOrConflict(await claims.DisputeAsync(
                     id,
                     new ClaimStatement
                     {
@@ -185,7 +190,7 @@ internal static class ClaimEndpoints
                     return Results.Forbid();
 
                 return form.Answer?.Trim() is { Length: > 0 and <= ClaimStatement.TextMaxLength } text
-                    ? Answer(await claims.AnswerAsync(id, questionId, member.Id, text, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await claims.AnswerAsync(id, questionId, member.Id, text, cancellationToken))
                     : Results.ValidationProblem(new Dictionary<string, string[]>
                     {
                         ["answer"] = [$"Write an answer of up to {ClaimStatement.TextMaxLength} characters."]
@@ -198,7 +203,7 @@ internal static class ClaimEndpoints
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, claims, members, claim => claim.SharerId,
-            async (_, _) => Answer(await claims.WithdrawAsync(id, cancellationToken)), cancellationToken);
+            async (_, _) => ApiResults.NoContentOrConflict(await claims.WithdrawAsync(id, cancellationToken)), cancellationToken);
 
     /// <summary>Does something for one of the two members, and refuses anyone else.</summary>
     /// <param name="onlyFor">Which of the two may do it, or null for both.</param>
@@ -206,10 +211,13 @@ internal static class ClaimEndpoints
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, Func<ClaimParties, Guid?> onlyFor,
         Func<ClaimParties, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (await claims.FindPartiesAsync(id, cancellationToken) is not { } claim)
+        Task<ClaimParties?> claimTask = claims.FindPartiesAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(claimTask, memberTask);
+
+        if (await claimTask is not { } claim)
             return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is not { } member || !claim.IsParty(member.Id) ||
-            (onlyFor(claim) ?? member.Id) != member.Id)
+        if (await memberTask is not { } member || !claim.IsParty(member.Id) || (onlyFor(claim) ?? member.Id) != member.Id)
             return Results.Forbid();
 
         return await action(claim, member);
@@ -222,9 +230,9 @@ internal static class ClaimEndpoints
         if (said.Length is 0 or > ClaimStatement.TextMaxLength)
             errors["text"] = [$"Say what happened, in up to {ClaimStatement.TextMaxLength} characters."];
         if (photos.Count > ClaimStatement.MaxPhotos)
-            errors["photos"] = [$"Send up to {ClaimStatement.MaxPhotos} photos."];
-        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
-            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+            errors[PhotoUploadValidation.FieldName] = [$"Send up to {ClaimStatement.MaxPhotos} photos."];
+        else
+            PhotoUploadValidation.AddSizeErrorIfTooLarge(photos, errors);
         return (said, errors);
     }
 
@@ -235,9 +243,4 @@ internal static class ClaimEndpoints
             errors["wanted"] = [$"Say what would put it right, in up to {Claim.WantedMaxLength} characters."];
         return asked;
     }
-
-    private static IResult NotAPhoto() =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { ["photos"] = [PhotoCleaner.NotAPhoto] });
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

@@ -6,17 +6,19 @@ namespace CoopMarket.Api.Modules.Sharing;
 
 internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
 {
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         List<Listing> listings = await db.Listings.AsNoTracking().Where(listing => listing.MemberId == member.Id)
             .OrderBy(listing => listing.PublishedAtUtc).ToListAsync(cancellationToken);
-        ILookup<Guid, Guid> photos = (await db.Photos.Where(photo => db.Listings.Any(
+        ILookup<Guid, Guid> photos = listings.Count == 0
+            ? Enumerable.Empty<Guid>().ToLookup(id => id)
+            : (await db.Photos.Where(photo => db.Listings.Any(
                     listing => listing.Id == photo.ListingId && listing.MemberId == member.Id))
                 .OrderBy(photo => photo.Position)
                 .Select(photo => new { photo.ListingId, photo.Id }).ToListAsync(cancellationToken))
             .ToLookup(photo => photo.ListingId, photo => photo.Id);
 
-        return
+        return PendingExportSections.Ready(
         [
             new ExportSection("listings", "Your listings", listings.Select(listing => new
             {
@@ -24,7 +26,7 @@ internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
                 listing.IsAvailable, listing.IsOnLoan, PublishedAt = listing.PublishedAtUtc,
                 Photos = photos[listing.Id].Select(id => new ExportPhoto(id, token => ReadAsync(id, token))).ToArray()
             }).ToArray())
-        ];
+        ]);
     }
 
     private Task<byte[]?> ReadAsync(Guid photoId, CancellationToken cancellationToken) =>

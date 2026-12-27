@@ -32,7 +32,7 @@ internal static class LoanEndpoints
         CancellationToken cancellationToken) =>
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => ConversationEndpoints.Answer(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> TakeBackHandoverAsync(
@@ -40,7 +40,7 @@ internal static class LoanEndpoints
         CancellationToken cancellationToken) =>
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => ConversationEndpoints.Answer(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
             cancellationToken);
 
     /// <summary>What the member has borrowed, soonest due first.</summary>
@@ -67,7 +67,7 @@ internal static class LoanEndpoints
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? ConversationEndpoints.Answer(await loans.ReturnAsync(id, cancellationToken))
+                ? ApiResults.NoContentOrConflict(await loans.ReturnAsync(id, cancellationToken))
                 : Results.Forbid(),
             cancellationToken);
 
@@ -83,7 +83,7 @@ internal static class LoanEndpoints
                     return Results.Forbid();
 
                 return FindLaterDate(form, exchange, loans.Today) is { } due
-                    ? ConversationEndpoints.Answer(await loans.ExtendAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.ExtendAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);
@@ -100,7 +100,7 @@ internal static class LoanEndpoints
                     return Results.Forbid();
 
                 return FindLaterDate(form, exchange, loans.Today) is { } due && due != exchange.DueOn
-                    ? ConversationEndpoints.Answer(await loans.AskForTimeAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.AskForTimeAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);
@@ -117,7 +117,7 @@ internal static class LoanEndpoints
                     return Results.Forbid();
 
                 return DateRangeParser.TryParseIsoDate(form.DueOn, out DateOnly due)
-                    ? ConversationEndpoints.Answer(await loans.DeclineTimeAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.DeclineTimeAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);

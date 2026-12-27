@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -108,15 +109,12 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     /// <param name="includeHidden">Whether to include listings hidden by a suspension.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
-    public async Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
-        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken)
-    {
-        List<ListingSummary> found = await db.Listings
+    public Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
+        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken) =>
+        db.Listings
             .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
             .OrderByDescending(listing => listing.PublishedAtUtc)
             .ThenBy(listing => listing.Id)
-            .Skip((page - 1) * MemberPageSize)
-            .Take(MemberPageSize + 1)
             .Select(listing => new ListingSummary(
                 listing.Id,
                 listing.Kind,
@@ -126,10 +124,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 listing.IsOnLoan,
                 listing.UseBy,
                 listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
-            .ToListAsync(cancellationToken);
-
-        return ([.. found.Take(MemberPageSize)], found.Count > MemberPageSize);
-    }
+            .ToOffsetPageAsync(page, MemberPageSize, cancellationToken);
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked

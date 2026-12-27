@@ -864,7 +864,8 @@ public sealed class CommerceWebIntegrationTests
 
     private const string CartJson = $$$$"""
         {"total":94,"sellers":[
-        {"businessId":"33333333-3333-3333-3333-333333333333","name":"Farm","role":"Wholesaler","subtotal":94,"lines":[
+        {"businessId":"33333333-3333-3333-3333-333333333333","name":"Farm","role":"Wholesaler","contactEmail":"farm@example.ie",
+        "term":"Net30","isOnHold":true,"subtotal":94,"lines":[
         {"productId":"{{{{ProductId}}}}","name":"Carrots","unit":"box","imageId":"22222222-2222-2222-2222-222222222222",
         "quantity":5,"minimumOrderQuantity":5,"unitPrice":8,"vatLabel":"Excludes VAT","priceSeen":7.5,"total":40},
         {"productId":"44444444-4444-4444-4444-444444444444","name":"Bread","unit":"loaf",
@@ -956,7 +957,8 @@ public sealed class CommerceWebIntegrationTests
         string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
         foreach (string text in new[]
                  {
-                     "Farm", "The price changed from €7.50 to €8.00 per box.", "Only 3 left.", "Seller not trading any more",
+                     "Farm", "The price changed from €7.50 to €8.00 per box.", "Only 3 left.", "Seller not available", "Payment: Within 30 days",
+                     "This seller put your account on hold", "farm@example.ie",
                      "This product isn't for sale any more.", "€40.00", "€94.00", "VAT and delivery aren't included yet.",
                      "3<span class=\"sr-only\"> products"
                  })
@@ -980,6 +982,64 @@ public sealed class CommerceWebIntegrationTests
 
         api.Responses["/api/v1/cart"] = (HttpStatusCode.OK, """{"total":0,"sellers":[]}""");
         Assert.Contains("Your cart is empty.", await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
+    }
+
+    private const string BuyerJson = $$"""
+        {"id":"{{ProductId}}","name":"Bobby","term":"Net7","limitChoice":"Own","creditLimit":250.5,"status":"OnHold"}
+        """;
+
+    [Fact]
+    public async Task Should_LetASellerSetTermsForEveryoneAndForOneBuyer()
+    {
+        string buyer = $"/api/v1/credit/buyers/{ProductId}";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/credit"] = (HttpStatusCode.OK, $$"""
+                    {"businessTerm":"Net30","privateTerm":"DueOnReceipt","buyers":[{{BuyerJson}}],"hasMore":true}
+                    """),
+                [buyer] = (HttpStatusCode.OK, BuyerJson)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/buyers"));
+        foreach (string text in new[] { "Bobby", "Within 7 days", "€250.50", "On hold", ">Customers</a>", "/buyers?number=2" })
+            Assert.Contains(text, html, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches("<option[^>]*selected=\"selected\"[^>]*>Within 30 days", html);
+        Assert.Matches("<option[^>]*selected=\"selected\"[^>]*>Due on receipt", html);
+
+        string token = ExtractToken(html);
+        using var refused = await SendFormAsync(client, cookies, "/buyers", new()
+        {
+            ["__RequestVerificationToken"] = token, ["BusinessTerm"] = "Net14", ["PrivateTerm"] = "Net7", ["CreditLimit"] = "-1"
+        });
+        Assert.Contains("Enter an amount in euro of 0 or more.", await refused.Content.ReadAsStringAsync());
+        api.Responses["/api/v1/credit"] = (HttpStatusCode.NoContent, "");
+        using var saved = await SendFormAsync(client, cookies, "/buyers", new()
+        {
+            ["__RequestVerificationToken"] = token, ["BusinessTerm"] = "Net14", ["PrivateTerm"] = "Net7", ["CreditLimit"] = ""
+        });
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+
+        html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/buyers/{ProductId}");
+        Assert.Matches("<input[^>]*value=\"OnHold\"[^>]*checked=\"checked\"", html);
+        Assert.Matches("<input[^>]*value=\"Own\"[^>]*checked=\"checked\"", html);
+        Assert.Contains("value=\"250.5", html);
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = token, ["Term"] = "", ["LimitChoice"] = "Own", ["CreditLimit"] = "",
+            ["Status"] = "Blocked"
+        };
+        api.Responses[buyer] = (HttpStatusCode.BadRequest, """{"errors":{"CreditLimit":["Enter the credit limit for this buyer."]}}""");
+        using var incomplete = await SendFormAsync(client, cookies, $"/buyers/{ProductId}", form);
+        Assert.Equal(HttpStatusCode.OK, incomplete.StatusCode);
+        api.Responses[buyer] = (HttpStatusCode.NoContent, "");
+        using var changed = await SendFormAsync(client, cookies, $"/buyers/{ProductId}", form);
+        Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
     }
 
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>

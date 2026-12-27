@@ -60,6 +60,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["moderation.ConversationAccesses"] = "None. Hold only IDs, and which moderator looked",
         ["moderation.OutgoingAlerts"] = "None. Delivered within a minute",
         ["moderation.Reports"] = "Those that the member sent, but not those about them",
+        ["ordering.BuyerAccounts"] = "All that they set as a seller. As a buyer, unless the seller blocked them",
+        ["ordering.CreditSettings"] = "All for the member's business",
         ["ordering.CartLines"] = "All products in the member's carts",
         ["ordering.Carts"] = "All",
         ["security.RefusedRequests"] = "None. Security records",
@@ -100,7 +102,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts"
+                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts", "creditSettings",
+                "sellerTerms"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);
@@ -131,7 +134,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                  })
             Assert.All(files.Values, file => Assert.DoesNotContain(held, Encoding.UTF8.GetString(file)));
         Assert.Contains("Who reported you", page);
-        Assert.Contains("Whether another member blocked you", page);
+        Assert.Contains("Whether another member or a seller blocked you", page);
 
         // One photo of the listing, and one from each side of the claim.
         string[] photos = [.. files.Keys.Where(name => name.StartsWith("photos/"))];

@@ -25,9 +25,10 @@ public sealed class RoleNavigationTests
     {
         Assert.Empty(RoleNavigation.VisibleEntriesFor(null));
         var wholesale = RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler);
-        Assert.Equal(2, wholesale.Count);
+        Assert.Equal(3, wholesale.Count);
         Assert.Equal(("Products", "/Products/Index"), (wholesale[0].Label, wholesale[0].Page));
-        RoleNavItem wholesalerItem = wholesale[1];
+        Assert.Equal(("Customers", "/Credit/Index"), (wholesale[1].Label, wholesale[1].Page));
+        RoleNavItem wholesalerItem = wholesale[2];
         Assert.Equal(("Affiliations", "/Commerce/Affiliations"), (wholesalerItem.Label, wholesalerItem.Page));
         var retailEntries = RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer);
         Assert.Equal(2, retailEntries.Count);

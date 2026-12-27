@@ -10,7 +10,7 @@ public static class RoleNavigation
     [
         new("Products", "/Products/Index"),
         new("Orders", null),
-        new("Customers", null),
+        new("Customers", "/Credit/Index"),
         new("Affiliations", "/Commerce/Affiliations")
     ];
 

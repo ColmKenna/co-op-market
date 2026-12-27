@@ -264,6 +264,27 @@ public class AuditWriterTests : IDisposable
         Assert.Contains(logger.Entries, e => e.Level == expectedLevel);
     }
 
+    [Fact]
+    public async Task Should_KeepUntruncatedTargetNameInTelemetryLogs_When_TargetNameExceeds450Characters()
+    {
+        string longPath = "/Admin/Clients/Details/" + new string('x', 577);
+        Assert.Equal(600, longPath.Length);
+        AuditWriter writer = CreateWriter(MakeAuthenticatedHttpContext("user-42", "alice@example.com"));
+
+        await writer.WriteAsync(new AdminAuditEvent(
+            AuditCategory.Access,
+            AuditAction.OpenPage,
+            AuditOutcome.Denied,
+            AuditReasonCode.MissingPermission,
+            TargetName: longPath,
+            Details: "Refused GET request",
+            OmitsNameAndIpAddress: true));
+
+        Assert.Contains(_logger.Entries, entry =>
+            entry.Level == LogLevel.Warning &&
+            entry.Message.Contains(longPath, StringComparison.Ordinal));
+    }
+
     private sealed class HttpContextAccessorStub : IHttpContextAccessor
     {
         public HttpContextAccessorStub(HttpContext? context)

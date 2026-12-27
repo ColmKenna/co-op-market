@@ -10,7 +10,7 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>For members who send evidence, and for administrators who check it. Nobody can check their own.</summary>
 internal static class VerificationEndpoints
 {
-    private const long MaxRequestBytes = (Verification.MaxPictures * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private static readonly long MaxRequestBytes = PhotoUploadValidation.MaxRequestBytes(Verification.MaxPictures);
 
     public static void MapVerificationEndpoints(this IEndpointRouteBuilder app)
     {
@@ -58,11 +58,9 @@ internal static class VerificationEndpoints
             return Results.ValidationProblem(errors);
 
         if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["photos"] = [PhotoCleaner.NotAPhoto] });
+            return PhotoUploadValidation.NotAPhotoProblem();
 
-        return await verifications.SendAsync(id, member, parsed, name, pictures, cancellationToken)
-            ? Results.NoContent()
-            : Results.Conflict();
+        return ApiResults.NoContentOrConflict(await verifications.SendAsync(id, member, parsed, name, pictures, cancellationToken));
     }
 
     private static async Task<IResult> WithdrawAsync(
@@ -73,9 +71,8 @@ internal static class VerificationEndpoints
         if ((await members.FindAsync(user, cancellationToken))?.Id != verification.MemberId)
             return Results.Forbid();
 
-        return await verifications.WithdrawAsync(id, cancellationToken) || verification.Status == VerificationStatus.Withdrawn
-            ? Results.NoContent()
-            : Results.Conflict();
+        return ApiResults.NoContentOrConflict(
+            await verifications.WithdrawAsync(id, cancellationToken) || verification.Status == VerificationStatus.Withdrawn);
     }
 
     private static async Task<IResult> GetQueueAsync(
@@ -147,9 +144,8 @@ internal static class VerificationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return await verifications.DecideAsync(id, form.IsApproved!.Value ? null : reason, accountId, cancellationToken)
-                    ? Results.NoContent()
-                    : Results.Conflict();
+                return ApiResults.NoContentOrConflict(
+                    await verifications.DecideAsync(id, form.IsApproved!.Value ? null : reason, accountId, cancellationToken));
             },
             cancellationToken);
 
@@ -157,7 +153,7 @@ internal static class VerificationEndpoints
         Guid id, ClaimsPrincipal user, Verifications verifications, IMemberDirectory members,
         Func<Verification, string, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
         if (await verifications.FindAsync(id, cancellationToken) is not { } verification)
             return Results.NotFound();
@@ -177,9 +173,9 @@ internal static class VerificationEndpoints
         if (name.Length is 0 or > Verification.FullNameMaxLength)
             errors["fullName"] = [$"Your account needs a full name of up to {Verification.FullNameMaxLength} characters."];
         if (photos.Count is 0 or > Verification.MaxPictures)
-            errors["photos"] = [$"Send 1 to {Verification.MaxPictures} photos."];
-        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
-            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+            errors[PhotoUploadValidation.FieldName] = [$"Send 1 to {Verification.MaxPictures} photos."];
+        else
+            PhotoUploadValidation.AddSizeErrorIfTooLarge(photos, errors);
         return errors;
     }
 

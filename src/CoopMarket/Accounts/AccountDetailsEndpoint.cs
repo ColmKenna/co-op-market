@@ -29,17 +29,27 @@ internal static class AccountDetailsEndpoint
                 string id, ApplicationDbContext db, HttpContext context, CancellationToken cancellationToken) =>
             {
                 context.Response.Headers.CacheControl = "no-store";
-                var account = await db.Users.AsNoTracking().Where(user => user.Id == id)
-                    .Select(user => new { user.FullName, user.Email, user.PhoneNumber, user.TwoFactorEnabled })
+                var account = await db.Users.AsNoTracking()
+                    .Where(user => user.Id == id)
+                    .Select(user => new
+                    {
+                        user.FullName,
+                        user.Email,
+                        user.PhoneNumber,
+                        user.TwoFactorEnabled,
+                        Consents = db.ConsentRecords
+                            .Where(consent => consent.UserId == user.Id)
+                            .OrderBy(consent => consent.Id)
+                            .Select(consent => new { consent.Kind, consent.NoticeVersion, consent.GivenAtUtc })
+                            .ToList()
+                    })
                     .SingleOrDefaultAsync(cancellationToken);
                 if (account is null)
                     return Results.NotFound();
 
-                List<ConsentRecord> consents = await db.ConsentRecords.AsNoTracking().Where(consent => consent.UserId == id)
-                    .OrderBy(consent => consent.Id).ToListAsync(cancellationToken);
                 return Results.Ok(new AccountDetails(
                     account.FullName, account.Email, account.PhoneNumber, account.TwoFactorEnabled,
-                    [.. consents.Select(consent => new AccountConsent(consent.Kind.ToString(), consent.NoticeVersion, consent.GivenAtUtc))]));
+                    [.. account.Consents.Select(consent => new AccountConsent(consent.Kind.ToString(), consent.NoticeVersion, consent.GivenAtUtc))]));
             })
             .RequireAuthorization(Scope);
 }

@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using CoopMarket.Api.Auth;
 using Microsoft.AspNetCore.Authentication;
 
 namespace CoopMarket.Api.Modules.Members;
@@ -25,7 +25,7 @@ internal static class SuspensionGate
         app.Use(async (context, next) =>
         {
             if (context.GetEndpoint() is { } endpoint && !IsRead(context.Request.Method) &&
-                context.User.FindFirstValue("sub") is { Length: > 0 } accountId &&
+                context.User.TryGetAccountId(out string? accountId) &&
                 await IsRefusedAsync(context, endpoint, accountId))
             {
                 await context.ForbidAsync();

@@ -12,16 +12,20 @@ internal interface ICatalogueDirectory
     Task CompleteProfileAsync(Guid businessId, CancellationToken token);
     Task EraseAsync(Guid memberId, CancellationToken token);
 
+    /// <returns>Those of these sellers that trade, and that didn't block the buyer.</returns>
+    Task<List<VisibleSeller>> FindSellersAsync(Guid[] businessIds, Guid buyerId, CancellationToken token);
+
     /// <summary>What a buyer in this role pays now for these quantities. Leaves out what isn't for sale.</summary>
     /// <param name="quantities">How many of each product.</param>
     Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
-        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token);
+        IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token);
 }
 
 internal sealed record ProductOffer(string Name, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
     VisibleSeller Seller, BuyerPrice Price);
 
-internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock)
+internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
+    IServiceScopeFactory scopeFactory, TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
     public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
@@ -38,8 +42,11 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         await waiting.ExecuteUpdateAsync(set => set.SetProperty(p => p.PublishOnCompletion, false), token);
     }
 
+    public Task<List<VisibleSeller>> FindSellersAsync(Guid[] businessIds, Guid buyerId, CancellationToken token) =>
+        sellersFor.FindAsync(businessIds, buyerId, token);
+
     public async Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
-        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token)
+        IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token)
     {
         Guid[] ids = [.. quantities.Keys];
         var products = await BuyerCatalogue.Published(db).Where(p => ids.Contains(p.Id))
@@ -51,7 +58,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         if (products.Length == 0)
             return [];
 
-        var sellers = (await commerce.VisibleSellersAsync([.. products.Select(p => p.Product.BusinessId).Distinct()], token))
+        var sellers = (await sellersFor.FindAsync([.. products.Select(p => p.Product.BusinessId).Distinct()], buyerId, token))
             .ToDictionary(s => (s.Id, s.Role));
         DateOnly today = Ireland.Today(clock);
         Dictionary<Guid, ProductOffer> offers = [];
@@ -76,18 +83,16 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         }
     }
 
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken token)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken token)
     {
+        // Use an isolated scope so CommerceDbContext is never shared concurrently with CommerceData.
+        Task<SellerBusiness?> businessTask = FindBusinessInScopeAsync(member.Id, token);
         var requests = await db.RestockRequests.Where(r => r.MemberId == member.Id)
             .OrderBy(r => r.RequestedAtUtc).Select(r => new { r.ProductId, r.RequestedAtUtc }).ToArrayAsync(token);
         var restock = new ExportSection("restockRequests", "Your restock requests", requests);
-        if (await commerce.FindBusinessAsync(member.Id, token) is not { } business)
-            return [restock];
+        if (await businessTask is not { } business)
+            return PendingExportSections.Ready([restock]);
 
-        var images = (await db.ProductImages.Where(i => db.Products.Any(
-                p => p.Id == i.ProductId && p.BusinessId == business.Id))
-            .OrderBy(i => i.Position).Select(i => new { i.Id, i.ProductId }).ToArrayAsync(token))
-            .ToLookup(i => i.ProductId, i => i.Id);
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
             .Select(p => new
@@ -98,12 +103,18 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
                 p.SellerRole, State = p.State.ToString(), p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc
             }).ToArrayAsync(token);
+        ILookup<Guid, Guid> images = products.Length == 0
+            ? Enumerable.Empty<Guid>().ToLookup(id => id)
+            : (await db.ProductImages.Where(i => db.Products.Any(
+                    p => p.Id == i.ProductId && p.BusinessId == business.Id))
+                .OrderBy(i => i.Position).Select(i => new { i.Id, i.ProductId }).ToArrayAsync(token))
+            .ToLookup(i => i.ProductId, i => i.Id);
         var delivery = await db.DeliverySettings.AsNoTracking().Where(s => s.BusinessId == business.Id)
             .Select(s => new
             {
                 s.Collection, Fees = s.Fees.OrderBy(f => f.County).Select(f => new { f.County, f.Amount }).ToArray()
             }).ToArrayAsync(token);
-        return [new ExportSection("products", "Your products", products.Select(p => new
+        return PendingExportSections.Ready([new ExportSection("products", "Your products", products.Select(p => new
         {
             p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
             p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
@@ -111,6 +122,12 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), restock];
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), restock]);
+    }
+
+    private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)
+    {
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ICommerceDirectory>().FindBusinessAsync(memberId, token);
     }
 }

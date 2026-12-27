@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
 using Microsoft.AspNetCore.Authentication;
@@ -34,7 +34,7 @@ internal static class CommerceRoleGate
     public static void UseCommerceRoleGate(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
-            if (context.User.FindFirstValue("sub") is not { Length: > 0 })
+            if (!context.User.TryGetAccountId(out _))
             {
                 await next(context);
                 return;

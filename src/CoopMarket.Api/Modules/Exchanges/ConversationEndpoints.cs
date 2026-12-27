@@ -55,7 +55,7 @@ internal static class ConversationEndpoints
                         ["text"] = [$"Write a message of up to {ExchangeMessage.TextMaxLength} characters."]
                     });
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -92,7 +92,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -113,7 +113,7 @@ internal static class ConversationEndpoints
         AsPartyAsync(
             id, user, conversations, members,
             async (_, member) =>
-                Answer(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
+                ApiResults.NoContentOrConflict(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> PlanHandoverAsync(
@@ -136,7 +136,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.PlanHandoverAsync(
+                return ApiResults.NoContentOrConflict(await conversations.PlanHandoverAsync(
                     id, new HandoverPlan { Id = planId, AuthorId = member.Id, Method = method, Day = day, Time = time, Place = place },
                     cancellationToken));
             },
@@ -147,7 +147,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> CloseAsync(
@@ -164,7 +164,7 @@ internal static class ConversationEndpoints
                         ["reason"] = [$"Say why, in up to {Exchange.ReasonMaxLength} characters."]
                     });
 
-                return Answer(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
+                return ApiResults.NoContentOrConflict(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
             },
             cancellationToken);
 
@@ -190,17 +190,20 @@ internal static class ConversationEndpoints
         IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
-        List<ExchangeMessage> messages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
-        List<Review> written = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
-        List<Claim> raised = await claims.FindForExchangeAsync(exchange.Id, cancellationToken);
-        ILookup<Guid, Guid> photos = await claims.FindPhotoIdsAsync(raised, cancellationToken);
-        TermsResponse? agreed = await FindTermsAsync(exchange.AgreedId, member.Id, messages, conversations, cancellationToken);
-        TermsResponse? proposed = await FindTermsAsync(exchange.ProposalId, member.Id, messages, conversations, cancellationToken);
         Guid otherMemberId = exchange.Request.OtherMember(member.Id);
-        bool isOtherSuspended = await IsOtherSuspendedAsync(exchange, otherMemberId, members, cancellationToken);
         bool isOwner = member.Id == exchange.Request.SharerId;
+        Task<MemberSummary?> otherMemberTask = exchange.Status == ExchangeStatus.OnLoan || (isOwner && !member.IsSuspended)
+            ? members.FindAsync(otherMemberId, cancellationToken)
+            : Task.FromResult<MemberSummary?>(null);
+        Task<ExchangeDetails> detailsTask = LoadDetailsAsync(exchange, member.Id, conversations, reviews, claims, cancellationToken);
+        await Task.WhenAll(detailsTask, otherMemberTask);
+
+        (List<ExchangeMessage> messages, List<Review> written, List<Claim> raised, ILookup<Guid, Guid> photos,
+            TermsResponse? agreed, TermsResponse? proposed) = await detailsTask;
+        MemberSummary? otherMember = await otherMemberTask;
+        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan && otherMember is { IsSuspended: true };
         IReadOnlyList<ClaimKind> possibleClaims =
-            await FindPossibleClaimsAsync(exchange, member, isOwner, raised, claims, members, cancellationToken);
+            isOwner && !member.IsSuspended && otherMember is not null ? claims.FindPossible(exchange, raised) : [];
 
         return new ExchangeResponse(
             exchange.Status, agreed, exchange.AgreedAtUtc, proposed,
@@ -215,17 +218,23 @@ internal static class ConversationEndpoints
             MapHandoverPlan(exchange.HandoverPlan, member.Id));
     }
 
-    private static async Task<bool> IsOtherSuspendedAsync(
-        Exchange exchange, Guid otherMemberId, IMemberDirectory members, CancellationToken cancellationToken) =>
-        exchange.Status == ExchangeStatus.OnLoan &&
-        await members.FindAsync(otherMemberId, cancellationToken) is { IsSuspended: true };
+    private sealed record ExchangeDetails(
+        List<ExchangeMessage> Messages, List<Review> Written, List<Claim> Raised, ILookup<Guid, Guid> Photos,
+        TermsResponse? Agreed, TermsResponse? Proposed);
 
-    private static async Task<IReadOnlyList<ClaimKind>> FindPossibleClaimsAsync(
-        Exchange exchange, MemberSummary member, bool isOwner, List<Claim> raised, Claims claims,
-        IMemberDirectory members, CancellationToken cancellationToken) =>
-        isOwner && !member.IsSuspended && await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is not null
-            ? claims.FindPossible(exchange, raised)
-            : [];
+    /// <summary>One query after the other, because they share a database context.</summary>
+    private static async Task<ExchangeDetails> LoadDetailsAsync(
+        Exchange exchange, Guid memberId, Conversations conversations, Reviews reviews, Claims claims,
+        CancellationToken cancellationToken)
+    {
+        List<ExchangeMessage> messages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
+        List<Review> written = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
+        List<Claim> raised = await claims.FindForExchangeAsync(exchange.Id, cancellationToken);
+        return new ExchangeDetails(
+            messages, written, raised, await claims.FindPhotoIdsAsync(raised, cancellationToken),
+            await FindTermsAsync(exchange.AgreedId, memberId, messages, conversations, cancellationToken),
+            await FindTermsAsync(exchange.ProposalId, memberId, messages, conversations, cancellationToken));
+    }
 
     private static HandoverPlanResponse? MapHandoverPlan(HandoverPlan? plan, Guid memberId) =>
         plan is not null
@@ -252,6 +261,4 @@ internal static class ConversationEndpoints
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
             ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
             : null;
-
-    internal static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

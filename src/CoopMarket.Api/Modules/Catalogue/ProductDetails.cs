@@ -16,14 +16,14 @@ internal static class ProductDetails
     }
 
     private static async Task<IResult> GetAsync(Guid id, int? quantity, HttpContext context, CatalogueDbContext db,
-        ICommerceDirectory commerce, IMemberDirectory members, TimeProvider clock, CancellationToken token)
+        ICommerceDirectory commerce, BuyerSellers sellers, IMemberDirectory members, TimeProvider clock, CancellationToken token)
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         // Direct links remain useful at zero stock, including for availability notifications.
         var product = await BuyerCatalogue.Published(db).Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
             .SingleOrDefaultAsync(p => p.Id == id, token);
-        if (product is null || await ProfileAsync(product.BusinessId, product.SellerRole, db, commerce, token) is not { } seller)
+        if (product is null || await ProfileAsync(product.BusinessId, product.SellerRole, member.Id, db, sellers, token) is not { } seller)
             return Results.NotFound();
         int units = quantity ?? product.MinimumOrderQuantity;
         if (units < product.MinimumOrderQuantity)
@@ -47,21 +47,23 @@ internal static class ProductDetails
         });
     }
 
-    private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, CatalogueDbContext db,
-        ICommerceDirectory commerce, CancellationToken token)
+    private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, HttpContext context, CatalogueDbContext db,
+        BuyerSellers sellers, IMemberDirectory members, CancellationToken token)
     {
+        if (await members.FindAsync(context.User, token) is not { } member)
+            return Results.Forbid();
         if (!await BuyerCatalogue.Published(db).AnyAsync(p => p.BusinessId == id && p.SellerRole == role, token))
             return Results.NotFound();
-        var profile = await ProfileAsync(id, role, db, commerce, token);
+        var profile = await ProfileAsync(id, role, member.Id, db, sellers, token);
         return profile is null ? Results.NotFound() : Results.Ok(profile);
     }
 
     private sealed record SellerProfile(VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees);
 
-    private static async Task<SellerProfile?> ProfileAsync(Guid id, CommerceRole role, CatalogueDbContext db,
-        ICommerceDirectory commerce, CancellationToken token)
+    private static async Task<SellerProfile?> ProfileAsync(Guid id, CommerceRole role, Guid buyerId, CatalogueDbContext db,
+        BuyerSellers sellers, CancellationToken token)
     {
-        var seller = (await commerce.VisibleSellersAsync([id], token)).SingleOrDefault(s => s.Role == role);
+        var seller = (await sellers.FindAsync([id], buyerId, token)).SingleOrDefault(s => s.Role == role);
         if (seller is null)
             return null;
         var delivery = await db.DeliverySettings.AsNoTracking().Include(s => s.Fees)

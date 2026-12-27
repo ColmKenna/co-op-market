@@ -2,6 +2,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,12 +40,14 @@ internal static class BuyerCatalogue
     internal static IQueryable<Product> Published(CatalogueDbContext db) =>
         db.Products.AsNoTracking().Where(p => p.State == ProductState.Active && p.UnitPrice != null && p.Images.Any());
 
-    private static async Task<IResult> ImageAsync(Guid id, Guid imageId, ICommerceDirectory commerce,
-        CatalogueDbContext db, HttpContext context, CancellationToken token)
+    private static async Task<IResult> ImageAsync(Guid id, Guid imageId, BuyerSellers sellers,
+        IMemberDirectory members, CatalogueDbContext db, HttpContext context, CancellationToken token)
     {
+        if (await members.FindAsync(context.User, token) is not { } member)
+            return Results.Forbid();
         var item = await Published(db).Where(p => p.Id == id).Select(p => new { p.BusinessId, p.SellerRole })
             .SingleOrDefaultAsync(token);
-        if (item is null || !(await commerce.VisibleSellersAsync([item.BusinessId], token)).Any(s => s.Role == item.SellerRole))
+        if (item is null || !(await sellers.FindAsync([item.BusinessId], member.Id, token)).Any(s => s.Role == item.SellerRole))
             return Results.NotFound();
         var bytes = await db.ProductImages.Where(i => i.ProductId == id && i.Id == imageId)
             .Select(i => i.Content).SingleOrDefaultAsync(token);
@@ -53,9 +56,9 @@ internal static class BuyerCatalogue
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
-        CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, BuyerSellers visible, IMemberDirectory members, TimeProvider clock, CancellationToken token)
     {
-        if (context.GetActiveCommerceRole() is not { } role)
+        if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         if (!input.IsValid())
             return Results.BadRequest();
@@ -68,7 +71,7 @@ internal static class BuyerCatalogue
             .Select(g => new { g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, Count = g.Count() })
             .ToArrayAsync(token);
         var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
-        var sellers = (await commerce.VisibleSellersAsync(idsToCheck, token)).ToDictionary(s => (s.Id, s.Role));
+        var sellers = (await visible.FindAsync(idsToCheck, member.Id, token)).ToDictionary(s => (s.Id, s.Role));
         Dictionary<Guid, int> counts = [];
         foreach (var group in groups)
         {

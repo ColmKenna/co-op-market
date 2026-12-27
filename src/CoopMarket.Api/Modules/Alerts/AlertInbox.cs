@@ -1,6 +1,7 @@
 using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Alerts;
@@ -483,14 +484,11 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
     /// <param name="memberId">Whose alerts.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    public async Task<(IReadOnlyList<Alert> Alerts, bool HasMore)> FindAsync(
-        Guid memberId, int page, CancellationToken cancellationToken)
-    {
-        List<Alert> found = await db.Alerts.AsNoTracking().Where(alert => alert.MemberId == memberId && !alert.IsUrgent)
+    public Task<(IReadOnlyList<Alert> Alerts, bool HasMore)> FindAsync(
+        Guid memberId, int page, CancellationToken cancellationToken) =>
+        db.Alerts.AsNoTracking().Where(alert => alert.MemberId == memberId && !alert.IsUrgent)
             .OrderByDescending(alert => alert.CreatedAtUtc).ThenBy(alert => alert.Id)
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize)], found.Count > PageSize);
-    }
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
 
     public Task<int> CountUnseenAsync(Guid memberId, CancellationToken cancellationToken) =>
         db.Alerts.CountAsync(alert => alert.MemberId == memberId && !alert.IsSeen, cancellationToken);
