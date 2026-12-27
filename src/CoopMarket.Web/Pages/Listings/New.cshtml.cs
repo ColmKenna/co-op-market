@@ -9,7 +9,7 @@ namespace CoopMarket.Web.Pages.Listings;
 [Authorize]
 [NotWhileSuspended]
 [RequestSizeLimit(MaxRequestBytes)]
-public sealed class NewModel(CoopMarketApiClient apiClient) : ListingFormModel(apiClient)
+public sealed class NewModel(CoopMarketApiClient apiClient, TimeProvider clock) : ListingFormModel(apiClient, clock)
 {
     private readonly CoopMarketApiClient _apiClient = apiClient;
 

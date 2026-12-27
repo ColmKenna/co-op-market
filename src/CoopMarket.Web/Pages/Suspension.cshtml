@@ -1,12 +1,14 @@
 @page
 @model SuspensionModel
 @{
-    ViewData["Title"] = Model.Notice is null ? "Your account" : "Your account is suspended";
+    ViewData["Title"] = Model.ApiFailed
+        ? "Account status unavailable"
+        : Model.Notice is null ? "Your account" : "Your account is suspended";
 }
 
 @if (Model.ApiFailed)
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState("Account status unavailable", "/Activity", "See your activity")' />
 }
 else if (Model.Notice is { } notice)
 {

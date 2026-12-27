@@ -2,11 +2,13 @@
 @using CoopMarket.Web.Services
 @model NewModel
 @{
-    ViewData["Title"] = "Raise a claim";
+    ViewData["Title"] = Model.Current is { } shown
+        ? $"Raise a claim: {shown.ListingTitle}"
+        : Model.ApiFailed ? "Claim unavailable" : "Loan not found";
     ViewData["HasForm"] = true;
 }
 
-@if (Model.ApiFailed)
+@if (Model.Current is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -65,7 +67,11 @@
         }
     </section>
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Claim unavailable", "/Activity", "See your activity")' />
+}
+else
 {
     <section class="card">
         <h1>Loan not found</h1>
