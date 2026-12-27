@@ -29,7 +29,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     {
         ["alerts.Alerts"] = "Those sent to them are deleted",
         ["alerts.EmailPreferences"] = "Deleted",
-        ["alerts.EmailQueue"] = "Deleted",
+        ["alerts.EmailQueue"] = "Deleted for the recipient, actor reference cleared on mail for others",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.PriceTier"] = "Deleted with the product",
@@ -138,8 +138,15 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
             });
             return db.SaveChangesAsync();
         });
+        Guid deferredId = Guid.NewGuid();
         await WithAsync<AlertsDbContext, int>(db =>
         {
+            db.EmailQueue.Add(new QueuedAlertEmail
+            {
+                Id = deferredId, AlertId = Guid.NewGuid(), MemberId = otherId, ActorId = leavingId,
+                SubjectId = RequestId, Kind = AlertKind.MessageReceived, Title = "Ladder",
+                CreatedAtUtc = Clock.GetUtcNow(), DueAtUtc = Clock.GetUtcNow().AddDays(1)
+            });
             db.EmailPreferences.Add(new AlertEmailPreference
             {
                 MemberId = leavingId, RequestsAndMessages = false, UpdatedAtUtc = Clock.GetUtcNow()
@@ -168,6 +175,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Empty(await FindAsync("Cobh"));
         if (!isSharer)
             Assert.Empty(await FindAsync("Painting"));
+        Assert.True(await WithAsync<AlertsDbContext, bool>(db => db.EmailQueue.AnyAsync(
+            mail => mail.Id == deferredId && mail.MemberId == otherId && mail.ActorId == null)));
         // Nothing that is linked to them stays, except in the tables where that was decided.
         Assert.Equal(
             ["exchanges.Exchanges", "exchanges.Messages", "exchanges.Requests", "exchanges.Reviews", "members.Departures"],
