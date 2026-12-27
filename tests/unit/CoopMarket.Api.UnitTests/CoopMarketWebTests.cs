@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using CoopMarket.Api.Places;
@@ -219,6 +220,178 @@ public sealed class CoopMarketWebTests
         Assert.Equal(HttpStatusCode.OK, cached.Status);
         Assert.NotNull(cached.Value);
         Assert.Equal(["Cork, Co. Cork", "Galway, Co. Galway"], cached.Value);
+    }
+
+    [Fact]
+    public async Task Should_ReturnCommerceProfile_When_GetCommerceProfileSucceeds()
+    {
+        Guid businessId = Guid.NewGuid();
+        Guid memberId = Guid.NewGuid();
+        DateTimeOffset now = new(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+        var expected = new CommerceProfileDto(
+            [CommerceRole.Wholesaler, CommerceRole.Retailer],
+            CommerceRole.Wholesaler,
+            NeedsBusinessProfile: false,
+            new BusinessProfileDto(
+                businessId, "West Cork Foods", "hello@westcork.test", false, "IE1234567T",
+                "1 Main St", null, "Bantry, Co. Cork", "P75 AB12", true, [], now, now),
+            memberId);
+
+        string? capturedPath = null;
+        HttpMethod? capturedMethod = null;
+        using var http = Client(request =>
+        {
+            capturedMethod = request.Method;
+            capturedPath = request.RequestUri?.PathAndQuery;
+            return JsonResponse(JsonSerializer.Serialize(expected));
+        });
+
+        ApiResult<CommerceProfileDto> result = await new CoopMarketApiClient(http).GetCommerceProfileAsync(CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Get, capturedMethod);
+        Assert.Equal("/api/v1/commerce/me", capturedPath);
+        Assert.Equal(HttpStatusCode.OK, result.Status);
+        Assert.NotNull(result.Value);
+        Assert.Equal(expected.Roles, result.Value.Roles);
+        Assert.Equal(expected.DefaultRole, result.Value.DefaultRole);
+        Assert.Equal(businessId, result.Value.Business?.Id);
+        Assert.Equal(memberId, result.Value.MemberId);
+    }
+
+    [Fact]
+    public async Task Should_SendRoleNamesAndDefaultRole_When_SaveCommerceRolesIsCalled()
+    {
+        string? capturedBody = null;
+        string? capturedPath = null;
+        HttpMethod? capturedMethod = null;
+        var responseProfile = new CommerceProfileDto([CommerceRole.Salesperson], CommerceRole.Salesperson, false, null);
+
+        using var http = AsyncClient(async (request, ct) =>
+        {
+            capturedMethod = request.Method;
+            capturedPath = request.RequestUri?.PathAndQuery;
+            capturedBody = await request.Content!.ReadAsStringAsync(ct);
+            return JsonResponse(JsonSerializer.Serialize(responseProfile));
+        });
+
+        ApiResult<CommerceProfileDto> result = await new CoopMarketApiClient(http).SaveCommerceRolesAsync(
+            [CommerceRole.Salesperson, CommerceRole.Customer], CommerceRole.Salesperson, CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Put, capturedMethod);
+        Assert.Equal("/api/v1/commerce/me/roles", capturedPath);
+        Assert.Equal(HttpStatusCode.OK, result.Status);
+        Assert.NotNull(capturedBody);
+
+        using JsonDocument doc = JsonDocument.Parse(capturedBody);
+        string[] sentRoles = [.. doc.RootElement.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!)];
+        Assert.Equal(["Salesperson", "Customer"], sentRoles);
+        Assert.Equal("Salesperson", doc.RootElement.GetProperty("defaultRole").GetString());
+    }
+
+    [Theory]
+    [InlineData(null, 1, "/api/v1/commerce/wholesalers?page=1")]
+    [InlineData("   ", 2, "/api/v1/commerce/wholesalers?page=2")]
+    [InlineData(" Cork & Kerry ", 3, "/api/v1/commerce/wholesalers?query=Cork%20%26%20Kerry&page=3")]
+    public async Task Should_FormatWholesalerSearchUrl_When_SearchWholesalersIsCalled(string? query, int page, string expectedPath)
+    {
+        string? capturedPath = null;
+        var expected = new WholesalerSearchDto(
+            [new WholesalerDirectoryItemDto(Guid.NewGuid(), "Cork Wholesale", "Cork, Co. Cork", null, null)],
+            HasMore: false);
+
+        using var http = Client(request =>
+        {
+            capturedPath = request.RequestUri?.PathAndQuery;
+            return JsonResponse(JsonSerializer.Serialize(expected));
+        });
+
+        ApiResult<WholesalerSearchDto> result = await new CoopMarketApiClient(http).SearchWholesalersAsync(
+            query, page, CancellationToken.None);
+
+        Assert.Equal(expectedPath, capturedPath);
+        Assert.Equal(HttpStatusCode.OK, result.Status);
+        Assert.NotNull(result.Value);
+        Assert.Single(result.Value.Wholesalers);
+    }
+
+    [Fact]
+    public async Task Should_SendAffiliationPayload_When_RequestAffiliationIsCalled()
+    {
+        Guid affiliationId = Guid.NewGuid();
+        Guid businessId = Guid.NewGuid();
+        string? capturedPath = null;
+        HttpMethod? capturedMethod = null;
+        string? capturedBody = null;
+
+        using var http = AsyncClient(async (request, ct) =>
+        {
+            capturedMethod = request.Method;
+            capturedPath = request.RequestUri?.PathAndQuery;
+            capturedBody = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+
+        ApiResult<Done> result = await new CoopMarketApiClient(http).RequestAffiliationAsync(
+            affiliationId, businessId, "Covering Munster", CancellationToken.None);
+
+        Assert.Equal(HttpMethod.Put, capturedMethod);
+        Assert.Equal($"/api/v1/commerce/affiliations/{affiliationId}", capturedPath);
+        Assert.Equal(HttpStatusCode.NoContent, result.Status);
+        Assert.Same(Done.Value, result.Value);
+        Assert.NotNull(capturedBody);
+
+        using JsonDocument doc = JsonDocument.Parse(capturedBody);
+        Assert.Equal(businessId, doc.RootElement.GetProperty("businessId").GetGuid());
+        Assert.Equal("Covering Munster", doc.RootElement.GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public void Should_DisposeContentAndResponse_When_StreamedResponseIsDisposed()
+    {
+        var content = new TrackingMemoryStream();
+        var responseContent = new TrackingByteArrayContent([1, 2, 3]);
+        responseContent.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        responseContent.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment") { FileName = "\"export.zip\"" };
+
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = responseContent };
+        response.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
+        response.Headers.CacheControl = new CacheControlHeaderValue { Public = true, MaxAge = TimeSpan.FromMinutes(5) };
+
+        var streamed = new StreamedResponse(HttpStatusCode.OK, response, content);
+
+        Assert.Equal(HttpStatusCode.OK, streamed.Status);
+        Assert.Same(content, streamed.Content);
+        Assert.Equal("application/zip", streamed.ContentType);
+        Assert.Equal("export.zip", streamed.FileName);
+        Assert.Equal("\"v1\"", streamed.ETag);
+        Assert.Equal("public, max-age=300", streamed.CacheControl);
+
+        streamed.Dispose();
+
+        Assert.True(content.IsDisposed);
+        Assert.True(responseContent.IsDisposed);
+    }
+
+    private sealed class TrackingMemoryStream : MemoryStream
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class TrackingByteArrayContent(byte[] content) : ByteArrayContent(content)
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
     }
 
     private static UrlHelper Urls() => new(new ActionContext { RouteData = new Microsoft.AspNetCore.Routing.RouteData() });
