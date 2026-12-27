@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model MemberModel
 @{
-    ViewData["Title"] = Model.History is { } shown ? $"Suspension: {shown.MemberName ?? "Former member"}" : "Suspension";
+    ViewData["Title"] = Model.History is { } shown
+        ? $"Suspension: {shown.MemberName ?? "Former member"}"
+        : Model.ApiFailed ? "Suspension unavailable" : "Member not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.History is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,10 @@
 {
     <div class="alert alert-error" role="alert">This changed before your click, so nothing was done. This is how it stands now.</div>
 }
-<p><a asp-page="/Suspensions/Index">Members to review</a></p>
+@if (Model.History is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Suspensions/Index">Members to review</a></p>
+}
 @if (Model.History is { } history)
 {
     <section class="card">
@@ -104,7 +109,11 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Suspension unavailable", "/Suspensions/Index", "Members to review")' />
+}
+else
 {
     <section class="card">
         <h1>Member not found</h1>

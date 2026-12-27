@@ -136,8 +136,7 @@ test('header dropdown menus dismiss on Tab, Escape, mutual exclusion, and outsid
   await notifications.locator('a').last().focus();
   await page.keyboard.press('Tab');
   await expect(notifications).not.toHaveAttribute('open', '');
-  await expect(page.locator('.cart-link')).toBeFocused();
-  await page.keyboard.press('Tab');
+  await expect(page.locator('.cart-link')).toHaveCount(0);
   await expect(accountSummary).toBeFocused();
 
   // Escape while focus is outside closes the open menu without moving focus.

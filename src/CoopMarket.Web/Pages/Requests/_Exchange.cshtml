@@ -33,12 +33,7 @@
             <details open="@IsWrong("dueOn")">
                 <summary>@(exchange.AskedDueOn is null ? "Ask for more time" : "Ask for another day")</summary>
                 <form method="post" asp-page-handler="AskForTime" asp-route-id="@request.Id" class="form-stack">
-                    <div class="field">
-                        <label for="dueOn">When can you return it?</label>
-                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-hint dueOn-error" />
-                        <span id="dueOn-hint" class="hint">@who decides. You can explain why in a message below.</span>
-                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
-                    </div>
+                    <partial name="_DateRangeField" model='Model.DueOnField("When can you return it?", $"{who} decides. You can explain why in a message below.")' />
                     <div><button type="submit" class="btn btn-secondary">Ask @who</button></div>
                 </form>
             </details>
@@ -80,11 +75,7 @@
             <details open="@IsWrong("dueOn")">
                 <summary>Give @who more time</summary>
                 <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id" class="form-stack">
-                    <div class="field">
-                        <label for="dueOn">New due date</label>
-                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-error" />
-                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
-                    </div>
+                    <partial name="_DateRangeField" model='Model.DueOnField("New due date")' />
                     <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>
                 </form>
             </details>
@@ -256,12 +247,7 @@
                 </div>
                 @if (!isProduce)
                 {
-                    <div class="field">
-                        <label for="returnBy">Back by</label>
-                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="returnBy-hint returnBy-error" />
-                        <span id="returnBy-hint" class="hint">Choose a date from today to a year from now.</span>
-                        <span id="returnBy-error" asp-validation-for="ReturnBy"></span>
-                    </div>
+                    <partial name="_DateRangeField" model="Model.ReturnByField" />
                 }
                 <div><button type="submit" class="btn btn-secondary">Send proposal</button></div>
             </form>
@@ -315,11 +301,7 @@
                         }
                         <span id="method-error" asp-validation-for="Method"></span>
                     </fieldset>
-                    <div class="field">
-                        <label for="day">Day</label>
-                        <input id="day" name="day" type="date" value="@Model.Day" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="day-error" />
-                        <span id="day-error" asp-validation-for="Day"></span>
-                    </div>
+                    <partial name="_DateRangeField" model="Model.DayField" />
                     <div class="field">
                         <label for="time">Time</label>
                         <input id="time" name="time" type="time" value="@Model.Time" required aria-describedby="time-error" />

@@ -78,7 +78,10 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             // One open claim about a loan at a time.
             claim.HasIndex(x => x.ExchangeId, "IX_Claims_Open").IsUnique().HasFilter("[ClosedAtUtc] IS NULL");
             claim.HasIndex(x => x.ExchangeId);
-            claim.HasIndex(x => x.ClosedAtUtc);
+            claim.HasIndex(x => new { x.RaisedAtUtc, x.Id }, "IX_Claims_OpenQueue")
+                .HasFilter("[ClosedAtUtc] IS NULL");
+            claim.HasIndex(x => new { x.ClosedAtUtc, x.Id }, "IX_Claims_ClosedAtUtc")
+                .IsDescending(true, false);
         });
 
         modelBuilder.Entity<ClaimStatement>(statement =>

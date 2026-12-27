@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model ClaimModel
 @{
-    ViewData["Title"] = Model.Current is { } shown ? $"Claim: {shown.Claim.ListingTitle}" : "Claim";
+    ViewData["Title"] = Model.Current is { } shown
+        ? $"Claim: {shown.Claim.ListingTitle}"
+        : Model.ApiFailed ? "Claim unavailable" : "Claim not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.Current is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,10 @@
 {
     <div class="alert alert-error" role="alert">Something changed before your click, so nothing was done. This is how the claim stands now.</div>
 }
-<p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+@if (Model.Current is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+}
 @if (Model.Current is { } current)
 {
     ClaimCaseSummaryDto claim = current.Claim;
@@ -198,7 +203,11 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Claim unavailable", "/Moderation/Claims", "Claims to review")' />
+}
+else
 {
     <section class="card">
         <h1>Claim not found</h1>
