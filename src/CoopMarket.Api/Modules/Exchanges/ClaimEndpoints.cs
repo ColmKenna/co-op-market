@@ -12,7 +12,7 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>Only the two members of a loan can see a claim about it. The owner raises it, and the borrower answers.</summary>
 internal static class ClaimEndpoints
 {
-    private const long MaxRequestBytes = (ClaimStatement.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private static readonly long MaxRequestBytes = PhotoUploadValidation.MaxRequestBytes(ClaimStatement.MaxPhotos);
 
     public static void MapClaimEndpoints(this IEndpointRouteBuilder app)
     {
@@ -56,7 +56,7 @@ internal static class ClaimEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
                 if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
-                    return NotAPhoto();
+                    return PhotoUploadValidation.NotAPhotoProblem();
                 // Nobody could answer it.
                 if (await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is null)
                     return Results.Conflict();
@@ -154,7 +154,7 @@ internal static class ClaimEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
                 if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
-                    return NotAPhoto();
+                    return PhotoUploadValidation.NotAPhotoProblem();
 
                 return Answer(await claims.DisputeAsync(
                     id,
@@ -222,9 +222,9 @@ internal static class ClaimEndpoints
         if (said.Length is 0 or > ClaimStatement.TextMaxLength)
             errors["text"] = [$"Say what happened, in up to {ClaimStatement.TextMaxLength} characters."];
         if (photos.Count > ClaimStatement.MaxPhotos)
-            errors["photos"] = [$"Send up to {ClaimStatement.MaxPhotos} photos."];
-        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
-            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+            errors[PhotoUploadValidation.FieldName] = [$"Send up to {ClaimStatement.MaxPhotos} photos."];
+        else
+            PhotoUploadValidation.AddSizeErrorIfTooLarge(photos, errors);
         return (said, errors);
     }
 
@@ -235,9 +235,6 @@ internal static class ClaimEndpoints
             errors["wanted"] = [$"Say what would put it right, in up to {Claim.WantedMaxLength} characters."];
         return asked;
     }
-
-    private static IResult NotAPhoto() =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { ["photos"] = [PhotoCleaner.NotAPhoto] });
 
     private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

@@ -17,7 +17,7 @@ internal static class SharingEndpoints
     /// <summary>Reaches from any place on the island to any other.</summary>
     internal const int MaxRadiusKm = 500;
 
-    private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private static readonly long MaxRequestBytes = PhotoUploadValidation.MaxRequestBytes(Listing.MaxPhotos);
     // A photo never changes, but it can be removed or hidden, so shared caches must not keep it.
     private const string PhotoCacheControl = "private, max-age=86400";
 
@@ -308,9 +308,9 @@ internal static class SharingEndpoints
     private static void CheckPhotos(IFormFileCollection photos, int keptPhotos, Dictionary<string, string[]> errors)
     {
         if (keptPhotos + photos.Count is 0 or > Listing.MaxPhotos)
-            errors["photos"] = [$"Have 1 to {Listing.MaxPhotos} photos."];
-        else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
-            errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
+            errors[PhotoUploadValidation.FieldName] = [$"Have 1 to {Listing.MaxPhotos} photos."];
+        else
+            PhotoUploadValidation.AddSizeErrorIfTooLarge(photos, errors);
     }
 
     private static async Task<IReadOnlyList<byte[]>?> CleanPhotosAsync(
@@ -319,7 +319,7 @@ internal static class SharingEndpoints
         if (await cleaner.CleanAsync(photos, cancellationToken) is { } cleaned)
             return cleaned;
 
-        errors["photos"] = [PhotoCleaner.NotAPhoto];
+        PhotoUploadValidation.AddNotAPhotoError(errors);
         return null;
     }
 
