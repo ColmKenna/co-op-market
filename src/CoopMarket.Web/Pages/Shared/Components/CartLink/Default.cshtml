@@ -1,0 +1,14 @@
+@model CoopMarket.Web.Components.CartLink
+
+<a class="btn btn-secondary cart-link" asp-page="/Cart" aria-current="@(Model.IsCurrent ? "page" : null)">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="9" cy="20" r="1.5" />
+        <circle cx="18" cy="20" r="1.5" />
+        <path d="M2 3h3l2.7 12h11l2.3-8.5H6" />
+    </svg>
+    <span class="sr-only">Cart</span>
+    @if (Model.Count is { } count)
+    {
+        <span class="count">@count<span class="sr-only"> @(count == 1 ? "product" : "products")</span></span>
+    }
+</a>

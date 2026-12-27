@@ -209,7 +209,9 @@ public sealed class CommerceWebIntegrationTests
         string listings = await customerClient.GetStringAsync("/listings?place=Cork");
         Assert.Contains("class=\"side-rail\"", listings);
         Assert.Contains("aria-current=\"page\" href=\"/listings\">Local sharing</a>", listings, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(">Cart<", listings);
+        string rail = Regex.Match(listings, "<aside class=\"side-rail\">.*?</aside>", RegexOptions.Singleline).Value;
+        Assert.DoesNotContain("Cart", rail);
+        Assert.Contains("href=\"/cart\"", listings); // the icon in the top bar is the only way there
 
         using var wholesalerApi = new StubApi
         {
@@ -700,6 +702,137 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("min=\"8\"", html);
         Assert.DoesNotContain("No stock set", html);
         Assert.DoesNotContain(" open=", html);
+    }
+
+    private const string ProductId = "11111111-1111-1111-1111-111111111111";
+
+    private static string ProductJson(string stock = "In stock", bool isYours = false) => $$$$"""
+        {"id":"{{{{ProductId}}}}","name":"Carrots","description":"Washed","unit":"box","minimumOrderQuantity":5,
+        "stockStatus":"{{{{stock}}}}","images":["22222222-2222-2222-2222-222222222222"],"quantity":5,"breadcrumbs":[],
+        "isYours":{{{{(isYours ? "true" : "false")}}}},"price":{"unitPrice":8,"vatLabel":"Excludes VAT","tiers":[]},
+        "seller":{"business":{"id":"33333333-3333-3333-3333-333333333333","role":"Wholesaler","name":"Farm",
+        "contactEmail":"farm@example.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","place":"Cork",
+        "addressLine1":"Quay Street","joinedAtUtc":"2026-03-10T12:00:00Z"},"collection":true,"fees":{}}}
+        """;
+
+    private const string CartJson = $$$$"""
+        {"total":94,"sellers":[
+        {"businessId":"33333333-3333-3333-3333-333333333333","name":"Farm","role":"Wholesaler","subtotal":94,"lines":[
+        {"productId":"{{{{ProductId}}}}","name":"Carrots","unit":"box","imageId":"22222222-2222-2222-2222-222222222222",
+        "quantity":5,"minimumOrderQuantity":5,"unitPrice":8,"vatLabel":"Excludes VAT","priceSeen":7.5,"total":40},
+        {"productId":"44444444-4444-4444-4444-444444444444","name":"Bread","unit":"loaf",
+        "imageId":"22222222-2222-2222-2222-222222222222","quantity":9,"minimumOrderQuantity":1,"unitPrice":6,
+        "vatLabel":"Excludes VAT","total":54,"problem":"ShortStock","left":3}]},
+        {"businessId":"55555555-5555-5555-5555-555555555555","subtotal":0,"lines":[
+        {"productId":"66666666-6666-6666-6666-666666666666","name":"Old jam","unit":"jar","quantity":2,"problem":"Withdrawn"}]}]}
+        """;
+
+    [Theory]
+    [InlineData("In stock", false, true, false)]
+    [InlineData("Out of stock", false, true, true)]
+    [InlineData("In stock", true, false, false)]
+    public async Task Should_OfferToBuyOnlyWhatIsInStockAndNotTheirOwn(string stock, bool isYours, bool isOffered, bool isDisabled)
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [$"/api/v1/catalogue/products/{ProductId}"] = (HttpStatusCode.OK, ProductJson(stock, isYours))
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = WebUtility.HtmlDecode(await client.GetStringAsync($"/catalogue/{ProductId}"));
+        Match button = Regex.Match(html, "<button[^>]*>Add to cart</button>");
+        Assert.Equal(isOffered, button.Success);
+        Assert.Equal(isDisabled, button.Value.Contains("disabled"));
+        Assert.Equal(isYours, html.Contains("This is your own product"));
+    }
+
+    [Fact]
+    public async Task Should_AddToTheCart_Or_ExplainOnTheProductPageWhyNot()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [$"/api/v1/catalogue/products/{ProductId}"] = (HttpStatusCode.OK, ProductJson()),
+                [$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.BadRequest,
+                    """{"errors":{"quantity":["The minimum order is 5."]}}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string path = $"/catalogue/{ProductId}";
+        string token = ExtractToken(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, path));
+
+        foreach ((string entered, string message) in new[] { ("4", "The minimum order is 5."), ("lots", "Enter a whole number.") })
+        {
+            using var refused = await SendFormAsync(client, cookies, $"{path}?handler=Cart",
+                new() { ["__RequestVerificationToken"] = token, ["quantity"] = entered });
+            string html = await refused.Content.ReadAsStringAsync();
+            Assert.Contains(message, html);
+            Assert.Contains($"value=\"{entered}\"", html);
+            Assert.Contains("aria-describedby=\"quantity-error\"", html);
+        }
+
+        api.Responses[$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.NoContent, "");
+        using var added = await SendFormAsync(client, cookies, $"{path}?handler=Cart",
+            new() { ["__RequestVerificationToken"] = token, ["quantity"] = "6" });
+        Assert.Equal(HttpStatusCode.Redirect, added.StatusCode);
+        Assert.Contains("Added to your cart.", await SendWithCookiesAsync(client, cookies, HttpMethod.Get, path));
+        using var priced = await SendFormAsync(client, cookies, $"{path}?handler=Price",
+            new() { ["__RequestVerificationToken"] = token, ["quantity"] = "12" });
+        Assert.EndsWith("?quantity=12", priced.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Should_ShowTheCartBySeller_With_MarkersOnTheLinesThatChanged()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/cart"] = (HttpStatusCode.OK, CartJson),
+                ["/api/v1/cart/count"] = (HttpStatusCode.OK, """{"count":3}"""),
+                [$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.BadRequest,
+                    """{"errors":{"quantity":["Only 9 left. Enter a smaller quantity."]}}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
+        foreach (string text in new[]
+                 {
+                     "Farm", "The price changed from €7.50 to €8.00 per box.", "Only 3 left.", "Seller not trading any more",
+                     "This product isn't for sale any more.", "€40.00", "€94.00", "VAT and delivery aren't included yet.",
+                     "3<span class=\"sr-only\"> products"
+                 })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("/catalogue/66666666", html);
+
+        string token = ExtractToken(html);
+        using var refused = await SendFormAsync(client, cookies, "/cart?handler=Quantity",
+            new() { ["__RequestVerificationToken"] = token, ["id"] = ProductId, ["quantity"] = "50" });
+        html = await refused.Content.ReadAsStringAsync();
+        Assert.Contains("Only 9 left. Enter a smaller quantity.", html);
+        Assert.Contains("value=\"50\"", html);
+
+        api.Responses[$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.NoContent, "");
+        foreach (string handler in new[] { "Quantity", "Remove" })
+        {
+            using var changed = await SendFormAsync(client, cookies, $"/cart?handler={handler}",
+                new() { ["__RequestVerificationToken"] = token, ["id"] = ProductId, ["quantity"] = "6" });
+            Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
+        }
+
+        api.Responses["/api/v1/cart"] = (HttpStatusCode.OK, """{"total":0,"sellers":[]}""");
+        Assert.Contains("Your cart is empty.", await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
     }
 
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>
