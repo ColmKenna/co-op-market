@@ -630,6 +630,20 @@ public sealed class ClientAdminServicesCharacterizationTests : IDisposable
         Assert.Equal(expectedClientType, item.ClientType);
     }
 
+    [Theory]
+    [InlineData("custom_grant_type", "Custom Grant Type")]
+    [InlineData("  my__custom_grant  ", "My Custom Grant")]
+    [InlineData("single", "Single")]
+    [InlineData("already spaced_value", "Already Spaced Value")]
+    [InlineData("___", "")]
+    [InlineData("", "")]
+    public void Should_FormatGrantTypeWithInvariantTitleCase_When_PrettifyCalled(
+        string grantType,
+        string expected)
+    {
+        Assert.Equal(expected, ClientGrantTypes.Prettify(grantType));
+    }
+
     private ConfigurationDbContext CreateContext()
     {
         DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
