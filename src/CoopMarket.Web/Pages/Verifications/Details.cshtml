@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
-    ViewData["Title"] = Model.Verification is { } shown ? $"Verify {shown.MemberName ?? "a former member"}" : "Verification";
+    ViewData["Title"] = Model.Verification is { } shown
+        ? $"Verify {shown.MemberName ?? "a former member"}"
+        : Model.ApiFailed ? "Verification unavailable" : "Verification not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.Verification is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,10 @@
 {
     <div class="alert alert-error" role="alert">This changed before your click, so your decision wasn't saved. This is how it stands now.</div>
 }
-<p><a asp-page="/Verifications/Index">Verification</a></p>
+@if (Model.Verification is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Verifications/Index">Verification</a></p>
+}
 @if (Model.Verification is { } verification)
 {
     bool isIdentity = verification.Kind == VerificationKind.Identity;
@@ -85,10 +90,14 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Verification unavailable", "/Verifications/Index", "Verification")' />
+}
+else
 {
     <section class="card">
-        <h1>Not found</h1>
+        <h1>Verification not found</h1>
         <p>Check the link, or go back to the list.</p>
     </section>
 }

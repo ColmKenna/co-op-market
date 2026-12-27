@@ -24,7 +24,7 @@
     <form method="post" class="form-stack" novalidate>
         <fieldset class="field">
             <legend>Which roles do you want?</legend>
-            <span asp-validation-for="SelectedRoles"></span>
+            <span id="SelectedRoles-error" asp-validation-for="SelectedRoles"></span>
             @foreach ((CommerceRole role, string label, string description) in RolesModel.AllRoles)
             {
                 bool isExisting = Model.ExistingRoles.Contains(role);
@@ -54,7 +54,7 @@
         <fieldset class="field">
             <legend>Starting role</legend>
             <span class="hint">If you choose more than one role, pick which one to start in.</span>
-            <span asp-validation-for="DefaultRole"></span>
+            <span id="DefaultRole-error" asp-validation-for="DefaultRole"></span>
             @foreach ((CommerceRole role, string label, _) in RolesModel.AllRoles)
             {
                 bool isSelected = Model.DefaultRole == role;

@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model CaseModel
 @{
-    ViewData["Title"] = Model.Current is { } shown ? IndexModel.Describe(shown.Case) : "Report";
+    ViewData["Title"] = Model.Current is { } shown
+        ? IndexModel.Describe(shown.Case)
+        : Model.ApiFailed ? "Report unavailable" : "Report not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.Current is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,10 @@
 {
     <div class="alert alert-error" role="alert">Someone reported this again or decided on it before your click, so nothing was done. This is how it stands now.</div>
 }
-<p><a asp-page="/Moderation/Index">Reports to review</a></p>
+@if (Model.Current is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Moderation/Index">Reports to review</a></p>
+}
 @if (Model.Current is { } current)
 {
     CaseSummaryDto reported = current.Case;
@@ -183,7 +188,11 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Report unavailable", "/Moderation/Index", "Reports to review")' />
+}
+else
 {
     <section class="card">
         <h1>Report not found</h1>

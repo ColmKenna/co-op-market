@@ -32,6 +32,7 @@
                 @if (signedIn)
                 {
                     <vc:activity-link is-current="@(AriaCurrent("/Activity") is not null)" />
+                    <vc:cart-link is-current="@(AriaCurrent("/Cart") is not null)" />
                     <vc:account-menu has-form="@(ViewData["HasForm"] is true)" />
                 }
                 else
