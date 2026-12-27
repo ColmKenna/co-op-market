@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Modules.Sharing.Data;
@@ -15,8 +14,6 @@ public sealed class ListingFormValidatorTests
 {
     private static readonly PlaceDirectory Places = new();
     private static readonly byte[] ValidJpeg = CreateValidJpeg();
-    private static readonly MethodInfo CheckMethod =
-        typeof(SharingEndpoints).GetMethod("CheckAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly PhotoCleaner _cleaner = new();
@@ -312,9 +309,8 @@ public sealed class ListingFormValidatorTests
 
     private Task<(CheckedForm? Details, Dictionary<string, string[]> Errors)> CheckAsync(
         ListingForm form, ListingKind kind, int keptPhotos, PhotoCleaner? cleaner = null) =>
-        (Task<(CheckedForm?, Dictionary<string, string[]>)>)CheckMethod.Invoke(
-            null,
-            [form, kind, keptPhotos, Ireland.Today(_clock), Places, cleaner ?? _cleaner, CancellationToken.None])!;
+        ListingFormValidator.CheckAsync(
+            form, kind, keptPhotos, Ireland.Today(_clock), Places, cleaner ?? _cleaner, CancellationToken.None);
 
     private static ListingForm CreateForm(
         string? title = "Garden fork",
