@@ -24,24 +24,19 @@ public sealed class RoleNavigationTests
     public void Should_ShowOnlyEntriesWhosePagesExist()
     {
         Assert.Empty(RoleNavigation.VisibleEntriesFor(null));
-        var wholesale = RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler);
-        Assert.Equal(3, wholesale.Count);
-        Assert.Equal(("Products", "/Products/Index"), (wholesale[0].Label, wholesale[0].Page));
-        Assert.Equal(("Customers", "/Credit/Index"), (wholesale[1].Label, wholesale[1].Page));
-        RoleNavItem wholesalerItem = wholesale[2];
-        Assert.Equal(("Affiliations", "/Commerce/Affiliations"), (wholesalerItem.Label, wholesalerItem.Page));
-        var retailEntries = RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer);
-        Assert.Equal(2, retailEntries.Count);
-        Assert.Equal(("Browse", "/Catalogue/Index"), (retailEntries[0].Label, retailEntries[0].Page));
-        RoleNavItem retail = retailEntries[1];
-        Assert.Equal(("My catalogue", "/Products/Index"), (retail.Label, retail.Page));
-        RoleNavItem salespersonItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Salesperson));
-        Assert.Equal(("Wholesalers", "/Commerce/Wholesalers"), (salespersonItem.Label, salespersonItem.Page));
-        var customerItemEntries = RoleNavigation.VisibleEntriesFor(CommerceRole.Customer);
-        Assert.Equal(2, customerItemEntries.Count);
-        Assert.Equal(("Browse", "/Catalogue/Index"), (customerItemEntries[0].Label, customerItemEntries[0].Page));
-        RoleNavItem customerItem = customerItemEntries[1];
-        Assert.Equal(("Local sharing", "/Listings/Index"), (customerItem.Label, customerItem.Page));
+        Assert.Equal(
+            [("Products", "/Products/Index"), ("Orders", "/Orders/Received"), ("Customers", "/Credit/Index"), ("Affiliations", "/Commerce/Affiliations")],
+            Visible(CommerceRole.Wholesaler));
+        Assert.Equal(
+            [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("My catalogue", "/Products/Index")],
+            Visible(CommerceRole.Retailer));
+        Assert.Equal([("Wholesalers", "/Commerce/Wholesalers")], Visible(CommerceRole.Salesperson));
+        Assert.Equal(
+            [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("Local sharing", "/Listings/Index")],
+            Visible(CommerceRole.Customer));
+
+        static (string, string?)[] Visible(CommerceRole role) =>
+            [.. RoleNavigation.VisibleEntriesFor(role).Select(item => (item.Label, item.Page))];
     }
 
     [Fact]

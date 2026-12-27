@@ -11,12 +11,32 @@
 }
 else
 {
+    bool collects = order.DeliverTo is null;
+    <p><a asp-page="@(order.IsYours ? "/Orders/Index" : "/Orders/Received")">@(order.IsYours ? "My orders" : "Orders received")</a></p>
     <h1>Order @order.Number</h1>
+    @if (TempData["StatusMessage"] is string message)
+    {
+        <div class="alert alert-success" role="status">@message</div>
+    }
+    <div asp-validation-summary="ModelOnly" role="alert"></div>
     <section class="card">
         <p>
-            <strong>@OrderWords.Describe(order.Status)</strong> on @IrishTime.Describe(order.PlacedAtUtc).
-            @(order.IsYours ? $"{order.Seller.Name} has your order." : $"{order.Buyer.Name} ordered this from you.")
+            <strong>@OrderWords.Describe(order.Status, collects)</strong>.
+            @(order.IsYours ? $"You ordered this from {order.Seller.Name}." : $"{order.Buyer.Name} ordered this from you.")
         </p>
+        @if (order.CancelReason is { } reason)
+        {
+            <p>@(order.IsYours ? "The seller's reason:" : "Your reason:")</p>
+            <p class="multiline">@reason</p>
+            <p>@(order.IsYours ? "You don't have to pay for it." : "The buyer doesn't have to pay for it.")</p>
+        }
+        <ol class="order-steps">
+            <li>@OrderWords.Describe(OrderStatus.Placed) <span class="hint">@IrishTime.Describe(order.PlacedAtUtc)</span></li>
+            @foreach (var step in order.Steps)
+            {
+                <li>@OrderWords.Describe(step.Status, collects) <span class="hint">@IrishTime.Describe(step.AtUtc)</span></li>
+            }
+        </ol>
         <dl class="facts">
             @if (order.Reference is { } reference)
             {
@@ -25,6 +45,18 @@ else
             @if (order.WishedOn is { } day)
             {
                 <div><dt>Wished for</dt><dd>@IrishTime.Describe(day)</dd></div>
+            }
+            @if (order.ExpectedOn is { } expected)
+            {
+                <div><dt>@(collects ? "Collect from" : "Expected on")</dt><dd>@IrishTime.Describe(expected)</dd></div>
+            }
+            @if (order.Courier is { } courier)
+            {
+                <div><dt>Courier</dt><dd>@courier</dd></div>
+            }
+            @if (order.Tracking is { } tracking)
+            {
+                <div><dt>Tracking number</dt><dd>@tracking</dd></div>
             }
             <div>
                 <dt>@(order.DeliverTo is null ? "Collection" : "Deliver to")</dt>
@@ -43,6 +75,10 @@ else
             </div>
         </dl>
     </section>
+    @if (!order.IsYours && order.Status is not (OrderStatus.Delivered or OrderStatus.Cancelled))
+    {
+        <partial name="_Fulfil" model="Model" />
+    }
     <section class="card">
         <h2>Invoice @OrderWords.InvoiceNumber(order.Invoice.Number)</h2>
         <dl class="facts">
@@ -90,17 +126,23 @@ else
             </table>
         </div>
         <partial name="_OrderTotals" model="new TotalsView(order)" />
-        <h3>How to pay</h3>
-        @if (order.Invoice.PaymentInstructions is { } instructions)
+        @if (order.Invoice.Status == InvoiceStatus.Void)
         {
+            <p>This invoice is void, because the order was cancelled.</p>
+        }
+        else if (order.Invoice.PaymentInstructions is { } instructions)
+        {
+            <h3>How to pay</h3>
             <p class="multiline">@instructions</p>
         }
         else if (order.IsYours)
         {
+            <h3>How to pay</h3>
             <p>Ask the seller how they would like to be paid.</p>
         }
         else
         {
+            <h3>How to pay</h3>
             <p>This invoice doesn't say how to pay you. <a asp-page="/Credit/Index">Add it for new invoices</a></p>
         }
         <p><a class="btn btn-secondary" asp-page="/Orders/Details" asp-route-id="@order.Id" asp-page-handler="Invoice">Download the invoice (PDF)</a></p>

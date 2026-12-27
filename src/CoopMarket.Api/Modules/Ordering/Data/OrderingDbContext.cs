@@ -111,6 +111,10 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
                 address.Property(a => a.Postcode).HasMaxLength(Business.PostcodeMaxLength);
             });
             order.HasMany(o => o.Lines).WithOne().HasForeignKey(l => l.OrderId);
+            order.Property(o => o.Courier).HasMaxLength(Order.CourierLimit);
+            order.Property(o => o.Tracking).HasMaxLength(Order.TrackingLimit);
+            order.Property(o => o.CancelReason).HasMaxLength(Order.ReasonLimit);
+            order.HasMany(o => o.Steps).WithOne().HasForeignKey(s => s.OrderId);
             order.HasMany(o => o.Vats).WithOne().HasForeignKey(v => v.OrderId);
             order.HasOne(o => o.Invoice).WithOne().HasForeignKey<Invoice>(i => i.OrderId);
         });
@@ -124,6 +128,11 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             line.Property(l => l.UnitPrice).HasPrecision(12, 2);
             line.Property(l => l.VatRate).HasPrecision(5, 2);
             line.Property(l => l.Total).HasPrecision(AmountDigits, 2);
+        });
+        model.Entity<OrderStep>(step =>
+        {
+            step.ToTable("OrderSteps");
+            step.HasKey(s => new { s.OrderId, s.Status });
         });
         model.Entity<OrderVat>(vat =>
         {

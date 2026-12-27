@@ -1,0 +1,68 @@
+@model CoopMarket.Web.Pages.Orders.DetailsModel
+@using CoopMarket.Web.Services
+@using CoopMarket.Web.Pages.Shared
+@{
+    var order = Model.Order!;
+    bool collects = order.DeliverTo is null;
+    bool isSent = order.Status == OrderStatus.Dispatched;
+}
+<section class="card form-stack">
+    <h2>@(isSent ? collects ? "When the buyer has collected it" : "When it has arrived" : "Your next step")</h2>
+    @if (order.Status == OrderStatus.Placed)
+    {
+        <p>Tell the buyer that you are getting the order ready. After that you can @(collects ? "say when they can collect it" : "send it").</p>
+        <form method="post" asp-page="/Orders/Details" asp-page-handler="Prepare" asp-route-id="@order.Id">
+            <button type="submit" class="btn btn-primary">Start preparing</button>
+        </form>
+    }
+    else
+    {
+        @if (isSent)
+        {
+            <form method="post" asp-page="/Orders/Details" asp-page-handler="Deliver" asp-route-id="@order.Id">
+                <button type="submit" class="btn btn-primary">@(collects ? "Mark as collected" : "Mark as delivered")</button>
+            </form>
+            <h3>@(collects ? "Change the day" : "Change the delivery details")</h3>
+        }
+        <form method="post" asp-page="/Orders/Details" asp-page-handler="Send" asp-route-id="@order.Id" class="form-stack">
+            <partial name="_DateRangeField" model='DateRangeField.WithinOneYear(
+                "ExpectedOn", "ExpectedOn", collects ? "The buyer can collect it from" : "Expected delivery date", "ExpectedOn",
+                Model.ExpectedOn, Model.Today)' />
+            @if (!collects)
+            {
+                <div class="field">
+                    <label asp-for="Courier">Courier (optional)</label>
+                    <input asp-for="Courier" maxlength="60" aria-describedby="courier-error" />
+                    <span id="courier-error" asp-validation-for="Courier"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Tracking">Tracking number (optional)</label>
+                    <input asp-for="Tracking" maxlength="60" aria-describedby="tracking-error" />
+                    <span id="tracking-error" asp-validation-for="Tracking"></span>
+                </div>
+            }
+            <button type="submit" class="btn @(isSent ? "btn-secondary" : "btn-primary")">@(isSent ? "Save the change" : collects ? "Tell the buyer it is ready" : "Mark as sent")</button>
+        </form>
+    }
+    @if (isSent)
+    {
+        <p class="hint">It is too late to cancel this order. If something is wrong with it, agree on a return with the buyer.</p>
+    }
+    else
+    {
+        <details class="prompt" open="@(!ViewData.ModelState.IsValid && ViewData.ModelState["Reason"]?.Errors.Count > 0)">
+            <summary class="btn btn-secondary">Cancel this order</summary>
+            <div class="prompt-panel">
+                <p>The invoice becomes void, the products are for sale again, and the buyer sees your reason. You can't undo this.</p>
+                <form method="post" asp-page="/Orders/Details" asp-page-handler="Cancel" asp-route-id="@order.Id" class="form-stack">
+                    <div class="field">
+                        <label asp-for="Reason">Why do you cancel it?</label>
+                        <textarea asp-for="Reason" rows="3" maxlength="500" required aria-describedby="reason-error"></textarea>
+                        <span id="reason-error" asp-validation-for="Reason"></span>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">Cancel the order for good</button>
+                </form>
+            </div>
+        </details>
+    }
+</section>

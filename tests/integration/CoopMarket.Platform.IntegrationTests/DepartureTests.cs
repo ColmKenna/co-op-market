@@ -72,6 +72,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["ordering.Carts"] = "Deleted",
         ["ordering.Orders"] = "Stay for 6 years after the buyer or the seller left, as tax law asks",
         ["ordering.OrderLines"] = "Stay with the order",
+        ["ordering.OrderSteps"] = "Stay with the order",
         ["ordering.OrderVats"] = "Stay with the order",
         ["ordering.Invoices"] = "Stay with the order",
         ["ordering.OutgoingAlerts"] = "Deleted for the recipient",

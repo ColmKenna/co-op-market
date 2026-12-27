@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CoopMarket.Web.Services;
 
 public sealed partial class CoopMarketApiClient
@@ -40,6 +42,21 @@ public sealed partial class CoopMarketApiClient
 
     public Task<ApiResult<OrderDto>> GetOrderAsync(Guid id, CancellationToken token) =>
         SendAsync<OrderDto>(ct => httpClient.GetAsync($"/api/v1/orders/{id}", ct), token);
+
+    public Task<ApiResult<OrderPageDto>> GetOrdersAsync(OrderFilter filter, int page, CancellationToken token)
+    {
+        string query = QueryString.Create(new Dictionary<string, string?>
+        {
+            ["received"] = filter.Received ? "true" : "false", ["page"] = page.ToString(CultureInfo.InvariantCulture),
+            ["search"] = filter.Search, ["status"] = filter.Status?.ToString(), ["invoice"] = filter.Invoice?.ToString(),
+            ["from"] = filter.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["to"] = filter.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        }.Where(pair => !string.IsNullOrEmpty(pair.Value))).Value!;
+        return SendAsync<OrderPageDto>(ct => httpClient.GetAsync($"/api/v1/orders{query}", ct), token);
+    }
+
+    public Task<ApiResult<Done>> MoveOrderAsync(Guid id, OrderProgressInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{id}/status", input, ct), Nothing, token);
 
     public async Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token)
     {

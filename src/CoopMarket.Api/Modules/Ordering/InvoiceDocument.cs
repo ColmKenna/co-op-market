@@ -57,6 +57,7 @@ internal static class InvoiceDocument
         Fact("Status", order.Invoice.Status switch
         {
             InvoiceStatus.Unpaid => "Unpaid",
+            InvoiceStatus.Void => "Void",
             _ => throw new InvalidOperationException($"No word for {order.Invoice.Status}.")
         });
         Fact("Order", $"{order.Number}, placed on {Date(DateOnly.FromDateTime(Ireland.At(order.PlacedAtUtc).DateTime))}");
@@ -163,6 +164,14 @@ internal static class InvoiceDocument
     private static void WritePayment(PdfDocument pdf, Order order)
     {
         pdf.Reserve(50);
+        if (order.Invoice.Status == InvoiceStatus.Void)
+        {
+            pdf.Text("This invoice is void", 11, isBold: true);
+            pdf.Top += 2;
+            pdf.Text("The seller cancelled the order, so there is nothing to pay.");
+            return;
+        }
+
         pdf.Text("How to pay", 11, isBold: true);
         pdf.Top += 2;
         pdf.Text($"Pay {Money(order.Total)} to the seller by {Date(order.Invoice.DueOn)}, and mention {Number(order.Invoice)}.");

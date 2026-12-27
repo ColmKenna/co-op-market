@@ -1096,7 +1096,7 @@ public sealed class CommerceWebIntegrationTests
             {
                 ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
                 [$"/api/v1/orders/{OrderId}"] = (HttpStatusCode.OK, $$$"""
-                    {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Placed",
+                    {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Placed","steps":[],
                     "placedAtUtc":"2026-07-01T12:00:00+00:00","buyerId":{{{(isYours ? "null" : $"\"{MemberId}\"")}}},
                     "seller":{"name":"Farm","addressLine1":"1 Lane","town":"Cobh, Co. Cork","vatNumber":"IE1234567T","email":"farm@example.ie"},
                     "buyer":{"name":"Shop","addressLine1":"2 Street","town":"Tralee, Co. Kerry","vatNumber":"IE7654321T"},
@@ -1118,7 +1118,7 @@ public sealed class CommerceWebIntegrationTests
                  })
             Assert.Contains(text, html);
         Assert.Equal(!isYours, html.Contains($"/buyers/{MemberId}"));
-        Assert.Contains(isYours ? "Farm has your order." : "Shop ordered this from you.", html);
+        Assert.Contains(isYours ? "You ordered this from Farm." : "Shop ordered this from you.", html);
         Assert.Contains(isYours ? "Ask the seller how they would like to be paid." : "This invoice doesn't say how to pay you.", html);
 
         string download = Regex.Match(html, "href=\"([^\"]*)\"[^>]*>Download the invoice").Groups[1].Value;
@@ -1131,6 +1131,90 @@ public sealed class CommerceWebIntegrationTests
 
         using HttpResponseMessage missing = await client.GetAsync($"/orders/{MemberId}");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_LetTheSellerPrepareSendAndDeliverOrCancel()
+    {
+        string path = $"/api/v1/orders/{OrderId}", status = path + "/status";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await ShowAsync("Placed");
+        Assert.Contains(">Start preparing</button>", html);
+        Assert.Contains("Cancel this order", html);
+        Assert.DoesNotContain("Expected delivery date", html);
+        Dictionary<string, string> form = new() { ["__RequestVerificationToken"] = ExtractToken(html) };
+        api.Responses[status] = (HttpStatusCode.NoContent, "");
+        using (var prepared = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler=Prepare", form))
+            Assert.Equal($"/orders/{OrderId}", prepared.Headers.Location!.ToString());
+
+        html = await ShowAsync("Processing");
+        Assert.Contains("The buyer knows that you are preparing the order.", html);
+        Assert.Contains("Expected delivery date", html);
+        api.Responses[status] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."],"reason":["Say why."]}}""");
+        form["Courier"] = "An Post";
+        html = await RefusedAsync("Send");
+        Assert.Contains("Choose a date.", html);
+        Assert.Contains("value=\"An Post\"", html);
+        Assert.Contains("Say why.", await RefusedAsync("Cancel"));
+        api.Responses[status] = (HttpStatusCode.Conflict, "");
+        Assert.Contains("The order changed in the meantime.", await RefusedAsync("Deliver"));
+
+        html = await ShowAsync("Dispatched", "\"expectedOn\":\"2026-07-09\",\"courier\":\"DPD\",\"tracking\":\"AB1\",");
+        Assert.Contains(">Mark as delivered</button>", html);
+        Assert.Contains("value=\"2026-07-09\"", html);
+        Assert.Contains("value=\"AB1\"", html);
+        Assert.DoesNotContain("Cancel this order", html);
+
+        html = await ShowAsync("Cancelled", "\"cancelReason\":\"Frost\",", "Void");
+        Assert.Contains("Frost", html);
+        Assert.Contains("This invoice is void", html);
+        Assert.DoesNotContain("How to pay", html);
+        Assert.DoesNotContain("Your next step", html);
+
+        async Task<string> ShowAsync(string state, string more = "", string invoice = "Unpaid")
+        {
+            api.Responses[path] = (HttpStatusCode.OK, $$$"""
+                {"id":"{{{OrderId}}}","number":10001,"isYours":false,"status":"{{{state}}}",{{{more}}}
+                "steps":[{"status":"Processing","atUtc":"2026-07-02T12:00:00+00:00"}],"placedAtUtc":"2026-07-01T12:00:00+00:00",
+                "seller":{"name":"Farm"},"buyer":{"name":"Shop"},"deliverTo":{"name":"Bob","line1":"3 Quay","town":"Tralee","county":"Kerry"},
+                "term":"Net30","pricesIncludeVat":false,"goods":40,"deliveryFee":0,"net":40,"vat":0,"total":40,"vats":[],"lines":[],
+                "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-31","status":"{{{invoice}}}"}}
+                """);
+            return WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}"));
+        }
+
+        async Task<string> RefusedAsync(string handler)
+        {
+            using var response = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler={handler}", form);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Should_ListOrders_And_KeepTheFiltersOnTheNextPage()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders"] = (HttpStatusCode.OK, $$"""{"orders":[{{SummaryJson(isYours: false)}}],"hasMore":true}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = WebUtility.HtmlDecode(await client.GetStringAsync("/orders/received?Search=Farm&Status=Placed&From=2026-07-01"));
+        foreach (string text in new[] { "10001", "€47.50", "Unpaid", $"/orders/{OrderId}?handler=Invoice", ">My orders</a>" })
+            Assert.Contains(text, html);
+        Assert.Contains("/orders/received?Search=Farm&Status=Placed&From=2026-07-01&Number=2", html);
+        Assert.Contains("Check the filters above.", await client.GetStringAsync("/orders?Status=Nonsense"));
+        api.Responses["/api/v1/orders"] = (HttpStatusCode.OK, """{"orders":[],"hasMore":false}""");
+        Assert.Contains("You haven't ordered anything yet.", WebUtility.HtmlDecode(await client.GetStringAsync("/orders")));
+        Assert.Contains("No orders match these filters.", await client.GetStringAsync("/orders?Search=x"));
     }
 
     private static string SummaryJson(bool isYours) => $$"""

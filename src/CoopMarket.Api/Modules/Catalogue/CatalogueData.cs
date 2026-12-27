@@ -36,6 +36,10 @@ internal interface ICatalogueDirectory
     /// </summary>
     Task ReserveAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, CancellationToken token);
 
+    /// <summary>Ends what <see cref="ReserveAsync" /> did, as part of the caller's transaction. Skips products that are gone.</summary>
+    /// <param name="hasLeft">Whether the goods left the seller. Otherwise they are for sale again.</param>
+    Task ReleaseAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, bool hasLeft, CancellationToken token);
+
     Task DeliverAlertsAsync(CancellationToken token);
 
     /// <returns>How these sellers deliver. Leaves out those who never said.</returns>
@@ -104,6 +108,20 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         }
 
         await shared.SaveChangesAsync(token);
+    }
+
+    public async Task ReleaseAsync(
+        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, bool hasLeft, CancellationToken token)
+    {
+        await using CatalogueDbContext shared = await JoinAsync(transaction, token);
+        // In the same order as LockOffersAsync, so that they can't each wait for the other.
+        foreach (Guid id in quantities.Keys.Order())
+        {
+            int quantity = quantities[id], left = hasLeft ? quantity : 0;
+            await shared.Products.Where(product => product.Id == id).ExecuteUpdateAsync(
+                update => update.SetProperty(product => product.Reserved, product => product.Reserved - quantity)
+                    .SetProperty(product => product.Available, product => product.Available - left), token);
+        }
     }
 
     public Task DeliverAlertsAsync(CancellationToken token) => alerts.DeliverAsync(token);

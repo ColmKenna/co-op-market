@@ -857,3 +857,7 @@ legend {
 .parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-block: 1rem; }
 .parties address { font-style: normal; overflow-wrap: anywhere; }
 .table-scroll .hint { display: block; }
+
+.order-steps { margin: 0 0 1rem; padding-left: 1.25rem; }
+.order-steps li { margin-block: .3rem; }
+.table-scroll td .hint + a { display: inline-block; margin-top: .2rem; }

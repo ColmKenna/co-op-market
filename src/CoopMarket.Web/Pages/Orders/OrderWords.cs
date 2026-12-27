@@ -8,14 +8,45 @@ public static class OrderWords
     public static string Describe(OrderStatus status) => status switch
     {
         OrderStatus.Placed => "Placed",
+        OrderStatus.Processing => "Being prepared",
+        OrderStatus.Dispatched => "Sent",
+        OrderStatus.Delivered => "Delivered",
+        OrderStatus.Cancelled => "Cancelled",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
     public static string Describe(InvoiceStatus status) => status switch
     {
         InvoiceStatus.Unpaid => "Unpaid",
+        InvoiceStatus.Void => "Void",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
+
+    /// <param name="status">What happened to the order.</param>
+    /// <param name="collects">Whether the buyer collects it.</param>
+    public static string Describe(OrderStatus status, bool collects) => (status, collects) switch
+    {
+        (OrderStatus.Dispatched, true) => "Ready to collect",
+        (OrderStatus.Delivered, true) => "Collected",
+        _ => Describe(status)
+    };
+
+    /// <summary>How long is left to pay, or how long ago that should have been. Null when nothing has to be paid.</summary>
+    /// <param name="today">Today in Ireland.</param>
+    public static string? DescribeDue(OrderSummaryDto order, DateOnly today)
+    {
+        if (order.InvoiceStatus != InvoiceStatus.Unpaid)
+            return null;
+        int days = order.DueOn.DayNumber - today.DayNumber;
+        return days switch
+        {
+            0 => "due today",
+            1 => "due tomorrow",
+            > 1 => $"due in {days} days",
+            -1 => "1 day overdue",
+            _ => $"{-days} days overdue"
+        };
+    }
 
     /// <summary>Such as "INV-000012". Each seller has their own numbers.</summary>
     public static string InvoiceNumber(int number) => $"INV-{number:D6}";

@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227222352_AddInvoiceDelivery";
+    public override string LastMigrationId => "20261227223504_AddFulfilment";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -264,12 +264,23 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("BuyerRole")
                     .HasColumnType("int");
 
+                b.Property<string>("CancelReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
                 b.Property<Guid>("CheckoutId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Courier")
+                    .HasMaxLength(60)
+                    .HasColumnType("nvarchar(60)");
 
                 b.Property<decimal>("DeliveryFee")
                     .HasPrecision(12, 2)
                     .HasColumnType("decimal(12,2)");
+
+                b.Property<DateOnly?>("ExpectedOn")
+                    .HasColumnType("date");
 
                 b.Property<decimal>("Goods")
                     .HasPrecision(28, 2)
@@ -309,6 +320,10 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal>("Total")
                     .HasPrecision(28, 2)
                     .HasColumnType("decimal(28,2)");
+
+                b.Property<string>("Tracking")
+                    .HasMaxLength(60)
+                    .HasColumnType("nvarchar(60)");
 
                 b.Property<decimal>("Vat")
                     .HasPrecision(28, 2)
@@ -502,6 +517,22 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OrderLines", "ordering");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.OrderStep", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("OrderId", "Status");
+
+                b.ToTable("OrderSteps", "ordering");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.OrderVat", b =>
             {
                 b.Property<Guid>("OrderId")
@@ -607,6 +638,15 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.OrderStep", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany("Steps")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.OrderVat", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
@@ -627,6 +667,8 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Lines");
+
+                b.Navigation("Steps");
 
                 b.Navigation("Vats");
             });
