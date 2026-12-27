@@ -11,6 +11,9 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
     public const int PageSize = 20;
 
     private const int MaxBatchSize = 200;
+    private const int UrgentBranch = 1;
+    private const int UnseenMessageBranch = 2;
+    private const int CandidateIdBranch = 3;
 
     /// <summary>Stores an alert. Unless something else still has to happen, it settles earlier urgent ones about the same thing. Safe to repeat.</summary>
     public Task ReceiveAsync(OutgoingAlert message, CancellationToken cancellationToken) =>
@@ -25,6 +28,12 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
         if (messages.Count == 0)
             return;
 
+        if (messages.Count == 1)
+        {
+            await ReceiveOneAsync(messages[0], cancellationToken);
+            return;
+        }
+
         if (messages.Count <= MaxBatchSize)
         {
             await ReceiveChunkAsync(messages, cancellationToken);
@@ -32,7 +41,12 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
         }
 
         foreach (OutgoingAlert[] chunk in messages.Chunk(MaxBatchSize))
-            await ReceiveChunkAsync(chunk, cancellationToken);
+        {
+            if (chunk.Length == 1)
+                await ReceiveOneAsync(chunk[0], cancellationToken);
+            else
+                await ReceiveChunkAsync(chunk, cancellationToken);
+        }
     }
 
     private async Task ReceiveChunkAsync(IReadOnlyList<OutgoingAlert> messages, CancellationToken cancellationToken)
@@ -81,27 +95,27 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
 
         try
         {
-            List<Alert> existing = await db.Alerts
-                .Where(alert =>
-                    (hasSettling && alert.IsUrgent && settlingMembers.Contains(alert.MemberId) &&
-                     settlingSubjects.Contains(alert.SubjectId)) ||
-                    (hasMessages && alert.Kind == AlertKind.MessageReceived && !alert.IsSeen &&
-                     messageMembers.Contains(alert.MemberId) && messageSubjects.Contains(alert.SubjectId)) ||
-                    (hasCandidates && alertIds.Contains(alert.Id)))
+            List<ExistingAlertRow> existing = await BuildExistingAlertsQuery(
+                    settlingMembers, settlingSubjects, messageMembers, messageSubjects, alertIds)
                 .ToListAsync(cancellationToken);
 
             var existingAlertIds = new HashSet<Guid>();
             var unseenMessages = new HashSet<(Guid MemberId, Guid SubjectId)>();
-            foreach (Alert alert in existing)
+            var urgentIdsToSettle = new HashSet<Guid>();
+            foreach (ExistingAlertRow row in existing)
             {
-                existingAlertIds.Add(alert.Id);
-                if (alert.IsUrgent &&
-                    maxSettlingTime.TryGetValue((alert.MemberId, alert.SubjectId), out DateTimeOffset settledAt) &&
-                    alert.CreatedAtUtc < settledAt)
-                    alert.IsUrgent = false;
-
-                if (alert.Kind == AlertKind.MessageReceived && !alert.IsSeen)
-                    unseenMessages.Add((alert.MemberId, alert.SubjectId));
+                existingAlertIds.Add(row.Id);
+                if (row.BranchTag == UrgentBranch &&
+                    maxSettlingTime.TryGetValue((row.MemberId, row.SubjectId), out DateTimeOffset settledAt) &&
+                    row.CreatedAtUtc < settledAt &&
+                    urgentIdsToSettle.Add(row.Id))
+                {
+                    Alert stub = CreateUrgentSettlementStub(row);
+                    db.Alerts.Attach(stub);
+                    db.Entry(stub).Property(alert => alert.IsUrgent).IsModified = true;
+                }
+                else if (row.BranchTag == UnseenMessageBranch)
+                    unseenMessages.Add((row.MemberId, row.SubjectId));
             }
 
             var toInsert = new List<Alert>(messages.Count);
@@ -164,6 +178,91 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
         {
             db.ChangeTracker.Clear();
         }
+    }
+
+    private IQueryable<ExistingAlertRow> BuildExistingAlertsQuery(
+        Guid[] settlingMembers,
+        Guid[] settlingSubjects,
+        Guid[] messageMembers,
+        Guid[] messageSubjects,
+        Guid[] alertIds)
+    {
+        IQueryable<ExistingAlertRow>? query = null;
+
+        if (settlingMembers.Length > 0)
+        {
+            IQueryable<ExistingAlertRow> urgent = db.Alerts
+                .AsNoTracking()
+                .Where(alert => alert.IsUrgent &&
+                                settlingMembers.Contains(alert.MemberId) &&
+                                settlingSubjects.Contains(alert.SubjectId))
+                .Select(alert => new ExistingAlertRow
+                {
+                    BranchTag = UrgentBranch,
+                    Id = alert.Id,
+                    MemberId = alert.MemberId,
+                    SubjectId = alert.SubjectId,
+                    CreatedAtUtc = alert.CreatedAtUtc
+                });
+            query = urgent;
+        }
+
+        if (messageMembers.Length > 0)
+        {
+            IQueryable<ExistingAlertRow> unseen = db.Alerts
+                .AsNoTracking()
+                .Where(alert => !alert.IsSeen &&
+                                alert.Kind == AlertKind.MessageReceived &&
+                                messageMembers.Contains(alert.MemberId) &&
+                                messageSubjects.Contains(alert.SubjectId))
+                .Select(alert => new ExistingAlertRow
+                {
+                    BranchTag = UnseenMessageBranch,
+                    Id = alert.Id,
+                    MemberId = alert.MemberId,
+                    SubjectId = alert.SubjectId,
+                    CreatedAtUtc = alert.CreatedAtUtc
+                });
+            query = query is null ? unseen : query.Concat(unseen);
+        }
+
+        if (alertIds.Length > 0)
+        {
+            IQueryable<ExistingAlertRow> candidates = db.Alerts
+                .AsNoTracking()
+                .Where(alert => alertIds.Contains(alert.Id))
+                .Select(alert => new ExistingAlertRow
+                {
+                    BranchTag = CandidateIdBranch,
+                    Id = alert.Id,
+                    MemberId = alert.MemberId,
+                    SubjectId = alert.SubjectId,
+                    CreatedAtUtc = alert.CreatedAtUtc
+                });
+            query = query is null ? candidates : query.Concat(candidates);
+        }
+
+        return query!;
+    }
+
+    private static Alert CreateUrgentSettlementStub(ExistingAlertRow row) => new()
+    {
+        Id = row.Id,
+        MemberId = row.MemberId,
+        Kind = default,
+        SubjectId = row.SubjectId,
+        Title = string.Empty,
+        CreatedAtUtc = row.CreatedAtUtc,
+        IsUrgent = false
+    };
+
+    private sealed class ExistingAlertRow
+    {
+        public int BranchTag { get; init; }
+        public Guid Id { get; init; }
+        public Guid MemberId { get; init; }
+        public Guid SubjectId { get; init; }
+        public DateTimeOffset CreatedAtUtc { get; init; }
     }
 
     private async Task ReceiveOneAsync(OutgoingAlert message, CancellationToken cancellationToken)

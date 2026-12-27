@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Diagnostics;
 using System.Net;
+using System.Xml.Linq;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -382,6 +385,283 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
             db.Exchanges.CountAsync(e => loanIds.Contains(e.Id) && e.IsOverdueAlertSent)));
     }
 
+    [Fact]
+    public async Task Should_RouteSingleAlertBatchToReceiveOneFastPath_WithoutUnionAllOrBatchOrPredicate()
+    {
+        Guid aliceId = await MemberIdAsync("alice");
+        Guid subjectId = Guid.NewGuid();
+        DateTimeOffset t0 = Clock.GetUtcNow();
+        DateTimeOffset t1 = t0.AddMinutes(1);
+        Guid urgentId = Guid.NewGuid();
+
+        await WithAsync<AlertsDbContext, int>(db =>
+        {
+            db.Alerts.Add(new Alert
+            {
+                Id = urgentId,
+                MemberId = aliceId,
+                Kind = AlertKind.RequestExpiring,
+                SubjectId = subjectId,
+                Title = "Expiring",
+                CreatedAtUtc = t0,
+                IsUrgent = true
+            });
+            return db.SaveChangesAsync();
+        });
+
+        Guid deliveredId = Guid.NewGuid();
+        List<OutgoingAlert> singleBatch =
+        [
+            new()
+            {
+                AlertId = deliveredId,
+                MemberId = aliceId,
+                Kind = AlertKind.RequestExpired,
+                SubjectId = subjectId,
+                Title = "Expired",
+                CreatedAtUtc = t1
+            }
+        ];
+
+        using var counter = new SqlCommandCounter();
+        await WithAsync<AlertInbox, bool>(async inbox =>
+        {
+            await inbox.ReceiveAsync(singleBatch, CancellationToken.None);
+            return true;
+        });
+
+        string[] alertCommands = [.. counter.Commands.Where(sql => sql.Contains("[alerts].[Alerts]", StringComparison.OrdinalIgnoreCase))];
+        Assert.NotEmpty(alertCommands);
+        Assert.DoesNotContain(alertCommands, sql => sql.Contains("UNION ALL", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(alertCommands, sql => sql.Contains(" OR ", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(alertCommands, sql => sql.Contains("UPDATE", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(alertCommands, sql =>
+            sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase));
+
+        List<Alert> saved = await WithAsync<AlertsDbContext, List<Alert>>(db =>
+            db.Alerts.AsNoTracking().Where(a => a.MemberId == aliceId).ToListAsync());
+        Assert.False(saved.Single(a => a.Id == urgentId).IsUrgent);
+        Assert.Contains(saved, a => a.Id == deliveredId);
+    }
+
+    [Fact]
+    public async Task Should_EmitActiveBranchUnionAllWithoutOrGuardsOrUnusedColumns_AndAvoidTrackerCollisions()
+    {
+        Guid aliceId = await MemberIdAsync("alice");
+        Guid bobId = await MemberIdAsync("bob");
+        Guid urgentSubject = Guid.NewGuid();
+        Guid unseenMsgSubject = Guid.NewGuid();
+        DateTimeOffset t0 = Clock.GetUtcNow();
+        DateTimeOffset t2 = t0.AddMinutes(2);
+        Guid existingUrgentId = Guid.NewGuid();
+
+        await WithAsync<AlertsDbContext, int>(db =>
+        {
+            db.Alerts.AddRange(
+                new Alert
+                {
+                    Id = existingUrgentId,
+                    MemberId = aliceId,
+                    Kind = AlertKind.RequestExpiring,
+                    SubjectId = urgentSubject,
+                    Title = "Existing urgent",
+                    CreatedAtUtc = t0,
+                    IsUrgent = true
+                },
+                new Alert
+                {
+                    Id = Guid.NewGuid(),
+                    MemberId = aliceId,
+                    Kind = AlertKind.MessageReceived,
+                    SubjectId = unseenMsgSubject,
+                    Title = "Existing unseen message",
+                    CreatedAtUtc = t0,
+                    IsSeen = false
+                });
+            return db.SaveChangesAsync();
+        });
+
+        // 3 active branches + existingUrgentId also present in candidateAlertIds (must not collide in ChangeTracker).
+        Guid newBobAlertId = Guid.NewGuid();
+        List<OutgoingAlert> allThreeBranches =
+        [
+            new() { MemberId = aliceId, Kind = AlertKind.RequestExpired, SubjectId = urgentSubject, Title = "Expired", CreatedAtUtc = t2 },
+            new() { AlertId = existingUrgentId, MemberId = aliceId, Kind = AlertKind.RequestExpiring, SubjectId = urgentSubject, Title = "Retry urgent", CreatedAtUtc = t0 },
+            new() { MemberId = aliceId, Kind = AlertKind.MessageReceived, SubjectId = unseenMsgSubject, Title = "Dup msg", CreatedAtUtc = t2 },
+            new() { AlertId = newBobAlertId, MemberId = bobId, Kind = AlertKind.ListingChanged, SubjectId = Guid.NewGuid(), Title = "Changed", CreatedAtUtc = t2 }
+        ];
+
+        using (var counter = new SqlCommandCounter())
+        {
+            await WithAsync<AlertInbox, bool>(async inbox =>
+            {
+                await inbox.ReceiveAsync(allThreeBranches, CancellationToken.None);
+                return true;
+            });
+
+            string lookupSql = Assert.Single(counter.Commands, sql =>
+                sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("[alerts].[Alerts]", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("UNION ALL", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" OR ", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("[Title]", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("[ActorId]", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("[IsUrgent] = CAST(1 AS bit)", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("[IsSeen] = CAST(0 AS bit)", lookupSql, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 2 active branches only (settling + candidates, no MessageReceived) -> IsSeen branch omitted.
+        List<OutgoingAlert> settlingAndCandidatesOnly =
+        [
+            new() { MemberId = aliceId, Kind = AlertKind.ListingChanged, SubjectId = Guid.NewGuid(), Title = "One", CreatedAtUtc = t2 },
+            new() { MemberId = bobId, Kind = AlertKind.ListingChanged, SubjectId = Guid.NewGuid(), Title = "Two", CreatedAtUtc = t2 }
+        ];
+
+        using (var counter = new SqlCommandCounter())
+        {
+            await WithAsync<AlertInbox, bool>(async inbox =>
+            {
+                await inbox.ReceiveAsync(settlingAndCandidatesOnly, CancellationToken.None);
+                return true;
+            });
+
+            string lookupSql = Assert.Single(counter.Commands, sql =>
+                sql.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                sql.Contains("[alerts].[Alerts]", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains("UNION ALL", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" OR ", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("[IsSeen]", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("[Title]", lookupSql, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("[ActorId]", lookupSql, StringComparison.OrdinalIgnoreCase);
+        }
+
+        List<Alert> saved = await WithAsync<AlertsDbContext, List<Alert>>(db => db.Alerts.AsNoTracking().ToListAsync());
+        Assert.False(saved.Single(a => a.Id == existingUrgentId).IsUrgent);
+        Assert.Single(saved, a => a.SubjectId == unseenMsgSubject && a.Kind == AlertKind.MessageReceived);
+        Assert.Contains(saved, a => a.Id == newBobAlertId);
+    }
+
+    [Fact]
+    public async Task Should_UseIndexSeeksOnAlertsIndexes_When_QueryingPopulatedAlertsTable()
+    {
+        Guid aliceId = await MemberIdAsync("alice");
+        Guid bobId = await MemberIdAsync("bob");
+        DateTimeOffset now = Clock.GetUtcNow();
+
+        // Populate alerts.Alerts with 5,000 historical rows across 200 members so SQL Server prefers index seeks over scans.
+        string connStr = await WithAsync<AlertsDbContext, string>(db => Task.FromResult(db.Database.GetConnectionString()!));
+        Guid[] members = [.. Enumerable.Range(0, 200).Select(_ => Guid.NewGuid())];
+        Guid[] subjects = [.. Enumerable.Range(0, 200).Select(_ => Guid.NewGuid())];
+        Guid urgentSubject = Guid.NewGuid();
+        Guid unseenSubject = Guid.NewGuid();
+        Guid existingId = Guid.NewGuid();
+
+        var table = new DataTable();
+        table.Columns.Add("Id", typeof(Guid));
+        table.Columns.Add("MemberId", typeof(Guid));
+        table.Columns.Add("Kind", typeof(int));
+        table.Columns.Add("SubjectId", typeof(Guid));
+        table.Columns.Add("Title", typeof(string));
+        table.Columns.Add("ActorId", typeof(Guid));
+        table.Columns.Add("CreatedAtUtc", typeof(DateTimeOffset));
+        table.Columns.Add("IsUrgent", typeof(bool));
+        table.Columns.Add("IsSeen", typeof(bool));
+
+        for (int i = 0; i < 5_000; i++)
+        {
+            bool isUrgent = i % 101 == 0;
+            bool isSeen = i % 53 != 0;
+            int kind = isUrgent ? (int)AlertKind.RequestExpiring : (i % 53 == 0 ? (int)AlertKind.MessageReceived : (int)AlertKind.ListingChanged);
+            table.Rows.Add(
+                Guid.NewGuid(),
+                members[i % members.Length],
+                kind,
+                subjects[i % subjects.Length],
+                $"Historical alert {i} with realistic title payload",
+                members[(i + 1) % members.Length],
+                now.AddMinutes(-i - 10),
+                isUrgent,
+                isSeen);
+        }
+
+        table.Rows.Add(Guid.NewGuid(), aliceId, (int)AlertKind.RequestExpiring, urgentSubject, "Urgent", DBNull.Value, now.AddMinutes(-5), true, false);
+        table.Rows.Add(Guid.NewGuid(), bobId, (int)AlertKind.MessageReceived, unseenSubject, "Unseen", DBNull.Value, now.AddMinutes(-4), false, false);
+        table.Rows.Add(existingId, aliceId, (int)AlertKind.ListingChanged, Guid.NewGuid(), "Existing", DBNull.Value, now.AddMinutes(-3), false, true);
+
+        await using (var conn = new SqlConnection(connStr))
+        {
+            await conn.OpenAsync();
+            using var bulk = new SqlBulkCopy(conn) { DestinationTableName = "alerts.Alerts", BatchSize = 2_500 };
+            foreach (DataColumn col in table.Columns)
+                bulk.ColumnMappings.Add(col.ColumnName, col.ColumnName);
+            await bulk.WriteToServerAsync(table);
+            await using var statsCmd = new SqlCommand("UPDATE STATISTICS alerts.Alerts WITH FULLSCAN;", conn);
+            await statsCmd.ExecuteNonQueryAsync();
+        }
+
+        List<OutgoingAlert> batch =
+        [
+            new() { MemberId = aliceId, Kind = AlertKind.RequestExpired, SubjectId = urgentSubject, Title = "Expired", CreatedAtUtc = now },
+            new() { MemberId = members[0], Kind = AlertKind.RequestExpired, SubjectId = subjects[0], Title = "Expired 0", CreatedAtUtc = now },
+            new() { MemberId = members[1], Kind = AlertKind.RequestExpired, SubjectId = subjects[1], Title = "Expired 1", CreatedAtUtc = now },
+            new() { MemberId = members[2], Kind = AlertKind.RequestExpired, SubjectId = subjects[2], Title = "Expired 2", CreatedAtUtc = now },
+            new() { MemberId = members[3], Kind = AlertKind.RequestExpired, SubjectId = subjects[3], Title = "Expired 3", CreatedAtUtc = now },
+            new() { MemberId = bobId, Kind = AlertKind.MessageReceived, SubjectId = unseenSubject, Title = "Msg", CreatedAtUtc = now },
+            new() { AlertId = existingId, MemberId = aliceId, Kind = AlertKind.ListingChanged, SubjectId = Guid.NewGuid(), Title = "Dup", CreatedAtUtc = now }
+        ];
+
+        using var counter = new SqlCommandCounter();
+        await WithAsync<AlertInbox, bool>(async inbox =>
+        {
+            await inbox.ReceiveAsync(batch, CancellationToken.None);
+            return true;
+        });
+
+        CapturedSqlCommand lookup = Assert.Single(counter.CapturedCommands, cmd =>
+            cmd.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase) &&
+            cmd.CommandText.Contains("[alerts].[Alerts]", StringComparison.OrdinalIgnoreCase));
+
+        string planXml = "";
+        await using (var conn = new SqlConnection(connStr))
+        {
+            await conn.OpenAsync();
+            await using (var onCmd = new SqlCommand("SET STATISTICS XML ON;", conn))
+                await onCmd.ExecuteNonQueryAsync();
+            await using (var planCmd = new SqlCommand(lookup.CommandText, conn))
+            {
+                foreach ((string name, object? value, SqlDbType dbType, int size) in lookup.Parameters)
+                    planCmd.Parameters.Add(name, dbType, size).Value = value ?? DBNull.Value;
+                await using SqlDataReader reader = await planCmd.ExecuteReaderAsync();
+                do
+                {
+                    while (await reader.ReadAsync())
+                    {
+                        if (reader.FieldCount == 1 && reader.GetName(0).Contains("Showplan", StringComparison.OrdinalIgnoreCase))
+                            planXml = reader.GetString(0);
+                    }
+                }
+                while (await reader.NextResultAsync());
+            }
+            await using (var offCmd = new SqlCommand("SET STATISTICS XML OFF;", conn))
+                await offCmd.ExecuteNonQueryAsync();
+        }
+
+        Assert.False(string.IsNullOrEmpty(planXml));
+        XDocument doc = XDocument.Parse(planXml);
+        XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+        var ops = doc.Descendants(ns + "RelOp")
+            .Where(op => op.Element(ns + "IndexScan") is not null)
+            .Select(op => (
+                PhysicalOp: op.Attribute("PhysicalOp")?.Value ?? "",
+                Index: op.Element(ns + "IndexScan")?.Element(ns + "Object")?.Attribute("Index")?.Value ?? ""))
+            .ToList();
+
+        Assert.DoesNotContain(ops, op => op.PhysicalOp == "Clustered Index Scan" && op.Index == "[PK_Alerts]");
+        Assert.Contains(ops, op => op.PhysicalOp == "Index Seek" && op.Index == "[IX_Alerts_Urgent]");
+        Assert.Contains(ops, op => op.PhysicalOp == "Index Seek" && op.Index == "[IX_Alerts_Unseen]");
+        Assert.Contains(ops, op => op.PhysicalOp == "Clustered Index Seek" && op.Index == "[PK_Alerts]");
+    }
+
     private Task<Guid> MemberIdAsync(string accountId) =>
         WithAsync<MembersDbContext, Guid>(db =>
             db.Members.Where(m => m.AccountId == accountId).Select(m => m.Id).SingleAsync());
@@ -552,12 +832,17 @@ public sealed class ProduceHandoverBatchTests(SqlServerFixture sqlServer) : Ladd
 }
 
 /// <summary>Counts EF Core SQL commands executed during a test scope.</summary>
+internal sealed record CapturedSqlCommand(
+    string CommandText,
+    IReadOnlyList<(string Name, object? Value, SqlDbType DbType, int Size)> Parameters);
+
 internal sealed class SqlCommandCounter : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
 {
     private readonly IDisposable _allSubscription;
     private readonly ConcurrentBag<IDisposable> _listenerSubscriptions = [];
 
     public ConcurrentQueue<string> Commands { get; } = [];
+    public ConcurrentQueue<CapturedSqlCommand> CapturedCommands { get; } = [];
 
     public SqlCommandCounter() => _allSubscription = DiagnosticListener.AllListeners.Subscribe(this);
 
@@ -570,7 +855,16 @@ internal sealed class SqlCommandCounter : IObserver<DiagnosticListener>, IObserv
     public void OnNext(KeyValuePair<string, object?> value)
     {
         if (value.Key == RelationalEventId.CommandExecuting.Name && value.Value is CommandEventData data)
+        {
             Commands.Enqueue(data.Command.CommandText);
+            if (data.Command is SqlCommand sqlCmd)
+            {
+                var parameters = sqlCmd.Parameters.Cast<SqlParameter>()
+                    .Select(p => (p.ParameterName, (object?)p.Value, p.SqlDbType, p.Size))
+                    .ToList();
+                CapturedCommands.Enqueue(new CapturedSqlCommand(sqlCmd.CommandText, parameters));
+            }
+        }
     }
 
     public void OnError(Exception error) { }
