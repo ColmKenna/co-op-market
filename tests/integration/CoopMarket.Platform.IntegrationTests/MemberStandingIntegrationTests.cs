@@ -347,6 +347,8 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
         Assert.Equal(2, api.CountCalls("/api/v1/requests"));
 
         // 3. On other pages (e.g. /), warm suspended standing prefetches GET /api/v1/requests concurrently with the page handler.
+        // /Activity has cached her profile, and the page handler must ask for it.
+        factory.Services.GetRequiredService<OwnProfileCache>().Invalidate("alice");
         synchronizeHomePrefetch = true;
         using HttpResponseMessage home = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
