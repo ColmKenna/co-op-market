@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Moderation.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -100,5 +101,49 @@ public sealed class QueryIndexSchemaTests
         IIndex remindOn = Assert.Contains("IX_Exchanges_RemindOn", exchangeIndexes);
         Assert.Equal(["RemindOn"], remindOn.Properties.Select(p => p.Name).ToArray());
         Assert.Equal("[Status] = 4 AND [RemindOn] IS NOT NULL", remindOn.GetFilter());
+
+        IIndex closedBy = Assert.Contains("IX_Exchanges_ClosedById", exchangeIndexes);
+        Assert.Equal(["ClosedById"], closedBy.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[ClosedById] IS NOT NULL", closedBy.GetFilter());
+        Assert.False(closedBy.IsUnique);
+
+        IEntityType review = model.FindEntityType(typeof(Review))!;
+        Dictionary<string, IIndex> reviewIndexes = review.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex reviewSubject = Assert.Contains("IX_Reviews_SubjectId_CreatedAtUtc", reviewIndexes);
+        Assert.Equal(["SubjectId", "CreatedAtUtc"], reviewSubject.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reviewSubject.GetFilter());
+        Assert.False(reviewSubject.IsUnique);
+
+        IIndex reviewAuthor = Assert.Contains("IX_Reviews_AuthorId_CreatedAtUtc", reviewIndexes);
+        Assert.Equal(["AuthorId", "CreatedAtUtc"], reviewAuthor.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reviewAuthor.GetFilter());
+        Assert.False(reviewAuthor.IsUnique);
+
+        IEntityType message = model.FindEntityType(typeof(ExchangeMessage))!;
+        Dictionary<string, IIndex> messageIndexes = message.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex messageAuthor = Assert.Contains("IX_Messages_AuthorId", messageIndexes);
+        Assert.Equal(["AuthorId"], messageAuthor.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[IsDeleted] = 0", messageAuthor.GetFilter());
+        Assert.Equal(["ExchangeId"], messageAuthor.GetIncludeProperties());
+        Assert.False(messageAuthor.IsUnique);
+    }
+
+    [Fact]
+    public void Should_DeclareExpectedIndexes_When_BuildingModerationModel()
+    {
+        var options = new DbContextOptionsBuilder<ModerationDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new ModerationDbContext(options);
+
+        IEntityType report = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Report))!;
+        Dictionary<string, IIndex> reportIndexes = report.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex reporter = Assert.Contains("IX_Reports_ReporterId_ReportedAtUtc", reportIndexes);
+        Assert.Equal(["ReporterId", "ReportedAtUtc"], reporter.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reporter.GetFilter());
+        Assert.False(reporter.IsUnique);
     }
 }
