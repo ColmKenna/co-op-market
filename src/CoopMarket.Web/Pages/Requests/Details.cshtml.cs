@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using CoopMarket.Web.Pages.Shared;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -21,17 +22,45 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     public ExchangeDto? Exchange { get; private set; }
 
     /// <summary>The earliest return date a member can propose, in HTML date format.</summary>
-    public string ReturnByMin => _today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public string ReturnByMin => IrishTime.ToHtmlDate(IrishTime.WithinOneYearRange(_today).Min);
 
     /// <summary>Whether the owner can still say yes to the later due date that the borrower asks for.</summary>
     public bool CanGiveAskedTime => Exchange?.AskedDueOn >= _today;
 
     /// <summary>The earliest new due date for a loan, in HTML date format.</summary>
-    public string DueOnMin =>
-        (Exchange?.DueOn is { } due && due >= _today ? due.AddDays(1) : _today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public string DueOnMin => IrishTime.ToHtmlDate(IrishTime.LaterDueDateRange(_today, Exchange?.DueOn).Min);
 
     /// <summary>The latest return date a member can propose, in HTML date format.</summary>
-    public string ReturnByMax => _today.AddYears(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public string ReturnByMax => IrishTime.ToHtmlDate(IrishTime.WithinOneYearRange(_today).Max);
+
+    /// <summary>The proposed return date field with Irish calendar bounds and instructions.</summary>
+    public DateRangeField ReturnByField => DateRangeField.WithinOneYear(
+        id: "returnBy",
+        name: "returnBy",
+        label: "Back by",
+        validationKey: nameof(ReturnBy),
+        value: ReturnBy,
+        today: _today);
+
+    /// <summary>The handover day field with Irish calendar bounds and instructions.</summary>
+    public DateRangeField DayField => DateRangeField.WithinOneYear(
+        id: "day",
+        name: "day",
+        label: "Day",
+        validationKey: nameof(Day),
+        value: Day,
+        today: _today);
+
+    /// <summary>Builds the loan extension date field with its dynamic Irish calendar lower bound.</summary>
+    public DateRangeField DueOnField(string label, string? contextHint = null) => DateRangeField.LaterDueDate(
+        id: "dueOn",
+        name: "dueOn",
+        label: label,
+        validationKey: nameof(DueOn),
+        value: DueOn,
+        today: _today,
+        currentDueOn: Exchange?.DueOn,
+        contextHint: contextHint);
 
     /// <summary>Whether the member is suspended, and so can only see to a loan.</summary>
     public bool IsSuspended { get; private set; }

@@ -156,44 +156,16 @@ internal sealed partial class Requests(ExchangesDbContext db, AlertSender<Exchan
         return true;
     }
 
-    internal async Task<int> ChangeBatchAsync(
-        IReadOnlyList<ListingRequest> batch, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
-    {
-        int changed = 0;
-        foreach (ListingRequest request in batch)
-        {
-            if (change(request))
-                changed++;
-        }
-
-        if (changed == 0)
-        {
-            db.ChangeTracker.Clear();
-            return 0;
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            db.ChangeTracker.Clear();
-            await alerts.DeliverAsync(cancellationToken);
-            return changed;
-        }
-        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlErrorChecks.IsDuplicateKey(error))
-        {
-            db.ChangeTracker.Clear();
-            int saved = 0;
-            foreach (Guid id in batch.Select(request => request.Id))
-            {
-                if (await ChangeWithoutDeliveryAsync(id, change, cancellationToken))
-                    saved++;
-            }
-
-            if (saved > 0)
-                await alerts.DeliverAsync(cancellationToken);
-            return saved;
-        }
-    }
+    internal Task<int> ChangeBatchAsync(
+        IReadOnlyList<ListingRequest> batch, Func<ListingRequest, bool> change, CancellationToken cancellationToken) =>
+        ExchangesBatchSaver.SaveAsync(
+            db, alerts, batch,
+            new BatchMutation<ListingRequest>(
+                change,
+                static request => request.Id,
+                static error => error is DbUpdateConcurrencyException || SqlErrorChecks.IsDuplicateKey(error),
+                (id, ct) => ChangeWithoutDeliveryAsync(id, change, ct)),
+            cancellationToken);
 
     private async Task<bool> ChangeWithoutDeliveryAsync(Guid id, Func<ListingRequest, bool> change, CancellationToken cancellationToken)
     {
