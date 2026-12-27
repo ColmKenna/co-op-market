@@ -17,7 +17,21 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     public WholesalerSearchDto? SearchResults { get; private set; }
     public SalespersonAffiliationsDto? Affiliations { get; private set; }
+    public Guid? FailedBusinessId { get; private set; }
+    public string? FailedNote { get; private set; }
     public bool ApiFailed { get; private set; }
+
+    public string? SummaryErrorMessage =>
+        ModelState.TryGetValue(string.Empty, out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
+
+    public static string NoteErrorKey(Guid businessId) => $"note-{businessId}";
+
+    public string? GetNoteError(Guid businessId) =>
+        ModelState.TryGetValue(NoteErrorKey(businessId), out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -66,7 +80,38 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
         PageNumber = pageNumber;
         ModelState.Remove(nameof(Query));
         ModelState.Remove(nameof(PageNumber));
-        ApiFailed = !ModelState.AddErrors(result);
+        if (result.Status == HttpStatusCode.BadRequest && result.Errors is { Count: > 0 })
+        {
+            bool hasNoteError = false;
+            foreach ((string field, string[] messages) in result.Errors)
+            {
+                bool isNoteField = string.Equals(field, "note", StringComparison.OrdinalIgnoreCase);
+                bool isBusinessIdField = string.Equals(field, "businessId", StringComparison.OrdinalIgnoreCase);
+
+                string key = isNoteField
+                    ? businessId != Guid.Empty ? NoteErrorKey(businessId) : string.Empty
+                    : isBusinessIdField
+                        ? string.Empty
+                        : field;
+
+                if (isNoteField)
+                    hasNoteError = true;
+
+                foreach (string message in messages)
+                    ModelState.AddModelError(key, message);
+            }
+
+            if (hasNoteError && businessId != Guid.Empty)
+            {
+                FailedBusinessId = businessId;
+                FailedNote = note;
+            }
+        }
+        else
+        {
+            ApiFailed = true;
+        }
+
         await LoadPageAsync(cancellationToken);
         return Page();
     }

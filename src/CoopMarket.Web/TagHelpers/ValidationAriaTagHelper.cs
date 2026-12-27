@@ -132,7 +132,7 @@ public sealed class ValidationAriaTagHelper : TagHelper
     private static bool IsErrorToken(string token) =>
         token.EndsWith(ErrorSuffix, StringComparison.OrdinalIgnoreCase);
 
-    private static string? CreateSanitizedErrorId(string fullName)
+    internal static string? CreateSanitizedErrorId(string fullName)
     {
         string sanitized = TagBuilder.CreateSanitizedId(fullName, "_");
         return string.IsNullOrEmpty(sanitized) ? null : $"{sanitized}{ErrorSuffix}";

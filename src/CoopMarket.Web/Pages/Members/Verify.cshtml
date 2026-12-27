@@ -21,7 +21,7 @@
         }
         @if (isPending || current.Latest is { Status: VerificationStatus.Rejected or VerificationStatus.Expired })
         {
-            <partial name="_OwnVerification" model="current" />
+            <partial name="_OwnVerification" model="new OwnVerificationView(current, ShowLink: false)" />
         }
         else if (current.Summary is { HasMoved: true })
         {
