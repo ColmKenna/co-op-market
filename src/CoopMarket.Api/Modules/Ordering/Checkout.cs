@@ -118,7 +118,13 @@ internal sealed class Checkout(
                     seller, contents.Known[seller.Cart.BusinessId], offers, ledgers[seller.Cart.BusinessId], memberId, role, buyer,
                     input, contact))
             ];
-            db.Orders.AddRange(orders);
+            // One by one, so that their numbers follow the order of the cart.
+            foreach (Order order in orders)
+            {
+                db.Orders.Add(order);
+                await db.SaveChangesAsync(token);
+            }
+
             await AddBuyerAccountsAsync([.. ledgers.Keys], memberId, token);
             if (input.SaveContact)
                 await SaveContactAsync(memberId, role, contact, token);
