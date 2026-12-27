@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,7 +9,7 @@ public sealed class ActivityLinkViewComponent(UnseenAlerts unseenAlerts, MemberS
     public async Task<IViewComponentResult> InvokeAsync(bool isCurrent)
     {
         // An account without a public name has no profile, so nothing can happen to it.
-        if (UserClaimsPrincipal.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!UserClaimsPrincipal.HasDisplayName())
             return Content("");
 
         // The notice further down needs this answer. Asking now means waiting for both at once.

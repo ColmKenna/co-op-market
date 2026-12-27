@@ -1,4 +1,3 @@
-using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -45,46 +44,60 @@ public sealed class ProfileModel(
     {
         ApiResult<MemberDto> result = await apiClient.GetMemberAsync(id, cancellationToken);
         Member = result.Value;
-        if (Member is not null)
+        if (Member is null)
         {
-            if (Member.IsYou)
-                ManageAccountUrl = AccountServerLinks.ManageAccountUrl(configuration, $"/members/{id}");
-            ListingsPage = PageNumberClamp.Clamp(ListingsPage);
-            PageNumber = PageNumberClamp.Clamp(PageNumber);
-            Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
-            Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
-            Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
-                ? apiClient.GetOwnVerificationAsync(cancellationToken)
-                : null;
-            Task<ActiveCommerceState?>? commerceTask = Member.IsYou
-                ? commerceSession.GetAsync(HttpContext, cancellationToken)
-                : null;
-            Task<bool> askForLocationTask = Member.IsYou
-                ? Task.FromResult(false)
-                : apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
-
-            await Task.WhenAll(
-                listingsTask,
-                reviewsTask,
-                ownVerificationTask ?? Task.CompletedTask,
-                commerceTask ?? Task.CompletedTask,
-                askForLocationTask);
-
-            MemberListingsDto? listings = (await listingsTask).Value;
-            ListingsFailed = listings is null;
-            Listings = listings?.Listings ?? [];
-            HasMoreListings = listings?.HasMore == true;
-            Reviews = (await reviewsTask).Value;
-            OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
-            ActiveCommerceState? commerceState = commerceTask is not null ? await commerceTask : null;
-            Commerce = commerceState?.Profile;
-            ActiveRole = commerceState?.ActiveRole;
-            AskForLocation = await askForLocationTask;
+            ApiFailed = this.SetMissingStatus(result.Status);
             return;
         }
 
-        ApiFailed = result.Status != HttpStatusCode.NotFound;
-        Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+        await LoadMemberDetailsAsync(id, Member, cancellationToken);
+    }
+
+    private async Task LoadMemberDetailsAsync(Guid id, MemberDto member, CancellationToken cancellationToken)
+    {
+        ListingsPage = PageNumberClamp.Clamp(ListingsPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
+
+        Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
+        Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
+        Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = null;
+        Task<ActiveCommerceState?>? commerceTask = null;
+        Task<bool> askForLocationTask;
+
+        if (member.IsYou)
+        {
+            ManageAccountUrl = AccountServerLinks.ManageAccountUrl(configuration, $"/members/{id}");
+            ownVerificationTask = apiClient.GetOwnVerificationAsync(cancellationToken);
+            commerceTask = commerceSession.GetAsync(HttpContext, cancellationToken);
+            askForLocationTask = Task.FromResult(false);
+        }
+        else
+        {
+            askForLocationTask = apiClient.ShouldAskForLocationAsync(member.DistanceKm, cancellationToken);
+        }
+
+        await Task.WhenAll(
+            listingsTask,
+            reviewsTask,
+            ownVerificationTask ?? Task.CompletedTask,
+            commerceTask ?? Task.CompletedTask,
+            askForLocationTask);
+
+        MemberListingsDto? listings = (await listingsTask).Value;
+        ListingsFailed = listings is null;
+        Listings = listings?.Listings ?? [];
+        HasMoreListings = listings?.HasMore == true;
+        Reviews = (await reviewsTask).Value;
+        if (ownVerificationTask is not null)
+            OwnVerification = (await ownVerificationTask).Value;
+        if (commerceTask is not null)
+        {
+            ActiveCommerceState? commerceState = await commerceTask;
+            Commerce = commerceState?.Profile;
+            ActiveRole = commerceState?.ActiveRole;
+        }
+
+        AskForLocation = await askForLocationTask;
     }
 
     public async Task<IActionResult> OnPostVouchAsync(Guid id, CancellationToken cancellationToken) =>
@@ -99,17 +112,19 @@ public sealed class ProfileModel(
     public async Task<IActionResult> OnPostUnblockAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.UnblockAsync(id, cancellationToken), cancellationToken);
 
-    private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
-    {
-        if (result.Value is not null)
-            return RedirectToPage(new { id });
-        // The API has recorded the refusal.
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        await OnGetAsync(id, cancellationToken);
-        CannotVouch = result.Status == HttpStatusCode.Conflict;
-        ChangeFailed = Member is not null && !CannotVouch;
-        return Page();
-    }
+    private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
+        this.FinishMutationAsync(
+            result,
+            () => RedirectToPage(new { id }),
+            async () =>
+            {
+                await OnGetAsync(id, cancellationToken);
+                return Page();
+            },
+            (isConflict, _) =>
+            {
+                CannotVouch = isConflict;
+                ChangeFailed = Member is not null && !CannotVouch;
+            },
+            addValidationErrors: false);
 }
