@@ -3,10 +3,13 @@
 @if (Model.Verification?.Latest is { Status: VerificationStatus.Pending } pending)
 {
     <p>We are checking the evidence of your @(pending.Kind == VerificationKind.Identity ? "identity" : "address") that you sent on @IrishTime.Describe(pending.SentAtUtc).@(pending.HasMoved ? " It is for your previous town. To verify the new one, withdraw it and send new evidence." : "")</p>
-    <form method="post" asp-page="/Members/Verify" asp-page-handler="Withdraw">
-        <input type="hidden" name="id" value="@pending.Id" />
-        <button type="submit" class="btn btn-secondary">Withdraw and delete it</button>
-    </form>
+    <partial name="_ConfirmAction" model='new ConfirmAction(
+        TriggerText: "Withdraw and delete it",
+        Consequence: "This permanently deletes your pending verification evidence.",
+        ConfirmText: "Confirm withdrawal and deletion",
+        Handler: "Withdraw",
+        Page: "/Members/Verify",
+        HiddenFields: new Dictionary<string, string?> { ["id"] = pending.Id.ToString() })' />
 }
 else if (Model.Verification is { } verification)
 {

@@ -51,6 +51,17 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderHeaderDropdownHooksAndDeferredSiteScript_When_SignedIn()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        string html = await GetHomePageAsync(api, Alice);
+
+        Assert.Contains("<details class=\"notifications-menu\" data-header-dropdown>", html);
+        Assert.Contains("<details class=\"account-menu\" data-header-dropdown>", html);
+        Assert.Matches("<script src=\"/js/site\\.js\\?v=[^\"]+\" defer></script>", html);
+    }
+
+    [Fact]
     public async Task Should_GreetWithoutCreatingAProfile_When_AccountHasNoPublicName()
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile);
@@ -1053,7 +1064,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Contains(message, html);
         Assert.Contains(isYours ? "You asked to keep it until 20 July 2026." : "Ally asks to keep it until 20 July 2026", html);
-        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</button>"));
+        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</summary>"));
         Assert.Equal(canSayNo, html.Contains(">No, keep the due date</button>"));
         Assert.Equal(isYours, html.Contains(">Ask Ally</button>"));
     }
@@ -1169,7 +1180,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, RequestPath, Alice);
         html = WebUtility.HtmlDecode(html);
 
-        Assert.Equal(button is not null, html.Contains(">It's back</button>"));
+        Assert.Equal(button is not null, html.Contains(">It's back</summary>"));
         Assert.Equal(button is not null, html.Contains(">Change the due date</button>"));
         Assert.DoesNotContain("Publish review", html);
     }
@@ -1367,8 +1378,8 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"src=\"/moderation{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
         Assert.Contains("12 July 2026", html);
         Assert.Contains("by account mod-7", html);
-        Assert.Contains(">Read the conversation</button>", html);
-        Assert.Equal(canDecide, html.Contains(">Close the claim</button>") && html.Contains(">Send question</button>"));
+        Assert.Contains(">Read the conversation</summary>", html);
+        Assert.Equal(canDecide, html.Contains(">Close the claim</summary>") && html.Contains(">Send question</button>"));
         Assert.Equal(!canDecide, html.Contains("You can decide from 2 July at 00:30"));
     }
 
@@ -1422,7 +1433,7 @@ public sealed class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
-        Assert.Equal(status == "OnLoan", html.Contains(">It's back</button>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</summary>") && html.Contains(">Change the due date</button>"));
         Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
         Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
         Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
@@ -1796,7 +1807,7 @@ public sealed class CoopMarketWebIntegrationTests
 
     [Theory]
     [InlineData("null", "null", "Get verified</a>", null)]
-    [InlineData("Pending", "null", "Withdraw and delete it</button>", "Get verified</a>")]
+    [InlineData("Pending", "null", "Withdraw and delete it</summary>", "Get verified</a>")]
     [InlineData("Rejected", "null", "Blurred &lt;b&gt;", "Withdraw")]
     [InlineData("Expired", "null", "Nobody checked your evidence within 30 days", "Withdraw")]
     [InlineData("Approved", """{"identityAtUtc":null,"addressAtUtc":"2027-03-02T10:00:00+00:00","hasMoved":true}""", "Verify your new address</a>", "Withdraw")]
@@ -1859,7 +1870,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(isShown, html.Contains("Alice &lt;b&gt;"));
         Assert.Equal(isShown, html.Contains($"<img src=\"/verifications/{VerificationId}/pictures/{VerificationId}\""));
-        Assert.Equal(isShown, html.Contains(">Approve</button>"));
+        Assert.Equal(isShown, html.Contains(">Approve</summary>"));
         Assert.Contains("New address, Cork, Co. Cork", queue);
         Assert.Contains("Waiting for more than 3 days", queue);
     }
@@ -1995,9 +2006,9 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("It wobbles &lt;i&gt;", html);
         Assert.Contains("2 reports about Ally have led to action.", html);
         Assert.Contains("Severity set to high", html);
-        Assert.Equal(outcome is null, html.Contains(">Close the case</button>"));
+        Assert.Equal(outcome is null, html.Contains(">Close the case</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("Remove the listing for good"));
-        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</button>"));
+        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("See the listing now"));
         Assert.DoesNotContain(api.Requests, request => request.Contains("/conversation"));
     }
@@ -2131,7 +2142,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, $"/moderation/{CaseId}", Alice);
         (_, string queue) = await GetAsync(api, "/suspensions", Alice);
 
-        Assert.Equal(isOffered, html.Contains(">Close without suspending</button>"));
+        Assert.Equal(isOffered, html.Contains(">Close without suspending</summary>"));
         Assert.Equal(review != "null", html.Contains("Not so bad"));
         Assert.Contains($"href=\"/members/{CaseId}/suspension\"", queue);
         Assert.Contains("Ladder &lt;b&gt;", queue);
