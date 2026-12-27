@@ -21,12 +21,6 @@ public sealed partial class ClientDetailsService(
         IClientSecretsService,
         IClientTokenSettingsService
 {
-    private const string GrantTypeAuthorizationCode = "authorization_code";
-    private const string GrantTypeClientCredentials = "client_credentials";
-    private const string GrantTypeHybrid = "hybrid";
-    private const string GrantTypeImplicit = "implicit";
-    private const string GrantTypeDeviceCode = "urn:ietf:params:oauth:grant-type:device_code";
-
     private const string ClientNotFoundMessage = "Client not found.";
 
     public const string DisabledAtPropertyKey = "admin:disabledAt";
