@@ -37,15 +37,21 @@ internal static class ClaimCaseEndpoints
         return Results.Ok(new ClaimQueueResponse([.. found.Select(file => ClaimCaseSummaryResponse.From(file, names))], hasMore));
     }
 
-    private static Task<IResult> GetAsync(
+    private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, IClaimDesk desk, ClaimCases cases, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsModeratorAsync(
-            id, user, desk, members,
-            async (file, _) => Results.Ok(ClaimCaseResponse.From(
-                file, await FindNamesAsync([file], members, cancellationToken),
-                await cases.FindAccessesAsync(id, file.Claim.ExchangeId, cancellationToken))),
-            cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        if (user.FindFirstValue("sub") is not { Length: > 0 })
+            return Results.Forbid();
+        if (await desk.FindAsync(id, cancellationToken) is not { } file)
+            return Results.NotFound();
+        if (await members.FindAsync(user, cancellationToken) is { } member && file.Request.IsParty(member.Id))
+            return Results.Forbid();
+
+        return Results.Ok(ClaimCaseResponse.From(
+            file, await FindNamesAsync([file], members, cancellationToken),
+            await cases.FindAccessesAsync(id, file.Claim.ExchangeId, cancellationToken)));
+    }
 
     private static Task<IResult> GetPhotoAsync(
         Guid id, Guid photoId, ClaimsPrincipal user, HttpContext context, IClaimDesk desk, IMemberDirectory members,
@@ -67,14 +73,14 @@ internal static class ClaimCaseEndpoints
         IConversationDirectory conversations, CancellationToken cancellationToken) =>
         AsModeratorAsync(
             id, user, desk, members,
-            async (file, accountId) =>
+            async (claim, accountId) =>
             {
-                if (!file.Claim.IsOpen)
+                if (!claim.IsOpen)
                     return Results.Conflict();
 
-                await cases.RecordAccessAsync(id, file.Claim.ExchangeId, accountId, cancellationToken);
-                IReadOnlyList<ConversationMessage> messages = await conversations.ReadAsync(file.Claim.ExchangeId, cancellationToken);
-                Dictionary<Guid, string> names = await FindNamesAsync([file], members, cancellationToken);
+                await cases.RecordAccessAsync(id, claim.ExchangeId, accountId, cancellationToken);
+                IReadOnlyList<ConversationMessage> messages = await conversations.ReadAsync(claim.ExchangeId, cancellationToken);
+                Dictionary<Guid, string> names = await members.FindNamesAsync([claim.SharerId, claim.SeekerId], cancellationToken);
                 return Results.Ok(messages.Select(message => ReadMessageResponse.From(message, names)));
             },
             cancellationToken);
@@ -85,7 +91,7 @@ internal static class ClaimCaseEndpoints
         TimeProvider clock, CancellationToken cancellationToken) =>
         AsModeratorAsync(
             id, user, desk, members,
-            async (file, accountId) =>
+            async (claim, accountId) =>
             {
                 string text = form.Text?.Trim() ?? "";
                 var errors = new Dictionary<string, string[]>();
@@ -96,7 +102,7 @@ internal static class ClaimCaseEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                Guid memberId = form.Of == ClaimParty.Owner ? file.Request.SharerId : file.Request.SeekerId;
+                Guid memberId = form.Of == ClaimParty.Owner ? claim.SharerId : claim.SeekerId;
                 // Nobody could answer it.
                 if (await members.FindAsync(memberId, cancellationToken) is null)
                     return Results.Conflict();
@@ -136,17 +142,17 @@ internal static class ClaimCaseEndpoints
             cancellationToken);
 
     private static async Task<IResult> AsModeratorAsync(
-        Guid id, ClaimsPrincipal user, IClaimDesk desk, IMemberDirectory members, Func<ClaimFile, string, Task<IResult>> action,
+        Guid id, ClaimsPrincipal user, IClaimDesk desk, IMemberDirectory members, Func<ClaimParties, string, Task<IResult>> action,
         CancellationToken cancellationToken)
     {
         if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
             return Results.Forbid();
-        if (await desk.FindAsync(id, cancellationToken) is not { } file)
+        if (await desk.FindPartiesAsync(id, cancellationToken) is not { } claim)
             return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is { } member && file.Request.IsParty(member.Id))
+        if (await members.FindAsync(user, cancellationToken) is { } member && claim.IsParty(member.Id))
             return Results.Forbid();
 
-        return await action(file, accountId);
+        return await action(claim, accountId);
     }
 
     private static Task<Dictionary<Guid, string>> FindNamesAsync(

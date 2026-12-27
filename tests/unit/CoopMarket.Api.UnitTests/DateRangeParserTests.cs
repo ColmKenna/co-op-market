@@ -80,4 +80,45 @@ public sealed class DateRangeParserTests
     [Fact]
     public void Should_ExposeStandardErrorMessage() =>
         Assert.Equal("Choose a date from today to a year from now.", DateRangeParser.WithinOneYearError);
+
+    [Theory]
+    [InlineData("2020-01-15", 2020, 1, 15)]
+    [InlineData("2024-02-29", 2024, 2, 29)]
+    [InlineData("2026-06-15", 2026, 6, 15)]
+    [InlineData("2030-12-31", 2030, 12, 31)]
+    public void Should_ParseIsoDate_When_ValidPastOrLeapDay(string input, int year, int month, int day)
+    {
+        bool parsed = DateRangeParser.TryParseIsoDate(input, out DateOnly date);
+
+        Assert.True(parsed);
+        Assert.Equal(new DateOnly(year, month, day), date);
+    }
+
+    [Theory]
+    [InlineData((string?)null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Should_RejectIsoDate_When_NullOrBlank(string? input)
+    {
+        bool parsed = DateRangeParser.TryParseIsoDate(input, out DateOnly date);
+
+        Assert.False(parsed);
+        Assert.Equal(default, date);
+    }
+
+    [Theory]
+    [InlineData("15/06/2026")]
+    [InlineData("2026-6-15")]
+    [InlineData("2026-06-15T00:00:00")]
+    [InlineData(" 2026-06-15 ")]
+    [InlineData("2026-02-29")]
+    [InlineData("2026-13-01")]
+    [InlineData("not-a-date")]
+    public void Should_RejectIsoDate_When_FormatOrDateIsInvalid(string input)
+    {
+        bool parsed = DateRangeParser.TryParseIsoDate(input, out DateOnly date);
+
+        Assert.False(parsed);
+        Assert.Equal(default, date);
+    }
 }
