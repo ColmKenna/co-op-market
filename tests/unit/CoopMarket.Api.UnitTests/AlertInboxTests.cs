@@ -146,6 +146,327 @@ public sealed class AlertInboxTests
         Assert.Equal(1, dbInterceptor.DatabaseAttempts);
     }
 
+    [Theory]
+    [InlineData(AlertKind.MessageReceived)]
+    [InlineData(AlertKind.MemberSuspended)]
+    [InlineData(AlertKind.ClaimQuestion)]
+    [InlineData(AlertKind.ClaimDisputed)]
+    [InlineData(AlertKind.ClaimChanged)]
+    [InlineData(AlertKind.MoreTimeAsked)]
+    [InlineData(AlertKind.MoreTimeDeclined)]
+    public void Should_NotSettleUrgent_When_AlertKindIsNonSettling(AlertKind kind)
+    {
+        Assert.False(AlertInbox.SettlesUrgent(kind));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(AlertKind.RequestExpired)]
+    [InlineData(AlertKind.ItemReturned)]
+    [InlineData(AlertKind.ClaimSettled)]
+    [InlineData(AlertKind.ListingChanged)]
+    [InlineData(AlertKind.RequestExpiring)]
+    public void Should_SettleUrgent_When_AlertKindIsNullOrSettling(AlertKind? kind)
+    {
+        Assert.True(AlertInbox.SettlesUrgent(kind));
+    }
+
+    [Theory]
+    [InlineData(AlertKind.RequestExpiring)]
+    [InlineData(AlertKind.LoanDueSoon)]
+    [InlineData(AlertKind.BorrowedOverdue)]
+    [InlineData(AlertKind.LentOverdue)]
+    [InlineData(AlertKind.ClaimRaised)]
+    [InlineData(AlertKind.ClaimQuestion)]
+    public void Should_MarkAlertUrgent_When_CreateAlertGivenUrgentKind(AlertKind kind)
+    {
+        OutgoingAlert message = CreateOutgoing(Guid.NewGuid(), kind, Guid.NewGuid(), BaseTime);
+
+        Alert alert = AlertInbox.CreateAlert(message, kind);
+
+        Assert.True(alert.IsUrgent);
+    }
+
+    [Theory]
+    [InlineData(AlertKind.MessageReceived)]
+    [InlineData(AlertKind.ListingChanged)]
+    [InlineData(AlertKind.RequestExpired)]
+    [InlineData(AlertKind.ItemReturned)]
+    [InlineData(AlertKind.ClaimSettled)]
+    public void Should_MarkAlertNonUrgentAndCopyFields_When_CreateAlertGivenNonUrgentKind(AlertKind kind)
+    {
+        Guid alertId = Guid.NewGuid();
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        Guid actorId = Guid.NewGuid();
+        OutgoingAlert message = CreateOutgoing(memberId, kind, subjectId, BaseTime, alertId, "Ladder", actorId);
+
+        Alert alert = AlertInbox.CreateAlert(message, kind);
+
+        Assert.False(alert.IsUrgent);
+        Assert.Equal(alertId, alert.Id);
+        Assert.Equal(memberId, alert.MemberId);
+        Assert.Equal(kind, alert.Kind);
+        Assert.Equal(subjectId, alert.SubjectId);
+        Assert.Equal("Ladder", alert.Title);
+        Assert.Equal(actorId, alert.ActorId);
+        Assert.Equal(BaseTime, alert.CreatedAtUtc);
+    }
+
+    [Fact]
+    public void Should_RecordLatestSettlingTimestamp_When_CollectBatchInputsGivenMultipleMessagesForSameSubject()
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        DateTimeOffset t1 = BaseTime;
+        DateTimeOffset t2 = BaseTime.AddMinutes(1);
+        DateTimeOffset t3 = BaseTime.AddMinutes(2);
+        DateTimeOffset t4 = BaseTime.AddMinutes(3);
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(memberId, AlertKind.RequestExpired, subjectId, t2),
+            CreateOutgoing(memberId, AlertKind.ListingChanged, subjectId, t1),
+            CreateOutgoing(memberId, kind: null, subjectId, t3),
+            CreateOutgoing(memberId, AlertKind.MessageReceived, subjectId, t4)
+        ];
+
+        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+            messages, new Dictionary<Guid, string> { [memberId] = "Alice" });
+
+        Assert.True(inputs.HasSettling);
+        Assert.Equal(t3, inputs.MaxSettlingTime[(memberId, subjectId)]);
+        Assert.Equal([memberId], inputs.SettlingMembers);
+        Assert.Equal([subjectId], inputs.SettlingSubjects);
+    }
+
+    [Fact]
+    public void Should_RecordNullKindSettlementWithoutCandidateIds_When_CollectBatchInputsGivenNullKind()
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        OutgoingAlert[] messages = [CreateOutgoing(memberId, kind: null, subjectId, BaseTime)];
+
+        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+            messages, new Dictionary<Guid, string> { [memberId] = "Alice" });
+
+        Assert.True(inputs.HasWork);
+        Assert.True(inputs.HasSettling);
+        Assert.False(inputs.HasMessages);
+        Assert.False(inputs.HasCandidates);
+        Assert.Empty(inputs.AlertIds);
+    }
+
+    [Fact]
+    public void Should_ExcludeDepartedMembersFromCandidatesAndMessages_When_CollectBatchInputsGivenMixedMembers()
+    {
+        Guid presentMember = Guid.NewGuid();
+        Guid departedMember = Guid.NewGuid();
+        Guid presentSubject = Guid.NewGuid();
+        Guid departedSubject = Guid.NewGuid();
+        OutgoingAlert presentMessage = CreateOutgoing(presentMember, AlertKind.MessageReceived, presentSubject, BaseTime);
+        OutgoingAlert departedMessage = CreateOutgoing(departedMember, AlertKind.MessageReceived, departedSubject, BaseTime);
+
+        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+            [presentMessage, departedMessage],
+            new Dictionary<Guid, string> { [presentMember] = "Alice" });
+
+        Assert.False(inputs.HasSettling);
+        Assert.True(inputs.HasMessages);
+        Assert.True(inputs.HasCandidates);
+        Assert.Equal([presentMessage.AlertId], inputs.AlertIds);
+        Assert.Equal([presentMember], inputs.MessageMembers);
+        Assert.Equal([presentSubject], inputs.MessageSubjects);
+    }
+
+    [Fact]
+    public void Should_SettleOnlyStrictlyEarlierUrgentAlertsAndTrackUnseenMessages_When_ApplyExistingAlertsCalled()
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        Guid unseenSubject = Guid.NewGuid();
+        Guid seenSubject = Guid.NewGuid();
+        DateTimeOffset t0 = BaseTime;
+        DateTimeOffset t1 = BaseTime.AddMinutes(1);
+        DateTimeOffset t2 = BaseTime.AddMinutes(2);
+
+        Alert earlierUrgent = CreateAlertEntity(memberId, AlertKind.RequestExpiring, subjectId, t0, isUrgent: true);
+        Alert equalTimeUrgent = CreateAlertEntity(memberId, AlertKind.RequestExpiring, subjectId, t1, isUrgent: true);
+        Alert laterUrgent = CreateAlertEntity(memberId, AlertKind.RequestExpiring, subjectId, t2, isUrgent: true);
+        Alert unseenMessage = CreateAlertEntity(memberId, AlertKind.MessageReceived, unseenSubject, t0, isSeen: false);
+        Alert seenMessage = CreateAlertEntity(memberId, AlertKind.MessageReceived, seenSubject, t0, isSeen: true);
+        Dictionary<(Guid MemberId, Guid SubjectId), DateTimeOffset> maxSettlingTime = new()
+        {
+            [(memberId, subjectId)] = t1
+        };
+
+        AlertInbox.ExistingAlertState state = AlertInbox.ApplyExistingAlerts(
+            [earlierUrgent, equalTimeUrgent, laterUrgent, unseenMessage, seenMessage],
+            maxSettlingTime);
+
+        Assert.False(earlierUrgent.IsUrgent);
+        Assert.True(equalTimeUrgent.IsUrgent);
+        Assert.True(laterUrgent.IsUrgent);
+        Assert.Equal(5, state.AlertIds.Count);
+        Assert.Contains((memberId, unseenSubject), state.UnseenMessages);
+        Assert.DoesNotContain((memberId, seenSubject), state.UnseenMessages);
+    }
+
+    [Fact]
+    public void Should_SettleEarlierInBatchUrgentOnlyWhenStrictlyEarlierAndSettling_When_PlanBatchInsertsCalled()
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid settledSubject = Guid.NewGuid();
+        Guid nullSettledSubject = Guid.NewGuid();
+        Guid equalTimeSubject = Guid.NewGuid();
+        Guid outOfOrderSubject = Guid.NewGuid();
+        Guid nonSettlingSubject = Guid.NewGuid();
+        DateTimeOffset t1 = BaseTime;
+        DateTimeOffset t2 = BaseTime.AddMinutes(1);
+
+        Guid settledUrgentId = Guid.NewGuid();
+        Guid nullSettledUrgentId = Guid.NewGuid();
+        Guid equalTimeUrgentId = Guid.NewGuid();
+        Guid outOfOrderUrgentId = Guid.NewGuid();
+        Guid nonSettlingUrgentId = Guid.NewGuid();
+
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(memberId, AlertKind.RequestExpiring, settledSubject, t1, settledUrgentId),
+            CreateOutgoing(memberId, AlertKind.RequestExpired, settledSubject, t2),
+            CreateOutgoing(memberId, AlertKind.LoanDueSoon, nullSettledSubject, t1, nullSettledUrgentId),
+            CreateOutgoing(memberId, kind: null, nullSettledSubject, t2),
+            CreateOutgoing(memberId, AlertKind.RequestExpiring, equalTimeSubject, t2, equalTimeUrgentId),
+            CreateOutgoing(memberId, AlertKind.RequestExpired, equalTimeSubject, t2),
+            CreateOutgoing(memberId, AlertKind.RequestExpiring, outOfOrderSubject, t2, outOfOrderUrgentId),
+            CreateOutgoing(memberId, AlertKind.RequestExpired, outOfOrderSubject, t1),
+            CreateOutgoing(memberId, AlertKind.RequestExpiring, nonSettlingSubject, t1, nonSettlingUrgentId),
+            CreateOutgoing(memberId, AlertKind.MessageReceived, nonSettlingSubject, t2)
+        ];
+
+        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+            messages,
+            new Dictionary<Guid, string> { [memberId] = "Alice" },
+            new AlertInbox.ExistingAlertState([], []),
+            queueEmails: false);
+
+        Assert.Equal(9, plan.Alerts.Count);
+        Assert.False(plan.Alerts.Single(a => a.Id == settledUrgentId).IsUrgent);
+        Assert.False(plan.Alerts.Single(a => a.Id == nullSettledUrgentId).IsUrgent);
+        Assert.True(plan.Alerts.Single(a => a.Id == equalTimeUrgentId).IsUrgent);
+        Assert.True(plan.Alerts.Single(a => a.Id == outOfOrderUrgentId).IsUrgent);
+        Assert.True(plan.Alerts.Single(a => a.Id == nonSettlingUrgentId).IsUrgent);
+    }
+
+    [Fact]
+    public void Should_SuppressDuplicateUnseenMessages_When_PlanBatchInsertsCalled()
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid existingUnseenSubject = Guid.NewGuid();
+        Guid newSubject = Guid.NewGuid();
+        Guid firstNewId = Guid.NewGuid();
+        Guid listingChangedId = Guid.NewGuid();
+
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(memberId, AlertKind.MessageReceived, existingUnseenSubject, BaseTime),
+            CreateOutgoing(memberId, AlertKind.ListingChanged, existingUnseenSubject, BaseTime, listingChangedId),
+            CreateOutgoing(memberId, AlertKind.MessageReceived, newSubject, BaseTime, firstNewId),
+            CreateOutgoing(memberId, AlertKind.MessageReceived, newSubject, BaseTime.AddMinutes(1))
+        ];
+
+        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+            messages,
+            new Dictionary<Guid, string> { [memberId] = "Alice" },
+            new AlertInbox.ExistingAlertState([], [(memberId, existingUnseenSubject)]),
+            queueEmails: false);
+
+        Assert.Equal([listingChangedId, firstNewId], plan.Alerts.Select(a => a.Id));
+    }
+
+    [Fact]
+    public void Should_SkipDuplicateAlertIdsAndDepartedMembers_When_PlanBatchInsertsCalled()
+    {
+        Guid presentMember = Guid.NewGuid();
+        Guid departedMember = Guid.NewGuid();
+        Guid existingId = Guid.NewGuid();
+        Guid duplicateInBatchId = Guid.NewGuid();
+
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(presentMember, AlertKind.ListingChanged, Guid.NewGuid(), BaseTime, existingId, "Existing"),
+            CreateOutgoing(presentMember, AlertKind.ListingChanged, Guid.NewGuid(), BaseTime, duplicateInBatchId, "First"),
+            CreateOutgoing(presentMember, AlertKind.ListingChanged, Guid.NewGuid(), BaseTime.AddMinutes(1), duplicateInBatchId, "Second"),
+            CreateOutgoing(departedMember, AlertKind.ListingRemoved, Guid.NewGuid(), BaseTime, title: "Departed")
+        ];
+
+        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+            messages,
+            new Dictionary<Guid, string> { [presentMember] = "Alice" },
+            new AlertInbox.ExistingAlertState([existingId], []),
+            queueEmails: false);
+
+        Alert inserted = Assert.Single(plan.Alerts);
+        Assert.Equal(duplicateInBatchId, inserted.Id);
+        Assert.Equal("First", inserted.Title);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Should_QueueEmailsOnlyWhenConfigured_When_PlanBatchInsertsCalled(bool queueEmails)
+    {
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        Guid actorId = Guid.NewGuid();
+        Guid alertId = Guid.NewGuid();
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(memberId, AlertKind.ListingChanged, subjectId, BaseTime, alertId, "Saw", actorId)
+        ];
+
+        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+            messages,
+            new Dictionary<Guid, string> { [memberId] = "Alice" },
+            new AlertInbox.ExistingAlertState([], []),
+            queueEmails);
+
+        Assert.Single(plan.Alerts);
+        if (!queueEmails)
+        {
+            Assert.Null(plan.Emails);
+            return;
+        }
+
+        Assert.NotNull(plan.Emails);
+        QueuedAlertEmail queued = Assert.Single(plan.Emails);
+        Assert.Equal(alertId, queued.AlertId);
+        Assert.Equal(memberId, queued.MemberId);
+        Assert.Equal(AlertKind.ListingChanged, queued.Kind);
+        Assert.Equal(subjectId, queued.SubjectId);
+        Assert.Equal("Saw", queued.Title);
+        Assert.Equal(actorId, queued.ActorId);
+        Assert.Equal(BaseTime, queued.CreatedAtUtc);
+        Assert.Equal(BaseTime, queued.DueAtUtc);
+    }
+
+    private static Alert CreateAlertEntity(
+        Guid memberId,
+        AlertKind kind,
+        Guid subjectId,
+        DateTimeOffset createdAtUtc,
+        bool isUrgent = false,
+        bool isSeen = false) => new()
+    {
+        Id = Guid.NewGuid(),
+        MemberId = memberId,
+        Kind = kind,
+        SubjectId = subjectId,
+        Title = "Alert",
+        CreatedAtUtc = createdAtUtc,
+        IsUrgent = isUrgent,
+        IsSeen = isSeen
+    };
+
     private static AlertsDbContext CreateDbContext(RecordingDatabaseInterceptor interceptor)
     {
         DbContextOptions<AlertsDbContext> options = new DbContextOptionsBuilder<AlertsDbContext>()
