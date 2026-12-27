@@ -710,6 +710,40 @@ legend {
         max-width: none;
         padding-bottom: 0.5rem;
     }
+
+    .auth-controls {
+        flex: 1 0 100%;
+        width: 100%;
+    }
+
+    .notifications-menu,
+    .account-menu {
+        max-width: 100%;
+    }
+
+    .notifications-menu[open],
+    .account-menu[open] {
+        flex: 1 0 100%;
+        width: 100%;
+    }
+
+    .dropdown-panel {
+        position: static;
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+        margin-top: 0.35rem;
+    }
+
+    .notifications-panel,
+    .account-menu-panel {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .account-menu-panel .btn {
+        white-space: normal;
+    }
 }
 
 .field-grid {
