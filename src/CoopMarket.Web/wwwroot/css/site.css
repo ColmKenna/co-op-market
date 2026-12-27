@@ -833,6 +833,8 @@ legend {
 .table-scroll th, .table-scroll td { text-align: left; padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--border); }
 
 .cart-actions { justify-content: flex-end; }
+.checkout .form-stack { max-width: none; }
+.checkout .field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .review-lines { list-style: none; margin: 0 0 1rem; padding: 0; }
 .review-lines li {
     display: flex;
