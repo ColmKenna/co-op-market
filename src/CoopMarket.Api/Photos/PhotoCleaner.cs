@@ -91,57 +91,7 @@ internal sealed class PhotoCleaner
             return await CleanAsync(upload, cancellationToken) is { } single ? [single] : null;
         }
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var results = new byte[]?[files.Count];
-        int invalidFound = 0;
-
-        async Task CleanOneAsync(int index)
-        {
-            try
-            {
-                await using Stream upload = files[index].OpenReadStream();
-                byte[]? cleaned = await CleanAsync(upload, linkedCts.Token);
-                if (cleaned is null)
-                {
-                    if (Interlocked.Exchange(ref invalidFound, 1) == 0)
-                        await linkedCts.CancelAsync();
-                    return;
-                }
-
-                results[index] = cleaned;
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && Volatile.Read(ref invalidFound) == 1)
-            {
-                // Another photo in this batch was invalid and cancelled sibling work.
-            }
-        }
-
-        var tasks = new Task[files.Count];
-        for (int i = 0; i < files.Count; i++)
-            tasks[i] = CleanOneAsync(i);
-
-        try
-        {
-            await Task.WhenAll(tasks);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && Volatile.Read(ref invalidFound) == 1)
-        {
-            return null;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        if (Volatile.Read(ref invalidFound) == 1)
-            return null;
-
-        var photos = new List<byte[]>(files.Count);
-        for (int i = 0; i < results.Length; i++)
-        {
-            if (results[i] is not { } photo)
-                return null;
-            photos.Add(photo);
-        }
-
-        return photos;
+        return await CleanBatchAsync(files, cancellationToken);
     }
 
     /// <returns>The new file, or null when the upload isn't a JPEG, PNG or WebP photo of a sensible size.</returns>
@@ -169,34 +119,77 @@ internal sealed class PhotoCleaner
         }
     }
 
+    private async Task<List<byte[]>?> CleanBatchAsync(IReadOnlyList<IFormFile> files, CancellationToken cancellationToken)
+    {
+        using var batch = new BatchContext(files.Count, cancellationToken);
+        var tasks = new Task[files.Count];
+        for (int i = 0; i < files.Count; i++)
+            tasks[i] = CleanBatchItemAsync(files[i], i, batch);
+
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch (OperationCanceledException) when (IsSiblingCancellation(batch))
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return Volatile.Read(ref batch.InvalidFound) == 1 ? null : AssembleBatchResults(batch.Results);
+    }
+
+    private async Task CleanBatchItemAsync(IFormFile file, int index, BatchContext batch)
+    {
+        try
+        {
+            await using Stream upload = file.OpenReadStream();
+            byte[]? cleaned = await CleanAsync(upload, batch.LinkedCts.Token);
+            if (cleaned is not null)
+            {
+                batch.Results[index] = cleaned;
+                return;
+            }
+
+            if (Interlocked.Exchange(ref batch.InvalidFound, 1) == 0)
+                await batch.LinkedCts.CancelAsync();
+        }
+        catch (OperationCanceledException) when (IsSiblingCancellation(batch))
+        {
+            // Another photo in this batch was invalid and cancelled sibling work.
+        }
+    }
+
+    private static bool IsSiblingCancellation(BatchContext batch) =>
+        !batch.CallerToken.IsCancellationRequested && Volatile.Read(ref batch.InvalidFound) == 1;
+
+    private static List<byte[]>? AssembleBatchResults(byte[]?[] results)
+    {
+        var photos = new List<byte[]>(results.Length);
+        foreach (byte[]? result in results)
+        {
+            if (result is not { } photo)
+                return null;
+            photos.Add(photo);
+        }
+
+        return photos;
+    }
+
     private static async Task<MemoryStream?> ReadUploadAsync(Stream upload, CancellationToken cancellationToken)
     {
         if (upload.CanSeek && upload.Length - upload.Position > MaxUploadBytes)
             return null;
 
-        int initialCapacity = upload.CanSeek
-            ? (int)Math.Clamp(upload.Length - upload.Position, 0, MaxUploadBytes)
-            : 0;
-        var buffer = new MemoryStream(initialCapacity);
+        var buffer = new MemoryStream(GetInitialBufferCapacity(upload));
         byte[] chunk = ArrayPool<byte>.Shared.Rent(ReadBufferSize);
         try
         {
-            int totalRead = 0;
-            while (true)
-            {
-                int read = await upload.ReadAsync(chunk.AsMemory(), cancellationToken);
-                if (read == 0)
-                    return buffer;
+            if (await TryCopyBoundedAsync(upload, buffer, chunk, cancellationToken))
+                return buffer;
 
-                totalRead += read;
-                if (totalRead > MaxUploadBytes)
-                {
-                    buffer.Dispose();
-                    return null;
-                }
-
-                buffer.Write(chunk, 0, read);
-            }
+            buffer.Dispose();
+            return null;
         }
         catch
         {
@@ -206,6 +199,30 @@ internal sealed class PhotoCleaner
         finally
         {
             ArrayPool<byte>.Shared.Return(chunk);
+        }
+    }
+
+    private static int GetInitialBufferCapacity(Stream upload) =>
+        upload.CanSeek ? (int)Math.Clamp(upload.Length - upload.Position, 0, MaxUploadBytes) : 0;
+
+    private static async Task<bool> TryCopyBoundedAsync(
+        Stream upload,
+        MemoryStream destination,
+        byte[] chunk,
+        CancellationToken cancellationToken)
+    {
+        int totalRead = 0;
+        while (true)
+        {
+            int read = await upload.ReadAsync(chunk.AsMemory(), cancellationToken);
+            if (read == 0)
+                return true;
+
+            totalRead += read;
+            if (totalRead > MaxUploadBytes)
+                return false;
+
+            destination.Write(chunk, 0, read);
         }
     }
 
@@ -255,4 +272,14 @@ internal sealed class PhotoCleaner
         SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, w, 0, 0, 1),
         _ => SKMatrix.Identity
     };
+
+    private sealed class BatchContext(int count, CancellationToken callerToken) : IDisposable
+    {
+        public CancellationTokenSource LinkedCts { get; } = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        public byte[]?[] Results { get; } = new byte[]?[count];
+        public CancellationToken CallerToken { get; } = callerToken;
+        public int InvalidFound;
+
+        public void Dispose() => LinkedCts.Dispose();
+    }
 }
