@@ -40,9 +40,15 @@ internal sealed class DownloadModel(CoopMarketApiClient apiClient, TimeProvider 
         if (DisplayName.Length == 0)
             return RedirectToPage("/Index");
 
-        // Someone may arrive here straight after joining, before they have a profile.
-        await apiClient.EnsureOwnProfileAsync(DisplayName, cancellationToken);
         StreamedResponse copy = await apiClient.ExportDataAsync(cancellationToken);
+        if (copy.Status == HttpStatusCode.NotFound)
+        {
+            copy.Dispose();
+            // Someone may arrive here straight after joining, before they have a profile.
+            await apiClient.EnsureOwnProfileAsync(DisplayName, cancellationToken);
+            copy = await apiClient.ExportDataAsync(cancellationToken);
+        }
+
         Response.RegisterForDispose(copy);
         if (copy is { Status: HttpStatusCode.OK, Content: { } content })
         {

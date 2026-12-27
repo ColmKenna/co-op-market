@@ -1,13 +1,12 @@
 using CoopMarket.Api.Modules.Alerts.Data;
-using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Alerts;
 
-internal sealed class AlertsData(AlertsDbContext db, IMemberDirectory members) : IMemberDataSource
+internal sealed class AlertsData(AlertsDbContext db) : IMemberDataSource
 {
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         List<Alert> alerts = await db.Alerts.AsNoTracking().Where(alert => alert.MemberId == member.Id)
             .OrderBy(alert => alert.CreatedAtUtc).ThenBy(alert => alert.Id).ToListAsync(cancellationToken);
@@ -20,10 +19,9 @@ internal sealed class AlertsData(AlertsDbContext db, IMemberDirectory members) :
                 preference.ReportsAndClaims,
                 preference.Business))
             .SingleOrDefaultAsync(cancellationToken) ?? new AlertEmailPreferenceValues(true, true, true, true, true);
-        ExportedNames names = await members.FindExportedNamesAsync(
-            member, alerts.Select(alert => alert.ActorId).OfType<Guid>(), cancellationToken);
+        Guid[] memberIds = [.. alerts.Select(alert => alert.ActorId).OfType<Guid>()];
 
-        return
+        return new PendingExportSections(memberIds, names =>
         [
             new ExportSection("alerts", "Your alerts", alerts.Select(alert => new
             {
@@ -41,6 +39,6 @@ internal sealed class AlertsData(AlertsDbContext db, IMemberDirectory members) :
                     preferences.Business
                 }
             })
-        ];
+        ]);
     }
 }
