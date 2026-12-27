@@ -1,5 +1,7 @@
 using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Moderation.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -128,6 +130,19 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal("[IsDeleted] = 0", messageAuthor.GetFilter());
         Assert.Equal(["ExchangeId"], messageAuthor.GetIncludeProperties());
         Assert.False(messageAuthor.IsUnique);
+        IEntityType claim = model.FindEntityType(typeof(Claim))!;
+        Dictionary<string, IIndex> claimIndexes = claim.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex openClaims = Assert.Contains("IX_Claims_OpenQueue", claimIndexes);
+        Assert.Equal(["RaisedAtUtc", "Id"], openClaims.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[ClosedAtUtc] IS NULL", openClaims.GetFilter());
+        Assert.False(openClaims.IsUnique);
+
+        IIndex closedClaims = Assert.Contains("IX_Claims_ClosedAtUtc", claimIndexes);
+        Assert.Equal(["ClosedAtUtc", "Id"], closedClaims.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([true, false], closedClaims.IsDescending);
+        Assert.Null(closedClaims.GetFilter());
+        Assert.False(closedClaims.IsUnique);
     }
 
     [Fact]
@@ -145,5 +160,64 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal(["ReporterId", "ReportedAtUtc"], reporter.Properties.Select(p => p.Name).ToArray());
         Assert.Null(reporter.GetFilter());
         Assert.False(reporter.IsUnique);
+        IEntityType moderated = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(ModerationCase))!;
+        Dictionary<string, IIndex> indexes = moderated.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex openQueue = Assert.Contains("IX_Cases_OpenQueue", indexes);
+        Assert.Equal(["Severity", "OpenedAtUtc", "Id"], openQueue.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([true, false, false], openQueue.IsDescending);
+        Assert.Equal("[Outcome] IS NULL", openQueue.GetFilter());
+        Assert.False(openQueue.IsUnique);
+
+        IIndex closedQueue = Assert.Contains("IX_Cases_ClosedAtUtc", indexes);
+        Assert.Equal(["ClosedAtUtc", "Id"], closedQueue.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([true, false], closedQueue.IsDescending);
+        Assert.Equal(["Outcome"], closedQueue.GetIncludeProperties());
+        Assert.Null(closedQueue.GetFilter());
+        Assert.False(closedQueue.IsUnique);
+    }
+
+    [Fact]
+    public void Should_EmitSargablePredicates_When_QueryingModerationCaseQueues()
+    {
+        var options = new DbContextOptionsBuilder<ModerationDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new ModerationDbContext(options);
+        var cases = new Cases(db, null!, TimeProvider.System, null!);
+
+        string openSql = cases.BuildQueueQuery(closed: false, moderatorId: null, page: 1).ToQueryString();
+        Assert.Contains(".[Outcome] IS NULL", openSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("CASE WHEN", openSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ORDER BY", openSql, StringComparison.Ordinal);
+        Assert.Contains(".[Severity] DESC", openSql, StringComparison.Ordinal);
+        Assert.Contains(".[OpenedAtUtc]", openSql, StringComparison.Ordinal);
+
+        string closedSql = cases.BuildQueueQuery(closed: true, moderatorId: Guid.NewGuid(), page: 1).ToQueryString();
+        Assert.Contains(".[Outcome] IS NOT NULL AND ", closedSql, StringComparison.Ordinal);
+        Assert.Contains(".[ClosedAtUtc] IS NOT NULL", closedSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("CASE WHEN", closedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".[ClosedAtUtc] DESC", closedSql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Should_EmitSargablePredicates_When_QueryingClaimQueues()
+    {
+        var options = new DbContextOptionsBuilder<ExchangesDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new ExchangesDbContext(options);
+        var desk = new ClaimDesk(db, null!, null!, TimeProvider.System);
+
+        string openSql = desk.BuildQueueQuery(isClosed: false, exceptMemberId: null, page: 1).ToQueryString();
+        Assert.Contains(".[ClosedAtUtc] IS NULL", openSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("CASE WHEN", openSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ORDER BY", openSql, StringComparison.Ordinal);
+        Assert.Contains(".[RaisedAtUtc]", openSql, StringComparison.Ordinal);
+
+        string closedSql = desk.BuildQueueQuery(isClosed: true, exceptMemberId: Guid.NewGuid(), page: 1).ToQueryString();
+        Assert.Contains(".[ClosedAtUtc] IS NOT NULL", closedSql, StringComparison.Ordinal);
+        Assert.DoesNotContain("CASE WHEN", closedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(".[ClosedAtUtc] DESC", closedSql, StringComparison.Ordinal);
     }
 }

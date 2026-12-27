@@ -112,12 +112,16 @@ partial class _20261227192313_AddMemberLookupIndexes
 
                 b.HasKey("Id");
 
-                b.HasIndex("ClosedAtUtc");
-
                 b.HasIndex("ExchangeId");
+
+                b.HasIndex(new[] { "ClosedAtUtc", "Id" }, "IX_Claims_ClosedAtUtc")
+                    .IsDescending(true, false);
 
                 b.HasIndex(new[] { "ExchangeId" }, "IX_Claims_Open")
                     .IsUnique()
+                    .HasFilter("[ClosedAtUtc] IS NULL");
+
+                b.HasIndex(new[] { "RaisedAtUtc", "Id" }, "IX_Claims_OpenQueue")
                     .HasFilter("[ClosedAtUtc] IS NULL");
 
                 b.ToTable("Claims", "exchanges");

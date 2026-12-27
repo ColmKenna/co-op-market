@@ -196,8 +196,6 @@ partial class ModerationDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("ClosedAtUtc");
-
                 b.HasIndex("MemberId");
 
                 b.HasIndex("MustRemoveListing")
@@ -207,8 +205,17 @@ partial class ModerationDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasFilter("[Outcome] IS NULL");
 
+                var index = b.HasIndex(new[] { "ClosedAtUtc", "Id" }, "IX_Cases_ClosedAtUtc")
+                    .IsDescending(true, false);
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "Outcome" });
+
                 b.HasIndex(new[] { "ClosedAtUtc" }, "IX_Cases_Escalated")
                     .HasFilter("[Outcome] = 3 AND [Review] IS NULL");
+
+                b.HasIndex(new[] { "Severity", "OpenedAtUtc", "Id" }, "IX_Cases_OpenQueue")
+                    .IsDescending(true, false, false)
+                    .HasFilter("[Outcome] IS NULL");
 
                 b.ToTable("Cases", "moderation");
             });
