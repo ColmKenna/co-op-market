@@ -6,12 +6,12 @@
 }
 @if (Model.IsSeller)
 {
-    <nav class="actions" aria-label="Orders">
+    <nav class="actions order-tabs" aria-label="Orders">
         <a asp-page="/Orders/Received" aria-current="@(Model.IsReceived ? "page" : null)">Orders received</a>
         <a asp-page="/Orders/Index" aria-current="@(Model.IsReceived ? null : "page")">My orders</a>
     </nav>
 }
-<form method="get" asp-page="@listPage" class="card">
+<form method="get" asp-page="@listPage" class="card order-filters">
     <div class="field-grid">
         <div class="field">
             <label for="Search">@otherSide or order number</label>

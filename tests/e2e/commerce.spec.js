@@ -319,6 +319,21 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('link', { name: /^Brid placed an order with you: order \d+, €90.60/ }).click();
   await expect(page).toHaveURL(order);
   await expect(page.getByText('Brid Buyer, 3 Patrick Street, Cork, Co. Cork')).toBeVisible();
+  // The seller sends it, and finds it in the list.
+  await page.getByRole('button', { name: 'Start preparing' }).click();
+  const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await page.getByLabel('Expected delivery date').fill(nextWeek);
+  await page.getByLabel('Tracking number (optional)').fill('AB123');
+  await page.getByRole('button', { name: 'Mark as sent' }).click();
+  await expect(page.getByRole('button', { name: 'Mark as delivered' })).toBeVisible();
+  await page.getByRole('link', { name: 'Orders received' }).click();
+  await page.getByLabel('Buyer or order number').fill('Brid');
+  await page.getByRole('combobox', { name: 'Order' }).selectOption({ label: 'Sent' });
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(page.getByRole('row', { name: /Brid Buyer/ })).toContainText('due in 14 days');
+  await page.goto(order);
+  await page.getByRole('button', { name: 'Mark as delivered' }).click();
+  await expect(page.getByText('The order is finished on your side.')).toBeVisible();
   await page.getByRole('link', { name: 'Payment terms for this buyer' }).click();
   await expect(page.getByRole('heading', { name: 'Brid', exact: true })).toBeVisible();
   await page.goto('/buyers');
