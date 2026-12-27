@@ -48,10 +48,17 @@ internal static class SharingEndpoints
         if (PageNumberValidation.Validate(page) is { } invalidPage)
             return invalidPage;
 
-        bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
-        (IReadOnlyList<ListingSummary> found, bool hasMore) =
-            await listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
-        bool isBlocked = (await FindBlockedAsync(user, blocks, cancellationToken)).Contains(memberId);
+        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
+        bool seesHidden = CoopMarketAuthPolicies.IsStaff(user) || viewer?.Id == memberId;
+        Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> listingsTask =
+            listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
+        Task<bool> blockedTask = viewer is not null && viewer.Id != memberId
+            ? blocks.AreBlockedAsync(viewer.Id, memberId, cancellationToken)
+            : Task.FromResult(false);
+        await Task.WhenAll(listingsTask, blockedTask);
+
+        (IReadOnlyList<ListingSummary> found, bool hasMore) = await listingsTask;
+        bool isBlocked = await blockedTask;
         return Results.Ok(new MemberListingsResponse(
             [
                 .. found.Select(listing => new ListingSummaryResponse(
@@ -128,17 +135,16 @@ internal static class SharingEndpoints
         if (listing.IsHidden && !CoopMarketAuthPolicies.IsStaff(user) && viewer?.Id != listing.MemberId)
             return Results.NotFound();
 
-        Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> ownerTask = LoadOwnerAsync();
+        Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount, bool IsBlocked)> ownerTask = LoadOwnerAsync();
         Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync([listing.MemberId], cancellationToken);
         await Task.WhenAll(ownerTask, reviewsTask);
 
-        (MemberSummary? member, Dictionary<Guid, VerificationSummary> verified, int vouchCount) = await ownerTask;
+        (MemberSummary? member, Dictionary<Guid, VerificationSummary> verified, int vouchCount, bool isBlocked) = await ownerTask;
         if (member is null)
             return Results.NotFound();
 
         Dictionary<Guid, ReviewSummary> reviews = await reviewsTask;
         // Like a listing that its owner can't offer at the moment, so that nobody learns who blocked them.
-        bool isBlocked = viewer is not null && (await blocks.FindForAsync(viewer.Id, cancellationToken)).Contains(member.Id);
         return Results.Ok(new ListingResponse(
             listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
             listing.IsAvailable && !isBlocked, listing.IsPromised, listing.IsOnLoan, listing.UseBy < listings.Today, listing.PublishedAtUtc,
@@ -147,15 +153,19 @@ internal static class SharingEndpoints
             reviews.GetValueOrDefault(member.Id),
             verified.GetValueOrDefault(member.Id), vouchCount));
 
-        async Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount)> LoadOwnerAsync()
+        async Task<(MemberSummary? Member, Dictionary<Guid, VerificationSummary> Verified, int VouchCount, bool IsBlocked)> LoadOwnerAsync()
         {
             MemberSummary? found = viewer?.Id == listing.MemberId
                 ? viewer
                 : await members.FindAsync(listing.MemberId, cancellationToken);
             if (found is null)
-                return (null, [], 0);
+                return (null, [], 0, false);
 
-            return (found, await verifications.FindAsync([found.Id], cancellationToken), await vouches.CountAsync(found.Id, cancellationToken));
+            Dictionary<Guid, VerificationSummary> ownerVerified = await verifications.FindAsync([found.Id], cancellationToken);
+            int ownerVouches = await vouches.CountAsync(found.Id, cancellationToken);
+            bool blocked = viewer is not null && viewer.Id != found.Id &&
+                           await blocks.AreBlockedAsync(viewer.Id, found.Id, cancellationToken);
+            return (found, ownerVerified, ownerVouches, blocked);
         }
     }
 

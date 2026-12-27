@@ -91,7 +91,7 @@ internal static class ExchangesEndpoints
         if (listing.MemberId == member.Id)
             return Results.Forbid();
         // The same answer as for something that is no longer available, so that nobody learns who blocked them.
-        if ((await blocks.FindForAsync(member.Id, cancellationToken)).Contains(listing.MemberId))
+        if (await blocks.AreBlockedAsync(member.Id, listing.MemberId, cancellationToken))
             listing = listing with { CanBeAskedFor = false };
 
         return Answer(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
