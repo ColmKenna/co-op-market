@@ -35,7 +35,7 @@ public abstract class LadderTests : IAsyncLifetime
     protected HttpClient Bob { get; private set; } = null!;
     protected HttpClient Carol { get; private set; } = null!;
 
-    protected LadderTests(SqlServerFixture sqlServer)
+    protected LadderTests(SqlServerFixture sqlServer, Action<IServiceCollection>? configureServices = null)
     {
         _connectionString = sqlServer.ConnectionStringFor($"CoopMarket_{Guid.NewGuid():N}");
         _factory = new WebApplicationFactory<CoopMarketApiEntryPoint>().WithWebHostBuilder(builder =>
@@ -53,8 +53,14 @@ public abstract class LadderTests : IAsyncLifetime
                 services.AddSingleton<ISignInAccounts>(SignInServer);
                 services.AddSingleton<IAccountDetails>(SignInServer);
                 services.AddSingleton<IApiEmailSender>(EmailSender);
+                ConfigureTestServices(services);
+                configureServices?.Invoke(services);
             });
         });
+    }
+
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     public virtual async Task InitializeAsync()

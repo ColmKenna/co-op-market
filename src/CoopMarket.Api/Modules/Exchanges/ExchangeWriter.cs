@@ -26,43 +26,17 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
 
     /// <summary>Changes a batch of open exchanges in one save, falling back per item on concurrency conflicts.</summary>
     /// <returns>How many exchanges were saved.</returns>
-    public async Task<int> ChangeBatchAsync(
+    public Task<int> ChangeBatchAsync(
         IReadOnlyList<Exchange> batch, Func<Exchange, bool> change, CancellationToken cancellationToken)
     {
-        int changed = 0;
-        foreach (Exchange exchange in batch)
-        {
-            if (ChangeIfOpen(exchange))
-                changed++;
-        }
-
-        if (changed == 0)
-        {
-            db.ChangeTracker.Clear();
-            return 0;
-        }
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            db.ChangeTracker.Clear();
-            await alerts.DeliverAsync(cancellationToken);
-            return changed;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ChangeTracker.Clear();
-            int saved = 0;
-            foreach (Guid id in batch.Select(exchange => exchange.Id))
-            {
-                if (await ChangeWithoutDeliveryAsync(id, ChangeIfOpen, cancellationToken))
-                    saved++;
-            }
-
-            if (saved > 0)
-                await alerts.DeliverAsync(cancellationToken);
-            return saved;
-        }
+        return ExchangesBatchSaver.SaveAsync(
+            db, alerts, batch,
+            new BatchMutation<Exchange>(
+                ChangeIfOpen,
+                static exchange => exchange.Id,
+                static error => error is DbUpdateConcurrencyException,
+                (id, ct) => ChangeWithoutDeliveryAsync(id, ChangeIfOpen, ct)),
+            cancellationToken);
 
         // Someone may have ended one since the batch was loaded.
         bool ChangeIfOpen(Exchange exchange) => exchange.IsOpen && change(exchange);
@@ -73,6 +47,19 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
             async () => await db.Exchanges.Include(exchange => exchange.Request)
                 .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken) is { } exchange && change(exchange),
             cancellationToken);
+
+    /// <summary>Saves a change together with its alerts.</summary>
+    /// <param name="change">Loads what it changes and changes it, or returns false when that doesn't apply. It may run more than once.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved.</returns>
+    public async Task<bool> TrySaveAndDeliverAsync(Func<Task<bool>> change, CancellationToken cancellationToken)
+    {
+        if (!await TrySaveAsync(change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
 
     /// <summary>
     ///     Saves a change. If someone else, such as the job that sends reminders, saved first, it starts again from what

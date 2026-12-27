@@ -9,7 +9,18 @@ namespace CoopMarket.Api.Modules.Members.DataExport;
 /// </summary>
 internal interface IMemberDataSource
 {
-    Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken);
+    Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken);
+}
+
+/// <summary>A module's collected data, waiting only for the member names it refers to before its sections are built.</summary>
+internal sealed class PendingExportSections(
+    IReadOnlyCollection<Guid> memberIds, Func<ExportedNames, IReadOnlyList<ExportSection>> build)
+{
+    public IReadOnlyCollection<Guid> MemberIds { get; } = memberIds;
+
+    public IReadOnlyList<ExportSection> Build(ExportedNames names) => build(names);
+
+    public static PendingExportSections Ready(IReadOnlyList<ExportSection> sections) => new([], _ => sections);
 }
 
 /// <param name="Id">The profile.</param>
@@ -56,6 +67,12 @@ internal sealed class ExportedNames(Guid ownId, IReadOnlyDictionary<Guid, string
 internal static class ExportedNamesExtensions
 {
     public static async Task<ExportedNames> FindExportedNamesAsync(
-        this IMemberDirectory members, ExportedMember member, IEnumerable<Guid> ids, CancellationToken cancellationToken) =>
-        new(member.Id, await members.FindNamesAsync([.. ids.Where(id => id != member.Id).Distinct()], cancellationToken));
+        this IMemberDirectory members, ExportedMember member, IEnumerable<Guid> ids, CancellationToken cancellationToken)
+    {
+        Guid[] otherIds = [.. ids.Where(id => id != member.Id).Distinct()];
+        IReadOnlyDictionary<Guid, string> names = otherIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await members.FindNamesAsync(otherIds, cancellationToken);
+        return new ExportedNames(member.Id, names);
+    }
 }
