@@ -55,7 +55,7 @@ internal static class ConversationEndpoints
                         ["text"] = [$"Write a message of up to {ExchangeMessage.TextMaxLength} characters."]
                     });
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -92,7 +92,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -113,7 +113,7 @@ internal static class ConversationEndpoints
         AsPartyAsync(
             id, user, conversations, members,
             async (_, member) =>
-                Answer(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
+                ApiResults.NoContentOrConflict(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> PlanHandoverAsync(
@@ -136,7 +136,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.PlanHandoverAsync(
+                return ApiResults.NoContentOrConflict(await conversations.PlanHandoverAsync(
                     id, new HandoverPlan { Id = planId, AuthorId = member.Id, Method = method, Day = day, Time = time, Place = place },
                     cancellationToken));
             },
@@ -147,7 +147,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> CloseAsync(
@@ -164,7 +164,7 @@ internal static class ConversationEndpoints
                         ["reason"] = [$"Say why, in up to {Exchange.ReasonMaxLength} characters."]
                     });
 
-                return Answer(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
+                return ApiResults.NoContentOrConflict(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
             },
             cancellationToken);
 
@@ -252,6 +252,4 @@ internal static class ConversationEndpoints
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
             ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
             : null;
-
-    internal static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

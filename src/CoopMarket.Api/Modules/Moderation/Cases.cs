@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Pagination;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -104,16 +105,15 @@ internal sealed class Cases(
     /// <param name="administratorId">The administrator's own profile, if any. Cases they are part of are left out.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    public async Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)> FindEscalatedAsync(
+    public Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)> FindEscalatedAsync(
         Guid? administratorId, int page, CancellationToken cancellationToken)
     {
         IQueryable<ModerationCase> found = Escalated().AsNoTracking().AsSplitQuery()
             .Include(moderated => moderated.Reports.OrderBy(report => report.ReportedAtUtc));
         if (administratorId is { } own)
             found = found.Where(moderated => moderated.MemberId != own && moderated.Reports.All(report => report.ReporterId != own));
-        List<ModerationCase> cases = await found.OrderBy(moderated => moderated.ClosedAtUtc).ThenBy(moderated => moderated.Id)
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. cases.Take(PageSize)], cases.Count > PageSize);
+        return found.OrderBy(moderated => moderated.ClosedAtUtc).ThenBy(moderated => moderated.Id)
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
     }
 
     /// <summary>Records that an administrator won't suspend the member of an escalated case.</summary>
