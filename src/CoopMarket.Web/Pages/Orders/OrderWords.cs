@@ -1,4 +1,5 @@
 using CoopMarket.Web.Services;
+using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace CoopMarket.Web.Pages.Orders;
 
@@ -19,8 +20,24 @@ public static class OrderWords
     {
         InvoiceStatus.Unpaid => "Unpaid",
         InvoiceStatus.Void => "Void",
+        InvoiceStatus.PartlyPaid => "Partly paid",
+        InvoiceStatus.Paid => "Paid",
+        InvoiceStatus.Overdue => "Overdue",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
+
+    public static string Describe(PaymentMethod method) => method switch
+    {
+        PaymentMethod.BankTransfer => "Bank transfer",
+        PaymentMethod.Card => "Card",
+        PaymentMethod.Cash => "Cash",
+        PaymentMethod.Cheque => "Cheque",
+        PaymentMethod.Other => "Other",
+        _ => throw new ArgumentOutOfRangeException(nameof(method), method, null)
+    };
+
+    public static IEnumerable<SelectListItem> PaymentMethods { get; } =
+        [.. Enum.GetValues<PaymentMethod>().Select(method => new SelectListItem(Describe(method), method.ToString()))];
 
     /// <param name="status">What happened to the order.</param>
     /// <param name="collects">Whether the buyer collects it.</param>
@@ -35,7 +52,7 @@ public static class OrderWords
     /// <param name="today">Today in Ireland.</param>
     public static string? DescribeDue(OrderSummaryDto order, DateOnly today)
     {
-        if (order.InvoiceStatus != InvoiceStatus.Unpaid)
+        if (order.InvoiceStatus is InvoiceStatus.Paid or InvoiceStatus.Void)
             return null;
         int days = order.DueOn.DayNumber - today.DayNumber;
         return days switch
@@ -43,13 +60,16 @@ public static class OrderWords
             0 => "due today",
             1 => "due tomorrow",
             > 1 => $"due in {days} days",
-            -1 => "1 day overdue",
-            _ => $"{-days} days overdue"
+            -1 => "1 day late",
+            _ => $"{-days} days late"
         };
     }
 
     /// <summary>Such as "INV-000012". Each seller has their own numbers.</summary>
     public static string InvoiceNumber(int number) => $"INV-{number:D6}";
+
+    /// <summary>Such as "CN-000003". Each seller has their own numbers.</summary>
+    public static string CreditNoteNumber(int number) => $"CN-{number:D6}";
 }
 
 /// <summary>What <c>_OrderTotals</c> shows.</summary>

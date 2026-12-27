@@ -68,4 +68,7 @@ internal sealed class BuyerAccount
     public decimal? CreditLimit { get; set; }
 
     public BuyerStatus Status { get; set; }
+
+    /// <summary>Set while an invoice was 30 days late, until nothing is overdue any more.</summary>
+    public DateTimeOffset? AtRiskSinceUtc { get; init; }
 }

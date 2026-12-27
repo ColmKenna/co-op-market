@@ -49,7 +49,13 @@ internal static class OrderEndpoints
 
         (IReadOnlyList<OrderSummary> found, bool hasMore) = await orders.ListAsync(
             member.Id, new OrderFilter(received == true, ContactRules.Clean(search), status, invoice, first, last), page ?? 1, token);
-        return Results.Ok(new { Orders = found, HasMore = hasMore });
+        Dictionary<InvoiceStatus, int> counts = await orders.CountInvoicesAsync(member.Id, received == true, token);
+        return Results.Ok(new
+        {
+            Orders = found, HasMore = hasMore,
+            InvoiceCounts = Enum.GetValues<InvoiceStatus>()
+                .Select(status => new { Status = status, Count = counts.GetValueOrDefault(status) })
+        });
 
         DateOnly? ParseDay(string key, string? value)
         {
@@ -99,17 +105,19 @@ internal static class OrderEndpoints
     }
 
     private static async Task<IResult> ShowAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
         if (await orders.FindAsync(id, member.Id, token) is not { } order)
             return Results.NotFound();
 
+        bool isYours = order.BuyerId == member.Id;
+        DateTimeOffset undoableSince = clock.GetUtcNow() - Payments.TimeToUndo;
         return Results.Ok(new
         {
-            order.Id, order.Number, IsYours = order.BuyerId == member.Id, order.Status, order.PlacedAtUtc,
-            order.BusinessId, order.SellerRole, BuyerId = order.BuyerId == member.Id ? (Guid?)null : order.BuyerId,
+            order.Id, order.Number, IsYours = isYours, order.Status, order.PlacedAtUtc,
+            order.BusinessId, order.SellerRole, BuyerId = isYours ? (Guid?)null : order.BuyerId,
             order.Seller, order.Buyer, order.DeliverTo, order.Reference, order.WishedOn, order.Term, order.PricesIncludeVat,
             order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
             Lines = order.Lines.OrderBy(line => line.Position)
@@ -119,8 +127,17 @@ internal static class OrderEndpoints
             Vats = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }),
             Invoice = new
             {
-                order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions
-            }
+                order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions,
+                order.Invoice.Paid, order.Invoice.Credited, order.Invoice.Balance
+            },
+            Payments = order.Payments.OrderBy(payment => payment.RecordedAtUtc).Select(payment => new
+            {
+                payment.Id, payment.Amount, payment.PaidOn, payment.Method, payment.Reference, Notes = isYours ? null : payment.Notes,
+                payment.RecordedAtUtc, payment.UndoneAtUtc, payment.UndoReason,
+                CanUndo = !isYours && payment.UndoneAtUtc is null && payment.RecordedAtUtc >= undoableSince
+            }),
+            CreditNotes = order.CreditNotes.OrderBy(note => note.Number)
+                .Select(note => new { note.Id, note.Number, note.IssuedOn, note.Total, note.Reason })
         });
     }
 

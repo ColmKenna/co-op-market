@@ -64,6 +64,11 @@ internal static class AlertEmailContent
             AlertKind.OrderDispatched or
             AlertKind.OrderDelivered or
             AlertKind.OrderCancelled or
+            AlertKind.PaymentRecorded or
+            AlertKind.PaymentUndone or
+            AlertKind.CreditNoteIssued or
+            AlertKind.PaymentOverdue or
+            AlertKind.HoldSuggested or
             AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
 
         AlertKind.DataDownloaded or
@@ -160,7 +165,9 @@ internal static class AlertEmailContent
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
-        AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered or AlertKind.OrderCancelled => title,
+        AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered or AlertKind.OrderCancelled
+            or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued or AlertKind.PaymentOverdue
+            or AlertKind.HoldSuggested => title,
         AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
         AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
@@ -174,7 +181,8 @@ internal static class AlertEmailContent
         AlertKind.BackInStock => $"/catalogue/{subjectId}",
         AlertKind.LowStock => $"/products/{subjectId}/inventory",
         AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered
-            or AlertKind.OrderCancelled => $"/orders/{subjectId}",
+            or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
+            or AlertKind.PaymentOverdue or AlertKind.HoldSuggested => $"/orders/{subjectId}",
         AlertKind.ListingChanged => $"/listings/{subjectId}",
         AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",

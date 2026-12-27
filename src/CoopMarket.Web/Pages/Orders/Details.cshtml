@@ -85,6 +85,18 @@ else
             <div><dt>Status</dt><dd>@OrderWords.Describe(order.Invoice.Status)</dd></div>
             <div><dt>Date</dt><dd>@IrishTime.Describe(order.Invoice.IssuedOn)</dd></div>
             <div><dt>Due</dt><dd>@IrishTime.Describe(order.Invoice.DueOn) (@PaymentTerms.Describe(order.Term).ToLowerInvariant())</dd></div>
+            @if (order.Invoice.Credited > 0)
+            {
+                <div><dt>Credited</dt><dd>€@order.Invoice.Credited.ToString("F2")</dd></div>
+            }
+            @if (order.Invoice.Paid > 0)
+            {
+                <div><dt>Paid</dt><dd>€@order.Invoice.Paid.ToString("F2")</dd></div>
+            }
+            @if (order.Invoice.IsOpen)
+            {
+                <div><dt>Left to pay</dt><dd>€@order.Invoice.Balance.ToString("F2")</dd></div>
+            }
         </dl>
         <div class="parties">
             <div>
@@ -128,7 +140,11 @@ else
         <partial name="_OrderTotals" model="new TotalsView(order)" />
         @if (order.Invoice.Status == InvoiceStatus.Void)
         {
-            <p>This invoice is void, because the order was cancelled.</p>
+            <p>This invoice is void, so nothing has to be paid.</p>
+        }
+        else if (order.Invoice.Status == InvoiceStatus.Paid)
+        {
+            <p>This invoice is paid.</p>
         }
         else if (order.Invoice.PaymentInstructions is { } instructions)
         {
@@ -147,4 +163,5 @@ else
         }
         <p><a class="btn btn-secondary" asp-page="/Orders/Details" asp-route-id="@order.Id" asp-page-handler="Invoice">Download the invoice (PDF)</a></p>
     </section>
+    <partial name="_Payments" model="Model" />
 }

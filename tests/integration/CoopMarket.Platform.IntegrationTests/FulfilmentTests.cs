@@ -79,12 +79,12 @@ public sealed class FulfilmentTests(SqlServerFixture sqlServer) : OrderTests(sql
         // They owe nothing any more, and nobody asks them to pay.
         JsonElement buyer = (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/credit")).GetProperty("buyers")[0];
         Assert.Equal(0m, buyer.GetProperty("owed").GetDecimal());
-        await WithAsync<InvoiceMailer, int>(async mailer =>
+        await WithAsync<DocumentMailer, int>(async mailer =>
         {
             await mailer.SendWaitingAsync(CancellationToken.None);
             return 0;
         });
-        Assert.DoesNotContain(EmailSender.Sent, email => email.Attachment is not null);
+        Assert.Equal("credit-note-000001.pdf", Assert.Single(EmailSender.Sent, email => email.Attachment is not null).Attachment!.FileName);
         Assert.Contains("Frost", await ExportAsync(await MemberIdAsync(Bob), "ordersPlaced"));
         // The number is not used again.
         await OrderAsync(Carrots, 5);

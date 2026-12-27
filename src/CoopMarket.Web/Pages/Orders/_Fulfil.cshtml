@@ -46,14 +46,14 @@
     }
     @if (isSent)
     {
-        <p class="hint">It is too late to cancel this order. If something is wrong with it, agree on a return with the buyer.</p>
+        <p class="hint">It is too late to cancel this order. If something is wrong with it, agree on a return with the buyer and give a credit note.</p>
     }
     else
     {
         <details class="prompt" open="@(!ViewData.ModelState.IsValid && ViewData.ModelState["Reason"]?.Errors.Count > 0)">
             <summary class="btn btn-secondary">Cancel this order</summary>
             <div class="prompt-panel">
-                <p>The invoice becomes void, the products are for sale again, and the buyer sees your reason. You can't undo this.</p>
+                <p>The invoice becomes void, the buyer gets a credit note for it, the products are for sale again, and the buyer sees your reason. You can't undo this.</p>
                 <form method="post" asp-page="/Orders/Details" asp-page-handler="Cancel" asp-route-id="@order.Id" class="form-stack">
                     <div class="field">
                         <label asp-for="Reason">Why do you cancel it?</label>

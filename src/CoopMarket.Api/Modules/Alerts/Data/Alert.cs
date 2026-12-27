@@ -163,7 +163,18 @@ public enum AlertKind
     OrderProcessing = 56,
     OrderDispatched = 57,
     OrderDelivered = 58,
-    OrderCancelled = 59
+    OrderCancelled = 59,
+
+    /// <summary>For a buyer, like the next two. The title is the whole message, and it is about the order. So for the last two too.</summary>
+    PaymentRecorded = 60,
+    PaymentUndone = 61,
+    CreditNoteIssued = 62,
+
+    /// <summary>For the buyer and the seller. An invoice wasn't paid in time.</summary>
+    PaymentOverdue = 63,
+
+    /// <summary>For a seller. A buyer is a week late, so the seller may want to stop their orders.</summary>
+    HoldSuggested = 64
 }
 
 /// <summary>Something a member should know about.</summary>

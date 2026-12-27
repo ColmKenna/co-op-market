@@ -58,9 +58,32 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> MoveOrderAsync(Guid id, OrderProgressInput input, CancellationToken token) =>
         SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{id}/status", input, ct), Nothing, token);
 
-    public async Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token)
+    /// <param name="paymentId">Chosen by the page, so that sending it twice records one payment.</param>
+    public Task<ApiResult<Done>> RecordPaymentAsync(Guid orderId, Guid paymentId, PaymentInput input, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/payments/{paymentId}", input, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> UndoPaymentAsync(Guid orderId, Guid paymentId, string? reason, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PostAsJsonAsync($"/api/v1/orders/{orderId}/payments/{paymentId}/undoing", new { reason }, ct), Nothing,
+            token);
+
+    /// <param name="noteId">Chosen by the page, so that sending it twice makes one credit note.</param>
+    public Task<ApiResult<Done>> GiveCreditNoteAsync(
+        Guid orderId, Guid noteId, decimal? amount, string? reason, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/credit-notes/{noteId}", new { amount, reason }, ct), Nothing,
+            token);
+
+    public Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token) =>
+        DownloadAsync($"/api/v1/orders/{orderId}/invoice", token);
+
+    public Task<StreamedResponse> GetCreditNoteAsync(Guid orderId, Guid noteId, CancellationToken token) =>
+        DownloadAsync($"/api/v1/orders/{orderId}/credit-notes/{noteId}", token);
+
+    private async Task<StreamedResponse> DownloadAsync(string path, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/orders/{orderId}/invoice");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         return await StreamAsync(request, token);
     }
 

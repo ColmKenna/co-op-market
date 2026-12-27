@@ -22,6 +22,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
     public DbSet<BuyerAccount> BuyerAccounts => Set<BuyerAccount>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<DocumentEmail> DocumentEmails => Set<DocumentEmail>();
     public DbSet<SellerLedger> SellerLedgers => Set<SellerLedger>();
     public DbSet<SavedAddress> SavedAddresses => Set<SavedAddress>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
@@ -116,6 +117,8 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             order.Property(o => o.CancelReason).HasMaxLength(Order.ReasonLimit);
             order.HasMany(o => o.Steps).WithOne().HasForeignKey(s => s.OrderId);
             order.HasMany(o => o.Vats).WithOne().HasForeignKey(v => v.OrderId);
+            order.HasMany(o => o.Payments).WithOne().HasForeignKey(p => p.OrderId);
+            order.HasMany(o => o.CreditNotes).WithOne().HasForeignKey(n => n.OrderId);
             order.HasOne(o => o.Invoice).WithOne().HasForeignKey<Invoice>(i => i.OrderId);
         });
         model.Entity<OrderLine>(line =>
@@ -147,9 +150,50 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             invoice.HasKey(i => i.OrderId);
             invoice.HasIndex(i => new { i.BusinessId, i.Number }).IsUnique();
             invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
-            invoice.HasIndex(i => i.EmailDueAtUtc).HasFilter("[EmailDueAtUtc] IS NOT NULL");
+            invoice.HasIndex(i => new { i.Status, i.DueOn });
             invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
+            invoice.Property(i => i.Paid).HasPrecision(AmountDigits, 2);
+            invoice.Property(i => i.Credited).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.PaymentInstructions).HasMaxLength(Invoice.InstructionsLimit);
+        });
+        ConfigureSettlement(model);
+    }
+
+    private static void ConfigureSettlement(ModelBuilder model)
+    {
+        model.Entity<Payment>(payment =>
+        {
+            payment.ToTable("Payments", table => table.HasCheckConstraint("CK_Payments_Amount", "[Amount] > 0"));
+            payment.HasKey(p => new { p.OrderId, p.Id });
+            payment.Property(p => p.Id).ValueGeneratedNever();
+            payment.Property(p => p.Amount).HasPrecision(AmountDigits, 2);
+            payment.Property(p => p.Reference).HasMaxLength(Payment.ReferenceLimit);
+            payment.Property(p => p.Notes).HasMaxLength(Payment.NotesLimit);
+            payment.Property(p => p.UndoReason).HasMaxLength(Payment.ReasonLimit);
+        });
+        model.Entity<CreditNote>(note =>
+        {
+            note.ToTable("CreditNotes", table => table.HasCheckConstraint("CK_CreditNotes_Total", "[Total] > 0"));
+            note.HasKey(n => new { n.OrderId, n.Id });
+            note.Property(n => n.Id).ValueGeneratedNever();
+            note.HasIndex(n => new { n.BusinessId, n.Number }).IsUnique();
+            note.Property(n => n.Total).HasPrecision(AmountDigits, 2);
+            note.Property(n => n.Reason).HasMaxLength(CreditNote.StoredReasonLimit);
+            note.HasMany(n => n.Vats).WithOne().HasForeignKey(v => new { v.OrderId, v.CreditNoteId });
+        });
+        model.Entity<CreditNoteVat>(vat =>
+        {
+            vat.ToTable("CreditNoteVats");
+            vat.HasKey(v => new { v.OrderId, v.CreditNoteId, v.Rate });
+            vat.Property(v => v.Rate).HasPrecision(5, 2);
+            vat.Property(v => v.Net).HasPrecision(AmountDigits, 2);
+            vat.Property(v => v.Amount).HasPrecision(AmountDigits, 2);
+        });
+        model.Entity<DocumentEmail>(email =>
+        {
+            email.Property(e => e.Id).ValueGeneratedNever();
+            email.HasIndex(e => e.DueAtUtc);
+            email.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId);
         });
     }
 

@@ -13,8 +13,8 @@ public sealed class OrderWordsTests
     [InlineData("2026-07-20", "due today")]
     [InlineData("2026-07-21", "due tomorrow")]
     [InlineData("2026-07-25", "due in 5 days")]
-    [InlineData("2026-07-19", "1 day overdue")]
-    [InlineData("2026-07-10", "10 days overdue")]
+    [InlineData("2026-07-19", "1 day late")]
+    [InlineData("2026-07-10", "10 days late")]
     public void Should_SayHowLongIsLeftToPay(string dueOn, string expected)
     {
         var order = new OrderSummaryDto(
@@ -29,6 +29,8 @@ public sealed class OrderWordsTests
         Assert.All(Enum.GetValues<OrderStatus>(), status => Assert.NotEmpty(OrderWords.Describe(status, collects: true)));
         Assert.All(Enum.GetValues<InvoiceStatus>(), status => Assert.NotEmpty(OrderWords.Describe(status)));
         Assert.Equal(Enum.GetNames<ApiStatus>(), Enum.GetNames<OrderStatus>());
+        Assert.All(Enum.GetValues<PaymentMethod>(), method => Assert.NotEmpty(OrderWords.Describe(method)));
+        Assert.Equal(Enum.GetNames<CoopMarket.Api.Modules.Ordering.Data.PaymentMethod>(), Enum.GetNames<PaymentMethod>());
         Assert.Equal(Enum.GetNames<CoopMarket.Api.Modules.Ordering.Data.InvoiceStatus>(), Enum.GetNames<InvoiceStatus>());
     }
 

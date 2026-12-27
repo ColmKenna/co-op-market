@@ -334,10 +334,27 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.goto(order);
   await page.getByRole('button', { name: 'Mark as delivered' }).click();
   await expect(page.getByText('The order is finished on your side.')).toBeVisible();
+  // The buyer pays a part, and gets a credit note for some of the rest.
+  await page.getByLabel('Amount (€)').fill('20.60');
+  await page.getByLabel('Reference (optional)').fill('SEPA 7781');
+  await page.getByRole('button', { name: 'Record the payment' }).click();
+  await expect(page.getByText('The payment is recorded, and the buyer knows.')).toBeVisible();
+  await expect(page.getByLabel('Amount (€)')).toHaveValue('70.00');
+  await page.getByText('Give a credit note').click();
+  await page.getByLabel('Amount with VAT (€)').fill('10');
+  await page.getByLabel('What is it for?').fill('One box was damaged.');
+  await page.getByRole('button', { name: 'Give the credit note for good' }).click();
+  await expect(page.getByText('€60.00 is left to pay.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Download credit note CN-000001 (PDF)' })).toBeVisible();
+  await page.getByText('Undo this payment').click();
+  await page.getByLabel('Why do you undo it?').fill('It was for another order.');
+  await page.getByRole('button', { name: 'Undo it' }).click();
+  await expect(page.getByText('€80.60 is left to pay.')).toBeVisible();
+  await expect(page.getByText('It was for another order.')).toBeVisible();
   await page.getByRole('link', { name: 'Payment terms for this buyer' }).click();
   await expect(page.getByRole('heading', { name: 'Brid', exact: true })).toBeVisible();
   await page.goto('/buyers');
-  await expect(page.getByRole('row', { name: /Brid/ })).toContainText('€90.60');
+  await expect(page.getByRole('row', { name: /Brid/ })).toContainText('€80.60');
   await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
   await page.getByRole('button', { name: 'Save payment terms' }).click();
   await expect(page.getByLabel('How to pay you')).toHaveValue(/IBAN IE29/);

@@ -42,13 +42,13 @@ public sealed class InvoiceDocumentTests
     [InlineData(4, 40)]
     [InlineData(9, 360)]
     public void Should_WaitLongerAfterEachFailedEmail(int attempt, int minutes) =>
-        Assert.Equal(TimeSpan.FromMinutes(minutes), InvoiceMailer.WaitAfter(attempt));
+        Assert.Equal(TimeSpan.FromMinutes(minutes), DocumentMailer.WaitAfter(attempt));
 
     [Fact]
     public void Should_ConfirmTheOrderInTheEmail()
     {
         Order order = CreateOrder("private", 1);
-        string body = InvoiceMailer.Body(order, "https://market.example/");
+        string body = DocumentMailer.Body(order, "https://market.example/");
         Assert.Contains("order 10001 with Glenbeg Farm Co-op on 2 July 2026", body);
         Assert.Contains("- Carrots 1, 3 × 5 kg box: €36.90", body);
         Assert.Contains("Total to pay: €49.20, with €9.20 VAT.", body);
@@ -57,10 +57,46 @@ public sealed class InvoiceDocumentTests
         Assert.Contains($"https://market.example/orders/{order.Id}", body);
         Assert.Contains("Contact Glenbeg Farm Co-op: trade@example.ie or 021 555 0100.", body);
 
-        body = InvoiceMailer.Body(CreateOrder("unregistered", 1), "https://market.example");
+        body = DocumentMailer.Body(CreateOrder("unregistered", 1), "https://market.example");
         Assert.Contains("You collect it from the seller.", body);
         Assert.Contains("Ask Glenbeg Farm Co-op how they would like to be paid: trade@example.ie or 021 555 0100.", body);
         Assert.DoesNotContain("VAT", body);
+    }
+
+    [Fact]
+    public void Should_WriteCreditNotesAndPaymentConfirmations()
+    {
+        Order order = CreateOrder("business", 3);
+        VatShare[] shares = CreditShares.Divide(CreditShares.Of(order.Vats), [], 20m);
+        var note = new CreditNote
+        {
+            Number = 3, IssuedOn = new DateOnly(2026, 7, 5), Total = 20m, Reason = "Two boxes were damaged on the way.",
+            Vats = [.. shares.Select(share => new CreditNoteVat { Rate = share.Rate, Net = share.Net, Amount = share.Amount })]
+        };
+        order.CreditNotes.Add(note);
+        order.Invoice.Credited = 20m;
+        order.Invoice.Paid = 40m;
+        order.Invoice.Settle(new DateOnly(2026, 7, 5));
+        Save("credit-note", CreditNoteDocument.Create(order, note));
+        Save("partly-paid", InvoiceDocument.Create(order));
+        string body = DocumentMailer.CreditNoteBody(order, note, "https://market.example");
+        Assert.Contains("a credit note of €20.00 for INV-000012", body);
+        Assert.Contains($"You still have to pay {InvoiceDocument.Money(order.Total - 60)}.", body);
+
+        order.Payments.Add(new Payment { Amount = 40m, PaidOn = new DateOnly(2026, 7, 6), Reference = "SEPA 7781" });
+        order.Payments.Add(new Payment { Amount = order.Total - 60, PaidOn = new DateOnly(2026, 7, 20) });
+        order.Invoice.Paid = order.Total - 20;
+        order.Invoice.Settle(new DateOnly(2026, 7, 20));
+        Assert.Equal(InvoiceStatus.Paid, order.Invoice.Status);
+        Save("confirmation", ReceiptDocument.Create(order));
+        Assert.Contains("is paid in full", DocumentMailer.ReceiptBody(order, "https://market.example"));
+
+        static void Save(string name, byte[] pdf)
+        {
+            Assert.InRange(pdf.Length, 5_000, 150_000);
+            if (Environment.GetEnvironmentVariable("INVOICE_SAMPLES") is { Length: > 0 } folder)
+                File.WriteAllBytes(Path.Combine(folder, $"{name}.pdf"), pdf);
+        }
     }
 
     private static Order CreateOrder(string kind, int count)

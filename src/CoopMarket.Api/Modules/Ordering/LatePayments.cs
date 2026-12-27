@@ -1,0 +1,93 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Commerce;
+using CoopMarket.Api.Modules.Ordering.Data;
+using CoopMarket.Api.Places;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace CoopMarket.Api.Modules.Ordering;
+
+/// <summary>Marks invoices overdue from midnight in Ireland after their due day, and tells both sides. Safe to repeat.</summary>
+internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory commerce, TimeProvider clock)
+{
+    private const int BatchSize = 200;
+
+    /// <summary>When the seller is asked whether to put the buyer on hold.</summary>
+    public const int DaysUntilHold = 7;
+
+    /// <summary>When the buyer counts as a risk, until nothing is overdue any more.</summary>
+    public const int DaysUntilRisk = 30;
+
+    public async Task CheckAsync(CancellationToken token)
+    {
+        DateOnly today = Ireland.Today(clock), hold = today.AddDays(-DaysUntilHold);
+        await RemindAsync(
+            db.Invoices.Where(invoice => invoice.DueOn < today && invoice.OverdueAtUtc == null), isFirst: true, token);
+        await RemindAsync(
+            db.Invoices.Where(invoice => invoice.DueOn <= hold && invoice.HoldSuggestedAtUtc == null), isFirst: false, token);
+        await UpdateRiskAsync(null, null, token);
+    }
+
+    /// <summary>Marks buyers as a risk, or no longer. Without a seller and a buyer it checks everyone.</summary>
+    public async Task UpdateRiskAsync(Guid? businessId, Guid? buyerId, CancellationToken token)
+    {
+        DateOnly today = Ireland.Today(clock), limit = today.AddDays(-DaysUntilRisk);
+        DateTimeOffset now = clock.GetUtcNow();
+        IQueryable<BuyerAccount> accounts = db.BuyerAccounts;
+        if (businessId is not null)
+            accounts = accounts.Where(account => account.BusinessId == businessId && account.BuyerId == buyerId);
+        IQueryable<Invoice> open = db.Invoices.Where(Invoice.IsStillOpen);
+        await accounts.Where(account => account.AtRiskSinceUtc == null && open.Any(invoice =>
+                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.DueOn <= limit))
+            .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, now), token);
+        await accounts.Where(account => account.AtRiskSinceUtc != null && !open.Any(invoice =>
+                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.DueOn < today))
+            .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, (DateTimeOffset?)null), token);
+    }
+
+    internal static string Fit(string text) =>
+        text.Length <= Alert.TitleMaxLength ? text : text[..(Alert.TitleMaxLength - 1)] + "…";
+
+    private async Task RemindAsync(IQueryable<Invoice> late, bool isFirst, CancellationToken token)
+    {
+        Guid[] ids = await late.Where(Invoice.IsStillOpen).OrderBy(invoice => invoice.DueOn).ThenBy(invoice => invoice.OrderId)
+            .Select(invoice => invoice.OrderId).Take(BatchSize).ToArrayAsync(token);
+        if (ids.Length == 0)
+            return;
+        Guid[] businessIds = await db.Orders.Where(order => ids.Contains(order.Id)).Select(order => order.BusinessId).Distinct()
+            .ToArrayAsync(token);
+        Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync(businessIds, token);
+        foreach (Guid id in ids)
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
+                // It may have been paid, or another copy of the API may have done this, since the search.
+                if (await db.LockOrderAsync(id, null, token) is not { Invoice: { IsOpen: true } invoice } order ||
+                    (isFirst ? invoice.OverdueAtUtc : invoice.HoldSuggestedAtUtc) is not null)
+                    return;
+                DateTimeOffset now = clock.GetUtcNow();
+                if (isFirst)
+                    invoice.OverdueAtUtc = now;
+                else
+                    invoice.HoldSuggestedAtUtc = now;
+                invoice.Settle(Ireland.Today(clock));
+                string left = InvoiceDocument.Money(invoice.Balance), number = InvoiceDocument.Number(invoice);
+                if (isFirst)
+                    Tell(order.BuyerId, order, AlertKind.PaymentOverdue, now, $"Your payment to {order.Seller.Name} is overdue: {left} for {number}");
+                if (owners.TryGetValue(order.BusinessId, out Guid owner))
+                    Tell(owner, order, isFirst ? AlertKind.PaymentOverdue : AlertKind.HoldSuggested, now, isFirst
+                        ? $"{order.Buyer.Name} has yet to pay {left} for {number}, which is overdue"
+                        : $"{order.Buyer.Name} is a week late with {left} for {number}. Consider putting this buyer on hold");
+                await db.SaveChangesAsync(token);
+                await transaction.CommitAsync(token);
+            });
+    }
+
+    private void Tell(Guid memberId, Order order, AlertKind kind, DateTimeOffset now, string text) =>
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = memberId, Kind = kind, SubjectId = order.Id, Title = Fit(text), CreatedAtUtc = now
+        });
+}

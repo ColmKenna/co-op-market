@@ -17,7 +17,7 @@ internal interface IBuyerAccounts
 /// <summary>What applies between one seller and one buyer.</summary>
 internal sealed record TradeTerms(PaymentTerm Term, decimal? CreditLimit, BuyerStatus Status);
 
-/// <param name="Invoices">How many invoices are unpaid.</param>
+/// <param name="Invoices">How many invoices aren't paid in full.</param>
 /// <param name="OldestOn">When the oldest of them was sent.</param>
 internal sealed record BuyerDebt(decimal Owed, int Invoices, DateOnly OldestOn);
 
@@ -53,22 +53,21 @@ internal sealed class BuyerAccounts(OrderingDbContext db) : IBuyerAccounts
     /// <returns>What this buyer still owes each of these sellers. Leaves out sellers that they owe nothing.</returns>
     public Task<Dictionary<Guid, decimal>> FindOwedAsync(Guid[] businessIds, Guid buyerId, CancellationToken token) =>
         db.Invoices
-            .Where(invoice => invoice.BuyerId == buyerId && invoice.Status == InvoiceStatus.Unpaid &&
-                              businessIds.Contains(invoice.BusinessId))
+            .Where(Invoice.IsStillOpen).Where(invoice => invoice.BuyerId == buyerId && businessIds.Contains(invoice.BusinessId))
             .GroupBy(invoice => invoice.BusinessId)
-            .Select(group => new { group.Key, Owed = group.Sum(invoice => invoice.Total) })
+            .Select(group => new { group.Key, Owed = group.Sum(invoice => invoice.Total - invoice.Credited - invoice.Paid) })
             .ToDictionaryAsync(group => group.Key, group => group.Owed, token);
 
     /// <returns>What each of these buyers still owes this seller. Leaves out buyers who owe nothing.</returns>
     public Task<Dictionary<Guid, BuyerDebt>> FindDebtsAsync(Guid businessId, Guid[] buyerIds, CancellationToken token) =>
         db.Invoices
-            .Where(invoice => invoice.BusinessId == businessId && invoice.Status == InvoiceStatus.Unpaid &&
-                              buyerIds.Contains(invoice.BuyerId))
+            .Where(Invoice.IsStillOpen).Where(invoice => invoice.BusinessId == businessId && buyerIds.Contains(invoice.BuyerId))
             .GroupBy(invoice => invoice.BuyerId)
             .Select(group => new
             {
                 group.Key,
-                Debt = new BuyerDebt(group.Sum(invoice => invoice.Total), group.Count(), group.Min(invoice => invoice.IssuedOn))
+                Debt = new BuyerDebt(
+                    group.Sum(invoice => invoice.Total - invoice.Credited - invoice.Paid), group.Count(), group.Min(invoice => invoice.IssuedOn))
             })
             .ToDictionaryAsync(group => group.Key, group => group.Debt, token);
 

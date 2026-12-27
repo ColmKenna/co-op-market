@@ -55,8 +55,8 @@ internal enum ProgressResult
 
 /// <summary>Lets a seller move an order they received on, step by step, or cancel it before it is sent.</summary>
 internal sealed class Fulfilment(
-    OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, AlertSender<OrderingDbContext> alerts,
-    TimeProvider clock)
+    OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, Payments payments,
+    AlertSender<OrderingDbContext> alerts, LatePayments late, TimeProvider clock)
 {
     /// <param name="input">Validated.</param>
     public async Task<ProgressResult> MoveAsync(Guid orderId, Guid memberId, ProgressInput input, CancellationToken token)
@@ -67,11 +67,8 @@ internal sealed class Fulfilment(
         {
             db.ChangeTracker.Clear();
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            // Two windows, or a button pressed twice, wait for each other here. So the stock changes once.
-            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM [ordering].[Orders] WITH (UPDLOCK) WHERE [Id] = {orderId}", token);
-            Order? order = await db.Orders.Include(sold => sold.Lines).Include(sold => sold.Invoice).AsSplitQuery()
-                .SingleOrDefaultAsync(sold => sold.Id == orderId && sold.BusinessId == business.Id, token);
-            if (order is null)
+            // The lock also makes sure that the stock changes once.
+            if (await db.LockOrderAsync(orderId, business.Id, token) is not { } order)
                 return ProgressResult.NotFound;
 
             bool isRepeated = order.Status == input.Status;
@@ -85,6 +82,7 @@ internal sealed class Fulfilment(
             if (!isRepeated)
                 await ApplyAsync(order, input, transaction, token);
             await db.SaveChangesAsync(token);
+            await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
             await transaction.CommitAsync(token);
             return ProgressResult.Done;
         });
@@ -106,9 +104,7 @@ internal sealed class Fulfilment(
         if (input.Status == OrderStatus.Cancelled)
         {
             order.CancelReason = input.Reason!.Trim().ReplaceLineEndings("\n");
-            order.Invoice.Status = InvoiceStatus.Void;
-            // Nobody should be asked to pay for it any more.
-            order.Invoice.EmailDueAtUtc = null;
+            await payments.VoidAsync(order, $"Order {order.Number} was cancelled. {order.CancelReason}", token);
         }
 
         if (input.Status is OrderStatus.Dispatched or OrderStatus.Cancelled)

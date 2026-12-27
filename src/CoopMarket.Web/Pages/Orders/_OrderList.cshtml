@@ -34,7 +34,7 @@
                 <option value="">Any status</option>
                 @foreach (InvoiceStatus status in Enum.GetValues<InvoiceStatus>())
                 {
-                    <option value="@status" selected="@(Model.Invoice == status)">@OrderWords.Describe(status)</option>
+                    <option value="@status" selected="@(Model.Invoice == status)">@OrderWords.Describe(status)@(Model.CountOf(status) is { } count ? $" ({count})" : "")</option>
                 }
             </select>
         </div>
