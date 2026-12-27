@@ -640,6 +640,13 @@ public sealed record WholesalerAffiliationsDto(
     Guid? BusinessId, string? BusinessName, bool IsBusinessComplete,
     IReadOnlyList<WholesalerAffiliationDto> Pending, IReadOnlyList<WholesalerAffiliationDto> Active);
 
+public sealed record EmailPreferencesDto(
+    bool RequestsAndMessages,
+    bool LoansAndReturns,
+    bool ReviewsAndVouches,
+    bool ReportsAndClaims,
+    bool Business);
+
 /// <summary>An answer that carries nothing but its status.</summary>
 public sealed record Done
 {

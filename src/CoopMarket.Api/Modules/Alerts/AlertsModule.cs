@@ -12,8 +12,12 @@ internal static class AlertsModule
     public static IHostApplicationBuilder AddAlertsModule(this IHostApplicationBuilder builder)
     {
         builder.Services.AddScoped<AlertInbox>();
+        builder.Services.AddScoped<AlertEmailPreferences>();
+        builder.Services.AddScoped<AlertEmailDispatcher>();
         builder.Services.AddScoped<IMemberDataSource, AlertsData>();
         builder.Services.AddScoped(typeof(AlertSender<>));
+        builder.Services.AddEveryMinute((services, cancellationToken) =>
+            services.GetRequiredService<AlertEmailDispatcher>().SendWaitingAsync(cancellationToken));
         return builder.AddModuleDatabase<AlertsDbContext>(AlertsDbContext.Schema, bundleName: "alerts");
     }
 }

@@ -1,0 +1,73 @@
+@page "/account/notifications"
+@model CoopMarket.Web.Pages.Account.NotificationsModel
+@{
+    ViewData["Title"] = "Email notifications";
+    ViewData["HasForm"] = true;
+}
+
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success" role="status">@statusMessage</div>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Email notifications</h1>
+    <p>Choose which emails you receive about your own dealings on coop-market. Every group starts turned on, and you can turn any group off here at any time.</p>
+    <p class="hint">Security, verification and suspension emails are always sent so we can keep your account safe. coop-market never sends marketing emails.</p>
+
+    <form method="post" class="form-stack">
+        <fieldset class="field">
+            <legend>Optional email groups</legend>
+
+            <label class="choice">
+                <input asp-for="RequestsAndMessages" />
+                <span>
+                    <strong>Requests and messages</strong><br />
+                    <span class="hint">Requests, replies, listing changes, messages, proposed terms and handover plans.</span>
+                </span>
+            </label>
+
+            <label class="choice">
+                <input asp-for="LoansAndReturns" />
+                <span>
+                    <strong>Loans and returns</strong><br />
+                    <span class="hint">Handovers, reminders before due dates, overdue notices, extensions and returns.</span>
+                </span>
+            </label>
+
+            <label class="choice">
+                <input asp-for="ReviewsAndVouches" />
+                <span>
+                    <strong>Reviews and vouches</strong><br />
+                    <span class="hint">When another member leaves a review or vouches for you.</span>
+                </span>
+            </label>
+
+            <label class="choice">
+                <input asp-for="ReportsAndClaims" />
+                <span>
+                    <strong>Reports and claims</strong><br />
+                    <span class="hint">Updates on reports you made and claims on loans.</span>
+                </span>
+            </label>
+
+            <label class="choice">
+                <input asp-for="Business" />
+                <span>
+                    <strong>Business</strong><br />
+                    <span class="hint">Salesperson affiliation requests, decisions and endings.</span>
+                </span>
+            </label>
+        </fieldset>
+
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Save preferences</button>
+            <a class="btn btn-secondary" asp-page="/Account/Settings">Back to settings</a>
+        </div>
+    </form>
+</section>

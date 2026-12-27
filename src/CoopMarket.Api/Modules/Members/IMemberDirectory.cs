@@ -12,6 +12,9 @@ internal interface IMemberDirectory
     /// <returns>The members' public names, by ID.</returns>
     Task<Dictionary<Guid, string>> FindNamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 
+    /// <returns>The members' sign-in account IDs, by profile ID. Departing members are omitted.</returns>
+    Task<Dictionary<Guid, string>> FindAccountIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
     /// <returns>The member behind an account, or null when it has no profile.</returns>
     Task<MemberSummary?> FindByAccountAsync(string accountId, CancellationToken cancellationToken);
 }

@@ -20,6 +20,8 @@ internal static class AlertsEndpoints
         alerts.MapGet("/", GetAsync);
         alerts.MapGet("/unseen", CountUnseenAsync);
         alerts.MapPost("/seen", MarkSeenAsync).AllowWhileSuspended();
+        alerts.MapGet("/email-preferences", GetEmailPreferencesAsync);
+        alerts.MapPut("/email-preferences", SaveEmailPreferencesAsync).AllowWhileSuspended();
     }
 
     private static async Task<IResult> GetAsync(
@@ -75,7 +77,56 @@ internal static class AlertsEndpoints
         await inbox.MarkSeenAsync(member.Id, ids, cancellationToken);
         return Results.NoContent();
     }
+
+    private static async Task<IResult> GetEmailPreferencesAsync(
+        ClaimsPrincipal user, AlertEmailPreferences preferences, IMemberDirectory members,
+        CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        AlertEmailPreferenceValues values = await preferences.GetAsync(member.Id, cancellationToken);
+        return Results.Ok(ToResponse(values));
+    }
+
+    private static async Task<IResult> SaveEmailPreferencesAsync(
+        EmailPreferencesRequest request, ClaimsPrincipal user, AlertEmailPreferences preferences,
+        IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } member)
+            return Results.Forbid();
+
+        var values = new AlertEmailPreferenceValues(
+            request.RequestsAndMessages,
+            request.LoansAndReturns,
+            request.ReviewsAndVouches,
+            request.ReportsAndClaims,
+            request.Business);
+        AlertEmailPreferenceValues saved = await preferences.SaveAsync(member.Id, values, cancellationToken);
+        return Results.Ok(ToResponse(saved));
+    }
+
+    private static EmailPreferencesResponse ToResponse(AlertEmailPreferenceValues values) => new(
+        values.RequestsAndMessages,
+        values.LoansAndReturns,
+        values.ReviewsAndVouches,
+        values.ReportsAndClaims,
+        values.Business);
 }
+
+internal sealed record EmailPreferencesRequest(
+    bool RequestsAndMessages,
+    bool LoansAndReturns,
+    bool ReviewsAndVouches,
+    bool ReportsAndClaims,
+    bool Business);
+
+internal sealed record EmailPreferencesResponse(
+    bool RequestsAndMessages,
+    bool LoansAndReturns,
+    bool ReviewsAndVouches,
+    bool ReportsAndClaims,
+    bool Business);
 
 internal sealed record SeenRequest(Guid[]? Ids);
 

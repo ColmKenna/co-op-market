@@ -15,6 +15,7 @@
     <h2>Account details</h2>
     <ul>
         <li><a href="@Model.ManageAccountUrl">Name, email and password</a></li>
+        <li><a asp-page="/Account/Notifications">Email notifications</a></li>
     </ul>
     @if (!Model.IsSuspended)
     {

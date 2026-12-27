@@ -1,3 +1,4 @@
+using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members;
 using Microsoft.EntityFrameworkCore;
@@ -5,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoopMarket.Api.Modules.Alerts;
 
 /// <summary>Every member's alerts.</summary>
-internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
+internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, IApiEmailSender emailSender)
 {
     public const int PageSize = 20;
 
@@ -104,6 +105,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
             }
 
             var toInsert = new List<Alert>(messages.Count);
+            var emailsToInsert = emailSender.IsConfigured ? new List<QueuedAlertEmail>(messages.Count) : null;
             var urgentInBatch = new Dictionary<(Guid MemberId, Guid SubjectId), List<Alert>>();
 
             foreach (OutgoingAlert message in messages)
@@ -129,6 +131,7 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 
                 Alert alert = CreateAlert(message, kind);
                 toInsert.Add(alert);
+                emailsToInsert?.Add(CreateQueuedEmail(alert));
                 if (alert.IsUrgent)
                 {
                     if (!urgentInBatch.TryGetValue(key, out List<Alert>? list))
@@ -139,6 +142,8 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
 
             if (toInsert.Count > 0)
                 db.Alerts.AddRange(toInsert);
+            if (emailsToInsert is { Count: > 0 })
+                db.EmailQueue.AddRange(emailsToInsert);
 
             if (!db.ChangeTracker.HasChanges())
                 return;
@@ -181,7 +186,10 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
             return;
 
         Alert alert = CreateAlert(message, kind);
+        QueuedAlertEmail? queued = emailSender.IsConfigured ? CreateQueuedEmail(alert) : null;
         db.Alerts.Add(alert);
+        if (queued is not null)
+            db.EmailQueue.Add(queued);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -193,6 +201,8 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
         finally
         {
             db.Entry(alert).State = EntityState.Detached;
+            if (queued is not null)
+                db.Entry(queued).State = EntityState.Detached;
         }
     }
 
@@ -214,9 +224,26 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members)
             or AlertKind.LentOverdue or AlertKind.ClaimRaised or AlertKind.ClaimQuestion
     };
 
-    /// <summary>Deletes every alert of a member who left. Safe to repeat.</summary>
-    public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.Alerts.Where(alert => alert.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+    private static QueuedAlertEmail CreateQueuedEmail(Alert alert) => new()
+    {
+        Id = Guid.NewGuid(),
+        AlertId = alert.Id,
+        MemberId = alert.MemberId,
+        Kind = alert.Kind,
+        SubjectId = alert.SubjectId,
+        Title = alert.Title,
+        ActorId = alert.ActorId,
+        CreatedAtUtc = alert.CreatedAtUtc,
+        DueAtUtc = alert.CreatedAtUtc
+    };
+
+    /// <summary>Deletes every alert, queued alert email, and email preference of a member who left. Safe to repeat.</summary>
+    public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        await db.EmailQueue.Where(email => email.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        await db.EmailPreferences.Where(preference => preference.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        await db.Alerts.Where(alert => alert.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+    }
 
     /// <summary>Everything that is still urgent, newest first.</summary>
     public Task<List<Alert>> FindUrgentAsync(Guid memberId, CancellationToken cancellationToken) =>

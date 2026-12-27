@@ -18,6 +18,15 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
                 .Select(member => new { member.Id, member.DisplayName })
                 .ToDictionaryAsync(member => member.Id, member => member.DisplayName, cancellationToken);
 
+    Task<Dictionary<Guid, string>> IMemberDirectory.FindAccountIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0
+            ? Task.FromResult(new Dictionary<Guid, string>())
+            : Present().AsNoTracking()
+                .Where(member => ids.Contains(member.Id))
+                .Select(member => new { member.Id, member.AccountId })
+                .ToDictionaryAsync(member => member.Id, member => member.AccountId, cancellationToken);
+
     Task<MemberSummary?> IMemberDirectory.FindByAccountAsync(string accountId, CancellationToken cancellationToken) =>
         SummariseAsync(Present().Where(member => member.AccountId == accountId), cancellationToken);
 

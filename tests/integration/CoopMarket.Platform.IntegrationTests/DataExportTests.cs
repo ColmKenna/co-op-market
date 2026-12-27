@@ -22,6 +22,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private static readonly Dictionary<string, string> Tables = new()
     {
         ["alerts.Alerts"] = "All",
+        ["alerts.EmailPreferences"] = "All (or defaults when none were saved)",
+        ["alerts.EmailQueue"] = "None. Transient delivery queue without email addresses",
         ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
@@ -82,8 +84,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
-                "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile", "businessProfileChanges",
-                "affiliations"
+                "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
+                "businessProfileChanges", "affiliations"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);

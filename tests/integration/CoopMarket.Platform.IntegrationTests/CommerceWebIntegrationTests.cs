@@ -33,6 +33,7 @@ public sealed class CommerceWebIntegrationTests
     [InlineData("/commerce/wholesalers")]
     [InlineData("/commerce/switch-role?role=Customer")]
     [InlineData("/account/settings")]
+    [InlineData("/account/notifications")]
     public async Task Should_RequireSignIn(string path)
     {
         using var api = new StubApi();
@@ -280,12 +281,40 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("<h1>Account settings</h1>", html);
         Assert.Contains("/Account/Manage?client=coopmarket-web&amp;returnPage=%2Faccount%2Fsettings", html);
         Assert.Contains("Name, email and password", html);
+        Assert.Contains("href=\"/account/notifications\"", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Email notifications", html);
         Assert.Contains("href=\"/commerce/roles\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/commerce/business\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Members/Location\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Members/Blocked\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Account/Download\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Account/Delete\"", html, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_RenderNotificationsPageWithAllFiveGroupsAndMandatoryNotice()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/alerts/email-preferences"] = (HttpStatusCode.OK,
+                    """{"requestsAndMessages":true,"loansAndReturns":false,"reviewsAndVouches":true,"reportsAndClaims":false,"business":true}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string html = await client.GetStringAsync("/account/notifications");
+
+        Assert.Contains("<h1>Email notifications</h1>", html);
+        Assert.Contains("Requests and messages", html);
+        Assert.Contains("Loans and returns", html);
+        Assert.Contains("Reviews and vouches", html);
+        Assert.Contains("Reports and claims", html);
+        Assert.Contains("Business", html);
+        Assert.Contains("always sent", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("never sends marketing emails", html, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
