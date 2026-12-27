@@ -2,7 +2,7 @@
 @using CoopMarket.Web.Services
 @model CoopMarket.Web.Components.ActivityLink
 
-<details class="notifications-menu">
+<details class="notifications-menu" data-header-dropdown>
     <summary class="btn btn-secondary notifications-trigger">
         Notifications
         @if (Model.Unseen > 0)
@@ -16,9 +16,9 @@
             <ul class="notifications-list">
                 @foreach (AlertDto alert in Model.Recent)
                 {
-                    <li class="@(alert.IsSeen ? null : "new")">
-                        <a asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
-                        <div class="hint">@IrishTime.Describe(alert.CreatedAtUtc)</div>
+                    <li>
+                        <a class="@(alert.IsSeen ? null : "new")" asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
+                        <div class="hint">@(alert.IsSeen ? "" : "New. ")@IrishTime.Describe(alert.CreatedAtUtc)</div>
                     </li>
                 }
             </ul>

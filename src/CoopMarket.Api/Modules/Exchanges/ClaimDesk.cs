@@ -14,15 +14,22 @@ internal sealed class ClaimDesk(ExchangesDbContext db, Claims claims, Conversati
     public async Task<(IReadOnlyList<ClaimFile> Claims, bool HasMore)> FindAsync(
         bool isClosed, Guid? exceptMemberId, int page, CancellationToken cancellationToken)
     {
-        IQueryable<Claim> wanted = db.Claims.AsNoTracking().Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
-            .Where(claim => (claim.ClosedAtUtc != null) == isClosed);
+        List<Claim> found = await BuildQueueQuery(isClosed, exceptMemberId, page).ToListAsync(cancellationToken);
+        return ([.. found.Take(PageSize).Select(claim => new ClaimFile(claim, Agreed: null, NoPhotos))], found.Count > PageSize);
+    }
+
+    internal IQueryable<Claim> BuildQueueQuery(bool isClosed, Guid? exceptMemberId, int page)
+    {
+        IQueryable<Claim> wanted = db.Claims.AsNoTracking().Include(claim => claim.Exchange.Request).Include(claim => claim.Questions);
+        wanted = isClosed
+            ? wanted.Where(claim => claim.ClosedAtUtc != null)
+            : wanted.Where(claim => claim.ClosedAtUtc == null);
         if (exceptMemberId is { } member)
             wanted = wanted.Where(claim => claim.Exchange.Request.SharerId != member && claim.Exchange.Request.SeekerId != member);
         wanted = isClosed
             ? wanted.OrderByDescending(claim => claim.ClosedAtUtc).ThenBy(claim => claim.Id)
             : wanted.OrderBy(claim => claim.RaisedAtUtc).ThenBy(claim => claim.Id);
-        List<Claim> found = await wanted.Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize).Select(claim => new ClaimFile(claim, Agreed: null, NoPhotos))], found.Count > PageSize);
+        return wanted.Skip((page - 1) * PageSize).Take(PageSize + 1);
     }
 
     public async Task<ClaimFile?> FindAsync(Guid id, CancellationToken cancellationToken) =>

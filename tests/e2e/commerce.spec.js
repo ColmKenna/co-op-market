@@ -16,14 +16,11 @@ async function linkFromEmail(request, address, subject) {
   return link;
 }
 
-test('a member takes two roles, completes a business profile, switches roles and is refused a page', async ({ page, request }) => {
-  test.setTimeout(180000);
-  const address = `commerce-${randomUUID()}@example.com`;
-
+async function register(page, request, address, fullName, displayName) {
   await page.goto('/');
   await page.getByRole('link', { name: 'Create an account' }).click();
-  await page.getByLabel('Full name').fill('Cora Commerce');
-  await page.getByLabel('Name others will see').fill('Cora');
+  await page.getByLabel('Full name').fill(fullName);
+  await page.getByLabel('Name others will see').fill(displayName);
   await page.getByLabel('Email').fill(address);
   await page.getByLabel('Password', { exact: false }).first().fill(password);
   await page.getByLabel('Confirm password').fill(password);
@@ -40,7 +37,14 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Welcome, Cora Commerce' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: `Welcome, ${fullName}` })).toBeVisible();
+}
+
+test('a member takes two roles, completes a business profile, switches roles and is refused a page', async ({ page, request, browser }) => {
+  test.setTimeout(240000);
+  const address = `commerce-${randomUUID()}@example.com`;
+
+  await register(page, request, address, 'Cora Commerce', 'Cora');
   await page.getByRole('link', { name: 'Choose marketplace roles' }).click();
 
   // Select Wholesaler and Customer with Wholesaler as the starting role.
@@ -145,6 +149,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('You have no pending restock notifications.')).toBeVisible();
   await page.goto(buyerPage);
   await expect(page.getByRole('button', { name: 'Notify me when available' })).toBeVisible();
+  await expect(page.getByText("This is your own product, so you can't buy it.")).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to cart' })).toHaveCount(0);
   await expect(page.getByRole('table')).toContainText('Volume prices');
   await page.getByLabel('Quantity', { exact: true }).fill('10');
   await page.getByRole('button', { name: 'Update price' }).click();
@@ -205,4 +211,61 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: 'Affiliations' })).toBeVisible();
   await page.goto('/commerce/business');
   await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
+
+  // Someone else buys. The seller then changes the price and the stock, which shows on the line in the cart.
+  await page.goto(sellerPage);
+  await page.getByLabel('Product images').setInputFiles({ name: 'carrots.png', mimeType: 'image/png', buffer });
+  await page.getByRole('button', { name: 'Upload images' }).click();
+  await expect(page.getByRole('img', { name: 'Carrots, image 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Carrots · ACTIVE' })).toBeVisible();
+
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const buyer = await context.newPage();
+  await register(buyer, request, `buyer-${randomUUID()}@example.com`, 'Brid Buyer', 'Brid');
+  await expect(buyer.locator('.cart-link')).toHaveCount(0);
+  await buyer.getByRole('link', { name: 'Choose marketplace roles' }).click();
+  await buyer.getByRole('checkbox', { name: /^Customer\b/ }).check();
+  await buyer.getByRole('button', { name: 'Save roles' }).click();
+  await buyer.goto(buyerPage);
+  await expect(buyer.locator('.cart-link')).toContainText('0 products');
+  // With a marketplace role the cart is the next focus stop after notifications.
+  await buyer.locator('.notifications-menu > summary').click();
+  await buyer.locator('.notifications-menu a').last().focus();
+  await buyer.keyboard.press('Tab');
+  await expect(buyer.locator('.notifications-menu')).not.toHaveAttribute('open', '');
+  await expect(buyer.locator('.cart-link')).toBeFocused();
+  await buyer.keyboard.press('Tab');
+  await expect(buyer.locator('.account-menu > summary')).toBeFocused();
+  await expect(buyer.locator('.side-rail').getByRole('link', { name: 'Cart' })).toHaveCount(0);
+  await buyer.getByLabel('Quantity', { exact: true }).fill('21');
+  await buyer.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(buyer.getByText('Only 20 left. Enter a smaller quantity.')).toBeVisible();
+  await buyer.getByLabel('Quantity', { exact: true }).fill('6');
+  await buyer.getByRole('button', { name: 'Add to cart' }).click();
+  await expect(buyer.getByText('Added to your cart.')).toBeVisible();
+  await expect(buyer.locator('.cart-link')).toContainText('1 product');
+  await buyer.locator('.cart-link').click();
+  await expect(buyer.getByRole('heading', { name: 'Shannon Valley Foods' })).toBeVisible();
+  await expect(buyer.locator('.cart-line-total')).toHaveText('€73.80');
+  await buyer.getByLabel('Quantity of Carrots').fill('10');
+  await buyer.getByRole('button', { name: 'Update quantity of Carrots' }).click();
+  await expect(buyer.getByText('Quantity changed.')).toBeVisible();
+  await expect(buyer.locator('.cart-line-total')).toHaveText('€98.40');
+
+  await page.getByRole('link', { name: 'Manage prices' }).click();
+  await page.getByLabel('Price per unit (€)').first().fill('9');
+  await page.getByRole('button', { name: 'Save prices' }).click();
+  await expect(page.getByText('Prices saved.')).toBeVisible();
+  await page.goto(sellerPage);
+  await page.getByRole('link', { name: 'Inventory', exact: true }).click();
+  await page.getByLabel('Available quantity').fill('7');
+  await page.getByRole('button', { name: 'Save inventory' }).click();
+  await expect(page.getByRole('heading', { name: 'Low stock · 7 sellable' })).toBeVisible();
+  await buyer.reload();
+  await expect(buyer.getByText('The price changed from €9.84 to €11.07 per box.')).toBeVisible();
+  await expect(buyer.getByText('Only 7 left. Choose a smaller quantity.')).toBeVisible();
+  await buyer.getByRole('button', { name: 'Remove Carrots' }).click();
+  await expect(buyer.getByText('Your cart is empty.')).toBeVisible();
+  await context.close();
 });

@@ -745,3 +745,29 @@ legend {
     box-shadow: 0 8px 36px #0002;
     overflow-wrap: anywhere;
 }
+
+.cart-link { display: inline-flex; align-items: center; gap: .4rem; }
+.cart-lines { list-style: none; margin: 0; padding: 0; }
+.cart-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+.cart-line img { width: 5rem; height: 5rem; object-fit: contain; background: var(--bg); border-radius: 6px; }
+.cart-line h3, .cart-line p { margin: 0 0 .5rem; }
+.cart-line-product { flex: 1 1 14rem; min-width: 0; }
+.cart-line-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.cart-line-form .field { flex: 0 1 7rem; }
+.cart-line-total, .cart-sum { text-align: right; }
+@media (max-width: 720px) {
+    .cart-line-product, .cart-line-total { flex-basis: 100%; }
+}
+.line-marker {
+    padding: .5rem .75rem;
+    border-left: 4px solid var(--danger-text);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
