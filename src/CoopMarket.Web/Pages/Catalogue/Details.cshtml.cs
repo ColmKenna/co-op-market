@@ -31,6 +31,32 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
         return await OnGetAsync(id, quantity, token);
     }
 
+    /// <summary>The quantity that couldn't go in the cart, and why.</summary>
+    public (string? Entered, string Message)? Refused { get; private set; }
+
+    public IActionResult OnPostPrice(Guid id, int? quantity) => RedirectToPage(new { id, quantity });
+
+    public async Task<IActionResult> OnPostCartAsync(Guid id, int? quantity, CancellationToken token)
+    {
+        string message = "Enter a whole number.";
+        if (quantity is { } wanted)
+        {
+            var result = await api.AddToCartAsync(id, wanted, token);
+            if (result.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            if (result.Value is not null)
+            {
+                TempData["CartStatus"] = "Added to your cart.";
+                return RedirectToPage(new { id, quantity });
+            }
+            message = result.Errors?.Values.FirstOrDefault()?.FirstOrDefault() ??
+                      "Unable to add this product to your cart. Please try again.";
+        }
+        ModelState.Clear();
+        Refused = (Request.Form["quantity"], message);
+        return await OnGetAsync(id, null, token);
+    }
+
     public async Task<IActionResult> OnGetAsync(Guid id, int? quantity, CancellationToken token)
     {
         var response = await api.BrowseProductAsync(id, quantity, token);

@@ -1,6 +1,8 @@
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members.DataExport;
+using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Catalogue;
@@ -9,7 +11,15 @@ internal interface ICatalogueDirectory
 {
     Task CompleteProfileAsync(Guid businessId, CancellationToken token);
     Task EraseAsync(Guid memberId, CancellationToken token);
+
+    /// <summary>What a buyer in this role pays now for these quantities. Leaves out what isn't for sale.</summary>
+    /// <param name="quantities">How many of each product.</param>
+    Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
+        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token);
 }
+
+internal sealed record ProductOffer(string Name, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
+    VisibleSeller Seller, BuyerPrice Price);
 
 internal sealed class CatalogueData(
     CatalogueDbContext db, ICommerceDirectory commerce, IServiceScopeFactory scopeFactory, TimeProvider clock)
@@ -27,6 +37,33 @@ internal sealed class CatalogueData(
                 .SetProperty(p => p.PublishOnCompletion, false), token);
         // A missing price or photo at completion means the seller must publish manually.
         await waiting.ExecuteUpdateAsync(set => set.SetProperty(p => p.PublishOnCompletion, false), token);
+    }
+
+    public async Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
+        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token)
+    {
+        Guid[] ids = [.. quantities.Keys];
+        var products = await BuyerCatalogue.Published(db).Where(p => ids.Contains(p.Id))
+            .Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
+            .Select(p => new
+            {
+                Product = p, ImageId = p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()
+            }).ToArrayAsync(token);
+        if (products.Length == 0)
+            return [];
+
+        var sellers = (await commerce.VisibleSellersAsync([.. products.Select(p => p.Product.BusinessId).Distinct()], token))
+            .ToDictionary(s => (s.Id, s.Role));
+        DateOnly today = Ireland.Today(clock);
+        Dictionary<Guid, ProductOffer> offers = [];
+        foreach (var (product, imageId) in products.Select(p => (p.Product, p.ImageId)))
+        {
+            if (sellers.TryGetValue((product.BusinessId, product.SellerRole), out var seller))
+                offers[product.Id] = new ProductOffer(product.Name, product.Unit, product.MinimumOrderQuantity,
+                    product.Sellable, imageId, seller,
+                    ProductPricing.Quote(product, role, quantities[product.Id], seller.IsNotVatRegistered, today));
+        }
+        return offers;
     }
 
     public async Task EraseAsync(Guid memberId, CancellationToken token)

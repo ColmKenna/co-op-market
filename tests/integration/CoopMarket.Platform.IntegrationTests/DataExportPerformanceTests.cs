@@ -13,6 +13,7 @@ using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -39,6 +40,7 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         AddInterceptor<ModerationDbContext>(services);
         AddInterceptor<CommerceDbContext>(services);
         AddInterceptor<CatalogueDbContext>(services);
+        AddInterceptor<OrderingDbContext>(services);
     }
 
     private void AddInterceptor<TContext>(IServiceCollection services) where TContext : DbContext =>
@@ -149,7 +151,9 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         Assert.True(tracker.MaxInFlight >= 2, $"Expected providers to overlap concurrently, observed maxInFlight={tracker.MaxInFlight}.");
         Assert.True(sw.ElapsedMilliseconds < sequentialSumMs, $"Expected elapsed {sw.ElapsedMilliseconds}ms < sequential sum {sequentialSumMs}ms.");
         Assert.Equal(1, directory.FindNamesCalls);
-        Assert.Equal([other1, other2], directory.LastRequestedIds.OrderBy(id => id).ToArray());
+        Assert.Equal(
+            new[] { other1, other2 }.OrderBy(id => id).ToArray(),
+            directory.LastRequestedIds.OrderBy(id => id).ToArray());
 
         // Verify exact provider registration order in the generated JSON.
         using var zipStream = new MemoryStream();
