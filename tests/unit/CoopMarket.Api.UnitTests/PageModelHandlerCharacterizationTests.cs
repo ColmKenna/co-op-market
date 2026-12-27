@@ -110,6 +110,7 @@ public sealed class PageModelHandlerCharacterizationTests
         using var handler = new StubHandler(_ => JsonResponse(
             """{"roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":null}"""));
         RolesModel model = AttachContext(CreateRolesModel(handler), nickname: "Ally", sub: "acct-1");
+        model.ConfirmPermanentRoles = true;
         model.SelectedRoles = [CommerceRole.Wholesaler];
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostAsync(CancellationToken.None));
@@ -126,6 +127,7 @@ public sealed class PageModelHandlerCharacterizationTests
         using var handler = new StubHandler(_ => JsonResponse(
             """{"roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}"""));
         RolesModel model = AttachContext(CreateRolesModel(handler), nickname: "Ally", sub: "acct-1");
+        model.ConfirmPermanentRoles = true;
         model.SelectedRoles = [CommerceRole.Customer];
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostAsync(CancellationToken.None));
@@ -140,6 +142,7 @@ public sealed class PageModelHandlerCharacterizationTests
         using var handler = new StubHandler(_ => JsonResponse(
             """{"roles":["Salesperson","Customer"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""));
         RolesModel model = AttachContext(CreateRolesModel(handler), nickname: "Ally", sub: "acct-1");
+        model.ConfirmPermanentRoles = true;
         model.SelectedRoles = [CommerceRole.Salesperson, CommerceRole.Customer];
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostAsync(CancellationToken.None));
@@ -156,6 +159,7 @@ public sealed class PageModelHandlerCharacterizationTests
         using var handler = new StubHandler(_ => JsonResponse(
             $$$"""{"roles":["Wholesaler"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":{"id":"{{{BusinessId}}}","name":"Co-op","contactEmail":"a@b.ie","isNotVatRegistered":true,"vatNumber":null,"addressLine1":"1 Main","addressLine2":null,"place":"Cork","postcode":null,"isComplete":true,"missingFields":[],"createdAtUtc":"2026-01-01T00:00:00Z","updatedAtUtc":"2026-01-01T00:00:00Z"}}"""));
         RolesModel model = AttachContext(CreateRolesModel(handler), nickname: "Ally", sub: "acct-1");
+        model.ConfirmPermanentRoles = true;
         model.SelectedRoles = [CommerceRole.Wholesaler];
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(await model.OnPostAsync(CancellationToken.None));
@@ -185,7 +189,12 @@ public sealed class PageModelHandlerCharacterizationTests
         Assert.Contains("Default must be selected.", validationModel.ModelState[nameof(RolesModel.DefaultRole)]!.Errors.Select(e => e.ErrorMessage));
         Assert.Contains("Other error.", validationModel.ModelState["other"]!.Errors.Select(e => e.ErrorMessage));
 
-        using var forbiddenHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        using var forbiddenHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/v1/commerce/me" => JsonResponse("""{"roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}"""),
+            "/api/v1/commerce/me/roles" => new HttpResponseMessage(HttpStatusCode.Forbidden),
+            _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
+        });
         RolesModel forbiddenModel = AttachContext(CreateRolesModel(forbiddenHandler), nickname: "Ally");
         RedirectToPageResult denied = Assert.IsType<RedirectToPageResult>(await forbiddenModel.OnPostAsync(CancellationToken.None));
         Assert.Equal("/Account/AccessDenied", denied.PageName);

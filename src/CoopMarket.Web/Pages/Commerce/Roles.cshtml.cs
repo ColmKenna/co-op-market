@@ -20,6 +20,7 @@ public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSess
 
     [BindProperty] public List<CommerceRole> SelectedRoles { get; set; } = [];
     [BindProperty] public CommerceRole? DefaultRole { get; set; }
+    [BindProperty] public bool ConfirmPermanentRoles { get; set; }
 
     public IReadOnlyList<CommerceRole> ExistingRoles { get; private set; } = [];
     public CommerceRole? ActiveRole { get; private set; }
@@ -47,6 +48,19 @@ public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSess
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        await LoadCommerceAsync(cancellationToken);
+        if (ApiFailed)
+            return Page();
+
+        bool isAddingRole = SelectedRoles.Any(role => !ExistingRoles.Contains(role));
+        if (isAddingRole && !ConfirmPermanentRoles)
+        {
+            ModelState.AddModelError(
+                nameof(ConfirmPermanentRoles),
+                "Confirm that you understand added marketplace roles cannot be removed.");
+            return Page();
+        }
+
         ApiResult<CommerceProfileDto> result = await apiClient.SaveCommerceRolesAsync(SelectedRoles, DefaultRole, cancellationToken);
         if (result.Value is { } saved)
             return RedirectAfterRoleSave(saved);
@@ -57,7 +71,6 @@ public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSess
         if (!AddRoleValidationErrors(result))
             ApiFailed = true;
 
-        await LoadCommerceAsync(cancellationToken);
         return Page();
     }
 

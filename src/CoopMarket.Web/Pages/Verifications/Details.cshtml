@@ -54,9 +54,13 @@
         <section class="card">
             <h2>Decide</h2>
             <p>Either choice deletes the photos and the full name for good, and tells the member.</p>
-            <form method="post" asp-page-handler="Approve" asp-route-id="@verification.Id">
-                <p><button type="submit" class="btn btn-primary">Approve</button></p>
-            </form>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: "Approve",
+                Consequence: "Approving permanently deletes the verification photos and full name, and notifies the member.",
+                ConfirmText: "Confirm approval",
+                Handler: "Approve",
+                RouteValues: new Dictionary<string, string> { ["id"] = verification.Id.ToString() },
+                IsPrimary: true)' />
             <form method="post" asp-page-handler="Reject" asp-route-id="@verification.Id" class="form-stack">
                 <div class="field">
                     <label for="reason">Why do you reject it?</label>

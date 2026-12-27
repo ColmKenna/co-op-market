@@ -1053,7 +1053,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Contains(message, html);
         Assert.Contains(isYours ? "You asked to keep it until 20 July 2026." : "Ally asks to keep it until 20 July 2026", html);
-        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</button>"));
+        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</summary>"));
         Assert.Equal(canSayNo, html.Contains(">No, keep the due date</button>"));
         Assert.Equal(isYours, html.Contains(">Ask Ally</button>"));
     }
@@ -1169,7 +1169,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, RequestPath, Alice);
         html = WebUtility.HtmlDecode(html);
 
-        Assert.Equal(button is not null, html.Contains(">It's back</button>"));
+        Assert.Equal(button is not null, html.Contains(">It's back</summary>"));
         Assert.Equal(button is not null, html.Contains(">Change the due date</button>"));
         Assert.DoesNotContain("Publish review", html);
     }
@@ -1367,8 +1367,8 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"src=\"/moderation{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
         Assert.Contains("12 July 2026", html);
         Assert.Contains("by account mod-7", html);
-        Assert.Contains(">Read the conversation</button>", html);
-        Assert.Equal(canDecide, html.Contains(">Close the claim</button>") && html.Contains(">Send question</button>"));
+        Assert.Contains(">Read the conversation</summary>", html);
+        Assert.Equal(canDecide, html.Contains(">Close the claim</summary>") && html.Contains(">Send question</button>"));
         Assert.Equal(!canDecide, html.Contains("You can decide from 2 July at 00:30"));
     }
 
@@ -1422,7 +1422,7 @@ public sealed class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
-        Assert.Equal(status == "OnLoan", html.Contains(">It's back</button>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</summary>") && html.Contains(">Change the due date</button>"));
         Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
         Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
         Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
@@ -1796,7 +1796,7 @@ public sealed class CoopMarketWebIntegrationTests
 
     [Theory]
     [InlineData("null", "null", "Get verified</a>", null)]
-    [InlineData("Pending", "null", "Withdraw and delete it</button>", "Get verified</a>")]
+    [InlineData("Pending", "null", "Withdraw and delete it</summary>", "Get verified</a>")]
     [InlineData("Rejected", "null", "Blurred &lt;b&gt;", "Withdraw")]
     [InlineData("Expired", "null", "Nobody checked your evidence within 30 days", "Withdraw")]
     [InlineData("Approved", """{"identityAtUtc":null,"addressAtUtc":"2027-03-02T10:00:00+00:00","hasMoved":true}""", "Verify your new address</a>", "Withdraw")]
@@ -1859,7 +1859,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(isShown, html.Contains("Alice &lt;b&gt;"));
         Assert.Equal(isShown, html.Contains($"<img src=\"/verifications/{VerificationId}/pictures/{VerificationId}\""));
-        Assert.Equal(isShown, html.Contains(">Approve</button>"));
+        Assert.Equal(isShown, html.Contains(">Approve</summary>"));
         Assert.Contains("New address, Cork, Co. Cork", queue);
         Assert.Contains("Waiting for more than 3 days", queue);
     }
@@ -1995,9 +1995,9 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("It wobbles &lt;i&gt;", html);
         Assert.Contains("2 reports about Ally have led to action.", html);
         Assert.Contains("Severity set to high", html);
-        Assert.Equal(outcome is null, html.Contains(">Close the case</button>"));
+        Assert.Equal(outcome is null, html.Contains(">Close the case</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("Remove the listing for good"));
-        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</button>"));
+        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("See the listing now"));
         Assert.DoesNotContain(api.Requests, request => request.Contains("/conversation"));
     }
@@ -2131,7 +2131,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, $"/moderation/{CaseId}", Alice);
         (_, string queue) = await GetAsync(api, "/suspensions", Alice);
 
-        Assert.Equal(isOffered, html.Contains(">Close without suspending</button>"));
+        Assert.Equal(isOffered, html.Contains(">Close without suspending</summary>"));
         Assert.Equal(review != "null", html.Contains("Not so bad"));
         Assert.Contains($"href=\"/members/{CaseId}/suspension\"", queue);
         Assert.Contains("Ladder &lt;b&gt;", queue);
@@ -2843,6 +2843,177 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("autocomplete=\"off\"", searchPlaceInput.Value);
         Assert.Contains("list=\"places\"", searchPlaceInput.Value);
         Assert.DoesNotContain("autocomplete=\"address-level2\"", searchPlaceInput.Value);
+    }
+
+    [Theory]
+    [InlineData("/listings/new?kind=Produce")]
+    [InlineData(ListingPath + "/edit")]
+    public async Task Should_ShowIrishBoundsAndRangeHint_When_RenderingProduceUseBy(string path)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string produce = Listing.Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\",\"quantity\":\"3 kg\",\"useBy\":\"2026-07-20\"")
+            .Replace("\"isYours\":false", "\"isYours\":true");
+        using var api = new StubApi(HttpStatusCode.OK, produce)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork, Co. Cork"]""",
+                ["/api/v1/members/me"] = """{"area":"Cork, Co. Cork"}"""
+            }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, path, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<label for=\"useBy\">Use by</label>", html);
+        string input = FindControlTag(html, "useBy");
+        Assert.Contains("name=\"useBy\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains("min=\"2026-07-02\"", input);
+        Assert.Contains("max=\"2027-07-02\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"useBy-hint useBy-error\"", input);
+        Assert.Contains(
+            "<span id=\"useBy-hint\" class=\"hint\">The last day it will be good. People can&#x27;t find it after that. Choose a date from today to a year from now.</span>",
+            html);
+        Assert.Contains("data-valmsg-for=\"UseBy\"", html);
+        Assert.Contains("id=\"useBy-error\"", html);
+    }
+
+    [Fact]
+    public async Task Should_ShowIrishBoundsAndRangeHint_When_RenderingHandoverDay()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"");
+        using var api = new StubApi(HttpStatusCode.OK, request)
+        {
+            Others = { [ExchangeAddress] = Exchange }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<label for=\"day\">Day</label>", html);
+        string input = FindControlTag(html, "day");
+        Assert.Contains("name=\"day\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains("min=\"2026-07-02\"", input);
+        Assert.Contains("max=\"2027-07-02\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"day-hint day-error\"", input);
+        Assert.Contains("<span id=\"day-hint\" class=\"hint\">Choose a date from today to a year from now.</span>", html);
+        Assert.Contains("data-valmsg-for=\"Day\"", html);
+        Assert.Contains("id=\"day-error\"", html);
+    }
+
+    [Theory]
+    [InlineData(true, "2026-07-01T23:30:00Z", false, "When can you return it?", "2026-07-11", "2027-07-02", "Ally decides. You can explain why in a message below. Choose a date from 11 July 2026 to 2 July 2027.")]
+    [InlineData(true, "2026-07-12T10:00:00Z", true, "When can you return it?", "2026-07-12", "2027-07-12", "Ally decides. You can explain why in a message below. Choose a date from 12 July 2026 to 12 July 2027.")]
+    [InlineData(false, "2026-07-01T23:30:00Z", false, "New due date", "2026-07-11", "2027-07-02", "Choose a date from 11 July 2026 to 2 July 2027.")]
+    [InlineData(false, "2026-07-12T10:00:00Z", true, "New due date", "2026-07-12", "2027-07-12", "Choose a date from 12 July 2026 to 12 July 2027.")]
+    public async Task Should_ShowDynamicDueOnBoundsAndRangeHint_When_LoanIsActiveOrOverdue(
+        bool isYours,
+        string utcNow,
+        bool isOverdue,
+        string expectedLabel,
+        string expectedMin,
+        string expectedMax,
+        string expectedHint)
+    {
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse(utcNow, System.Globalization.CultureInfo.InvariantCulture));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isYours)}");
+        using var api = new StubApi(HttpStatusCode.OK, request)
+        {
+            Others =
+            {
+                [ExchangeAddress] = WithHandover("OnLoan", $"\"dueOn\":\"2026-07-10\",\"isOverdue\":{Json(isOverdue)}")
+            }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains($"<label for=\"dueOn\">{expectedLabel}</label>", html);
+        string input = FindControlTag(html, "dueOn");
+        Assert.Contains("name=\"dueOn\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains($"min=\"{expectedMin}\"", input);
+        Assert.Contains($"max=\"{expectedMax}\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"dueOn-hint dueOn-error\"", input);
+        Assert.Contains($"<span id=\"dueOn-hint\" class=\"hint\">{expectedHint}</span>", html);
+        Assert.Contains("data-valmsg-for=\"DueOn\"", html);
+        Assert.Contains("id=\"dueOn-error\"", html);
+    }
+
+    [Theory]
+    [InlineData("new-produce", "/listings/new?kind=Produce", "/listings/new?kind=Produce", "useBy", "UseBy", "Choose a date from today to a year from now.", true)]
+    [InlineData("edit-produce", ListingPath + "/edit", ListingPath + "/edit", "useBy", "UseBy", "Choose a date from today to a year from now.", true)]
+    [InlineData("propose", RequestPath, RequestPath + "?handler=Propose", "returnBy", "ReturnBy", "Choose a date from today to a year from now.", false)]
+    [InlineData("plan", RequestPath, RequestPath + "?handler=Plan", "day", "Day", "Choose a date from today to a year from now.", false)]
+    [InlineData("borrower-dueOn", RequestPath, RequestPath + "?handler=AskForTime", "dueOn", "DueOn", "Choose a date from today to a year from now.", false)]
+    [InlineData("owner-dueOn", RequestPath, RequestPath + "?handler=ExtendLoan", "dueOn", "DueOn", "Choose a later date, up to a year from now.", false)]
+    public async Task Should_RenderDateValidationErrorInLinkedSpanAndPreserveValue_When_DateSubmissionFails(
+        string scenario,
+        string getPath,
+        string postPath,
+        string fieldId,
+        string validationKey,
+        string errorMessage,
+        bool multipart)
+    {
+        const string invalidDate = "2020-01-01";
+        bool isLoanScenario = scenario is "borrower-dueOn" or "owner-dueOn";
+        bool isBorrower = scenario == "borrower-dueOn";
+        string listing = Listing.Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\",\"quantity\":\"3 kg\",\"useBy\":\"2026-07-20\"")
+            .Replace("\"isYours\":false", "\"isYours\":true");
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isBorrower)}");
+        string exchange = isLoanScenario
+            ? WithHandover("OnLoan", "\"dueOn\":\"2026-07-10\",\"isOverdue\":false")
+            : Exchange;
+        string validationJson = System.Text.Json.JsonSerializer.Serialize(
+            new { errors = new Dictionary<string, string[]> { [fieldId] = [errorMessage] } });
+
+        using var api = new StubApi(HttpStatusCode.OK, scenario is "new-produce" or "edit-produce" ? listing : request)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork, Co. Cork"]""",
+                ["/api/v1/members/me"] = """{"area":"Cork, Co. Cork"}""",
+                [ExchangeAddress] = exchange
+            },
+            Respond = req =>
+                req.Method == HttpMethod.Put && req.RequestUri?.AbsolutePath != "/api/v1/members/me"
+                    ? JsonResponse(HttpStatusCode.BadRequest, validationJson)
+                    : null
+        };
+
+        var fields = new Dictionary<string, string> { [fieldId] = invalidDate };
+        if (scenario == "new-produce")
+        {
+            fields["id"] = "11111111-1111-1111-1111-111111111111";
+            fields["kind"] = "Produce";
+        }
+        else if (scenario is "propose" or "plan")
+        {
+            fields["messageId"] = "55555555-5555-5555-5555-555555555555";
+            fields["planId"] = "55555555-5555-5555-5555-555555555555";
+        }
+
+        (HttpStatusCode status, string html) = await PostFormAsync(api, getPath, postPath, fields, Alice, multipart);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        string input = FindControlTag(html, fieldId);
+        Assert.Contains($"value=\"{invalidDate}\"", input);
+        Assert.Contains("aria-invalid=\"true\"", input);
+        Assert.Contains("input-validation-error", input);
+        Assert.Contains($"aria-describedby=\"{fieldId}-hint {fieldId}-error\"", input);
+        Assert.Matches(
+            $@"<span\b[^>]*\bid=""{fieldId}-error""[^>]*>{System.Text.RegularExpressions.Regex.Escape(errorMessage)}</span>",
+            html);
+        Assert.Contains($"data-valmsg-for=\"{validationKey}\"", html);
     }
 
     private const string Alice = "alice|api||Ally";
