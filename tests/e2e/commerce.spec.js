@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
 
 const mailbox = 'http://localhost:8025';
-const password = 'Browser123!';
+const password = randomUUID() + 'aA1!';
 
 async function linkFromEmail(request, address, subject) {
   let link;

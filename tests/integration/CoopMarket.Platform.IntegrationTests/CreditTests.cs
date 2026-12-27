@@ -167,11 +167,12 @@ public sealed class CreditTests(SqlServerFixture sqlServer) : MarketTests(sqlSer
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
-        var exported = new ExportedMember(member, "x");
-        PendingExportSections pending = await data.CollectAsync(exported, CancellationToken.None);
-        ExportedNames names = await scope.ServiceProvider.GetRequiredService<IMemberDirectory>()
-            .FindExportedNamesAsync(exported, pending.MemberIds, CancellationToken.None);
-        return JsonSerializer.Serialize(pending.Build(names).Single(section => section.Key == key).Content);
+        var subject = new ExportedMember(member, "test-account");
+        PendingExportSections pending = await data.CollectAsync(subject, CancellationToken.None);
+        IMemberDirectory directory = scope.ServiceProvider.GetRequiredService<IMemberDirectory>();
+        ExportedNames names = await directory.FindExportedNamesAsync(subject, pending.MemberIds, CancellationToken.None);
+        ExportSection section = pending.Build(names).Single(part => part.Key == key);
+        return JsonSerializer.Serialize(section.Content);
     }
 
     /// <summary>Bob becomes a buyer of Alice, as a first order will do.</summary>
