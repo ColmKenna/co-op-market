@@ -1,16 +1,90 @@
 using System.Data.Common;
+using System.Security.Claims;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.Data;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CoopMarket.Api.UnitTests;
 
 public sealed class LookupOptimizationTests
 {
     private const string UnusedSqlServer = "Server=127.0.0.1,1;Database=Unused;Connect Timeout=1";
+
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("HEAD")]
+    [InlineData("OPTIONS")]
+    public async Task Should_NotExecuteSql_When_SuspensionGateHandlesReadRequest(string method)
+    {
+        var interceptor = new CountingCommandInterceptor();
+        (RequestDelegate pipeline, ServiceProvider services) = BuildSuspensionGatePipeline(interceptor);
+        await using (services)
+        {
+            var context = new DefaultHttpContext
+            {
+                RequestServices = services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new System.Security.Claims.Claim("sub", "alice")], "test"))
+            };
+            context.Request.Method = method;
+            context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "read"));
+
+            await pipeline(context);
+
+            Assert.Equal(200, context.Response.StatusCode);
+            Assert.Equal(0, interceptor.CommandCount);
+        }
+    }
+
+    [Fact]
+    public async Task Should_NotExecuteSql_When_SuspensionGateHandlesWriteEndpointWithBothOptOuts()
+    {
+        var interceptor = new CountingCommandInterceptor();
+        (RequestDelegate pipeline, ServiceProvider services) = BuildSuspensionGatePipeline(interceptor);
+        await using (services)
+        {
+            var context = new DefaultHttpContext
+            {
+                RequestServices = services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new System.Security.Claims.Claim("sub", "alice")], "test"))
+            };
+            context.Request.Method = HttpMethods.Post;
+            context.SetEndpoint(new Endpoint(
+                _ => Task.CompletedTask,
+                new EndpointMetadataCollection(new AllowedWhileLeaving(), new AllowedWhileSuspended()),
+                "opt-out-write"));
+
+            await pipeline(context);
+
+            Assert.Equal(200, context.Response.StatusCode);
+            Assert.Equal(0, interceptor.CommandCount);
+        }
+    }
+
+    private static (RequestDelegate Pipeline, ServiceProvider Services) BuildSuspensionGatePipeline(
+        CountingCommandInterceptor interceptor)
+    {
+        var collection = new ServiceCollection();
+        collection.AddSingleton(TimeProvider.System);
+        collection.AddDbContext<MembersDbContext>(options => options.UseSqlServer(UnusedSqlServer).AddInterceptors(interceptor));
+        collection.AddScoped<MemberProfiles>();
+        collection.AddScoped<IMemberDirectory>(sp => sp.GetRequiredService<MemberProfiles>());
+        ServiceProvider services = collection.BuildServiceProvider();
+
+        var app = new ApplicationBuilder(services);
+        app.UseSuspensionGate();
+        app.Run(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            return Task.CompletedTask;
+        });
+        return (app.Build(), services);
+    }
 
     [Fact]
     public async Task Should_NotExecuteSql_When_FindNamesAsyncGivenEmptyIds()
