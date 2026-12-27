@@ -11,7 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-public sealed class CoopMarketWebIntegrationTests
+public sealed partial class CoopMarketWebIntegrationTests
 {
     private const string Profile =
         """{"id":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","displayName":"Ally","joinedAtUtc":"2026-12-23T10:00:00+00:00"}""";

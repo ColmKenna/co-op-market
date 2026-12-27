@@ -30,10 +30,7 @@
         {
             <p>@who sees your claim and has 7 days to answer. If you can't settle it between you, a moderator decides. Moderators can see every claim.</p>
             <p>coop-market records what you agree or what is decided. It can't make anyone pay.</p>
-            @if (!ModelState.IsValid)
-            {
-                <div class="alert alert-error" role="alert">Nothing was sent yet. Correct the fields below, and choose your photos again.</div>
-            }
+            <partial name="_ValidationAlert" model="@("Nothing was sent yet. Correct the fields below, and choose your photos again.")" />
             <form method="post" enctype="multipart/form-data" class="form-stack">
                 <input type="hidden" name="id" value="@Model.Id" />
                 <fieldset class="field" aria-describedby="kind-error">

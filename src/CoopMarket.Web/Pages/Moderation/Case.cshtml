@@ -15,6 +15,7 @@
 {
     <div class="alert alert-error" role="alert">Someone reported this again or decided on it before your click, so nothing was done. This is how it stands now.</div>
 }
+<partial name="_ValidationAlert" />
 @if (Model.Current is not null || !Model.ApiFailed)
 {
     <p><a asp-page="/Moderation/Index">Reports to review</a></p>
