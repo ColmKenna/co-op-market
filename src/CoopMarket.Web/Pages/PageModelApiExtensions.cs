@@ -64,7 +64,8 @@ internal static class PageModelApiExtensions
         string? conflictMessage = null,
         string? notFoundMessage = null,
         bool addValidationErrors = false,
-        Action? beforeReload = null)
+        Action? beforeReload = null,
+        Func<ApiResult<T>, bool>? handleValidationErrors = null)
         where T : class
     {
         if (result.Value is not null)
@@ -89,7 +90,9 @@ internal static class PageModelApiExtensions
         }
 
         beforeReload?.Invoke();
-        bool hasValidationErrors = addValidationErrors && page.ModelState.AddErrors(result);
+        bool hasValidationErrors = handleValidationErrors is not null
+            ? handleValidationErrors(result)
+            : addValidationErrors && page.ModelState.AddErrors(result);
         setApiFailed(!hasValidationErrors);
         await reloadAsync();
         return page.Page();

@@ -16,7 +16,21 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     public WholesalerSearchDto? SearchResults { get; private set; }
     public SalespersonAffiliationsDto? Affiliations { get; private set; }
+    public Guid? FailedBusinessId { get; private set; }
+    public string? FailedNote { get; private set; }
     public bool ApiFailed { get; private set; }
+
+    public string? SummaryErrorMessage =>
+        ModelState.TryGetValue(string.Empty, out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
+
+    public static string NoteErrorKey(Guid businessId) => $"note-{businessId}";
+
+    public string? GetNoteError(Guid businessId) =>
+        ModelState.TryGetValue(NoteErrorKey(businessId), out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -48,8 +62,41 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
             routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
             conflictMessage: "You already have a waiting request or an active affiliation with this wholesaler.",
             notFoundMessage: "That wholesaler is no longer available.",
-            addValidationErrors: true,
-            beforeReload: () => RestoreSearchState(query, pageNumber));
+            beforeReload: () => RestoreSearchState(query, pageNumber),
+            handleValidationErrors: r => TryAddRequestValidationErrors(r, businessId, note));
+    }
+
+    private bool TryAddRequestValidationErrors(ApiResult<Done> result, Guid businessId, string? note)
+    {
+        if (result.Status != HttpStatusCode.BadRequest || result.Errors is not { Count: > 0 })
+            return false;
+
+        bool hasNoteError = false;
+        foreach ((string field, string[] messages) in result.Errors)
+        {
+            bool isNoteField = string.Equals(field, "note", StringComparison.OrdinalIgnoreCase);
+            bool isBusinessIdField = string.Equals(field, "businessId", StringComparison.OrdinalIgnoreCase);
+
+            string key = isNoteField
+                ? businessId != Guid.Empty ? NoteErrorKey(businessId) : string.Empty
+                : isBusinessIdField
+                    ? string.Empty
+                    : field;
+
+            if (isNoteField)
+                hasNoteError = true;
+
+            foreach (string message in messages)
+                ModelState.AddModelError(key, message);
+        }
+
+        if (hasNoteError && businessId != Guid.Empty)
+        {
+            FailedBusinessId = businessId;
+            FailedNote = note;
+        }
+
+        return true;
     }
 
     public async Task<IActionResult> OnPostEndAsync(

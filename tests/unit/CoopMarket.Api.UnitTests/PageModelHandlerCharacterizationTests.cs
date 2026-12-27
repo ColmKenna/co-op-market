@@ -292,7 +292,9 @@ public sealed class PageModelHandlerCharacterizationTests
         Assert.False(badReq.ApiFailed);
         Assert.Equal("Cork", badReq.Query);
         Assert.Equal(3, badReq.PageNumber);
-        Assert.True(badReq.ModelState.ContainsKey("note"));
+        Assert.True(badReq.ModelState.ContainsKey(WholesalersModel.NoteErrorKey(BusinessId)));
+        Assert.Equal(BusinessId, badReq.FailedBusinessId);
+        Assert.Equal("x", badReq.FailedNote);
 
         using var endStaleHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
         WholesalersModel endStale = AttachContext(new WholesalersModel(CreateApiClient(endStaleHandler)), nickname: "Ally");
