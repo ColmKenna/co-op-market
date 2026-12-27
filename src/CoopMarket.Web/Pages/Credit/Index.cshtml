@@ -36,6 +36,12 @@ else
             </div>
         </div>
         <p id="limit-help" class="hint">How much one buyer may owe you at the same time. Leave it blank for no limit.</p>
+        <div class="field">
+            <label asp-for="PaymentInstructions">How to pay you</label>
+            <textarea asp-for="PaymentInstructions" rows="4" maxlength="500" aria-describedby="instructions-help"></textarea>
+            <span asp-validation-for="PaymentInstructions"></span>
+        </div>
+        <p id="instructions-help" class="hint">Such as the name and IBAN of your bank account. It goes on every new invoice. Without it, invoices ask buyers to contact you.</p>
         <button class="btn btn-primary" type="submit">Save payment terms</button>
     </form>
     <section class="card">

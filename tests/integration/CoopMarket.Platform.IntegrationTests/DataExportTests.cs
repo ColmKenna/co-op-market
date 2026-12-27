@@ -66,6 +66,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["ordering.Carts"] = "All",
         ["ordering.Orders"] = "All that they placed or received",
         ["ordering.OrderLines"] = "All of those orders",
+        ["ordering.OrderSteps"] = "All of those orders",
         ["ordering.OrderVats"] = "All of those orders",
         ["ordering.Invoices"] = "All of those orders",
         ["ordering.OutgoingAlerts"] = "Left out, because each is delivered within a minute",

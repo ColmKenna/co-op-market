@@ -90,7 +90,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
     private static async Task<object[]> CollectOrdersAsync(IQueryable<Order> orders, CancellationToken token) =>
     [
         .. (await orders.AsNoTracking().Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-                .AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
+                .Include(order => order.Steps).AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
             .Select(order => new
             {
                 order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
@@ -98,8 +98,11 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Lines = order.Lines.OrderBy(line => line.Position)
                     .Select(line => new { line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total })
                     .ToArray(),
+                order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
+                Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status)
+                    .Select(step => new { step.Status, step.AtUtc }).ToArray(),
                 VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),
-                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status }
+                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions }
             })
     ];
 
@@ -113,7 +116,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         [
             new
             {
-                settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit,
+                settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit, settings.PaymentInstructions,
                 Buyers = buyers.Select(account => new
                 {
                     Name = names[account.BuyerId], account.Term, account.LimitChoice, account.CreditLimit,

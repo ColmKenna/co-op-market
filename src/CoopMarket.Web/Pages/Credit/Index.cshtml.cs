@@ -19,6 +19,9 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     [Range(0, 9999999999.99, ErrorMessage = "Enter an amount in euro of 0 or more.")]
     public decimal? CreditLimit { get; set; }
 
+    /// <summary>The API checks its length, because browsers send two characters for each new line.</summary>
+    [BindProperty] public string? PaymentInstructions { get; set; }
+
     [BindProperty(SupportsGet = true)] public int Number { get; set; } = 1;
 
     public CreditDto? Credit { get; private set; }
@@ -28,7 +31,8 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         if (await LoadAsync(token) is { } refusal)
             return refusal;
         if (Credit is { } credit)
-            (BusinessTerm, PrivateTerm, CreditLimit) = (credit.BusinessTerm, credit.PrivateTerm, credit.CreditLimit);
+            (BusinessTerm, PrivateTerm, CreditLimit, PaymentInstructions) =
+                (credit.BusinessTerm, credit.PrivateTerm, credit.CreditLimit, credit.PaymentInstructions);
         return Page();
     }
 
@@ -36,7 +40,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     {
         if (ModelState.IsValid)
         {
-            var response = await api.SaveCreditAsync(BusinessTerm, PrivateTerm, CreditLimit, token);
+            var response = await api.SaveCreditAsync(BusinessTerm, PrivateTerm, CreditLimit, PaymentInstructions, token);
             if (response.Status == HttpStatusCode.Forbidden)
                 return Forbid();
             if (response.Value is not null)

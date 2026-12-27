@@ -8,6 +8,13 @@ internal static class Ireland
     public static DateOnly Today(TimeProvider clock) =>
         DateOnly.FromDateTime(At(clock.GetUtcNow()).DateTime);
 
+    /// <returns>Midnight in Ireland at the start of this day.</returns>
+    public static DateTimeOffset StartOf(DateOnly day)
+    {
+        DateTime midnight = day.ToDateTime(TimeOnly.MinValue);
+        return new DateTimeOffset(midnight, Zone.GetUtcOffset(midnight));
+    }
+
     /// <summary>The same moment, as the clocks in Ireland show it.</summary>
     public static DateTimeOffset At(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, Zone);
 }

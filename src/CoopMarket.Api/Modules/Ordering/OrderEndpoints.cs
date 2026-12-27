@@ -1,8 +1,11 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
-using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Ordering.Data;
+using CoopMarket.Api.Pagination;
+using CoopMarket.Api.Places;
+using CoopMarket.Api.Validation;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Ordering;
@@ -21,9 +24,60 @@ internal static class OrderEndpoints
         RouteGroupBuilder group = app.MapGroup("/api/v1/orders")
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .WithTags(OrderingModule.Name);
+        group.MapGet("/", ListAsync);
         group.MapGet("/unfinished", FindUnfinishedAsync);
         group.MapGet("/checkouts/{id:guid}", FindCheckoutAsync);
         group.MapGet("/{id:guid}", ShowAsync);
+        group.MapGet("/{id:guid}/invoice", DownloadInvoiceAsync);
+        // A suspended seller still has to finish what was ordered before.
+        group.MapPut("/{id:guid}/status", MoveAsync).AllowWhileSuspended();
+    }
+
+    private static async Task<IResult> ListAsync(
+        bool? received, string? search, OrderStatus? status, InvoiceStatus? invoice, string? from, string? to, int? page,
+        ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
+    {
+        Dictionary<string, string[]> errors = [];
+        PageNumberValidation.AddErrorIfInvalid(page, errors);
+        DateOnly? first = ParseDay("from", from), last = ParseDay("to", to);
+        if (search?.Trim().Length > Business.NameMaxLength)
+            errors["search"] = [$"Use at most {Business.NameMaxLength} characters."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        (IReadOnlyList<OrderSummary> found, bool hasMore) = await orders.ListAsync(
+            member.Id, new OrderFilter(received == true, ContactRules.Clean(search), status, invoice, first, last), page ?? 1, token);
+        return Results.Ok(new { Orders = found, HasMore = hasMore });
+
+        DateOnly? ParseDay(string key, string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return null;
+            // The last days of the calendar have no next day.
+            if (DateRangeParser.TryParseIsoDate(value, out DateOnly day) && day.Year is > 2000 and < 3000)
+                return day;
+            errors[key] = ["Enter a date."];
+            return null;
+        }
+    }
+
+    private static async Task<IResult> MoveAsync(
+        Guid id, ProgressInput input, ClaimsPrincipal user, IMemberDirectory members, Fulfilment fulfilment, TimeProvider clock,
+        CancellationToken token)
+    {
+        if (!Enum.IsDefined(input.Status))
+            return Results.BadRequest();
+        if (input.Validate(Ireland.Today(clock)) is { Count: > 0 } errors)
+            return Results.ValidationProblem(errors);
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        return await fulfilment.MoveAsync(id, member.Id, input, token) switch
+        {
+            ProgressResult.NotFound => Results.NotFound(),
+            var result => ApiResults.NoContentOrConflict(result == ProgressResult.Done)
+        };
     }
 
     /// <summary>What stands in the way of deleting their account.</summary>
@@ -45,18 +99,11 @@ internal static class OrderEndpoints
     }
 
     private static async Task<IResult> ShowAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db,
-        CancellationToken token)
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        Guid? businessId = (await commerce.FindBusinessAsync(member.Id, token))?.Id;
-        // Nobody else learns that it exists.
-        if (await db.Orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats)
-                .Include(order => order.Lines).AsSplitQuery()
-                .SingleOrDefaultAsync(
-                    order => order.Id == id && (order.BuyerId == member.Id || order.BusinessId == businessId), token)
-            is not { } order)
+        if (await orders.FindAsync(id, member.Id, token) is not { } order)
             return Results.NotFound();
 
         return Results.Ok(new
@@ -67,8 +114,23 @@ internal static class OrderEndpoints
             order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
             Lines = order.Lines.OrderBy(line => line.Position)
                 .Select(line => new { line.ProductId, line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total }),
+            order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
+            Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status).Select(step => new { step.Status, step.AtUtc }),
             Vats = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }),
-            Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status }
+            Invoice = new
+            {
+                order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions
+            }
         });
+    }
+
+    private static async Task<IResult> DownloadInvoiceAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        return await orders.FindAsync(id, member.Id, token) is { } order
+            ? Results.File(InvoiceDocument.Create(order), InvoiceDocument.ContentType, InvoiceDocument.FileName(order))
+            : Results.NotFound();
     }
 }

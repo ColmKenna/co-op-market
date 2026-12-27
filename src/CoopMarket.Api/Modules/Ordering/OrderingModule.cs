@@ -22,6 +22,9 @@ internal static class OrderingModule
             await services.GetRequiredService<AlertSender<OrderingDbContext>>().DeliverAsync(token);
             await services.GetRequiredService<Orders>().ForgetAsync(token);
         });
+        builder.Services.AddScoped<Fulfilment>();
+        builder.Services.AddScoped<InvoiceMailer>();
+        builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<InvoiceMailer>().SendWaitingAsync(token));
         builder.Services.AddScoped<IBuyerAccounts>(services => services.GetRequiredService<BuyerAccounts>());
         builder.Services.AddScoped<IMemberDataSource, OrderingData>();
         builder.Services.AddScoped<IOrderingDirectory, OrderingData>();

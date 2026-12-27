@@ -9,7 +9,7 @@ public static class RoleNavigation
     private static readonly RoleNavItem[] WholesalerEntries =
     [
         new("Products", "/Products/Index"),
-        new("Orders", null),
+        new("Orders", "/Orders/Received"),
         new("Customers", "/Credit/Index"),
         new("Affiliations", "/Commerce/Affiliations")
     ];
@@ -17,7 +17,7 @@ public static class RoleNavigation
     private static readonly RoleNavItem[] RetailerEntries =
     [
         new("Browse", "/Catalogue/Index"),
-        new("My orders", null),
+        new("My orders", "/Orders/Index"),
         new("Meetings", null),
         new("My catalogue", "/Products/Index")
     ];
@@ -26,7 +26,7 @@ public static class RoleNavigation
     [
         new("Browse", "/Catalogue/Index"),
         new("Buying groups", null),
-        new("My orders", null),
+        new("My orders", "/Orders/Index"),
         new("Local sharing", "/Listings/Index")
     ];
 

@@ -47,6 +47,9 @@ internal sealed class CreditSettings
 
     /// <summary>How much a buyer may owe at once. Null for no limit.</summary>
     public decimal? CreditLimit { get; set; }
+
+    /// <summary>How buyers pay, such as a bank account. New invoices get a copy.</summary>
+    public string? PaymentInstructions { get; set; }
 }
 
 /// <summary>A buyer who trades with a seller, and what the seller set for this buyer only.</summary>

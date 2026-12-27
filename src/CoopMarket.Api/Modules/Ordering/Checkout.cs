@@ -105,6 +105,10 @@ internal sealed class Checkout(
             Dictionary<Guid, int> quantities = Quantities(lines);
             Dictionary<Guid, SellerLedger> ledgers = await LockLedgersAsync(
                 [.. lines.Select(line => line.BusinessId).Distinct()], token);
+            Guid[] sellerIds = [.. ledgers.Keys];
+            Dictionary<Guid, string?> instructions = await db.CreditSettings
+                .Where(settings => sellerIds.Contains(settings.BusinessId))
+                .ToDictionaryAsync(settings => settings.BusinessId, settings => settings.PaymentInstructions, token);
             DbTransaction shared = transaction.GetDbTransaction();
             Dictionary<Guid, ProductOffer> offers = await catalogue.LockOffersAsync(shared, quantities, memberId, role, token);
             (CheckoutReview review, CartContents contents, VisibleSeller? buyer) = await ReviewAsync(
@@ -116,7 +120,7 @@ internal sealed class Checkout(
             [
                 .. review.Sellers.Select(seller => Create(
                     seller, contents.Known[seller.Cart.BusinessId], offers, ledgers[seller.Cart.BusinessId], memberId, role, buyer,
-                    input, contact))
+                    input, contact, instructions.GetValueOrDefault(seller.Cart.BusinessId)))
             ];
             // One by one, so that their numbers follow the order of the cart.
             foreach (Order order in orders)
@@ -125,12 +129,12 @@ internal sealed class Checkout(
                 await db.SaveChangesAsync(token);
             }
 
-            await AddBuyerAccountsAsync([.. ledgers.Keys], memberId, token);
+            await AddBuyerAccountsAsync(sellerIds, memberId, token);
             if (input.SaveContact)
                 await SaveContactAsync(memberId, role, contact, token);
             await db.SaveChangesAsync(token);
 
-            Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync([.. ledgers.Keys], token);
+            Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync(sellerIds, token);
             db.OutgoingAlerts.AddRange(orders.Select(order => new OutgoingAlert
             {
                 MemberId = owners[order.BusinessId], Kind = AlertKind.OrderReceived, SubjectId = order.Id, ActorId = memberId,
@@ -260,7 +264,7 @@ internal sealed class Checkout(
 
     private Order Create(
         SellerReview review, VisibleSeller seller, Dictionary<Guid, ProductOffer> offers, SellerLedger ledger, Guid memberId,
-        CommerceRole role, VisibleSeller? buyer, PlaceInput input, ContactInput contact)
+        CommerceRole role, VisibleSeller? buyer, PlaceInput input, ContactInput contact, string? paymentInstructions)
     {
         OrderTotals totals = review.Totals!;
         PaymentTerm term = review.Cart.Term!.Value;
@@ -312,7 +316,8 @@ internal sealed class Checkout(
             Invoice = new Invoice
             {
                 OrderId = id, BusinessId = seller.Id, BuyerId = memberId, Number = ++ledger.LastInvoice,
-                IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), Total = totals.Total
+                IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), Total = totals.Total,
+                PaymentInstructions = paymentInstructions, EmailDueAtUtc = clock.GetUtcNow()
             }
         };
     }

@@ -8,14 +8,29 @@ namespace CoopMarket.Api.Modules.Ordering.Data;
 internal enum OrderStatus
 {
     /// <summary>The seller has yet to send it, or to hand it over.</summary>
-    Placed = 0
+    Placed = 0,
+
+    /// <summary>The seller is getting it ready.</summary>
+    Processing = 1,
+
+    /// <summary>On its way, or ready for the buyer to collect.</summary>
+    Dispatched = 2,
+
+    /// <summary>Delivered or collected, as the seller says.</summary>
+    Delivered = 3,
+
+    /// <summary>The seller cancelled it before it was sent.</summary>
+    Cancelled = 4
 }
 
 /// <summary>Stored by number, so never reuse a value.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
 internal enum InvoiceStatus
 {
-    Unpaid = 0
+    Unpaid = 0,
+
+    /// <summary>The order was cancelled, so nothing has to be paid.</summary>
+    Void = 1
 }
 
 /// <summary>
@@ -25,6 +40,9 @@ internal enum InvoiceStatus
 internal sealed class Order
 {
     public const int ReferenceLimit = 60;
+    public const int CourierLimit = 60;
+    public const int TrackingLimit = 60;
+    public const int ReasonLimit = 500;
 
     public Guid Id { get; init; }
 
@@ -76,6 +94,18 @@ internal sealed class Order
 
     public Invoice Invoice { get; init; } = null!;
 
+    /// <summary>Every status after <see cref="OrderStatus.Placed" />, with its time.</summary>
+    public List<OrderStep> Steps { get; init; } = [];
+
+    /// <summary>When it arrives, or from when the buyer can collect it. Set when it is sent.</summary>
+    public DateOnly? ExpectedOn { get; set; }
+
+    public string? Courier { get; set; }
+    public string? Tracking { get; set; }
+
+    /// <summary>Why the seller cancelled it.</summary>
+    public string? CancelReason { get; set; }
+
     /// <summary>When the buyer deleted their account. The order stays for the seller's records.</summary>
     public DateTimeOffset? BuyerLeftAtUtc { get; init; }
 
@@ -83,6 +113,13 @@ internal sealed class Order
     public DateTimeOffset? SellerLeftAtUtc { get; init; }
 
     public byte[] Version { get; init; } = [];
+}
+
+internal sealed class OrderStep
+{
+    public Guid OrderId { get; init; }
+    public OrderStatus Status { get; init; }
+    public DateTimeOffset AtUtc { get; init; }
 }
 
 /// <summary>A buyer or seller, as the invoice names them.</summary>
@@ -144,6 +181,8 @@ internal sealed class OrderVat
 /// <summary>Asks the buyer to pay for one order. What it says is on the order.</summary>
 internal sealed class Invoice
 {
+    public const int InstructionsLimit = 500;
+
     public Guid OrderId { get; init; }
     public Guid BusinessId { get; init; }
     public Guid BuyerId { get; init; }
@@ -155,6 +194,14 @@ internal sealed class Invoice
     public DateOnly DueOn { get; init; }
     public decimal Total { get; init; }
     public InvoiceStatus Status { get; set; }
+
+    /// <summary>The seller's words, such as a bank account. Null when the seller gave none.</summary>
+    public string? PaymentInstructions { get; init; }
+
+    /// <summary>When to email it to the buyer. Null when that is done, or was given up.</summary>
+    public DateTimeOffset? EmailDueAtUtc { get; set; }
+
+    public int EmailAttempts { get; init; }
 }
 
 /// <summary>

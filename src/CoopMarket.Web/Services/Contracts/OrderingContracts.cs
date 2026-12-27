@@ -63,7 +63,8 @@ public sealed record BuyerDto(
     decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null);
 
 public sealed record CreditDto(
-    PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore);
+    PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore,
+    string? PaymentInstructions = null);
 
 /// <summary>What stands in the way of ordering from one seller.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CheckoutProblem>))]
@@ -109,13 +110,18 @@ public sealed record PlaceOrderInput(
 [JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
 public enum OrderStatus
 {
-    Placed
+    Placed,
+    Processing,
+    Dispatched,
+    Delivered,
+    Cancelled
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
 public enum InvoiceStatus
 {
-    Unpaid
+    Unpaid,
+    Void
 }
 
 /// <param name="IsYours">Whether the member bought it. Otherwise they sold it.</param>
@@ -132,11 +138,30 @@ public sealed record PartyDto(
 public sealed record OrderLineDto(
     string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
 
-public sealed record InvoiceDto(int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status);
+/// <param name="PaymentInstructions">Null when the seller gave none.</param>
+public sealed record InvoiceDto(
+    int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status, string? PaymentInstructions = null);
+
+public sealed record OrderPageDto(OrderSummaryDto[] Orders, bool HasMore);
+
+/// <param name="Received">Whether to list what the member sold, instead of what they bought.</param>
+/// <param name="Search">An order number, or a part of the other side's name.</param>
+public sealed record OrderFilter(
+    bool Received, string? Search, OrderStatus? Status, InvoiceStatus? Invoice, DateOnly? From, DateOnly? To);
+
+public sealed record OrderStepDto(OrderStatus Status, DateTimeOffset AtUtc);
+
+/// <param name="ExpectedOn">Needed to send it, as yyyy-MM-dd.</param>
+/// <param name="Reason">Needed to cancel it.</param>
+public sealed record OrderProgressInput(
+    OrderStatus Status, string? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? Reason = null);
 
 /// <param name="BuyerId">Only for the seller.</param>
+/// <param name="Steps">Every status after it was placed.</param>
+/// <param name="ExpectedOn">When it arrives, or from when the buyer can collect it.</param>
 /// <param name="DeliverTo">Null when the buyer collects it.</param>
 public sealed record OrderDto(
     Guid Id, long Number, bool IsYours, OrderStatus Status, DateTimeOffset PlacedAtUtc, Guid? BuyerId, PartyDto Seller, PartyDto Buyer,
     ContactDto? DeliverTo, string? Reference, DateOnly? WishedOn, PaymentTerm Term, bool PricesIncludeVat, decimal Goods,
-    decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice);
+    decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice,
+    OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null);

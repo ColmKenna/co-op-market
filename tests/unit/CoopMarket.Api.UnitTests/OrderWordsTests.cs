@@ -1,0 +1,52 @@
+using CoopMarket.Api.Modules.Ordering;
+using CoopMarket.Web.Pages.Orders;
+using CoopMarket.Web.Services;
+using ApiOrder = CoopMarket.Api.Modules.Ordering.Data.Order;
+using ApiStatus = CoopMarket.Api.Modules.Ordering.Data.OrderStatus;
+using Party = CoopMarket.Api.Modules.Ordering.Data.Party;
+
+namespace CoopMarket.Api.UnitTests;
+
+public sealed class OrderWordsTests
+{
+    [Theory]
+    [InlineData("2026-07-20", "due today")]
+    [InlineData("2026-07-21", "due tomorrow")]
+    [InlineData("2026-07-25", "due in 5 days")]
+    [InlineData("2026-07-19", "1 day overdue")]
+    [InlineData("2026-07-10", "10 days overdue")]
+    public void Should_SayHowLongIsLeftToPay(string dueOn, string expected)
+    {
+        var order = new OrderSummaryDto(
+            Guid.NewGuid(), 1, true, "Farm", 1, default, OrderStatus.Placed, InvoiceStatus.Unpaid, DateOnly.Parse(dueOn));
+        Assert.Equal(expected, OrderWords.DescribeDue(order, new DateOnly(2026, 7, 20)));
+        Assert.Null(OrderWords.DescribeDue(order with { InvoiceStatus = InvoiceStatus.Void }, new DateOnly(2026, 7, 20)));
+    }
+
+    [Fact]
+    public void Should_HaveWordsForEveryStatus()
+    {
+        Assert.All(Enum.GetValues<OrderStatus>(), status => Assert.NotEmpty(OrderWords.Describe(status, collects: true)));
+        Assert.All(Enum.GetValues<InvoiceStatus>(), status => Assert.NotEmpty(OrderWords.Describe(status)));
+        Assert.Equal(Enum.GetNames<ApiStatus>(), Enum.GetNames<OrderStatus>());
+        Assert.Equal(Enum.GetNames<CoopMarket.Api.Modules.Ordering.Data.InvoiceStatus>(), Enum.GetNames<InvoiceStatus>());
+    }
+
+    [Fact]
+    public void Should_FitInAnAlert_When_NamesAreLong()
+    {
+        var order = new ApiOrder
+        {
+            Number = 10001, Status = ApiStatus.Dispatched, ExpectedOn = new DateOnly(2026, 9, 30),
+            Seller = new Party { Name = new string('S', 120) }, Buyer = new Party { Name = "Bob" },
+            DeliverTo = new CoopMarket.Api.Modules.Ordering.Data.DeliveryAddress
+            {
+                Name = "Bob", Phone = "1", Line1 = "1", Town = "Cork", County = "Cork"
+            },
+            Courier = new string('C', 60), Tracking = new string('T', 60)
+        };
+        string text = Fulfilment.Describe(order);
+        Assert.Equal(200, text.Length);
+        Assert.Contains("expected on 30 September 2026", text);
+    }
+}

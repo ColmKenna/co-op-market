@@ -1,0 +1,135 @@
+@model CoopMarket.Web.Pages.Orders.OrderListModel
+@using CoopMarket.Web.Services
+@{
+    string listPage = Model.IsReceived ? "/Orders/Received" : "/Orders/Index";
+    string otherSide = Model.IsReceived ? "Buyer" : "Seller";
+}
+@if (Model.IsSeller)
+{
+    <nav class="actions order-tabs" aria-label="Orders">
+        <a asp-page="/Orders/Received" aria-current="@(Model.IsReceived ? "page" : null)">Orders received</a>
+        <a asp-page="/Orders/Index" aria-current="@(Model.IsReceived ? null : "page")">My orders</a>
+    </nav>
+}
+<form method="get" asp-page="@listPage" class="card order-filters">
+    <div class="field-grid">
+        <div class="field">
+            <label for="Search">@otherSide or order number</label>
+            <input id="Search" name="Search" type="search" maxlength="120" value="@Model.Search" aria-describedby="search-error" />
+            <span id="search-error" asp-validation-for="Search"></span>
+        </div>
+        <div class="field">
+            <label for="Status">Order</label>
+            <select id="Status" name="Status">
+                <option value="">Any status</option>
+                @foreach (OrderStatus status in Enum.GetValues<OrderStatus>())
+                {
+                    <option value="@status" selected="@(Model.Status == status)">@OrderWords.Describe(status)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="Invoice">Invoice</label>
+            <select id="Invoice" name="Invoice">
+                <option value="">Any status</option>
+                @foreach (InvoiceStatus status in Enum.GetValues<InvoiceStatus>())
+                {
+                    <option value="@status" selected="@(Model.Invoice == status)">@OrderWords.Describe(status)</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label for="From">Placed from</label>
+            <input id="From" name="From" type="date" value="@(Model.From is { } from ? IrishTime.ToHtmlDate(from) : null)" aria-describedby="from-error" />
+            <span id="from-error" asp-validation-for="From"></span>
+        </div>
+        <div class="field">
+            <label for="To">Placed until</label>
+            <input id="To" name="To" type="date" value="@(Model.To is { } to ? IrishTime.ToHtmlDate(to) : null)" aria-describedby="to-error" />
+            <span id="to-error" asp-validation-for="To"></span>
+        </div>
+    </div>
+    <div class="actions">
+        <button type="submit" class="btn btn-secondary">Filter</button>
+        @if (Model.IsFiltered)
+        {
+            <a asp-page="@listPage">Show all</a>
+        }
+    </div>
+</form>
+@if (Model.Orders is not { } found)
+{
+    @if (ViewData.ModelState.IsValid)
+    {
+        <partial name="_ApiFailed" />
+    }
+    else
+    {
+        <p class="alert alert-error" role="alert">Check the filters above.</p>
+    }
+}
+else
+{
+    <section class="card">
+        @if (found.Orders.Length == 0)
+        {
+            <p>
+                @(Model.Number > 1 ? "There are no more orders."
+                    : Model.IsFiltered ? "No orders match these filters."
+                    : Model.IsReceived ? "Nobody has ordered from you yet."
+                    : "You haven't ordered anything yet.")
+            </p>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Order</th>
+                            <th scope="col">@otherSide</th>
+                            <th scope="col">Total</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Invoice</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var order in found.Orders)
+                        {
+                            <tr>
+                                <td>
+                                    <a asp-page="/Orders/Details" asp-route-id="@order.Id">@order.Number</a>
+                                    <span class="hint">@IrishTime.DescribeDay(order.PlacedAtUtc)</span>
+                                </td>
+                                <td>@order.OtherName</td>
+                                <td>€@order.Total.ToString("F2")</td>
+                                <td>@OrderWords.Describe(order.Status)</td>
+                                <td>
+                                    @OrderWords.Describe(order.InvoiceStatus)
+                                    @if (OrderWords.DescribeDue(order, Model.Today) is { } due)
+                                    {
+                                        <span class="hint">@due</span>
+                                    }
+                                    <a asp-page="/Orders/Details" asp-page-handler="Invoice" asp-route-id="@order.Id" aria-label="Download the invoice of order @order.Number (PDF)">PDF</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Model.Number > 1 || found.HasMore)
+        {
+            <nav class="actions" aria-label="Pages of orders">
+                @if (Model.Number > 1)
+                {
+                    <a asp-page="@listPage" asp-all-route-data="Model.LinkTo(Model.Number - 1)">Previous</a>
+                }
+                @if (found.HasMore)
+                {
+                    <a asp-page="@listPage" asp-all-route-data="Model.LinkTo(Model.Number + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
@@ -13,18 +14,8 @@ namespace CoopMarket.Platform.IntegrationTests;
 
 /// <summary>A cart becomes one order and one invoice for each seller, all of them or none.</summary>
 [Collection(SqlServerCollection.Name)]
-public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlServer)
+public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlServer)
 {
-    private const string Checkout = "/api/v1/checkout";
-    private const string Orders = "/api/v1/orders";
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        await DeliverAsync(Farm, collection: false, ("Cork", 12.30m), ("Kerry", 20m));
-        await DeliverAsync(Bakery, collection: true, ("Cork", 5m));
-    }
-
     [Fact]
     public async Task Should_PlaceOneOrderWithEachSeller()
     {
@@ -45,9 +36,9 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
         Assert.Equal(0, await CountAsync(Bob));
         JsonElement[] placed = await PlacedAsync(Bob, checkout);
         Assert.Equal(["Market farm", "Village bakery"], placed.Select(order => order.GetProperty("otherName").GetString()));
-        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Alice.GetAsync($"{Orders}/checkouts/{checkout}")));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Alice.GetAsync($"{OrdersPath}/checkouts/{checkout}")));
 
-        string path = $"{Orders}/{placed[0].GetProperty("id").GetGuid()}";
+        string path = $"{OrdersPath}/{placed[0].GetProperty("id").GetGuid()}";
         JsonElement bought = await Bob.GetFromJsonAsync<JsonElement>(path), sold = await Alice.GetFromJsonAsync<JsonElement>(path);
         Assert.True(bought.GetProperty("isYours").GetBoolean());
         Assert.False(sold.GetProperty("isYours").GetBoolean());
@@ -219,7 +210,7 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
             contact = new { name = "Bob Byrne", phone = "021 123 4567" }, saveContact = true
         })));
         JsonElement order = await Carol.GetFromJsonAsync<JsonElement>(
-            $"{Orders}/{(await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid()}");
+            $"{OrdersPath}/{(await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid()}");
         Assert.Equal(JsonValueKind.Null, order.GetProperty("deliverTo").ValueKind);
         Assert.Equal("Bob Byrne", order.GetProperty("buyer").GetProperty("name").GetString());
         JsonElement saved = (await Bob.GetFromJsonAsync<JsonElement>($"{Checkout}/contact")).GetProperty("contact");
@@ -264,6 +255,54 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
         Assert.Equal("Cobh", contact.GetProperty("town").GetString());
         Assert.Equal("Cork", contact.GetProperty("county").GetString());
         Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, Guid.NewGuid(), await ReviewAsync(Bob, "Cork")));
+    }
+
+    [Fact]
+    public async Task Should_EmailTheInvoiceToTheBuyer_And_LetBothDownloadIt()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync("/api/v1/credit", new
+        {
+            businessTerm = "Net30", privateTerm = "Net7", paymentInstructions = " IBAN IE29\r\nMarket farm "
+        })));
+        await StartPrivatelyAsync(Bob, Parsnips, 1);
+        var checkout = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, checkout, await ReviewAsync(Bob, "Cork")));
+        Guid id = (await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid();
+        // What the seller changes later doesn't change this invoice.
+        await StatusOfAsync(Alice.PutAsJsonAsync("/api/v1/credit", new { businessTerm = "Net30", privateTerm = "Net7" }));
+        JsonElement order = await Bob.GetFromJsonAsync<JsonElement>($"{OrdersPath}/{id}");
+        Assert.Equal("IBAN IE29\nMarket farm", order.GetProperty("invoice").GetProperty("paymentInstructions").GetString());
+
+        EmailSender.IsFailing = true;
+        await SendInvoicesAsync();
+        EmailSender.IsFailing = false;
+        await SendInvoicesAsync();
+        Assert.DoesNotContain(EmailSender.Sent, email => email.Attachment is not null);
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        await Task.WhenAll(SendInvoicesAsync(), SendInvoicesAsync());
+        Clock.Advance(TimeSpan.FromDays(1));
+        await SendInvoicesAsync();
+        ApiEmailMessage email = Assert.Single(EmailSender.Sent, email => email.Attachment is not null);
+        Assert.Equal("bob@example.com", email.To);
+        Assert.Contains("IBAN IE29", email.Body);
+        string fileName = $"invoice-000001-order-{order.GetProperty("number").GetInt64()}.pdf";
+        Assert.Equal(fileName, email.Attachment!.FileName);
+
+        foreach (HttpClient client in new[] { Alice, Bob })
+        {
+            using HttpResponseMessage response = await client.GetAsync($"{OrdersPath}/{id}/invoice");
+            Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(fileName, response.Content.Headers.ContentDisposition?.FileName);
+            Assert.True((await response.Content.ReadAsByteArrayAsync()).AsSpan().StartsWith("%PDF"u8));
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"{OrdersPath}/{id}/invoice")));
+
+        Task SendInvoicesAsync() => WithAsync<InvoiceMailer, int>(async mailer =>
+        {
+            await mailer.SendWaitingAsync(CancellationToken.None);
+            return 0;
+        });
     }
 
     [Fact]
@@ -316,73 +355,5 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
             });
             return await db.Orders.CountAsync();
         });
-    }
-
-    private Task<int> DeliverAsync(Guid business, bool collection, params (string County, decimal Amount)[] fees) =>
-        WithAsync<CatalogueDbContext, int>(async db =>
-        {
-            await db.DeliverySettings.Where(settings => settings.BusinessId == business).ExecuteDeleteAsync();
-            var settings = new DeliverySettings { BusinessId = business, Version = Guid.NewGuid(), Collection = collection };
-            settings.Fees.AddRange(fees.Select(fee => new DeliveryFee { BusinessId = business, County = fee.County, Amount = fee.Amount }));
-            db.DeliverySettings.Add(settings);
-            return await db.SaveChangesAsync();
-        });
-
-    private static async Task StartPrivatelyAsync(HttpClient client, Guid product, int quantity)
-    {
-        SwitchTo(client, "Customer");
-        Assert.Null(await AddAsync(client, product, quantity));
-    }
-
-    private static async Task<JsonElement> ReviewAsync(HttpClient client, string? county, params Guid[] collectFrom)
-    {
-        using HttpResponseMessage response = await client.PostAsJsonAsync($"{Checkout}/review", new { county, collectFrom });
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<JsonElement>();
-    }
-
-    private static Task<HttpStatusCode> PlaceAsync(
-        HttpClient client, Guid checkoutId, JsonElement review, string county = "Cork", string? reference = null,
-        string? wishedOn = null, bool saveContact = false) =>
-        StatusOfAsync(client.PostAsJsonAsync(Checkout, new
-        {
-            checkoutId, fingerprint = review.GetProperty("fingerprint").GetString(), reference, wishedOn, saveContact,
-            contact = new
-            {
-                name = "Bob Byrne", phone = "021 123 4567", line1 = "Patrick Street", town = "Cork", county, postcode = "t12 x70a"
-            }
-        }));
-
-    private static async Task<JsonElement[]> PlacedAsync(HttpClient client, Guid checkout) =>
-        (await client.GetFromJsonAsync<JsonElement[]>($"{Orders}/checkouts/{checkout}"))!;
-
-    private static async Task<JsonElement[]> UnfinishedAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement[]>($"{Orders}/unfinished"))!;
-
-    private static string Problems(JsonElement review) => string.Join(
-        ", ", review.GetProperty("sellers").EnumerateArray().Select(seller => seller.GetProperty("problem").GetString()));
-
-    private Task<int> ReservedAsync(Guid product) => WithAsync<CatalogueDbContext, int>(
-        db => db.Products.Where(existing => existing.Id == product).Select(existing => existing.Reserved).SingleAsync());
-
-    private async Task<string> InvoiceNumbersAsync(Guid business) => string.Join(", ", await WithAsync<OrderingDbContext, int[]>(
-        db => db.Invoices.Where(invoice => invoice.BusinessId == business).Select(invoice => invoice.Number).Order().ToArrayAsync()));
-
-    private async Task SetCreditAsync(decimal limit)
-    {
-        using HttpResponseMessage response = await Alice.PutAsJsonAsync(
-            "/api/v1/credit", new { businessTerm = "Net30", privateTerm = "DueOnReceipt", creditLimit = limit });
-        response.EnsureSuccessStatusCode();
-    }
-
-    private async Task<string> ExportAsync(Guid member, string key)
-    {
-        await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
-        var exported = new ExportedMember(member, "x");
-        PendingExportSections pending = await data.CollectAsync(exported, CancellationToken.None);
-        ExportedNames names = await scope.ServiceProvider.GetRequiredService<IMemberDirectory>()
-            .FindExportedNamesAsync(exported, pending.MemberIds, CancellationToken.None);
-        return JsonSerializer.Serialize(pending.Build(names).Single(section => section.Key == key).Content);
     }
 }

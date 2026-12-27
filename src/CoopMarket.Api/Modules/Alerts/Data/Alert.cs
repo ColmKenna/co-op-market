@@ -157,7 +157,13 @@ public enum AlertKind
     BackInStock = 54,
 
     /// <summary>For a seller. Someone ordered from them. It is about the order.</summary>
-    OrderReceived = 55
+    OrderReceived = 55,
+
+    /// <summary>For a buyer, like the next three. The title is the whole message, and it is about the order.</summary>
+    OrderProcessing = 56,
+    OrderDispatched = 57,
+    OrderDelivered = 58,
+    OrderCancelled = 59
 }
 
 /// <summary>Something a member should know about.</summary>

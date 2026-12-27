@@ -18,12 +18,7 @@ internal sealed class SmtpApiEmailSender(IOptions<ApiEmailOptions> options) : IA
         if (!IsConfigured)
             throw new InvalidOperationException("Email:Host is not configured.");
 
-        using var mail = new MimeMessage();
-        mail.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress!));
-        mail.To.Add(new MailboxAddress(null, message.To));
-        mail.Subject = message.Subject;
-        mail.Body = new TextPart("plain") { Text = message.Body };
-
+        using MimeMessage mail = Create(message, _options);
         using var client = new SmtpClient { Timeout = ClientTimeoutMilliseconds };
         await client.ConnectAsync(_options.Host!, _options.Port, (SecureSocketOptions)_options.Security, cancellationToken);
         if (!string.IsNullOrEmpty(_options.Username))
@@ -31,5 +26,18 @@ internal sealed class SmtpApiEmailSender(IOptions<ApiEmailOptions> options) : IA
 
         await client.SendAsync(new SmtpSendRequest(mail), cancellationToken);
         await client.DisconnectAsync(quit: true, cancellationToken);
+    }
+
+    internal static MimeMessage Create(ApiEmailMessage message, ApiEmailOptions options)
+    {
+        var mail = new MimeMessage();
+        mail.From.Add(new MailboxAddress(options.FromName, options.FromAddress!));
+        mail.To.Add(new MailboxAddress(null, message.To));
+        mail.Subject = message.Subject;
+        var body = new BodyBuilder { TextBody = message.Body };
+        if (message.Attachment is { } attachment)
+            body.Attachments.Add(attachment.FileName, attachment.Content, ContentType.Parse(attachment.ContentType));
+        mail.Body = body.ToMessageBody();
+        return mail;
     }
 }

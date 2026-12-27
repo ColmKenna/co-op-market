@@ -310,16 +310,37 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.getByRole('heading', { name: 'Invoice INV-000001' })).toBeVisible();
   await expect(buyer.getByText('Includes €16.94 VAT.')).toBeVisible();
   const order = buyer.url();
+  const downloading = buyer.waitForEvent('download');
+  await buyer.getByRole('link', { name: 'Download the invoice (PDF)' }).click();
+  expect((await downloading).suggestedFilename()).toMatch(/^invoice-000001-order-\d+\.pdf$/);
   await context.close();
 
   await page.goto('/activity');
   await page.getByRole('link', { name: /^Brid placed an order with you: order \d+, €90.60/ }).click();
   await expect(page).toHaveURL(order);
   await expect(page.getByText('Brid Buyer, 3 Patrick Street, Cork, Co. Cork')).toBeVisible();
+  // The seller sends it, and finds it in the list.
+  await page.getByRole('button', { name: 'Start preparing' }).click();
+  const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await page.getByLabel('Expected delivery date').fill(nextWeek);
+  await page.getByLabel('Tracking number (optional)').fill('AB123');
+  await page.getByRole('button', { name: 'Mark as sent' }).click();
+  await expect(page.getByRole('button', { name: 'Mark as delivered' })).toBeVisible();
+  await page.getByRole('link', { name: 'Orders received' }).click();
+  await page.getByLabel('Buyer or order number').fill('Brid');
+  await page.getByRole('combobox', { name: 'Order' }).selectOption({ label: 'Sent' });
+  await page.getByRole('button', { name: 'Filter' }).click();
+  await expect(page.getByRole('row', { name: /Brid Buyer/ })).toContainText('due in 14 days');
+  await page.goto(order);
+  await page.getByRole('button', { name: 'Mark as delivered' }).click();
+  await expect(page.getByText('The order is finished on your side.')).toBeVisible();
   await page.getByRole('link', { name: 'Payment terms for this buyer' }).click();
   await expect(page.getByRole('heading', { name: 'Brid', exact: true })).toBeVisible();
   await page.goto('/buyers');
   await expect(page.getByRole('row', { name: /Brid/ })).toContainText('€90.60');
+  await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
+  await page.getByRole('button', { name: 'Save payment terms' }).click();
+  await expect(page.getByLabel('How to pay you')).toHaveValue(/IBAN IE29/);
 
   // Leave nothing for sale, so that the test can run again on the same database.
   await page.goto(sellerPage);
