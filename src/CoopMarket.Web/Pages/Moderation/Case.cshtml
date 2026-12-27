@@ -78,9 +78,12 @@
             <section class="card">
                 <h2>The conversation</h2>
                 <p>This is private. Open it only if you need it to decide. That you did is recorded for good.</p>
-                <form method="post" asp-page-handler="Conversation" asp-route-id="@reported.Id">
-                    <button type="submit" class="btn btn-secondary">Read the conversation</button>
-                </form>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: "Read the conversation",
+                    Consequence: "Opening private messages is recorded permanently in case history.",
+                    ConfirmText: "Confirm and read conversation",
+                    Handler: "Conversation",
+                    RouteValues: new Dictionary<string, string> { ["id"] = reported.Id.ToString() })' />
             </section>
         }
         <section class="card">
@@ -121,7 +124,13 @@
                     <span id="note-hint" class="hint">@who reads this after a warning or a removal, so don't say who reported it. You can leave it empty when you dismiss.</span>
                     <span id="note-error" asp-validation-for="Note"></span>
                 </div>
-                <div><button type="submit" class="btn btn-primary">Close the case</button></div>
+                <div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: "Close the case",
+                        Consequence: "This permanently closes the case for every report above and notifies each reporter whether we acted.",
+                        ConfirmText: "Confirm and close the case",
+                        IsPrimary: true)' />
+                </div>
             </form>
         </section>
     }
@@ -149,7 +158,12 @@
                     <span id="note-hint" class="hint">Only moderators and administrators read this.</span>
                     <span id="note-error" asp-validation-for="Note"></span>
                 </div>
-                <div><button type="submit" class="btn btn-secondary">Close without suspending</button></div>
+                <div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: "Close without suspending",
+                        Consequence: "This permanently closes this administrator escalation without suspending the member.",
+                        ConfirmText: "Confirm closure without suspending")' />
+                </div>
             </form>
         </section>
     }

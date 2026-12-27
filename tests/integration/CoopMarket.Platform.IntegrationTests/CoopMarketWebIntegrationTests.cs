@@ -11,7 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-public sealed class CoopMarketWebIntegrationTests
+public sealed partial class CoopMarketWebIntegrationTests
 {
     private const string Profile =
         """{"id":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","displayName":"Ally","joinedAtUtc":"2026-12-23T10:00:00+00:00"}""";
@@ -1053,7 +1053,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Contains(message, html);
         Assert.Contains(isYours ? "You asked to keep it until 20 July 2026." : "Ally asks to keep it until 20 July 2026", html);
-        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</button>"));
+        Assert.Equal(canSayYes, html.Contains(">Yes, until 20 July 2026</summary>"));
         Assert.Equal(canSayNo, html.Contains(">No, keep the due date</button>"));
         Assert.Equal(isYours, html.Contains(">Ask Ally</button>"));
     }
@@ -1169,7 +1169,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, RequestPath, Alice);
         html = WebUtility.HtmlDecode(html);
 
-        Assert.Equal(button is not null, html.Contains(">It's back</button>"));
+        Assert.Equal(button is not null, html.Contains(">It's back</summary>"));
         Assert.Equal(button is not null, html.Contains(">Change the due date</button>"));
         Assert.DoesNotContain("Publish review", html);
     }
@@ -1367,8 +1367,8 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains($"src=\"/moderation{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
         Assert.Contains("12 July 2026", html);
         Assert.Contains("by account mod-7", html);
-        Assert.Contains(">Read the conversation</button>", html);
-        Assert.Equal(canDecide, html.Contains(">Close the claim</button>") && html.Contains(">Send question</button>"));
+        Assert.Contains(">Read the conversation</summary>", html);
+        Assert.Equal(canDecide, html.Contains(">Close the claim</summary>") && html.Contains(">Send question</button>"));
         Assert.Equal(!canDecide, html.Contains("You can decide from 2 July at 00:30"));
     }
 
@@ -1422,7 +1422,7 @@ public sealed class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
-        Assert.Equal(status == "OnLoan", html.Contains(">It's back</button>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</summary>") && html.Contains(">Change the due date</button>"));
         Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
         Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
         Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
@@ -1796,7 +1796,7 @@ public sealed class CoopMarketWebIntegrationTests
 
     [Theory]
     [InlineData("null", "null", "Get verified</a>", null)]
-    [InlineData("Pending", "null", "Withdraw and delete it</button>", "Get verified</a>")]
+    [InlineData("Pending", "null", "Withdraw and delete it</summary>", "Get verified</a>")]
     [InlineData("Rejected", "null", "Blurred &lt;b&gt;", "Withdraw")]
     [InlineData("Expired", "null", "Nobody checked your evidence within 30 days", "Withdraw")]
     [InlineData("Approved", """{"identityAtUtc":null,"addressAtUtc":"2027-03-02T10:00:00+00:00","hasMoved":true}""", "Verify your new address</a>", "Withdraw")]
@@ -1859,7 +1859,7 @@ public sealed class CoopMarketWebIntegrationTests
 
         Assert.Equal(isShown, html.Contains("Alice &lt;b&gt;"));
         Assert.Equal(isShown, html.Contains($"<img src=\"/verifications/{VerificationId}/pictures/{VerificationId}\""));
-        Assert.Equal(isShown, html.Contains(">Approve</button>"));
+        Assert.Equal(isShown, html.Contains(">Approve</summary>"));
         Assert.Contains("New address, Cork, Co. Cork", queue);
         Assert.Contains("Waiting for more than 3 days", queue);
     }
@@ -1995,9 +1995,9 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("It wobbles &lt;i&gt;", html);
         Assert.Contains("2 reports about Ally have led to action.", html);
         Assert.Contains("Severity set to high", html);
-        Assert.Equal(outcome is null, html.Contains(">Close the case</button>"));
+        Assert.Equal(outcome is null, html.Contains(">Close the case</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("Remove the listing for good"));
-        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</button>"));
+        Assert.Equal(type == "Conversation", html.Contains(">Read the conversation</summary>"));
         Assert.Equal(outcome is null && type == "Listing", html.Contains("See the listing now"));
         Assert.DoesNotContain(api.Requests, request => request.Contains("/conversation"));
     }
@@ -2131,7 +2131,7 @@ public sealed class CoopMarketWebIntegrationTests
         (_, string html) = await GetAsync(api, $"/moderation/{CaseId}", Alice);
         (_, string queue) = await GetAsync(api, "/suspensions", Alice);
 
-        Assert.Equal(isOffered, html.Contains(">Close without suspending</button>"));
+        Assert.Equal(isOffered, html.Contains(">Close without suspending</summary>"));
         Assert.Equal(review != "null", html.Contains("Not so bad"));
         Assert.Contains($"href=\"/members/{CaseId}/suspension\"", queue);
         Assert.Contains("Ladder &lt;b&gt;", queue);
@@ -2845,337 +2845,175 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain("autocomplete=\"address-level2\"", searchPlaceInput.Value);
     }
 
-    private const string DefaultValidationAlert =
-        "<div class=\"alert alert-error\" role=\"alert\">Correct the fields below and try again.</div>";
-
-    private const string PhotoValidationAlert =
-        "<div class=\"alert alert-error\" role=\"alert\">Nothing was sent yet. Correct the fields below, and choose your photos again.</div>";
-
-    private static string ValidationErrorJson(string field, string message) =>
-        $$$"""{"errors":{"{{{field}}}":["{{{message}}}"]}}""";
-
     [Theory]
-    [InlineData("Text", "Say what happened.")]
-    [InlineData("Photos", "Choose at most 3 photos.")]
-    public async Task Should_EmitPhotoWarningAlert_When_ClaimDisputeValidationFails(string field, string message)
+    [InlineData("/listings/new?kind=Produce")]
+    [InlineData(ListingPath + "/edit")]
+    public async Task Should_ShowIrishBoundsAndRangeHint_When_RenderingProduceUseBy(string path)
     {
-        using var api = new StubApi(HttpStatusCode.OK, Claim)
-        {
-            Respond = request => request.Method == HttpMethod.Put &&
-                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/claims/88888888-8888-8888-8888-888888888888/statements/", StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, ValidationErrorJson(field, message))
-                : null
-        };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            ClaimPath,
-            ClaimPath + "?handler=Dispute",
-            new Dictionary<string, string>
-            {
-                ["statementId"] = Guid.NewGuid().ToString(),
-                ["text"] = ""
-            },
-            Alice,
-            multipart: true);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(PhotoValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-        Assert.Contains("<details open=\"open\">", html);
-    }
-
-    [Theory]
-    [InlineData("Answer", false, "Answer", "Write your answer.")]
-    [InlineData("Change", true, "Wanted", "Say what would put it right.")]
-    public async Task Should_EmitDefaultValidationAlertWithoutPhotoWarning_When_ClaimAnswerOrChangeValidationFails(
-        string handler, bool isYours, string field, string message)
-    {
-        const string questionId = "77777777-7777-7777-7777-777777777777";
-        string question = $$"""{"id":"{{questionId}}","isForYou":true,"text":"Since when?","askedAtUtc":"2026-07-03T10:00:00+00:00","answerByUtc":"2026-07-10T10:00:00+00:00","answer":null}""";
-        string claim = Claim
-            .Replace("\"isYours\":false,\"memberName\"", $"\"isYours\":{Json(isYours)},\"memberName\"")
-            .Replace("\"Waiting\"", $"\"Disputed\",\"questions\":[{question}]");
-        using var api = new StubApi(HttpStatusCode.OK, claim)
-        {
-            Respond = request => request.Method == HttpMethod.Put &&
-                (request.RequestUri?.AbsolutePath.Contains("/answers/", StringComparison.Ordinal) == true ||
-                 request.RequestUri?.AbsolutePath.EndsWith("/wanted", StringComparison.Ordinal) == true)
-                ? JsonResponse(HttpStatusCode.BadRequest, ValidationErrorJson(field, message))
-                : null
-        };
-        Dictionary<string, string> fields = handler == "Answer"
-            ? new Dictionary<string, string> { ["questionId"] = questionId, ["answer"] = "" }
-            : new Dictionary<string, string> { ["wanted"] = "" };
-
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            ClaimPath,
-            $"{ClaimPath}?handler={handler}",
-            fields,
-            Alice);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.DoesNotContain("choose your photos again", html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Fact]
-    public async Task Should_EmitDefaultValidationAlert_When_ReportNewValidationFails()
-    {
-        string getPath = $"/reports/new?type=Listing&about={CaseId}";
-        using var api = new StubApi(HttpStatusCode.OK, Profile)
-        {
-            Respond = request => request.Method == HttpMethod.Put &&
-                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/reports/", StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Details":["Say what happened."]}}""")
-                : null
-        };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            getPath,
-            "/reports/new",
-            new Dictionary<string, string>
-            {
-                ["id"] = Guid.NewGuid().ToString(),
-                ["type"] = "Listing",
-                ["about"] = CaseId,
-                ["reason"] = "Unsafe",
-                ["details"] = ""
-            },
-            Alice);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Theory]
-    [InlineData("Close", null, "/closing", "Outcome", "Choose what to do.")]
-    [InlineData("Decline", "Escalated", "/review", "Note", "Say why not.")]
-    public async Task Should_EmitDefaultValidationAlert_When_ModerationCaseValidationFails(
-        string handler, string? outcome, string apiSuffix, string field, string message)
-    {
-        string reported = outcome is null
-            ? Case
-            : Case.Replace("\"outcome\":null,\"closedAtUtc\":null", $"\"outcome\":\"{outcome}\",\"closedAtUtc\":\"2020-07-03T10:00:00+00:00\"");
-        using var api = new StubApi(
-            HttpStatusCode.OK,
-            $$"""{"case":{{reported}},"description":"Six metres","note":null,"review":null,"reviewNote":null,"earlierCases":0,"events":[]}""")
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string produce = Listing.Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\",\"quantity\":\"3 kg\",\"useBy\":\"2026-07-20\"")
+            .Replace("\"isYours\":false", "\"isYours\":true");
+        using var api = new StubApi(HttpStatusCode.OK, produce)
         {
             Others =
             {
-                ["/api/v1/me"] = """{"sub":"alice","roles":["SysAdmin"]}"""
-            },
-            Respond = request => request.Method == HttpMethod.Post &&
-                request.RequestUri?.AbsolutePath.EndsWith(apiSuffix, StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, ValidationErrorJson(field, message))
-                : null
+                ["/api/v1/places"] = """["Cork, Co. Cork"]""",
+                ["/api/v1/members/me"] = """{"area":"Cork, Co. Cork"}"""
+            }
         };
-        Dictionary<string, string> fields = handler == "Close"
-            ? new Dictionary<string, string> { ["reportCount"] = "2", ["outcome"] = "", ["note"] = "" }
-            : new Dictionary<string, string> { ["note"] = "" };
 
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            $"/moderation/{CaseId}",
-            $"/moderation/{CaseId}?handler={handler}",
-            fields,
-            Alice);
+        (HttpStatusCode status, string html) = await GetAsync(api, path, Alice, clock: clock);
 
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
+        Assert.Contains("<label for=\"useBy\">Use by</label>", html);
+        string input = FindControlTag(html, "useBy");
+        Assert.Contains("name=\"useBy\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains("min=\"2026-07-02\"", input);
+        Assert.Contains("max=\"2027-07-02\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"useBy-hint useBy-error\"", input);
+        Assert.Contains(
+            "<span id=\"useBy-hint\" class=\"hint\">The last day it will be good. People can&#x27;t find it after that. Choose a date from today to a year from now.</span>",
+            html);
+        Assert.Contains("data-valmsg-for=\"UseBy\"", html);
+        Assert.Contains("id=\"useBy-error\"", html);
+    }
+
+    [Fact]
+    public async Task Should_ShowIrishBoundsAndRangeHint_When_RenderingHandoverDay()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"");
+        using var api = new StubApi(HttpStatusCode.OK, request)
+        {
+            Others = { [ExchangeAddress] = Exchange }
+        };
+
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<label for=\"day\">Day</label>", html);
+        string input = FindControlTag(html, "day");
+        Assert.Contains("name=\"day\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains("min=\"2026-07-02\"", input);
+        Assert.Contains("max=\"2027-07-02\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"day-hint day-error\"", input);
+        Assert.Contains("<span id=\"day-hint\" class=\"hint\">Choose a date from today to a year from now.</span>", html);
+        Assert.Contains("data-valmsg-for=\"Day\"", html);
+        Assert.Contains("id=\"day-error\"", html);
     }
 
     [Theory]
-    [InlineData("Ask", "PUT", "/questions/", "Text", "Write your question.")]
-    [InlineData("Decide", "POST", "/decision", "Reason", "Explain your decision.")]
-    public async Task Should_EmitDefaultValidationAlert_When_ModerationClaimValidationFails(
-        string handler, string method, string apiSegment, string field, string message)
+    [InlineData(true, "2026-07-01T23:30:00Z", false, "When can you return it?", "2026-07-11", "2027-07-02", "Ally decides. You can explain why in a message below. Choose a date from 11 July 2026 to 2 July 2027.")]
+    [InlineData(true, "2026-07-12T10:00:00Z", true, "When can you return it?", "2026-07-12", "2027-07-12", "Ally decides. You can explain why in a message below. Choose a date from 12 July 2026 to 12 July 2027.")]
+    [InlineData(false, "2026-07-01T23:30:00Z", false, "New due date", "2026-07-11", "2027-07-02", "Choose a date from 11 July 2026 to 2 July 2027.")]
+    [InlineData(false, "2026-07-12T10:00:00Z", true, "New due date", "2026-07-12", "2027-07-12", "Choose a date from 12 July 2026 to 12 July 2027.")]
+    public async Task Should_ShowDynamicDueOnBoundsAndRangeHint_When_LoanIsActiveOrOverdue(
+        bool isYours,
+        string utcNow,
+        bool isOverdue,
+        string expectedLabel,
+        string expectedMin,
+        string expectedMax,
+        string expectedHint)
     {
-        using var api = new StubApi(HttpStatusCode.OK, ClaimCase)
-        {
-            Respond = request => request.Method.Method == method &&
-                request.RequestUri?.AbsolutePath.Contains(apiSegment, StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, ValidationErrorJson(field, message))
-                : null
-        };
-        Dictionary<string, string> fields = handler == "Ask"
-            ? new Dictionary<string, string> { ["questionId"] = Guid.NewGuid().ToString(), ["of"] = "Owner", ["text"] = "" }
-            : new Dictionary<string, string> { ["steps"] = "1", ["decision"] = "Nobody", ["reason"] = "" };
-
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            "/moderation" + ClaimPath,
-            $"/moderation{ClaimPath}?handler={handler}",
-            fields,
-            "mod|api");
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Fact]
-    public async Task Should_EmitDefaultValidationAlert_When_MemberSuspensionValidationFails()
-    {
-        const string path = "/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/suspension";
-        using var api = new StubApi(
-            HttpStatusCode.OK,
-            """{"memberName":"Ally","isYou":false,"suspensions":[]}""")
-        {
-            Respond = request => request.Method == HttpMethod.Put &&
-                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/suspensions/", StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Reason":["Say why you are suspending them."]}}""")
-                : null
-        };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            path,
-            path + "?handler=Suspend",
-            new Dictionary<string, string>
-            {
-                ["suspension"] = Guid.NewGuid().ToString(),
-                ["reason"] = ""
-            },
-            Alice);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Fact]
-    public async Task Should_EmitDefaultValidationAlert_When_VerificationDecisionValidationFails()
-    {
-        string path = $"/verifications/{VerificationId}";
-        using var api = new StubApi(
-            HttpStatusCode.OK,
-            $$"""{"id":"{{VerificationId}}","memberId":"{{VerificationId}}","memberName":"Ally","fullName":"Alice","kind":"Identity","place":"Cork, Co. Cork","hasMoved":false,"isNewAddress":false,"sentAtUtc":"2027-03-01T10:00:00+00:00","status":"Pending","decidedAtUtc":null,"reason":null,"pictureIds":["{{VerificationId}}"]}""")
-        {
-            Respond = request => request.Method == HttpMethod.Post &&
-                request.RequestUri?.AbsolutePath == $"/api/v1/verifications/{VerificationId}/decision"
-                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Reason":["Say what to send instead."]}}""")
-                : null
-        };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            path,
-            path + "?handler=Reject",
-            new Dictionary<string, string> { ["reason"] = "" },
-            Alice);
-
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(DefaultValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Fact]
-    public async Task Should_EmitPhotoWarningAlertViaSharedPartial_When_NewClaimValidationFails()
-    {
-        const string loanId = "33333333-3333-3333-3333-333333333333";
-        string path = $"/claims/new/{loanId}";
-        using var api = new StubApi(HttpStatusCode.OK, Request)
+        var clock = new FakeTimeProvider(DateTimeOffset.Parse(utcNow, System.Globalization.CultureInfo.InvariantCulture));
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isYours)}");
+        using var api = new StubApi(HttpStatusCode.OK, request)
         {
             Others =
             {
-                [$"/api/v1/exchanges/{loanId}"] = """{"status":"OnLoan","isOpen":true,"possibleClaims":["Damaged"],"messages":[]}""",
-                ["/api/v1/loans"] = "[]",
-                [SuspensionAddress] = """{"current":null}"""
-            },
-            Respond = request => request.Method == HttpMethod.Put &&
-                request.RequestUri?.AbsolutePath.StartsWith($"/api/v1/exchanges/{loanId}/claims/", StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Text":["Tell us what happened."]}}""")
-                : null
+                [ExchangeAddress] = WithHandover("OnLoan", $"\"dueOn\":\"2026-07-10\",\"isOverdue\":{Json(isOverdue)}")
+            }
         };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            path,
-            path,
-            new Dictionary<string, string>
-            {
-                ["id"] = Guid.NewGuid().ToString(),
-                ["kind"] = "Damaged",
-                ["text"] = "",
-                ["wanted"] = "Repair it"
-            },
-            Alice,
-            multipart: true);
+
+        (HttpStatusCode status, string html) = await GetAsync(api, RequestPath, Alice, clock: clock);
 
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(PhotoValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
+        Assert.Contains($"<label for=\"dueOn\">{expectedLabel}</label>", html);
+        string input = FindControlTag(html, "dueOn");
+        Assert.Contains("name=\"dueOn\"", input);
+        Assert.Contains("type=\"date\"", input);
+        Assert.Contains($"min=\"{expectedMin}\"", input);
+        Assert.Contains($"max=\"{expectedMax}\"", input);
+        Assert.Contains("required", input);
+        Assert.Contains("aria-describedby=\"dueOn-hint dueOn-error\"", input);
+        Assert.Contains($"<span id=\"dueOn-hint\" class=\"hint\">{expectedHint}</span>", html);
+        Assert.Contains("data-valmsg-for=\"DueOn\"", html);
+        Assert.Contains("id=\"dueOn-error\"", html);
     }
 
-    [Fact]
-    public async Task Should_EmitPhotoWarningAlertViaSharedPartial_When_MemberVerifyValidationFails()
+    [Theory]
+    [InlineData("new-produce", "/listings/new?kind=Produce", "/listings/new?kind=Produce", "useBy", "UseBy", "Choose a date from today to a year from now.", true)]
+    [InlineData("edit-produce", ListingPath + "/edit", ListingPath + "/edit", "useBy", "UseBy", "Choose a date from today to a year from now.", true)]
+    [InlineData("propose", RequestPath, RequestPath + "?handler=Propose", "returnBy", "ReturnBy", "Choose a date from today to a year from now.", false)]
+    [InlineData("plan", RequestPath, RequestPath + "?handler=Plan", "day", "Day", "Choose a date from today to a year from now.", false)]
+    [InlineData("borrower-dueOn", RequestPath, RequestPath + "?handler=AskForTime", "dueOn", "DueOn", "Choose a date from today to a year from now.", false)]
+    [InlineData("owner-dueOn", RequestPath, RequestPath + "?handler=ExtendLoan", "dueOn", "DueOn", "Choose a later date, up to a year from now.", false)]
+    public async Task Should_RenderDateValidationErrorInLinkedSpanAndPreserveValue_When_DateSubmissionFails(
+        string scenario,
+        string getPath,
+        string postPath,
+        string fieldId,
+        string validationKey,
+        string errorMessage,
+        bool multipart)
     {
-        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        const string invalidDate = "2020-01-01";
+        bool isLoanScenario = scenario is "borrower-dueOn" or "owner-dueOn";
+        bool isBorrower = scenario == "borrower-dueOn";
+        string listing = Listing.Replace("\"kind\":\"Item\"", "\"kind\":\"Produce\",\"quantity\":\"3 kg\",\"useBy\":\"2026-07-20\"")
+            .Replace("\"isYours\":false", "\"isYours\":true");
+        string request = Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\"")
+            .Replace("\"isYours\":false", $"\"isYours\":{Json(isBorrower)}");
+        string exchange = isLoanScenario
+            ? WithHandover("OnLoan", "\"dueOn\":\"2026-07-10\",\"isOverdue\":false")
+            : Exchange;
+        string validationJson = System.Text.Json.JsonSerializer.Serialize(
+            new { errors = new Dictionary<string, string[]> { [fieldId] = [errorMessage] } });
+
+        using var api = new StubApi(HttpStatusCode.OK, scenario is "new-produce" or "edit-produce" ? listing : request)
         {
             Others =
             {
-                ["/api/v1/members/me/verifications"] = """{"area":"Cork","summary":null,"latest":null}""",
-                ["/api/v1/loans"] = "[]",
-                [SuspensionAddress] = """{"current":null}"""
+                ["/api/v1/places"] = """["Cork, Co. Cork"]""",
+                ["/api/v1/members/me"] = """{"area":"Cork, Co. Cork"}""",
+                [ExchangeAddress] = exchange
             },
-            Respond = request => request.Method == HttpMethod.Put &&
-                request.RequestUri?.AbsolutePath.StartsWith("/api/v1/members/me/verifications/", StringComparison.Ordinal) == true
-                ? JsonResponse(HttpStatusCode.BadRequest, """{"errors":{"Photos":["Add at least one photo."]}}""")
-                : null
+            Respond = req =>
+                req.Method == HttpMethod.Put && req.RequestUri?.AbsolutePath != "/api/v1/members/me"
+                    ? JsonResponse(HttpStatusCode.BadRequest, validationJson)
+                    : null
         };
-        (HttpStatusCode status, string html) = await PostFormAsync(
-            api,
-            "/members/verify",
-            "/members/verify",
-            new Dictionary<string, string>
-            {
-                ["id"] = Guid.NewGuid().ToString(),
-                ["kind"] = "Identity"
-            },
-            Alice,
-            multipart: true);
 
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Contains(PhotoValidationAlert, html);
-        Assert.Single(Regex.Matches(html, "role=\"alert\""));
-    }
-
-    [Fact]
-    public void Should_RenderValidationAlertInEveryRazorPageThatCallsModelStateAddErrors()
-    {
-        DirectoryInfo? root = new(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "CoopMarket.slnx")))
-            root = root.Parent;
-
-        Assert.NotNull(root);
-        string pagesRoot = Path.Combine(root.FullName, "src", "CoopMarket.Web", "Pages");
-        string[] pageModels = Directory.GetFiles(pagesRoot, "*.cshtml.cs", SearchOption.AllDirectories);
-        Assert.NotEmpty(pageModels);
-
-        List<string> missing = [];
-        int checkedCount = 0;
-        foreach (string modelFile in pageModels)
+        var fields = new Dictionary<string, string> { [fieldId] = invalidDate };
+        if (scenario == "new-produce")
         {
-            string code = File.ReadAllText(modelFile);
-            if (!code.Contains("ModelState.AddErrors(", StringComparison.Ordinal))
-                continue;
-
-            checkedCount++;
-            string viewFile = modelFile[..^3];
-            Assert.True(File.Exists(viewFile), $"Expected Razor view paired with {modelFile}");
-            string view = File.ReadAllText(viewFile);
-            bool hasSharedPartial = view.Contains("_ValidationAlert", StringComparison.Ordinal);
-            bool hasAlertValidationSummary =
-                view.Contains("asp-validation-summary=", StringComparison.Ordinal) &&
-                view.Contains("role=\"alert\"", StringComparison.Ordinal);
-
-            if (!hasSharedPartial && !hasAlertValidationSummary)
-                missing.Add(Path.GetRelativePath(root.FullName, viewFile));
+            fields["id"] = "11111111-1111-1111-1111-111111111111";
+            fields["kind"] = "Produce";
+        }
+        else if (scenario is "propose" or "plan")
+        {
+            fields["messageId"] = "55555555-5555-5555-5555-555555555555";
+            fields["planId"] = "55555555-5555-5555-5555-555555555555";
         }
 
-        Assert.True(checkedCount > 0, "Expected at least one Razor Page model calling ModelState.AddErrors.");
-        Assert.Empty(missing);
+        (HttpStatusCode status, string html) = await PostFormAsync(api, getPath, postPath, fields, Alice, multipart);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        string input = FindControlTag(html, fieldId);
+        Assert.Contains($"value=\"{invalidDate}\"", input);
+        Assert.Contains("aria-invalid=\"true\"", input);
+        Assert.Contains("input-validation-error", input);
+        Assert.Contains($"aria-describedby=\"{fieldId}-hint {fieldId}-error\"", input);
+        Assert.Matches(
+            $@"<span\b[^>]*\bid=""{fieldId}-error""[^>]*>{System.Text.RegularExpressions.Regex.Escape(errorMessage)}</span>",
+            html);
+        Assert.Contains($"data-valmsg-for=\"{validationKey}\"", html);
     }
 
     private const string Alice = "alice|api||Ally";

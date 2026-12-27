@@ -277,17 +277,20 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await moderator.getByRole('link', { name: new RegExp(`^Conversation with .*${title}`) }).click();
   await expect(moderator.getByText('The tent was promised twice.')).toBeVisible();
   await expect(moderator.getByText('Is six o’clock on Friday all right?')).toHaveCount(0);
-  await moderator.getByRole('button', { name: 'Read the conversation' }).click();
+  await moderator.locator('summary', { hasText: 'Read the conversation' }).click();
+  await moderator.getByRole('button', { name: 'Confirm and read conversation' }).click();
   await expect(moderator.getByText('Is six o’clock on Friday all right?')).toBeVisible();
   await expect(moderator.getByText('Conversation read')).toBeVisible();
   await moderator.getByLabel('Severity').selectOption('Low');
   await moderator.getByRole('button', { name: 'Save severity' }).click();
   await expect(moderator.getByText('Severity set to low')).toBeVisible();
   await moderator.getByLabel('What should happen?').selectOption('Warn the member');
-  await moderator.getByRole('button', { name: 'Close the case' }).click();
+  await moderator.locator('summary', { hasText: 'Close the case' }).click();
+  await moderator.getByRole('button', { name: 'Confirm and close the case' }).click();
   await expect(moderator.getByText('Give the reason.')).toBeVisible();
   await moderator.getByLabel('Why?').fill('Promise an item to one member at a time.');
-  await moderator.getByRole('button', { name: 'Close the case' }).click();
+  await moderator.locator('summary', { hasText: 'Close the case' }).click();
+  await moderator.getByRole('button', { name: 'Confirm and close the case' }).click();
   await expect(moderator.getByText('Member warned.')).toBeVisible();
 
   await lending.goto('/activity');
@@ -313,7 +316,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(administrator.getByText('Bríd Borrower')).toBeVisible();
   const evidence = administrator.getByRole('img', { name: 'Photo 1 of 1' });
   await expect.poll(() => evidence.evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
-  await administrator.getByRole('button', { name: 'Approve' }).click();
+  await administrator.locator('summary', { hasText: 'Approve' }).click();
+  await administrator.getByRole('button', { name: 'Confirm approval' }).click();
   await expect(administrator.getByRole('heading', { name: 'Approved' })).toBeVisible();
   await expect(evidence).toHaveCount(0);
   await office.close();
@@ -414,8 +418,9 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await other.getByRole('button', { name: /^Ask / }).click();
   await expect(other.getByText(/^You asked to keep it until /)).toBeVisible();
   await lending.reload();
-  await lending.getByRole('button', { name: /^Yes, until / }).click();
-  await expect(lending.getByRole('button', { name: /^Yes, until / })).toHaveCount(0);
+  await lending.locator('summary', { hasText: /^Yes, until / }).click();
+  await lending.getByRole('button', { name: /^Confirm extension until / }).click();
+  await expect(lending.locator('summary', { hasText: /^Yes, until / })).toHaveCount(0);
   await other.reload();
   await expect(other.getByText(/^You asked to keep it until /)).toHaveCount(0);
 
@@ -435,7 +440,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(judge.getByText(`Offered to sell it. ${title}`)).toBeVisible();
   await judge.getByLabel('What should happen?').selectOption('Ask an administrator to suspend the member');
   await judge.getByLabel('Why?').fill('Please suspend them.');
-  await judge.getByRole('button', { name: 'Close the case' }).click();
+  await judge.locator('summary', { hasText: 'Close the case' }).click();
+  await judge.getByRole('button', { name: 'Confirm and close the case' }).click();
   const decision = judge.url();
   await judge.goto('/activity');
   await judge.getByRole('link', { name: 'Members to review' }).click();
@@ -460,7 +466,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await lending.goto('/activity');
   await lending.getByRole('link', { name: `Bríd was suspended, but your loan carries on: ${title}` }).click();
   await expect(lending.getByText('Bríd is suspended, but this loan carries on.')).toBeVisible();
-  await lending.getByRole('button', { name: 'It\'s back' }).click();
+  await lending.locator('summary', { hasText: "It's back" }).click();
+  await lending.getByRole('button', { name: "Confirm it's back" }).click();
   await judge.getByRole('button', { name: 'Reinstate Bríd' }).click();
   await expect(judge.getByText('Not suspended.')).toBeVisible();
   await expect(judge.getByText('Seen in a second report.')).toBeVisible();
@@ -509,7 +516,7 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await moderator.getByLabel('What do you want to know?').fill('Did you tell the owner about it?');
   await moderator.getByRole('button', { name: 'Send question' }).click();
   await expect(moderator.getByText('No answer yet.')).toBeVisible();
-  await expect(moderator.getByRole('button', { name: 'Close the claim' })).toHaveCount(0);
+  await expect(moderator.locator('summary', { hasText: 'Close the claim' })).toHaveCount(0);
 
   await openActivity(other);
   await other.getByRole('link', { name: `A moderator has a question about a claim. Please answer it: ${title}` }).click();
@@ -522,7 +529,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect(moderator.getByText('No, I forgot to.')).toBeVisible();
   await moderator.getByLabel('Bríd, the borrower, is responsible').check();
   await moderator.getByLabel('Why?').fill('The second rib bent during the loan.');
-  await moderator.getByRole('button', { name: 'Close the claim' }).click();
+  await moderator.locator('summary', { hasText: 'Close the claim' }).click();
+  await moderator.getByRole('button', { name: 'Confirm and close the claim' }).click();
   await expect(moderator.getByText('Decided: Bríd is responsible.')).toBeVisible();
   await desk.close();
 
