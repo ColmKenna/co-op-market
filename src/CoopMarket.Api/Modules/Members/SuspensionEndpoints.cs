@@ -85,7 +85,7 @@ internal static class SuspensionEndpoints
         if (!await IsAllowedForCaseAsync(form.CaseId, member, administrator?.Id, escalations, cancellationToken))
             return Results.Conflict();
 
-        return await suspensions.StartAsync(
+        return ApiResults.NoContentOrConflict(await suspensions.StartAsync(
             new Suspension
             {
                 Id = id,
@@ -96,9 +96,7 @@ internal static class SuspensionEndpoints
                 StartedBy = accountId,
                 StartedAtUtc = clock.GetUtcNow()
             },
-            cancellationToken)
-            ? Results.NoContent()
-            : Results.Conflict();
+            cancellationToken));
     }
 
     private static async Task<IResult> EndAsync(
@@ -107,7 +105,7 @@ internal static class SuspensionEndpoints
         if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
-        return await suspensions.EndAsync(id, accountId, cancellationToken) ? Results.NoContent() : Results.Conflict();
+        return ApiResults.NoContentOrConflict(await suspensions.EndAsync(id, accountId, cancellationToken));
     }
 
     private static Dictionary<string, string[]> ValidateSuspension(SuspendRequest form, out string reason, out string? note)

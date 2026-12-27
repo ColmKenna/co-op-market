@@ -68,7 +68,7 @@ internal static class ModerationEndpoints
             id, user, cases, members,
             async (_, accountId) => form.Severity is not { } severity || !Enum.IsDefined(severity)
                 ? Results.ValidationProblem(new Dictionary<string, string[]> { ["severity"] = ["Choose how severe it is."] })
-                : Answer(await cases.RankAsync(id, severity, accountId, cancellationToken)),
+                : ApiResults.NoContentOrConflict(await cases.RankAsync(id, severity, accountId, cancellationToken)),
             cancellationToken);
 
     /// <summary>Shows a reported conversation. Each call is recorded for good, before anything is read.</summary>
@@ -110,7 +110,7 @@ internal static class ModerationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await cases.CloseAsync(id, form.Outcome!.Value, note, form.ReportCount, accountId, cancellationToken));
+                return ApiResults.NoContentOrConflict(await cases.CloseAsync(id, form.Outcome!.Value, note, form.ReportCount, accountId, cancellationToken));
             },
             cancellationToken);
 
@@ -121,7 +121,7 @@ internal static class ModerationEndpoints
         AsModeratorAsync(
             id, user, cases, members,
             async (_, accountId) => form.Note?.Trim() is { Length: > 0 and <= ModerationCase.NoteMaxLength } note
-                ? Answer(await cases.DeclineAsync(id, note, accountId, cancellationToken))
+                ? ApiResults.NoContentOrConflict(await cases.DeclineAsync(id, note, accountId, cancellationToken))
                 : Results.ValidationProblem(new Dictionary<string, string[]>
                 {
                     ["note"] = [$"Give the reason, in up to {ModerationCase.NoteMaxLength} characters."]
@@ -148,8 +148,6 @@ internal static class ModerationEndpoints
         members.FindNamesAsync(
             [.. cases.SelectMany(moderated => moderated.Reports.Select(report => report.ReporterId).Append(moderated.MemberId)).Distinct()],
             cancellationToken);
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }
 
 /// <param name="Note">Why the member isn't suspended. Only the staff read it.</param>

@@ -62,7 +62,7 @@ internal static class ClaimEndpoints
                     return Results.Conflict();
 
                 DateTimeOffset now = clock.GetUtcNow();
-                return Answer(await claims.RaiseAsync(
+                return ApiResults.NoContentOrConflict(await claims.RaiseAsync(
                     new Claim
                     {
                         Id = claimId,
@@ -84,7 +84,7 @@ internal static class ClaimEndpoints
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? Answer(await claims.GiveUpAsync(id, cancellationToken))
+                ? ApiResults.NoContentOrConflict(await claims.GiveUpAsync(id, cancellationToken))
                 : Results.Forbid(),
             cancellationToken);
 
@@ -130,7 +130,7 @@ internal static class ClaimEndpoints
                 string wanted = CheckWanted(form.Wanted, errors);
                 return errors.Count > 0
                     ? Results.ValidationProblem(errors)
-                    : Answer(await claims.AskAsync(id, wanted, cancellationToken));
+                    : ApiResults.NoContentOrConflict(await claims.AskAsync(id, wanted, cancellationToken));
             },
             cancellationToken);
 
@@ -140,7 +140,7 @@ internal static class ClaimEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, claims, members, request => request.SeekerId,
-            async (_, _) => Answer(await claims.AcceptAsync(id, form.WantedId, cancellationToken)), cancellationToken);
+            async (_, _) => ApiResults.NoContentOrConflict(await claims.AcceptAsync(id, form.WantedId, cancellationToken)), cancellationToken);
 
     /// <summary>Disagrees, and says why. Only the borrower may.</summary>
     private static Task<IResult> DisputeAsync(
@@ -156,7 +156,7 @@ internal static class ClaimEndpoints
                 if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
                     return PhotoUploadValidation.NotAPhotoProblem();
 
-                return Answer(await claims.DisputeAsync(
+                return ApiResults.NoContentOrConflict(await claims.DisputeAsync(
                     id,
                     new ClaimStatement
                     {
@@ -184,7 +184,7 @@ internal static class ClaimEndpoints
                     return Results.Forbid();
 
                 return form.Answer?.Trim() is { Length: > 0 and <= ClaimStatement.TextMaxLength } text
-                    ? Answer(await claims.AnswerAsync(id, questionId, member.Id, text, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await claims.AnswerAsync(id, questionId, member.Id, text, cancellationToken))
                     : Results.ValidationProblem(new Dictionary<string, string[]>
                     {
                         ["answer"] = [$"Write an answer of up to {ClaimStatement.TextMaxLength} characters."]
@@ -197,7 +197,7 @@ internal static class ClaimEndpoints
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, claims, members, request => request.SharerId,
-            async (_, _) => Answer(await claims.WithdrawAsync(id, cancellationToken)), cancellationToken);
+            async (_, _) => ApiResults.NoContentOrConflict(await claims.WithdrawAsync(id, cancellationToken)), cancellationToken);
 
     /// <summary>Does something for one of the two members, and refuses anyone else.</summary>
     /// <param name="onlyFor">Which of the two may do it, or null for both.</param>
@@ -235,8 +235,6 @@ internal static class ClaimEndpoints
             errors["wanted"] = [$"Say what would put it right, in up to {Claim.WantedMaxLength} characters."];
         return asked;
     }
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }
 
 /// <param name="Wanted">What would put it right.</param>

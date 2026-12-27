@@ -65,7 +65,7 @@ internal static class ConversationEndpoints
                         ["text"] = [$"Write a message of up to {ExchangeMessage.TextMaxLength} characters."]
                     });
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -102,7 +102,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -123,7 +123,7 @@ internal static class ConversationEndpoints
         AsPartyAsync(
             id, user, conversations, members,
             async (_, member) =>
-                Answer(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
+                ApiResults.NoContentOrConflict(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> PlanHandoverAsync(
@@ -146,7 +146,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.PlanHandoverAsync(
+                return ApiResults.NoContentOrConflict(await conversations.PlanHandoverAsync(
                     id, new HandoverPlan { Id = planId, AuthorId = member.Id, Method = method, Day = day, Time = time, Place = place },
                     cancellationToken));
             },
@@ -157,7 +157,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> CloseAsync(
@@ -174,7 +174,7 @@ internal static class ConversationEndpoints
                         ["reason"] = [$"Say why, in up to {Exchange.ReasonMaxLength} characters."]
                     });
 
-                return Answer(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
+                return ApiResults.NoContentOrConflict(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
             },
             cancellationToken);
 
@@ -183,7 +183,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> TakeBackHandoverAsync(
@@ -191,7 +191,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
             cancellationToken);
 
     /// <summary>What the member has borrowed, soonest due first.</summary>
@@ -218,7 +218,7 @@ internal static class ConversationEndpoints
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? Answer(await loans.ReturnAsync(id, cancellationToken))
+                ? ApiResults.NoContentOrConflict(await loans.ReturnAsync(id, cancellationToken))
                 : Results.Forbid(),
             cancellationToken);
 
@@ -234,7 +234,7 @@ internal static class ConversationEndpoints
                     return Results.Forbid();
 
                 return FindLaterDate(form, exchange, loans.Today) is { } due
-                    ? Answer(await loans.ExtendAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.ExtendAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);
@@ -251,7 +251,7 @@ internal static class ConversationEndpoints
                     return Results.Forbid();
 
                 return FindLaterDate(form, exchange, loans.Today) is { } due && due != exchange.DueOn
-                    ? Answer(await loans.AskForTimeAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.AskForTimeAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);
@@ -268,7 +268,7 @@ internal static class ConversationEndpoints
                     return Results.Forbid();
 
                 return TryReadDate(form.DueOn) is { } due
-                    ? Answer(await loans.DeclineTimeAsync(id, due, cancellationToken))
+                    ? ApiResults.NoContentOrConflict(await loans.DeclineTimeAsync(id, due, cancellationToken))
                     : AskForLaterDate();
             },
             cancellationToken);
@@ -365,6 +365,4 @@ internal static class ConversationEndpoints
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
             ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
             : null;
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

@@ -101,7 +101,7 @@ internal static class ClaimCaseEndpoints
                 if (await members.FindAsync(memberId, cancellationToken) is null)
                     return Results.Conflict();
 
-                return Answer(await desk.AskAsync(
+                return ApiResults.NoContentOrConflict(await desk.AskAsync(
                     id,
                     new ClaimQuestion
                     {
@@ -131,7 +131,7 @@ internal static class ClaimCaseEndpoints
                     errors["reason"] = [$"Give the reason, in up to {Claim.ReasonMaxLength} characters."];
                 return errors.Count > 0
                     ? Results.ValidationProblem(errors)
-                    : Answer(await desk.DecideAsync(id, form.Decision!.Value, reason, form.Steps, accountId, cancellationToken));
+                    : ApiResults.NoContentOrConflict(await desk.DecideAsync(id, form.Decision!.Value, reason, form.Steps, accountId, cancellationToken));
             },
             cancellationToken);
 
@@ -153,6 +153,4 @@ internal static class ClaimCaseEndpoints
         IEnumerable<ClaimFile> files, IMemberDirectory members, CancellationToken cancellationToken) =>
         members.FindNamesAsync(
             [.. files.SelectMany(file => new[] { file.Request.SharerId, file.Request.SeekerId }).Distinct()], cancellationToken);
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

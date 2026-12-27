@@ -60,9 +60,7 @@ internal static class VerificationEndpoints
         if (await cleaner.CleanAsync(photos, cancellationToken) is not { } pictures)
             return PhotoUploadValidation.NotAPhotoProblem();
 
-        return await verifications.SendAsync(id, member, parsed, name, pictures, cancellationToken)
-            ? Results.NoContent()
-            : Results.Conflict();
+        return ApiResults.NoContentOrConflict(await verifications.SendAsync(id, member, parsed, name, pictures, cancellationToken));
     }
 
     private static async Task<IResult> WithdrawAsync(
@@ -73,9 +71,8 @@ internal static class VerificationEndpoints
         if ((await members.FindAsync(user, cancellationToken))?.Id != verification.MemberId)
             return Results.Forbid();
 
-        return await verifications.WithdrawAsync(id, cancellationToken) || verification.Status == VerificationStatus.Withdrawn
-            ? Results.NoContent()
-            : Results.Conflict();
+        return ApiResults.NoContentOrConflict(
+            await verifications.WithdrawAsync(id, cancellationToken) || verification.Status == VerificationStatus.Withdrawn);
     }
 
     private static async Task<IResult> GetQueueAsync(
@@ -147,9 +144,8 @@ internal static class VerificationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return await verifications.DecideAsync(id, form.IsApproved!.Value ? null : reason, accountId, cancellationToken)
-                    ? Results.NoContent()
-                    : Results.Conflict();
+                return ApiResults.NoContentOrConflict(
+                    await verifications.DecideAsync(id, form.IsApproved!.Value ? null : reason, accountId, cancellationToken));
             },
             cancellationToken);
 

@@ -219,7 +219,7 @@ internal static class SharingEndpoints
             cancellationToken);
 
         // An ID that was already taken by someone else must not look like success.
-        return (await listings.FindAsync(id, cancellationToken))?.MemberId == memberId ? Results.NoContent() : Results.Conflict();
+        return ApiResults.NoContentOrConflict((await listings.FindAsync(id, cancellationToken))?.MemberId == memberId);
     }
 
     /// <summary>Replaces the details, removes the photos that aren't in <paramref name="keepPhotos" /> and adds the new ones.</summary>
@@ -243,7 +243,7 @@ internal static class SharingEndpoints
         if (details is null)
             return Results.ValidationProblem(errors);
 
-        bool saved = await listings.EditAsync(
+        return ApiResults.NoContentOrConflict(await listings.EditAsync(
             id,
             edited =>
             {
@@ -253,8 +253,7 @@ internal static class SharingEndpoints
                 edited.UseBy = details.UseBy;
                 edited.Area = details.Area;
             },
-            removed, details.Photos, await requests.FindSeekersAsync(id, cancellationToken), cancellationToken);
-        return saved ? Results.NoContent() : Results.Conflict();
+            removed, details.Photos, await requests.FindSeekersAsync(id, cancellationToken), cancellationToken));
     }
 
     /// <summary>Checks what a member typed, and cleans the photos once everything else is right.</summary>
@@ -360,7 +359,7 @@ internal static class SharingEndpoints
         if ((await memberTask)?.Id != listing.MemberId)
             return Results.Forbid();
 
-        return await change(listing) ? Results.NoContent() : Results.Conflict();
+        return ApiResults.NoContentOrConflict(await change(listing));
     }
 }
 
