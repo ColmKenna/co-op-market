@@ -16,6 +16,12 @@
     <partial name="_ApiFailed" />
 }
 
+@if (Model.ActiveRole is not null && Model.Member is not null &&
+    await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
+{
+    <partial name="_Dashboard" model="Model" />
+}
+
 <section class="card">
     @if (!signedIn)
     {

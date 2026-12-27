@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Pagination;
@@ -55,7 +56,7 @@ internal static class CommerceEndpoints
     }
 
     private static async Task<IResult> SaveBusinessAsync(
-        SaveBusinessRequest request, ClaimsPrincipal user, IMemberDirectory members, CommerceProfiles commerce,
+        SaveBusinessRequest request, ClaimsPrincipal user, IMemberDirectory members, CommerceProfiles commerce, ICatalogueDirectory catalogue,
         CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
@@ -77,7 +78,10 @@ internal static class CommerceEndpoints
         if (result.Errors is not null)
             return Results.ValidationProblem(result.Errors);
 
-        return Results.Ok(BusinessProfileResponse.From(result.Value!));
+        // Repeat on a retried save if publication was interrupted after Commerce committed.
+        if (result.Value!.IsComplete)
+            await catalogue.CompleteProfileAsync(result.Value.Id, cancellationToken);
+        return Results.Ok(BusinessProfileResponse.From(result.Value));
     }
 
     private static async Task<IResult> GetBusinessChangesAsync(

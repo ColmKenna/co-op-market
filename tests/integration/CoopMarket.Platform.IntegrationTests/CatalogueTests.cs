@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Catalogue;
+using CoopMarket.Api.Modules.Commerce;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -12,6 +13,67 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
 
     internal static DraftRequest Draft(string sku) =>
         new("Carrots", sku, "Fresh carrots", "box", 5, null, "Vegetables", false);
+
+    [Fact]
+    public async Task Should_PublishOnlyReadyOptedInDraftsAndRespectSellerVisibility()
+    {
+        await ChooseAsync(Alice, "Wholesaler");
+        using var bitmap = new SkiaSharp.SKBitmap(20, 10);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        async Task<JsonElement> ProductAsync(string sku) =>
+            (await Alice.GetFromJsonAsync<JsonElement>(Path)).GetProperty("products")
+                .EnumerateArray().Single(p => p.GetProperty("sku").GetString() == sku);
+
+        foreach (var sku in new[] { "READY", "PRIVATE", "NOPRICE", "NOIMAGE" })
+        {
+            using var draft = await Alice.PostAsJsonAsync(Path, Draft(sku) with { PublishOnCompletion = sku != "PRIVATE" });
+            draft.EnsureSuccessStatusCode();
+            var product = await ProductAsync(sku);
+            string url = $"{Path}/{product.GetProperty("id").GetGuid()}";
+            if (sku != "NOIMAGE")
+            {
+                using var form = new MultipartFormDataContent();
+                form.Add(new StringContent(product.GetProperty("version").GetString()!), "version");
+                form.Add(new ByteArrayContent(png.ToArray()), "photos", "photo.png");
+                using var image = await Alice.PostAsync($"{url}/images", form);
+                image.EnsureSuccessStatusCode();
+            }
+            if (sku != "NOPRICE")
+            {
+                var price = new PriceInput((await ProductAsync(sku)).GetProperty("version").GetString()!,
+                    8m, 0m, null, null, null, []);
+                using var priced = await Alice.PutAsJsonAsync($"{url}/prices", price);
+                priced.EnsureSuccessStatusCode();
+            }
+        }
+
+        Guid memberId = (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
+        var business = await WithAsync<ICommerceDirectory, SellerBusiness?>(d => d.FindBusinessAsync(memberId, default));
+        Assert.NotNull(business);
+        Task<List<VisibleSeller>> SellersAsync() => WithAsync<ICommerceDirectory, List<VisibleSeller>>(
+            d => d.VisibleSellersAsync([business.Id], default));
+        Assert.Empty(await SellersAsync());
+        using var profile = await Alice.PutAsJsonAsync("/api/v1/commerce/me/business", new
+        {
+            name = "Farm", contactEmail = "farm@example.ie", isNotVatRegistered = true,
+            addressLine1 = "2 Main Street", place = "Cobh, Co. Cork"
+        });
+        profile.EnsureSuccessStatusCode();
+        Assert.Equal("Farm", Assert.Single(await SellersAsync()).Name);
+        Assert.Equal("Active", (await ProductAsync("READY")).GetProperty("state").GetString());
+        foreach (var sku in new[] { "PRIVATE", "NOPRICE", "NOIMAGE" })
+        {
+            var item = await ProductAsync(sku);
+            Assert.Equal("Draft", item.GetProperty("state").GetString());
+            Assert.False(item.GetProperty("publishOnCompletion").GetBoolean());
+        }
+        await WithAsync<ICommerceDirectory, int>(async directory =>
+        {
+            await directory.SetHiddenAsync(memberId, true, default);
+            return 0;
+        });
+        Assert.Empty(await SellersAsync());
+    }
 
     [Fact]
     public async Task Should_KeepDraftsPrivate_BeforeAndAfterProfileCompletion()

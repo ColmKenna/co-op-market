@@ -7,12 +7,27 @@ namespace CoopMarket.Api.Modules.Catalogue;
 
 internal interface ICatalogueDirectory
 {
+    Task CompleteProfileAsync(Guid businessId, CancellationToken token);
     Task EraseAsync(Guid memberId, CancellationToken token);
 }
 
-internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce)
+internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
+    public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
+    {
+        var waiting = db.Products.Where(p => p.BusinessId == businessId &&
+            p.State == ProductState.Draft && p.PublishOnCompletion);
+        var now = clock.GetUtcNow();
+        await waiting.Where(p => p.UnitPrice != null && p.Images.Any())
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(p => p.State, ProductState.Active)
+                .SetProperty(p => p.PublishedAtUtc, now)
+                .SetProperty(p => p.PublishOnCompletion, false), token);
+        // A missing price or photo at completion means the seller must publish manually.
+        await waiting.ExecuteUpdateAsync(set => set.SetProperty(p => p.PublishOnCompletion, false), token);
+    }
+
     public async Task EraseAsync(Guid memberId, CancellationToken token)
     {
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
