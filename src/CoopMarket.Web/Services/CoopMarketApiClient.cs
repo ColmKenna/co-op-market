@@ -546,6 +546,28 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
         SendAsync<SellerCatalogueDto>(
             token => httpClient.GetAsync("/api/v1/catalogue/me/products", token), cancellationToken);
 
+    public Task<ApiResult<ProductCreatedDto>> EditProductAsync(Guid id, DraftInput input, CancellationToken token) =>
+        SendAsync<ProductCreatedDto>(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}", input, ct), token);
+
+    public Task<ApiResult<Done>> ChangeProductAsync(Guid id, string version, string action, Guid? imageId,
+        bool confirm, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"/api/v1/catalogue/me/products/{id}/actions",
+            new { version, action, imageId, confirm }, ct), Nothing, token);
+
+    public Task<ApiResult<byte[]>> ProductImageAsync(Guid id, Guid imageId, CancellationToken token) =>
+        SendAsync<byte[]>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/images/{imageId}", ct),
+            async (content, ct) => await content.ReadAsByteArrayAsync(ct), token);
+
+    public Task<ApiResult<Done>> UploadProductImagesAsync(Guid id, string version,
+        IEnumerable<IFormFile> photos, CancellationToken token) =>
+        SendAsync(async ct =>
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(version), "version");
+            await AddPhotosAsync(form, photos, ct);
+            return await httpClient.PostAsync($"/api/v1/catalogue/me/products/{id}/images", form, ct);
+        }, Nothing, token);
+
     public Task<ApiResult<ProductCreatedDto>> CreateDraftAsync(DraftInput input, CancellationToken cancellationToken) =>
         SendAsync<ProductCreatedDto>(
             token => httpClient.PostAsJsonAsync("/api/v1/catalogue/me/products", input, token), cancellationToken);

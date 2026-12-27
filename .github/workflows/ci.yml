@@ -33,7 +33,28 @@ jobs:
       # already running, which Testcontainers needs. A silent skip would mean CI stops
       # proving the thing most likely to break: real schema migrations against real SQL Server.
       - name: Run test suite
-        run: dotnet test CoopMarket.slnx --no-build --verbosity normal
+        run: dotnet test CoopMarket.slnx --no-build --verbosity normal --logger trx
+
+      - name: Identify failed tests in the check summary
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          for report in Path("tests").glob("*/*/TestResults/*.trx"):
+              for test in ET.parse(report).iterfind(".//{*}UnitTestResult[@outcome='Failed']"):
+                  # Report the method and source location without test inputs or log contents.
+                  name = test.get("testName", "").split("(")[0].split("[")[0]
+                  name = re.sub(r"[^a-zA-Z0-9._+]", "_", name)
+                  stack = test.findtext(".//{*}StackTrace", "")
+                  location = re.search(r"/(tests/[\w./-]+\.cs):line (\d+)", stack)
+                  if location:
+                      print(f"::error file={location[1]},line={location[2]}::{name}")
+                  else:
+                      print(f"::error::{name}")
+          PY
 
   admin-ui:
     name: Admin Console Tests

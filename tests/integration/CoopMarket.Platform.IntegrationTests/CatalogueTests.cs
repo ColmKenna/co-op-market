@@ -74,6 +74,80 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(HttpStatusCode.Forbidden, (await Alice.GetAsync(Path)).StatusCode);
     }
 
+    [Fact]
+    public async Task Should_ManageImagesAndPublicationOnlyForOwner_AndDetectStaleChanges()
+    {
+        await ChooseAsync(Alice, "Retailer");
+        await ChooseAsync(Bob, "Retailer");
+        using var business = await Alice.PutAsJsonAsync("/api/v1/commerce/me/business", new
+        {
+            name = "Farm", contactEmail = "farm@example.ie", isNotVatRegistered = true,
+            addressLine1 = "2 Main Street", place = "Cobh, Co. Cork"
+        });
+        business.EnsureSuccessStatusCode();
+        using var draft = await Alice.PostAsJsonAsync(Path, Draft("TEST"));
+        draft.EnsureSuccessStatusCode();
+        var original = await ReadProductAsync();
+        string url = $"{Path}/{original.GetProperty("id").GetGuid()}";
+
+        async Task<HttpStatusCode> ChangeAsync(string action, Guid? imageId = null, bool confirm = false)
+        {
+            string? version = (await ReadProductAsync()).GetProperty("version").GetString();
+            using var result = await Alice.PostAsJsonAsync($"{url}/actions", new { version, action, imageId, confirm });
+            return result.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync("publish"));
+        using var bitmap = new SkiaSharp.SKBitmap(20, 10);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        async Task<HttpStatusCode> UploadAsync(byte[] content, int count)
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent((await ReadProductAsync()).GetProperty("version").GetString()!), "version");
+            for (int i = 0; i < count; i++)
+                form.Add(new ByteArrayContent(content), "photos", "photo.png");
+            using var result = await Alice.PostAsync($"{url}/images", form);
+            return result.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, await UploadAsync([1, 2, 3], 1));
+        Assert.Equal(HttpStatusCode.BadRequest, await UploadAsync(new byte[10 * 1024 * 1024 + 1], 1));
+        Assert.Equal(HttpStatusCode.NoContent, await UploadAsync(png.ToArray(), 2));
+        Assert.Equal(HttpStatusCode.BadRequest, await UploadAsync(png.ToArray(), 9));
+        Guid[] ids = (await ReadProductAsync()).GetProperty("imageIds").Deserialize<Guid[]>()!;
+        Assert.Equal(2, ids.Length);
+        using var photo = await Alice.GetAsync($"{url}/images/{ids[0]}");
+        Assert.Equal("image/jpeg", photo.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.GetAsync($"{url}/images/{ids[0]}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.PutAsJsonAsync(url, Draft("OTHER"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("earlier", ids[1]));
+        Assert.Equal(ids[1], (await ReadProductAsync()).GetProperty("imageIds")[0].GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("publish"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Alice.PutAsJsonAsync(url,
+            Draft("STALE") with { Version = original.GetProperty("version").GetString() })).StatusCode);
+        using var edit = await Alice.PutAsJsonAsync(url, Draft("NEW") with
+        {
+            Name = "Baby carrots", Version = (await ReadProductAsync()).GetProperty("version").GetString()
+        });
+        edit.EnsureSuccessStatusCode();
+        var active = await ReadProductAsync();
+        Assert.Equal("Active", active.GetProperty("state").GetString());
+        Assert.Equal("Baby carrots", active.GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("pause"));
+        Assert.Equal("Paused", (await ReadProductAsync()).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("publish"));
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("remove", ids[0]));
+        Assert.Equal("Active", (await ReadProductAsync()).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("remove", ids[1]));
+        Assert.Equal("Draft", (await ReadProductAsync()).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, await ChangeAsync("delete"));
+        Assert.Equal(HttpStatusCode.NoContent, await ChangeAsync("delete", confirm: true));
+        Assert.Empty((await Alice.GetFromJsonAsync<JsonElement>(Path)).GetProperty("products").EnumerateArray());
+    }
+
+    private async Task<JsonElement> ReadProductAsync() =>
+        Assert.Single((await Alice.GetFromJsonAsync<JsonElement>(Path)).GetProperty("products").EnumerateArray());
+
     private static async Task ChooseAsync(HttpClient client, params string[] roles)
     {
         using var response = await client.PutAsJsonAsync("/api/v1/commerce/me/roles", new { roles, defaultRole = roles[0] });

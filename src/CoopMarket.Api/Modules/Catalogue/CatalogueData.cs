@@ -24,13 +24,23 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         if (await commerce.FindBusinessAsync(member.Id, token) is not { } business)
             return [];
 
+        var images = (await db.ProductImages.Where(i => db.Products.Any(
+                p => p.Id == i.ProductId && p.BusinessId == business.Id))
+            .OrderBy(i => i.Position).Select(i => new { i.Id, i.ProductId }).ToArrayAsync(token))
+            .ToLookup(i => i.ProductId, i => i.Id);
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
             .Select(p => new
             {
-                p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
-                p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc
+                p.Id, p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
+                p.SellerRole, State = p.State.ToString(), p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc
             }).ToArrayAsync(token);
-        return [new ExportSection("products", "Your products", products)];
+        return [new ExportSection("products", "Your products", products.Select(p => new
+        {
+            p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
+            p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
+            Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
+                .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
+        }).ToArray())];
     }
 }

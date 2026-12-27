@@ -6,12 +6,18 @@ namespace CoopMarket.Api.Modules.Catalogue.Data;
 internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> options) : DbContext(options)
 {
     public const string Schema = "catalogue";
+    public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.Entity<ProductImage>(image =>
+        {
+            image.HasOne<Product>().WithMany(p => p.Images).HasForeignKey(i => i.ProductId);
+            image.HasIndex(i => new { i.ProductId, i.Position });
+        });
         model.Entity<Category>(category =>
         {
             category.HasOne<Category>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
@@ -60,5 +66,16 @@ internal sealed class Product
     public ProductState State { get; set; } = ProductState.Draft;
     public bool PublishOnCompletion { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
+    public DateTimeOffset? PublishedAtUtc { get; set; }
+    public List<ProductImage> Images { get; } = [];
     public byte[] Version { get; init; } = [];
+}
+
+internal sealed class ProductImage
+{
+    public const int Limit = 10;
+    public Guid Id { get; init; }
+    public Guid ProductId { get; init; }
+    public int Position { get; set; }
+    public required byte[] Content { get; init; }
 }

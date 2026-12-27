@@ -21,6 +21,73 @@
     {
         <p class="alert" role="note">You can prepare drafts now. <a asp-page="/Commerce/Business">Complete your business profile</a> before selling.</p>
     }
+    @if (TempData["ProductWarning"] is string warning)
+    {
+        <div class="alert alert-error" role="alert">@warning</div>
+    }
+    @if (Model.Selected is { } selected)
+    {
+        <a asp-page="/Products/Index">Back to my products</a>
+        <section class="card">
+            <h2>@selected.Name · @selected.State.ToUpperInvariant()</h2>
+            <div asp-validation-summary="All" role="alert"></div>
+            <form method="post" asp-page-handler="Change" class="form-stack">
+                <input type="hidden" asp-for="Edit" id="state-id" />
+                <input type="hidden" asp-for="Version" id="state-version" />
+                <div>
+                    @if (selected.State == "Active")
+                    {
+                        <button class="btn btn-secondary" name="action" value="pause">Pause</button>
+                    }
+                    else if (catalogue.Complete)
+                    {
+                        <button class="btn btn-primary" name="action" value="publish">Publish</button>
+                    }
+                    @if (selected.State != "Draft" || selected.PublishOnCompletion)
+                    {
+                        <button class="btn btn-secondary" name="action" value="draft">Return to draft</button>
+                    }
+                </div>
+            </form>
+            <h3>Images (@selected.ImageIds.Length/10)</h3>
+            <p>The first image is the thumbnail. Removing the last image makes a published product a draft.</p>
+            @for (int i = 0; i < selected.ImageIds.Length; i++)
+            {
+                Guid imageId = selected.ImageIds[i];
+                <form method="post" asp-page-handler="Change">
+                    <input type="hidden" name="Edit" value="@selected.Id" />
+                    <input type="hidden" name="Version" value="@selected.Version" />
+                    <input type="hidden" name="imageId" value="@imageId" />
+                    <img src="@Url.Page("/Products/Index", "Image", new { id = selected.Id, imageId })"
+                         alt="@selected.Name, image @(i + 1)" width="128" loading="lazy" />
+                    @if (i > 0)
+                    {
+                        <button class="btn btn-secondary" name="action" value="earlier">Move earlier</button>
+                    }
+                    @if (i + 1 < selected.ImageIds.Length)
+                    {
+                        <button class="btn btn-secondary" name="action" value="later">Move later</button>
+                    }
+                    <button class="btn btn-secondary" name="action" value="remove">Remove image @(i + 1)</button>
+                </form>
+            }
+            @if (selected.ImageIds.Length < 10)
+            {
+                <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="form-stack">
+                    <input type="hidden" name="Edit" value="@selected.Id" />
+                    <input type="hidden" name="Version" value="@selected.Version" />
+                    <div class="field">
+                        <label for="photos">Product images</label>
+                        <input type="file" id="photos" name="photos" multiple required accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help" />
+                        <span class="hint" id="photo-help">Choose JPEG, PNG or WebP files up to 10 MB each.</span>
+                    </div>
+                    <button class="btn btn-secondary">Upload images</button>
+                </form>
+            }
+        </section>
+    }
+    else
+    {
     <section class="card">
         <h2>Catalogue (@catalogue.Products.Length)</h2>
         @if (catalogue.Products.Length == 0)
@@ -34,7 +101,12 @@
                 @foreach (var product in catalogue.Products)
                 {
                     <li>
-                        <strong>@product.Name</strong> <span class="badge">@product.State.ToUpperInvariant()</span>
+                        @if (product.ImageIds.Length > 0)
+                        {
+                            <img src="@Url.Page("/Products/Index", "Image", new { id = product.Id, imageId = product.ImageIds[0] })"
+                                 width="80" alt="" loading="lazy" />
+                        }
+                        <a asp-page="/Products/Index" asp-route-edit="@product.Id">@product.Name</a> <span class="badge">@product.State.ToUpperInvariant()</span>
                         <p>@product.Sku · @paths.GetValueOrDefault(product.CategoryId) · Minimum @product.MinimumOrderQuantity × @product.Unit</p>
                         @if (product.PublishOnCompletion && !catalogue.Complete)
                         {
@@ -45,11 +117,14 @@
             </ul>
         }
     </section>
+    }
     <section class="card" id="add-product">
-        <h2>Add a product</h2>
+        <h2>@(Model.Selected is null ? "Add a product" : "Edit details")</h2>
         <p>Only you can see your drafts.</p>
         <partial name="_ValidationAlert" />
         <form method="post" class="form-stack">
+            <input type="hidden" asp-for="Edit" />
+            <input type="hidden" asp-for="Version" />
             <div class="field">
                 <label asp-for="Name">Product name</label>
                 <input asp-for="Name" required maxlength="160" aria-describedby="name-error" />
@@ -93,14 +168,26 @@
                 <input asp-for="MinimumOrderQuantity" type="number" min="1" required aria-describedby="minimum-error" />
                 <span id="minimum-error" asp-validation-for="MinimumOrderQuantity"></span>
             </div>
-            @if (!catalogue.Complete)
+            @if (!catalogue.Complete && Model.Selected?.State is null or "Draft")
             {
                 <div class="field check">
                     <input asp-for="PublishOnCompletion" />
                     <label asp-for="PublishOnCompletion">Publish automatically when I complete my business profile if this product is ready</label>
                 </div>
             }
-            <button type="submit" class="btn btn-primary">Save draft</button>
+            <button type="submit" class="btn btn-primary">@(Model.Selected is null ? "Save draft" : "Save changes")</button>
         </form>
     </section>
+    @if (Model.Selected is { } current)
+    {
+        <details class="card">
+            <summary>Delete product</summary>
+            <form method="post" asp-page-handler="Change" class="form-stack">
+                <input type="hidden" name="Edit" value="@current.Id" />
+                <input type="hidden" name="Version" value="@current.Version" />
+                <label><input type="checkbox" name="confirm" value="true" required /> Permanently delete @current.Name and all its images</label>
+                <button class="btn btn-secondary" name="action" value="delete">Confirm deletion</button>
+            </form>
+        </details>
+    }
 }

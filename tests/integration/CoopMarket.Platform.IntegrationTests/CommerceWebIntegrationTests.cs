@@ -506,6 +506,40 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Your business profile is complete.", html);
     }
 
+    [Fact]
+    public async Task Should_ShowDraftAndExplainMissingPhotoOnPublish()
+    {
+        Guid id = Guid.NewGuid();
+        const string url = "/api/v1/catalogue/me/products";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [url] = (HttpStatusCode.OK, $$"""
+                    {"complete":true,"categories":[],"products":[{"id":"{{id}}","name":"Carrots","state":"Draft",
+                    "sku":"SKU1","description":"Fresh","version":"AA==","imageIds":[],"unit":"box","minimumOrderQuantity":1}]}
+                    """),
+                [$"{url}/{id}/actions"] = (HttpStatusCode.BadRequest,
+                    """{"errors":{"product":["At least one product image is required to publish."]}}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/products?edit={id}");
+        Assert.Contains("Carrots", html);
+        Assert.Contains("DRAFT", html);
+        Assert.Contains("Upload images", html);
+        using var result = await SendFormAsync(client, cookies, "/products?handler=Change", new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html),
+            ["Edit"] = id.ToString(), ["Version"] = "AA==", ["action"] = "publish"
+        });
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Contains("At least one product image is required to publish.", await result.Content.ReadAsStringAsync());
+    }
+
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>
         new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
         {

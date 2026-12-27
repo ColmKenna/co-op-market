@@ -10,6 +10,7 @@ internal static class CatalogueModule
 
     public static void AddCatalogueModule(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddScoped<ProductChanges>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
         builder.Services.AddScoped<IMemberDataSource, CatalogueData>();
         builder.Services.AddScoped<ICatalogueDirectory, CatalogueData>();

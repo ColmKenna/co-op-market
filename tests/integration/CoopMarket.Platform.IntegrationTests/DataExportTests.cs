@@ -25,6 +25,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["alerts.EmailPreferences"] = "All (or defaults when none were saved)",
         ["alerts.EmailQueue"] = "None. Transient delivery queue without email addresses",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
+        ["catalogue.ProductImages"] = "All images of the member’s products",
         ["catalogue.Products"] = "All products of the member’s business",
         ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "All for the member's business",

@@ -81,6 +81,18 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('DRAFT', { exact: true })).toBeVisible();
   await expect(page.getByText('BOX-1 · Vegetables')).toBeVisible();
 
+  await page.getByRole('link', { name: 'Carrots', exact: true }).click();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByText('At least one product image is required to publish.')).toBeVisible();
+  const buffer = await page.getByRole('heading', { name: 'My products' }).screenshot();
+  await page.getByLabel('Product images').setInputFiles({ name: 'carrots.png', mimeType: 'image/png', buffer });
+  await page.getByRole('button', { name: 'Upload images' }).click();
+  await expect(page.getByRole('img', { name: 'Carrots, image 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Carrots · ACTIVE' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove image 1' }).click();
+  await expect(page.getByRole('heading', { name: 'Carrots · DRAFT' })).toBeVisible();
+
   // Switch to Customer in one click from the home page, and verify US-061 chrome adapts.
   await page.goto('/');
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Exchanges;
@@ -30,6 +31,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["alerts.EmailPreferences"] = "Deleted",
         ["alerts.EmailQueue"] = "Deleted",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
+        ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.Products"] = "Deleted before the business",
         ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
@@ -540,20 +542,32 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         DateTimeOffset deleteAt = standing.GetProperty("paused").GetProperty("deleteAtUtc").GetDateTimeOffset();
         Assert.InRange((deleteAt - pausedAt).TotalDays, 89.9, 90.1);
 
-        // Clear alert emails queued by earlier setup actions so only the pre-deletion warning is checked below.
+        // The setup queued exchange emails for other members. Deliver them before observing the warning.
+        await WithAsync<AlertEmailDispatcher, int>(async dispatcher =>
+        {
+            await dispatcher.SendWaitingAsync(CancellationToken.None);
+            return 0;
+        });
+        Assert.False(await WithAsync<AlertsDbContext, bool>(db => db.EmailQueue.AnyAsync()));
         EmailSender.Sent.Clear();
 
+        // We invoke the job ourselves at each checkpoint. AdjustTime changes the date without also
+        // starting a second copy of the job or the email dispatcher on their one-minute timers.
+
         // Day 75: no warning yet and not deleted.
-        Clock.Advance(TimeSpan.FromDays(75));
+        Clock.AdjustTime(deleteAt.AddDays(-15));
         await RunDepartureJobAsync();
         Assert.Empty(EmailSender.Sent);
         Assert.Empty(SignInServer.Deleted);
 
         // Day 76 with transient SMTP failure: warning is not marked sent.
-        Clock.Advance(TimeSpan.FromDays(1));
+        Clock.AdjustTime(deleteAt.AddDays(-14));
         EmailSender.IsFailing = true;
         await RunDepartureJobAsync();
         Assert.Empty(EmailSender.Sent);
+
+        Assert.Null(await WithAsync<MembersDbContext, DateTimeOffset?>(db =>
+            db.Departures.Where(d => d.MemberId == aliceId).Select(d => d.WarningSentAtUtc).SingleAsync()));
 
         // Next attempt succeeds once and never duplicates.
         EmailSender.IsFailing = false;
@@ -561,13 +575,13 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         var warning = Assert.Single(EmailSender.Sent);
         Assert.Equal("alice@example.com", warning.To);
         Assert.Contains("Reopen", warning.Body);
-        Clock.Advance(TimeSpan.FromDays(4));
+        Clock.AdjustTime(deleteAt.AddDays(-10));
         await RunDepartureJobAsync();
         Assert.Single(EmailSender.Sent);
         Assert.Empty(SignInServer.Deleted);
 
         // Day 90: permanently deleted by the background job.
-        Clock.Advance(TimeSpan.FromDays(11));
+        Clock.Advance(TimeSpan.FromDays(10));
         await FinishAsync("alice");
         Assert.Equal(["alice"], SignInServer.Deleted);
         Assert.Empty(await FindAsync("Ally"));
