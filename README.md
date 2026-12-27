@@ -204,7 +204,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 | `CatalogueDbContext` | `catalogue` | Seller products and shared category hierarchy |
 | `CommerceDbContext` | `commerce` | Marketplace roles, business profiles, change history and salesperson affiliations |
-| `OrderingDbContext` | `ordering` | A cart for each member and role |
+| `OrderingDbContext` | `ordering` | A cart for each member and role, sellers' payment terms, and what they set for one buyer |
 
 A module sends an alert by saving an `OutgoingAlert` in its own schema, together with the change it reports. `AlertSender` delivers it straight away, and a job that runs every minute delivers any that were left. Other such jobs close requests that nobody answered in time, remind borrowers and report overdue loans, make listings follow their exchanges if that was interrupted, remove listings that a moderator decided on, delete old reports, delete claims 6 years after they closed, delete evidence that nobody checked within 30 days, and delete the data and account of members who asked for it.
 

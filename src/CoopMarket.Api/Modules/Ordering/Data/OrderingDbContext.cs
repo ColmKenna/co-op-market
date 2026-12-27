@@ -9,10 +9,26 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
     public const string Schema = "ordering";
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartLine> CartLines => Set<CartLine>();
+    public DbSet<CreditSettings> CreditSettings => Set<CreditSettings>();
+    public DbSet<BuyerAccount> BuyerAccounts => Set<BuyerAccount>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.Entity<CreditSettings>(settings =>
+        {
+            settings.HasKey(s => s.BusinessId);
+            settings.Property(s => s.BusinessId).ValueGeneratedNever();
+            settings.Property(s => s.CreditLimit).HasPrecision(12, 2);
+        });
+        model.Entity<BuyerAccount>(account =>
+        {
+            account.HasKey(a => new { a.BusinessId, a.BuyerId });
+            account.HasIndex(a => a.BuyerId);
+            account.Property(a => a.CreditLimit).HasPrecision(12, 2);
+            account.ToTable(table => table.HasCheckConstraint("CK_BuyerAccounts_Limit",
+                "([LimitChoice] = 2 AND [CreditLimit] >= 0) OR ([LimitChoice] <> 2 AND [CreditLimit] IS NULL)"));
+        });
         model.Entity<Cart>(cart =>
         {
             cart.HasIndex(c => new { c.MemberId, c.Role }).IsUnique();

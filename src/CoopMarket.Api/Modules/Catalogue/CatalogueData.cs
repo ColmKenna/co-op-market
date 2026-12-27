@@ -12,16 +12,20 @@ internal interface ICatalogueDirectory
     Task CompleteProfileAsync(Guid businessId, CancellationToken token);
     Task EraseAsync(Guid memberId, CancellationToken token);
 
+    /// <returns>Those of these sellers that trade, and that didn't block the buyer.</returns>
+    Task<List<VisibleSeller>> FindSellersAsync(Guid[] businessIds, Guid buyerId, CancellationToken token);
+
     /// <summary>What a buyer in this role pays now for these quantities. Leaves out what isn't for sale.</summary>
     /// <param name="quantities">How many of each product.</param>
     Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
-        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token);
+        IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token);
 }
 
 internal sealed record ProductOffer(string Name, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
     VisibleSeller Seller, BuyerPrice Price);
 
-internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock)
+internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
+    TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
     public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
@@ -38,8 +42,11 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         await waiting.ExecuteUpdateAsync(set => set.SetProperty(p => p.PublishOnCompletion, false), token);
     }
 
+    public Task<List<VisibleSeller>> FindSellersAsync(Guid[] businessIds, Guid buyerId, CancellationToken token) =>
+        sellersFor.FindAsync(businessIds, buyerId, token);
+
     public async Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
-        IReadOnlyDictionary<Guid, int> quantities, CommerceRole role, CancellationToken token)
+        IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token)
     {
         Guid[] ids = [.. quantities.Keys];
         var products = await BuyerCatalogue.Published(db).Where(p => ids.Contains(p.Id))
@@ -51,7 +58,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         if (products.Length == 0)
             return [];
 
-        var sellers = (await commerce.VisibleSellersAsync([.. products.Select(p => p.Product.BusinessId).Distinct()], token))
+        var sellers = (await sellersFor.FindAsync([.. products.Select(p => p.Product.BusinessId).Distinct()], buyerId, token))
             .ToDictionary(s => (s.Id, s.Role));
         DateOnly today = Ireland.Today(clock);
         Dictionary<Guid, ProductOffer> offers = [];

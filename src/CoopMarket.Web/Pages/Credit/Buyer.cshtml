@@ -1,0 +1,43 @@
+@page "/buyers/{id:guid}"
+@model CoopMarket.Web.Pages.Credit.BuyerModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = Model.Buyer?.Name ?? "Buyer";
+    ViewData["HasForm"] = true;
+}
+<a asp-page="/Credit/Index">Back to buyers and credit</a>
+@if (Model.Buyer is not { } buyer)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <h1>@(buyer.Name ?? "A former member")</h1>
+    <form method="post" class="card form-stack">
+        <div asp-validation-summary="ModelOnly" role="alert"></div>
+        <div class="field">
+            <label asp-for="Term">Pays</label>
+            <select asp-for="Term" asp-items="PaymentTerms.Options">
+                <option value="">Same as everyone</option>
+            </select>
+        </div>
+        <fieldset class="field">
+            <legend>Credit limit</legend>
+            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Standard" /> Same as everyone</label>
+            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Unlimited" /> No limit</label>
+            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Own" /> The amount below</label>
+        </fieldset>
+        <div class="field">
+            <label asp-for="CreditLimit">Amount for this buyer (€)</label>
+            <input asp-for="CreditLimit" type="number" step="0.01" min="0" max="9999999999.99" />
+            <span asp-validation-for="CreditLimit"></span>
+        </div>
+        <fieldset class="field">
+            <legend>Account</legend>
+            <label class="choice"><input type="radio" asp-for="Status" value="Active" /> Active</label>
+            <label class="choice"><input type="radio" asp-for="Status" value="OnHold" /> On hold. They can't place new orders, and are asked to contact you.</label>
+            <label class="choice"><input type="radio" asp-for="Status" value="Blocked" /> Blocked. They no longer see your products, and aren't told why.</label>
+        </fieldset>
+        <button class="btn btn-primary" type="submit">Save buyer</button>
+    </form>
+}

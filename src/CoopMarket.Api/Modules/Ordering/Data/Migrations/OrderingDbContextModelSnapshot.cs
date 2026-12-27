@@ -16,7 +16,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227201436_AddCarts";
+    public override string LastMigrationId => "20261227204136_AddCreditTerms";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,40 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.BuyerAccount", b =>
+            {
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BuyerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal?>("CreditLimit")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<int>("LimitChoice")
+                    .HasColumnType("int");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<int?>("Term")
+                    .HasColumnType("int");
+
+                b.HasKey("BusinessId", "BuyerId");
+
+                b.HasIndex("BuyerId");
+
+                b.ToTable("BuyerAccounts", "ordering", t =>
+                    {
+                        t.HasCheckConstraint("CK_BuyerAccounts_Limit", "([LimitChoice] = 2 AND [CreditLimit] >= 0) OR ([LimitChoice] <> 2 AND [CreditLimit] IS NULL)");
+                    });
+            });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Cart", b =>
             {
@@ -96,6 +130,26 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_CartLines_Quantity", "[Quantity] >= 1");
                     });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditSettings", b =>
+            {
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("BusinessTerm")
+                    .HasColumnType("int");
+
+                b.Property<decimal?>("CreditLimit")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<int>("PrivateTerm")
+                    .HasColumnType("int");
+
+                b.HasKey("BusinessId");
+
+                b.ToTable("CreditSettings", "ordering");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CartLine", b =>

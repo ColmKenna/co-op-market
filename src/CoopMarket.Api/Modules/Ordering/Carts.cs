@@ -30,13 +30,15 @@ internal sealed record CartLineView(
     Guid ProductId, string Name, string Unit, Guid? ImageId, int Quantity, int? MinimumOrderQuantity,
     decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left);
 
-/// <param name="Name">Null when the seller isn't trading any more.</param>
+/// <param name="Name">Null when the seller doesn't trade any more, or not with this buyer.</param>
+/// <param name="IsOnHold">Whether the seller stopped this buyer from placing new orders.</param>
 internal sealed record CartSellerView(
-    Guid BusinessId, string? Name, CommerceRole? Role, CartLineView[] Lines, decimal Subtotal);
+    Guid BusinessId, string? Name, CommerceRole? Role, string? ContactEmail, PaymentTerm? Term, bool IsOnHold, CartLineView[] Lines, decimal Subtotal);
 
 internal sealed record CartView(CartSellerView[] Sellers, decimal Total);
 
-internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, TimeProvider clock)
+internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, BuyerAccounts accounts,
+    TimeProvider clock)
 {
     private const int Attempts = 3;
 
@@ -54,23 +56,27 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             return new CartView([], 0);
 
         Dictionary<Guid, ProductOffer> offers = await catalogue.FindOffersAsync(
-            lines.ToDictionary(line => line.ProductId, line => line.Quantity), role, token);
+            lines.ToDictionary(line => line.ProductId, line => line.Quantity), memberId, role, token);
         Dictionary<Guid, VisibleSeller> sellers = offers.Values.Select(offer => offer.Seller)
             .DistinctBy(seller => seller.Id).ToDictionary(seller => seller.Id);
         Guid[] others = [.. lines.Select(line => line.BusinessId).Distinct().Where(id => !sellers.ContainsKey(id))];
         if (others.Length > 0)
         {
-            foreach (VisibleSeller seller in await commerce.VisibleSellersAsync(others, token))
+            foreach (VisibleSeller seller in await catalogue.FindSellersAsync(others, memberId, token))
                 sellers.TryAdd(seller.Id, seller);
         }
 
+        Dictionary<Guid, TradeTerms> terms = await accounts.FindTermsAsync([.. sellers.Keys], memberId, role, token);
         CartSellerView[] groups =
         [
             .. lines.GroupBy(line => line.BusinessId).Select(group =>
             {
                 CartLineView[] views = [.. group.Select(line => Describe(line, offers.GetValueOrDefault(line.ProductId)))];
                 VisibleSeller? seller = sellers.GetValueOrDefault(group.Key);
-                return new CartSellerView(group.Key, seller?.Name, seller?.Role, views, views.Sum(view => view.Total ?? 0));
+                TradeTerms? agreed = terms.GetValueOrDefault(group.Key);
+                return new CartSellerView(
+                    group.Key, seller?.Name, seller?.Role, seller?.ContactEmail, agreed?.Term,
+                    agreed?.Status == BuyerStatus.OnHold, views, views.Sum(view => view.Total ?? 0));
             })
         ];
         return new CartView(groups, groups.Sum(group => group.Subtotal));
@@ -85,7 +91,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             Cart? cart = await FindAsync(memberId, role, token);
             CartLine? line = cart?.Lines.SingleOrDefault(existing => existing.ProductId == productId);
             long wanted = (long)quantity + (line?.Quantity ?? 0);
-            (ProductOffer? offer, string? error) = await CheckAsync(role, productId, quantity, wanted, token);
+            (ProductOffer? offer, string? error) = await CheckAsync(memberId, role, productId, quantity, wanted, token);
             if (offer is null)
                 return error;
             if (await commerce.FindBusinessAsync(memberId, token) is { } business && business.Id == offer.Seller.Id)
@@ -125,7 +131,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             Cart? cart = await FindAsync(memberId, role, token);
             if (cart?.Lines.SingleOrDefault(existing => existing.ProductId == productId) is not { } line)
                 return "This product isn't in your cart any more.";
-            (ProductOffer? offer, string? error) = await CheckAsync(role, productId, quantity, quantity, token);
+            (ProductOffer? offer, string? error) = await CheckAsync(memberId, role, productId, quantity, quantity, token);
             if (offer is null)
                 return error;
 
@@ -171,13 +177,13 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
     /// <param name="entered">What the buyer typed, which the seller's minimum applies to.</param>
     /// <param name="wanted">How many there would be in the cart.</param>
     private async Task<(ProductOffer? Offer, string? Error)> CheckAsync(
-        CommerceRole role, Guid productId, int entered, long wanted, CancellationToken token)
+        Guid memberId, CommerceRole role, Guid productId, int entered, long wanted, CancellationToken token)
     {
         if (entered < 1)
             return (null, "Enter a whole quantity of at least 1.");
 
         int quantity = (int)Math.Min(wanted, int.MaxValue);
-        if (!(await catalogue.FindOffersAsync(new Dictionary<Guid, int> { [productId] = quantity }, role, token))
+        if (!(await catalogue.FindOffersAsync(new Dictionary<Guid, int> { [productId] = quantity }, memberId, role, token))
                 .TryGetValue(productId, out ProductOffer? offer))
             return (null, "This product isn't for sale any more.");
         if (offer.Sellable == 0)
