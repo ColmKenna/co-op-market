@@ -16,7 +16,7 @@ public static class RoleNavigation
 
     private static readonly RoleNavItem[] RetailerEntries =
     [
-        new("Browse", null),
+        new("Browse", "/Catalogue/Index"),
         new("My orders", null),
         new("Meetings", null),
         new("My catalogue", "/Products/Index")
@@ -24,7 +24,7 @@ public static class RoleNavigation
 
     private static readonly RoleNavItem[] CustomerEntries =
     [
-        new("Browse", null),
+        new("Browse", "/Catalogue/Index"),
         new("Buying groups", null),
         new("My orders", null),
         new("Local sharing", "/Listings/Index")

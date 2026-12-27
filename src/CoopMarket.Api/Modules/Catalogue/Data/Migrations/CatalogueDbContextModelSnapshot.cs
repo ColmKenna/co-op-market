@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227145853_Delivery";
+    public override string LastMigrationId => "20261227151547_ProductDetails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -162,6 +162,10 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Available")
                     .HasColumnType("int");
 
+                b.Property<string>("Brand")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
                 b.Property<Guid>("BusinessId")
                     .HasColumnType("uniqueidentifier");
 
@@ -175,6 +179,10 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(2000)
                     .HasColumnType("nvarchar(2000)");
+
+                b.Property<string>("Highlights")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
 
                 b.Property<int>("Incoming")
                     .HasColumnType("int");
@@ -220,11 +228,19 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(64)")
                     .UseCollation("Latin1_General_100_CI_AS");
 
+                b.Property<string>("Specifications")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
                 b.Property<int>("State")
                     .HasColumnType("int");
 
                 b.Property<DateTimeOffset?>("StockUpdatedAtUtc")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Tags")
+                    .HasMaxLength(250)
+                    .HasColumnType("nvarchar(250)");
 
                 b.Property<string>("Unit")
                     .IsRequired()

@@ -163,6 +163,26 @@
                 <span id="description-error" asp-validation-for="Description"></span>
             </div>
             <div class="field">
+                <label asp-for="Brand">Brand</label>
+                <input asp-for="Brand" maxlength="100" />
+                <span asp-validation-for="Brand"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Tags">Search tags (comma separated)</label>
+                <input asp-for="Tags" maxlength="250" />
+                <span asp-validation-for="Tags"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Highlights">Key attributes</label>
+                <textarea asp-for="Highlights" maxlength="500" rows="3"></textarea>
+                <span asp-validation-for="Highlights"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Specifications">Detailed specifications</label>
+                <textarea asp-for="Specifications" maxlength="4000" rows="3"></textarea>
+                <span asp-validation-for="Specifications"></span>
+            </div>
+            <div class="field">
                 <label asp-for="Unit">Unit of measure</label>
                 <input asp-for="Unit" required maxlength="40" placeholder="e.g. 5 kg box" aria-describedby="unit-error" />
                 <span id="unit-error" asp-validation-for="Unit"></span>

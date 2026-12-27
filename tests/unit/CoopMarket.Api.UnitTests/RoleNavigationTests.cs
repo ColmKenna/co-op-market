@@ -29,11 +29,17 @@ public sealed class RoleNavigationTests
         Assert.Equal(("Products", "/Products/Index"), (wholesale[0].Label, wholesale[0].Page));
         RoleNavItem wholesalerItem = wholesale[1];
         Assert.Equal(("Affiliations", "/Commerce/Affiliations"), (wholesalerItem.Label, wholesalerItem.Page));
-        RoleNavItem retail = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer));
+        var retailEntries = RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer);
+        Assert.Equal(2, retailEntries.Count);
+        Assert.Equal(("Browse", "/Catalogue/Index"), (retailEntries[0].Label, retailEntries[0].Page));
+        RoleNavItem retail = retailEntries[1];
         Assert.Equal(("My catalogue", "/Products/Index"), (retail.Label, retail.Page));
         RoleNavItem salespersonItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Salesperson));
         Assert.Equal(("Wholesalers", "/Commerce/Wholesalers"), (salespersonItem.Label, salespersonItem.Page));
-        RoleNavItem customerItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Customer));
+        var customerItemEntries = RoleNavigation.VisibleEntriesFor(CommerceRole.Customer);
+        Assert.Equal(2, customerItemEntries.Count);
+        Assert.Equal(("Browse", "/Catalogue/Index"), (customerItemEntries[0].Label, customerItemEntries[0].Page));
+        RoleNavItem customerItem = customerItemEntries[1];
         Assert.Equal(("Local sharing", "/Listings/Index"), (customerItem.Label, customerItem.Page));
     }
 
