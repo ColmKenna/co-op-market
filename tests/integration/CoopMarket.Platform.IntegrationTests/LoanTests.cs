@@ -433,6 +433,42 @@ public sealed class LoanTests(SqlServerFixture sqlServer) : LadderTests(sqlServe
         Assert.Equal(("2026-07-10", null, false), Asked(await ExchangeAsync(Alice)));
     }
 
+    [Fact]
+    public async Task Should_EnforceDueDateValidationBoundaries_When_ExtendingAskingOrDecliningMoreTime()
+    {
+        const string expectedError = "Choose a later date, up to a year from now.";
+        await HandOverAsync();
+
+        // Past date (before today 2026-07-01) is rejected on both PUT /due-date and PUT /more-time.
+        using HttpResponseMessage pastExtend = await Alice.PutAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/due-date", new { dueOn = "2026-06-30" });
+        Assert.Equal(HttpStatusCode.BadRequest, pastExtend.StatusCode);
+        Assert.Contains(expectedError, await pastExtend.Content.ReadAsStringAsync());
+
+        using HttpResponseMessage pastAsk = await Bob.PutAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/more-time", new { dueOn = "2026-06-30" });
+        Assert.Equal(HttpStatusCode.BadRequest, pastAsk.StatusCode);
+        Assert.Contains(expectedError, await pastAsk.Content.ReadAsStringAsync());
+
+        // due == exchange.DueOn ("2026-07-10"): idempotent 204 on PUT /due-date, rejected 400 on PUT /more-time.
+        Assert.Equal(HttpStatusCode.NoContent, await ExtendLoanAsync(Alice, "2026-07-10"));
+        using HttpResponseMessage sameDateAsk = await Bob.PutAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/more-time", new { dueOn = "2026-07-10" });
+        Assert.Equal(HttpStatusCode.BadRequest, sameDateAsk.StatusCode);
+        Assert.Contains(expectedError, await sameDateAsk.Content.ReadAsStringAsync());
+
+        // POST /more-time/refusal rejects malformed dates with 400, but accepts valid past ISO dates.
+        using HttpResponseMessage invalidDecline = await Alice.PostAsJsonAsync(
+            $"/api/v1/exchanges/{RequestId}/more-time/refusal", new { dueOn = "not-a-date" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidDecline.StatusCode);
+        Assert.Contains(expectedError, await invalidDecline.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, await AskForTimeAsync(Bob, "2026-07-15"));
+        Clock.Advance(TimeSpan.FromDays(20)); // today is now 2026-07-21, so 2026-07-15 is in the past
+        Assert.Equal(HttpStatusCode.Conflict, await DeclineTimeAsync(Alice, "2026-06-01"));
+        Assert.Equal(HttpStatusCode.NoContent, await DeclineTimeAsync(Alice, "2026-07-15"));
+    }
+
     private static (string?, string?, bool) Asked(JsonElement exchange) => (
         exchange.GetProperty("dueOn").GetString(), exchange.GetProperty("askedDueOn").GetString(),
         exchange.GetProperty("isOverdue").GetBoolean());

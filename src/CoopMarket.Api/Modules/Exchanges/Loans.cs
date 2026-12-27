@@ -86,6 +86,34 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
         return await db.Exchanges.AnyAsync(exchange => exchange.Id == id && exchange.ReturnedAtUtc != null, cancellationToken);
     }
 
+    /// <summary>Closes a loan, because its owner says that the item isn't coming back. It is then no longer offered. Safe to repeat.</summary>
+    /// <returns>Whether it is closed so. It can't be before a claim about it was dealt with.</returns>
+    public async Task<bool> GiveUpAsync(Guid exchangeId, CancellationToken cancellationToken)
+    {
+        List<Claim> raised = await db.Claims.AsNoTracking().Where(claim => claim.ExchangeId == exchangeId)
+            .ToListAsync(cancellationToken);
+        if (await exchanges.ChangeAsync(
+                exchangeId,
+                exchange =>
+                {
+                    if (!Claims.CanGiveUp(exchange, raised))
+                        return false;
+
+                    exchange.GiveUp(clock.GetUtcNow());
+                    exchanges.Alert(exchange, exchange.Request.SharerId, kind: null);
+                    exchanges.AlertOther(exchange, exchange.Request.SharerId, AlertKind.LoanGivenUp);
+                    return true;
+                },
+                cancellationToken))
+        {
+            await listingUpdates.ApplyAsync(cancellationToken);
+            return true;
+        }
+
+        return await db.Exchanges.AnyAsync(
+            exchange => exchange.Id == exchangeId && exchange.Status == ExchangeStatus.NotReturned, cancellationToken);
+    }
+
     /// <summary>Gives the borrower more time, whether or not the loan is overdue.</summary>
     /// <returns>Whether the loan ends on that day now. It can't end sooner than before, and must still be running.</returns>
     public async Task<bool> ExtendAsync(Guid id, DateOnly due, CancellationToken cancellationToken) =>

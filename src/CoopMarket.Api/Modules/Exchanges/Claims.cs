@@ -8,13 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CoopMarket.Api.Modules.Exchanges;
 
 /// <summary>What owners claim about lent items that came back damaged or not at all, and how the two members settle it.</summary>
-internal sealed class Claims(
-    ExchangesDbContext db, ExchangeWriter exchanges, ListingUpdates listingUpdates, AlertSender<ExchangesDbContext> alerts,
-    EvidenceVault vault, TimeProvider clock)
+internal sealed partial class Claims(ExchangesDbContext db, ExchangeWriter exchanges, EvidenceVault vault, TimeProvider clock)
 {
-    /// <summary>How many years a claim is kept after it closed.</summary>
-    private const int YearsKept = 6;
-
     /// <returns>Every claim about a loan with its statements, newest first.</returns>
     public Task<List<Claim>> FindForExchangeAsync(Guid exchangeId, CancellationToken cancellationToken) =>
         WithStatements(db.Claims.Where(claim => claim.ExchangeId == exchangeId).OrderByDescending(claim => claim.RaisedAtUtc))
@@ -219,63 +214,6 @@ internal sealed class Claims(
         await db.ClaimStatements.AnyAsync(
             sent => sent.Id == questionId && sent.ClaimId == id && sent.AuthorId == memberId, cancellationToken);
 
-    /// <summary>Closes a loan, because its owner says that the item isn't coming back. It is then no longer offered. Safe to repeat.</summary>
-    /// <returns>Whether it is closed so. It can't be before a claim about it was dealt with.</returns>
-    public async Task<bool> GiveUpAsync(Guid exchangeId, CancellationToken cancellationToken)
-    {
-        List<Claim> raised = await db.Claims.AsNoTracking().Where(claim => claim.ExchangeId == exchangeId)
-            .ToListAsync(cancellationToken);
-        if (await exchanges.ChangeAsync(
-                exchangeId,
-                exchange =>
-                {
-                    if (!CanGiveUp(exchange, raised))
-                        return false;
-
-                    exchange.GiveUp(clock.GetUtcNow());
-                    exchanges.Alert(exchange, exchange.Request.SharerId, kind: null);
-                    exchanges.AlertOther(exchange, exchange.Request.SharerId, AlertKind.LoanGivenUp);
-                    return true;
-                },
-                cancellationToken))
-        {
-            await listingUpdates.ApplyAsync(cancellationToken);
-            return true;
-        }
-
-        return await db.Exchanges.AnyAsync(
-            exchange => exchange.Id == exchangeId && exchange.Status == ExchangeStatus.NotReturned, cancellationToken);
-    }
-
-    /// <summary>
-    ///     Deletes what a member who left said and sent about claims. What the two members agreed stays. Safe to repeat.
-    /// </summary>
-    public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        // An open claim keeps both members from leaving, unless it was raised at that very moment.
-        List<Guid> open = await db.Claims
-            .Where(claim => claim.ClosedAtUtc == null && claim.Exchange.Request.SharerId == memberId)
-            .Select(claim => claim.Id).ToListAsync(cancellationToken);
-        foreach (Guid id in open)
-            await WithdrawAsync(id, cancellationToken);
-
-        await db.ClaimPhotos.Where(photo => db.ClaimStatements.Any(
-                statement => statement.Id == photo.StatementId && statement.AuthorId == memberId))
-            .ExecuteDeleteAsync(cancellationToken);
-        await db.ClaimStatements.Where(statement => statement.AuthorId == memberId).ExecuteUpdateAsync(
-            update => update.SetProperty(statement => statement.Text, "").SetProperty(statement => statement.IsDeleted, true),
-            cancellationToken);
-        await db.Claims.Where(claim => claim.Exchange.Request.SharerId == memberId && claim.Status != ClaimStatus.Settled)
-            .ExecuteUpdateAsync(update => update.SetProperty(claim => claim.Wanted, ""), cancellationToken);
-    }
-
-    /// <summary>Deletes claims that closed long ago, with everything in them.</summary>
-    public Task DeleteOldAsync(CancellationToken cancellationToken)
-    {
-        DateTimeOffset limit = clock.GetUtcNow().AddYears(-YearsKept);
-        return db.Claims.Where(claim => claim.ClosedAtUtc < limit).ExecuteDeleteAsync(cancellationToken);
-    }
-
     private bool Fits(Exchange exchange, ClaimKind kind) => kind switch
     {
         ClaimKind.Damaged => exchange.Status == ExchangeStatus.OnLoan ||
@@ -320,17 +258,11 @@ internal sealed class Claims(
 
     /// <summary>Saves a change to an open claim together with its alerts.</summary>
     /// <returns>Whether it was made. It isn't when the claim closed.</returns>
-    public async Task<bool> ChangeAsync(Guid id, Func<Claim, bool> change, CancellationToken cancellationToken)
-    {
-        if (!await exchanges.TrySaveAsync(
-                async () => await db.Claims.Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
-                    .SingleOrDefaultAsync(claim => claim.Id == id, cancellationToken) is { IsOpen: true } claim && change(claim),
-                cancellationToken))
-            return false;
-
-        await alerts.DeliverAsync(cancellationToken);
-        return true;
-    }
+    public Task<bool> ChangeAsync(Guid id, Func<Claim, bool> change, CancellationToken cancellationToken) =>
+        exchanges.TrySaveAndDeliverAsync(
+            async () => await db.Claims.Include(claim => claim.Exchange.Request).Include(claim => claim.Questions)
+                .SingleOrDefaultAsync(claim => claim.Id == id, cancellationToken) is { IsOpen: true } claim && change(claim),
+            cancellationToken);
 
     private static IQueryable<Claim> WithStatements(IQueryable<Claim> claims) =>
         claims.AsNoTracking().AsSplitQuery().Include(claim => claim.Statements.OrderBy(statement => statement.SentAtUtc))
