@@ -10,6 +10,7 @@ using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Modules.Moderation;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Photos;
 using CoopMarket.Api.Places;
@@ -70,6 +71,7 @@ builder.AddAlertsModule();
 builder.AddModerationModule();
 builder.AddCommerceModule();
 builder.AddCatalogueModule();
+builder.AddOrderingModule();
 builder.AddRefusalLog();
 
 WebApplication app = builder.Build();
@@ -91,7 +93,7 @@ app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "CoopMarket.Api",
         architecture = "modular-monolith",
-        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name, ModerationModule.Name, CommerceModule.Name, CatalogueModule.Name },
+        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name, ModerationModule.Name, CommerceModule.Name, CatalogueModule.Name, OrderingModule.Name },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -120,6 +122,7 @@ app.MapSuspensionEndpoints();
 app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
+app.MapLoanEndpoints();
 app.MapReviewEndpoints();
 app.MapClaimEndpoints();
 app.MapAlertsEndpoints();
@@ -128,6 +131,7 @@ app.MapModerationEndpoints();
 app.MapClaimCaseEndpoints();
 app.MapCommerceEndpoints();
 app.MapCatalogueEndpoints();
+app.MapCartEndpoints();
 
 app.MapDefaultEndpoints();
 

@@ -6,6 +6,7 @@ using CoopMarket.Services.Users;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Accounts;
@@ -31,50 +32,67 @@ public sealed class AccountDeletion(
 {
     public async Task<AccountDeletionResult> DeleteAsync(string accountId, CancellationToken cancellationToken)
     {
-        if (await users.FindByIdAsync(accountId) is { } account)
+        if (await users.FindByIdAsync(accountId) is not { } account)
         {
-            if (await IsStaffAsync(account))
-                return AccountDeletionResult.IsStaff;
-
-            // Ends every session and tells the applications. A cookie or token stops working without the account anyway.
-            await userDetails.RevokeUserAccessAsync(
-                new UserActionContext(UserId.Create(accountId), null), cancellationToken);
-
-            AccountDeletionResult result = await db.ExecuteInTransactionAsync(async (transaction, ct) =>
-            {
-                // Read again, because access was revoked and someone may have given them a role.
-                if (await users.FindByIdAsync(accountId) is not { } current)
-                    return AccountDeletionResult.Deleted;
-                if (await IsStaffAsync(current))
-                    return AccountDeletionResult.IsStaff;
-
-                await RemoveNamesFromHistoryAsync(current, ct);
-                if (email.Value.IsConfigured && current.Email is { } address)
-                {
-                    DateTime now = clock.GetUtcNow().UtcDateTime;
-                    db.DeletionNotices.Add(new DeletionNotice { Email = address, CreatedAtUtc = now, DueAtUtc = now });
-                }
-
-                // Claims, roles, tokens and consents go with it.
-                IdentityResult deleted = await users.DeleteAsync(current);
-                if (!deleted.Succeeded)
-                    throw new InvalidOperationException(
-                        $"The account was not deleted: {string.Join(", ", deleted.Errors.Select(error => error.Code))}.");
-
-                await transaction.CommitAsync(ct);
-                return AccountDeletionResult.Deleted;
-            }, cancellationToken: cancellationToken);
-            if (result == AccountDeletionResult.IsStaff)
-                return result;
-
-            await audit.WriteAsync(new AdminAuditEvent(
-                AuditCategory.User, AuditAction.DeleteUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                accountId, AuditLogEntry.DeletedAccount, Details: "Account deleted at its owner's request"), cancellationToken);
+            await DeletePersistedGrantsAsync(accountId, cancellationToken);
+            return AccountDeletionResult.Deleted;
         }
 
+        if (await IsStaffAsync(account))
+            return AccountDeletionResult.IsStaff;
+
+        // Ends every session and tells the applications. A cookie or token stops working without the account anyway.
+        await userDetails.RevokeUserAccessAsync(
+            new UserActionContext(UserId.Create(accountId), null), cancellationToken);
+
+        AccountDeletionResult result = await db.ExecuteInTransactionAsync(
+            (transaction, ct) => DeleteAccountInTransactionAsync(accountId, transaction, ct),
+            cancellationToken: cancellationToken);
+        if (result == AccountDeletionResult.IsStaff)
+            return result;
+
+        await audit.WriteAsync(new AdminAuditEvent(
+            AuditCategory.User, AuditAction.DeleteUser, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
+            accountId, AuditLogEntry.DeletedAccount, Details: "Account deleted at its owner's request"), cancellationToken);
+
         // Someone may have signed in while the account was being deleted.
-        await grants.PersistedGrants.Where(grant => grant.SubjectId == accountId).ExecuteDeleteAsync(cancellationToken);
+        await DeletePersistedGrantsAsync(accountId, cancellationToken);
         return AccountDeletionResult.Deleted;
+    }
+
+    private async Task<AccountDeletionResult> DeleteAccountInTransactionAsync(
+        string accountId, IDbContextTransaction transaction, CancellationToken cancellationToken)
+    {
+        // Read again, because access was revoked and someone may have given them a role.
+        if (await users.FindByIdAsync(accountId) is not { } current)
+            return AccountDeletionResult.Deleted;
+        if (await IsStaffAsync(current))
+            return AccountDeletionResult.IsStaff;
+
+        await RemoveNamesFromHistoryAsync(current, cancellationToken);
+        if (email.Value.IsConfigured && current.Email is { } address)
+        {
+            DateTime now = clock.GetUtcNow().UtcDateTime;
+            db.DeletionNotices.Add(new DeletionNotice { Email = address, CreatedAtUtc = now, DueAtUtc = now });
+        }
+
+        // Claims, roles, tokens and consents go with it.
+        EnsureIdentitySucceeded(await users.DeleteAsync(current));
+
+        await transaction.CommitAsync(cancellationToken);
+        return AccountDeletionResult.Deleted;
+    }
+
+    private Task DeletePersistedGrantsAsync(string accountId, CancellationToken cancellationToken) =>
+        grants.PersistedGrants.Where(grant => grant.SubjectId == accountId).ExecuteDeleteAsync(cancellationToken);
+
+    private static void EnsureIdentitySucceeded(IdentityResult result)
+    {
+        if (result.Succeeded)
+            return;
+
+        throw new InvalidOperationException(
+            $"The account was not deleted: {string.Join(", ", result.Errors.Select(error => error.Code))}.");
     }
 
     private async Task<bool> IsStaffAsync(ApplicationUser account) =>

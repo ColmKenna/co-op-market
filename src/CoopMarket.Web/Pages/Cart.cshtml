@@ -1,0 +1,124 @@
+@page "/cart"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.CartModel
+@{
+    ViewData["Title"] = "Your cart";
+}
+<h1>Your cart</h1>
+@if (TempData["CartStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (Model.Cart is not { } cart)
+{
+    <partial name="_ApiFailed" />
+}
+else if (cart.Sellers.Length == 0)
+{
+    @if (Model.Refused is { } refused)
+    {
+        <p class="alert alert-error" role="alert">@refused.Message</p>
+    }
+    <p>Your cart is empty.</p>
+    <p><a class="btn btn-primary" asp-page="/Catalogue/Index">Browse products</a></p>
+}
+else
+{
+    @foreach (var seller in cart.Sellers)
+    {
+        <section class="card" aria-labelledby="seller-@seller.BusinessId">
+            <h2 id="seller-@seller.BusinessId">
+                @if (seller.Name is { } name)
+                {
+                    <a asp-page="/Catalogue/Seller" asp-route-id="@seller.BusinessId" asp-route-role="@seller.Role">@name</a>
+                }
+                else
+                {
+                    @:Seller not trading any more
+                }
+            </h2>
+            <ul class="cart-lines">
+                @foreach (var line in seller.Lines)
+                {
+                    bool isGone = line.Problem == CartProblem.Withdrawn;
+                    bool isRefused = Model.Refused?.ProductId == line.ProductId;
+                    <li class="cart-line" id="line-@line.ProductId">
+                        @if (line.ImageId is { } image)
+                        {
+                            <img src="@Url.Page("/Catalogue/Index", "Image", new { id = line.ProductId, imageId = image })" alt="" loading="lazy" />
+                        }
+                        <div class="cart-line-product">
+                            <h3>
+                                @if (isGone)
+                                {
+                                    @line.Name
+                                }
+                                else
+                                {
+                                    <a asp-page="/Catalogue/Details" asp-route-id="@line.ProductId" asp-route-quantity="@(line.Problem == CartProblem.BelowMinimum ? null : line.Quantity)">@line.Name</a>
+                                }
+                            </h3>
+                            @if (line.UnitPrice is { } price)
+                            {
+                                <p>€@price.ToString("F2") per @line.Unit · @line.VatLabel</p>
+                            }
+                            @if (line.PriceSeen is { } before)
+                            {
+                                <p class="line-marker">The price changed from €@before.ToString("F2") to €@line.UnitPrice?.ToString("F2") per @line.Unit.</p>
+                            }
+                            @switch (line.Problem)
+                            {
+                                case CartProblem.Withdrawn:
+                                    <p class="line-marker">This product isn't for sale any more. It isn't counted in the total.</p>
+                                    break;
+                                case CartProblem.SoldOut:
+                                    <p class="line-marker">Out of stock. It isn't counted in the total.</p>
+                                    break;
+                                case CartProblem.ShortStock:
+                                    <p class="line-marker">Only @line.Left left. Choose a smaller quantity.</p>
+                                    break;
+                                case CartProblem.BelowMinimum:
+                                    <p class="line-marker">The minimum order is now @line.MinimumOrderQuantity.</p>
+                                    break;
+                            }
+                            <form method="post" class="cart-line-form">
+                                <input type="hidden" name="id" value="@line.ProductId" />
+                                @if (!isGone && line.Problem != CartProblem.SoldOut)
+                                {
+                                    <div class="field">
+                                        <label for="quantity-@line.ProductId">Quantity<span class="sr-only"> of @line.Name</span></label>
+                                        <input type="number" id="quantity-@line.ProductId" name="quantity" step="1" required
+                                               min="@line.MinimumOrderQuantity" value="@(isRefused ? Model.Refused?.Entered : line.Quantity)"
+                                               aria-invalid="@(isRefused ? "true" : null)" aria-describedby="@(isRefused ? $"error-{line.ProductId}" : null)" />
+                                    </div>
+                                    <button type="submit" class="btn btn-secondary" asp-page-handler="Quantity">Update<span class="sr-only"> quantity of @line.Name</span></button>
+                                }
+                                <button type="submit" class="btn btn-secondary" asp-page-handler="Remove" formnovalidate>Remove<span class="sr-only"> @line.Name</span></button>
+                            </form>
+                            @if (isRefused)
+                            {
+                                <p id="error-@line.ProductId" class="field-validation-error" role="alert">@Model.Refused?.Message</p>
+                            }
+                        </div>
+                        <p class="cart-line-total">
+                            @if (line.Total is { } total)
+                            {
+                                <strong>€@total.ToString("F2")</strong>
+                            }
+                            else
+                            {
+                                <span class="hint">Not counted</span>
+                            }
+                        </p>
+                    </li>
+                }
+            </ul>
+            <p class="cart-sum">Subtotal <strong>€@seller.Subtotal.ToString("F2")</strong></p>
+        </section>
+    }
+    <section class="card">
+        <p class="cart-sum">Total <strong>€@cart.Total.ToString("F2")</strong></p>
+        <p class="hint">@(Model.ShowsPricesWithVat ? "Delivery isn't included yet." : "VAT and delivery aren't included yet.") You can't place orders on coop-market yet.</p>
+        <p><a asp-page="/Catalogue/Index">Keep browsing</a></p>
+    </section>
+}

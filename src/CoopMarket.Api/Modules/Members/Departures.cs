@@ -5,6 +5,7 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Places;
 using Microsoft.Data.SqlClient;
@@ -39,6 +40,7 @@ internal sealed class Departures(
     IMemberExchanges exchanges,
     ICommerceDirectory commerce,
     ICatalogueDirectory catalogue,
+    IOrderingDirectory ordering,
     AlertInbox alerts,
     ISignInAccounts accounts,
     IAccountDetails accountDetails,
@@ -312,6 +314,7 @@ internal sealed class Departures(
     {
         await listings.EraseAsync(departure.MemberId, cancellationToken);
         await exchanges.EraseAsync(departure.MemberId, cancellationToken);
+        await ordering.EraseAsync(departure.MemberId, cancellationToken);
         await catalogue.EraseAsync(departure.MemberId, cancellationToken);
         await commerce.EraseAsync(departure.MemberId, cancellationToken);
         await alerts.EraseAsync(departure.MemberId, cancellationToken);
