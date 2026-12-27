@@ -32,7 +32,7 @@ else
     {
         <p class="alert alert-error" role="note">Your invoices need the name and address of your business. <a asp-page="/Commerce/Business">Complete your business profile</a> before you order.</p>
     }
-    <form method="post" novalidate>
+    <form method="post" asp-page="/Checkout/Index" asp-page-handler="" novalidate>
         <input type="hidden" name="CheckoutId" value="@Model.CheckoutId" />
         <input type="hidden" name="Fingerprint" value="@review.Fingerprint" />
         <section class="card form-stack" aria-labelledby="contact-heading">
