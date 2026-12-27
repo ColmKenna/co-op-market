@@ -213,6 +213,57 @@ public sealed class MemberStandingTests
     }
 
     [Fact]
+    public async Task Should_EvictAllCachedStandingsAndBlockStaleInFlightWrites_When_InvalidateAllCalled()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        using var otherCache = new MemoryCache(new MemoryCacheOptions());
+        int calls = 0;
+        var inFlightStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string currentAliceJson = ActiveJson;
+
+        using var http = CreateAsyncClient(async (request, _) =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (call == 3)
+            {
+                inFlightStarted.TrySetResult();
+                await releaseInFlight.Task;
+                return JsonResponse(ActiveJson);
+            }
+
+            return JsonResponse(currentAliceJson);
+        });
+        var api = new CoopMarketApiClient(http);
+
+        // Prime both caches with active standing.
+        Assert.Null(await new MemberStanding(api, cache, clock).FindSuspensionAsync(ContextFor("alice", "Alice")));
+        Assert.Null(await new MemberStanding(api, otherCache, clock).FindSuspensionAsync(ContextFor("alice", "Alice")));
+        Assert.Equal(2, calls);
+
+        // Admin suspends Alice and invalidates all cached standings in the main cache.
+        currentAliceJson = SuspendedJson;
+        new MemberStanding(api, cache, clock).InvalidateAll();
+
+        // An independent IMemoryCache instance (e.g. parallel test) is unaffected.
+        Assert.Null(await new MemberStanding(api, otherCache, clock).FindSuspensionAsync(ContextFor("alice", "Alice")));
+        Assert.Equal(2, calls);
+
+        // Start a request on the invalidated cache that stalls and returns stale ActiveJson, then invalidate again before it completes.
+        Task<SuspensionNoticeDto?> staleRead = new MemberStanding(api, cache, clock).FindSuspensionAsync(ContextFor("alice", "Alice"));
+        await inFlightStarted.Task;
+        new MemberStanding(api, cache, clock).InvalidateAll();
+        releaseInFlight.TrySetResult();
+        await staleRead;
+        Assert.Equal(3, calls);
+
+        // Next request must miss cache (stale write was rejected) and observe the suspension.
+        Assert.NotNull(await new MemberStanding(api, cache, clock).FindSuspensionAsync(ContextFor("alice", "Alice")));
+        Assert.Equal(4, calls);
+    }
+
+    [Fact]
     public async Task Should_DeduplicateRequestsWithinSameScope_When_MemberRequestsUsed()
     {
         int calls = 0;

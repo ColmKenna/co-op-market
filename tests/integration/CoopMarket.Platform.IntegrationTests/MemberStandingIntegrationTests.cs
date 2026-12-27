@@ -205,6 +205,95 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Should_InvalidateTargetMemberStandingImmediately_When_AdministratorSuspendsOrReinstatesMember()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
+        const string adminUser = "admin|api||Admin";
+        Guid aliceMemberId = Guid.NewGuid();
+        Guid suspensionId = Guid.NewGuid();
+        string aliceStandingJson = ActiveStandingJson;
+
+        using var api = new StubApi
+        {
+            Others =
+            {
+                ["/api/v1/requests"] = "[]",
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/me"] = """{"roles":[],"canModerate":false,"isAdministrator":true}""",
+                [$"/api/v1/members/{aliceMemberId}/suspensions"] = """{"memberName":"Alice","isYou":false,"suspensions":[]}"""
+            },
+            ResponseFor = req =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                if (path == "/api/v1/members/me/suspension")
+                    return aliceStandingJson;
+
+                if (req.Method == HttpMethod.Put && path == $"/api/v1/suspensions/{suspensionId}")
+                {
+                    aliceStandingJson = SuspendedStandingJson;
+                    return "{}";
+                }
+
+                if (req.Method == HttpMethod.Post && path == $"/api/v1/suspensions/{suspensionId}/ending")
+                {
+                    aliceStandingJson = ActiveStandingJson;
+                    return "{}";
+                }
+
+                return null;
+            }
+        };
+
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api, clock);
+        using HttpClient alice = CreateClient(factory, Alice);
+        using HttpClient admin = CreateClient(factory, adminUser);
+
+        // Prime Alice's standing cache as active.
+        Assert.Equal(HttpStatusCode.OK, (await alice.GetAsync("/")).StatusCode);
+        Assert.Equal(1, api.CountCalls("/api/v1/members/me/suspension"));
+
+        // Admin suspends Alice via /members/{id}/suspension.
+        using HttpResponseMessage suspendPage = await admin.GetAsync($"/members/{aliceMemberId}/suspension");
+        Assert.Equal(HttpStatusCode.OK, suspendPage.StatusCode);
+        string suspendToken = ExtractAntiforgeryToken(await suspendPage.Content.ReadAsStringAsync());
+        using var suspendRequest = new HttpRequestMessage(HttpMethod.Post, $"/members/{aliceMemberId}/suspension?handler=Suspend&suspension={suspensionId}")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = suspendToken,
+                ["Reason"] = "Sold a borrowed drill."
+            })
+        };
+        CopyCookies(suspendPage, suspendRequest);
+        using HttpResponseMessage suspendPost = await admin.SendAsync(suspendRequest);
+        Assert.Equal(HttpStatusCode.Redirect, suspendPost.StatusCode);
+
+        // Alice immediately sees suspension on her next GET without waiting for the 20s TTL.
+        using HttpResponseMessage blocked = await alice.GetAsync("/Listings/New");
+        Assert.Equal(HttpStatusCode.Redirect, blocked.StatusCode);
+        Assert.Equal("/Suspension", blocked.Headers.Location?.OriginalString);
+
+        // Admin reinstates Alice via /members/{id}/suspension.
+        using HttpResponseMessage reinstatePage = await admin.GetAsync($"/members/{aliceMemberId}/suspension");
+        Assert.Equal(HttpStatusCode.OK, reinstatePage.StatusCode);
+        string reinstateToken = ExtractAntiforgeryToken(await reinstatePage.Content.ReadAsStringAsync());
+        using var reinstateRequest = new HttpRequestMessage(HttpMethod.Post, $"/members/{aliceMemberId}/suspension?handler=Reinstate&suspension={suspensionId}")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = reinstateToken
+            })
+        };
+        CopyCookies(reinstatePage, reinstateRequest);
+        using HttpResponseMessage reinstatePost = await admin.SendAsync(reinstateRequest);
+        Assert.Equal(HttpStatusCode.Redirect, reinstatePost.StatusCode);
+
+        // Alice immediately regains access to [NotWhileSuspended] pages.
+        using HttpResponseMessage restored = await alice.GetAsync("/Listings/New");
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+    }
+
+    [Fact]
     public async Task Should_ReuseRequestScopedRequestsOnActivityAndDelete_And_PrefetchOnOtherPages_When_Suspended()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));

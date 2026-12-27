@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -14,11 +15,12 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
 
     private const string CacheKeyPrefix = "MemberStanding:";
 
-    // A read started before a pause, delete, or reopen must not restore stale standing after invalidation.
-    private static readonly Lock CacheLock = new();
-    private static long _generation;
+    // A read started before a pause, delete, reopen, suspend, or reinstate must not restore stale standing.
+    private static readonly ConditionalWeakTable<IMemoryCache, CacheState> States = new();
 
     private Task<OwnSuspensionDto?>? _standing;
+
+    private CacheState State => States.GetOrCreateValue(cache);
 
     /// <returns>
     ///     Why the member is suspended, or null when they aren't or nobody knows. The API refuses what they may not do, so
@@ -54,7 +56,7 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
     public async Task<OwnSuspensionDto?> RefreshAsync(HttpContext context, CancellationToken cancellationToken)
     {
         string? subject = SubjectOf(context.User);
-        long generation = Volatile.Read(ref _generation);
+        long generation = Volatile.Read(ref State.Generation);
         OwnSuspensionDto? own = (await apiClient.GetOwnSuspensionAsync(cancellationToken)).Value;
         if (own is not null && subject is not null)
             SetCached(generation, subject, own);
@@ -71,10 +73,27 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
         if (SubjectOf(user) is not { } subject)
             return;
 
-        lock (CacheLock)
+        CacheState state = State;
+        lock (state.Lock)
         {
-            Interlocked.Increment(ref _generation);
+            Interlocked.Increment(ref state.Generation);
             cache.Remove(CacheKey(subject));
+        }
+    }
+
+    /// <summary>
+    ///     Drops all cached member standings and blocks in-flight reads from populating stale entries after an
+    ///     administrator suspends or reinstates a member.
+    /// </summary>
+    public void InvalidateAll()
+    {
+        _standing = null;
+
+        CacheState state = State;
+        lock (state.Lock)
+        {
+            Interlocked.Increment(ref state.Generation);
+            Interlocked.Increment(ref state.Epoch);
         }
     }
 
@@ -96,7 +115,7 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
 
     private async Task<OwnSuspensionDto?> AskAsync(string? subject, CancellationToken requestAborted)
     {
-        long generation = Volatile.Read(ref _generation);
+        long generation = Volatile.Read(ref State.Generation);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         timeout.CancelAfter(Patience);
         try
@@ -117,8 +136,10 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
 
     private bool TryGetCached(string subject, out OwnSuspensionDto standing)
     {
+        long epoch = Volatile.Read(ref State.Epoch);
         if (cache.TryGetValue(CacheKey(subject), out CachedStanding? cached) &&
             cached is not null &&
+            cached.Epoch == epoch &&
             cached.ExpiresAtUtc > timeProvider.GetUtcNow())
         {
             standing = cached.Standing;
@@ -132,10 +153,11 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
     private void SetCached(long generation, string subject, OwnSuspensionDto standing)
     {
         DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
-        lock (CacheLock)
+        CacheState state = State;
+        lock (state.Lock)
         {
-            if (generation == _generation)
-                cache.Set(CacheKey(subject), new CachedStanding(standing, expiresAtUtc), CacheDuration);
+            if (generation == state.Generation)
+                cache.Set(CacheKey(subject), new CachedStanding(standing, expiresAtUtc, state.Epoch), CacheDuration);
         }
     }
 
@@ -148,5 +170,12 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient, IMemoryCache c
 
     private static string CacheKey(string subject) => $"{CacheKeyPrefix}{subject}";
 
-    private sealed record CachedStanding(OwnSuspensionDto Standing, DateTimeOffset ExpiresAtUtc);
+    private sealed record CachedStanding(OwnSuspensionDto Standing, DateTimeOffset ExpiresAtUtc, long Epoch);
+
+    private sealed class CacheState
+    {
+        public Lock Lock { get; } = new();
+        public long Generation;
+        public long Epoch;
+    }
 }
