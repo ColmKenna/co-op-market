@@ -152,13 +152,14 @@ public enum AlertKind
     AffiliationEndedByWholesaler = 51,
 
     /// <summary>For a wholesaler. A salesperson ended their affiliation or withdrew a waiting request.</summary>
-    AffiliationEndedBySalesperson = 52
+    AffiliationEndedBySalesperson = 52,
+    LowStock = 53
 }
 
 /// <summary>Something a member should know about.</summary>
 internal sealed class Alert
 {
-    public const int TitleMaxLength = 100;
+    public const int TitleMaxLength = 200;
 
     /// <summary>Chosen by the sender, so that delivering the same alert twice makes one.</summary>
     public required Guid Id { get; init; }

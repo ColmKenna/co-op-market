@@ -57,6 +57,7 @@ internal static class AlertEmailContent
             AlertKind.AffiliationAccepted or
             AlertKind.AffiliationDeclined or
             AlertKind.AffiliationEndedByWholesaler or
+            AlertKind.LowStock or
             AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
 
         AlertKind.DataDownloaded or
@@ -150,6 +151,7 @@ internal static class AlertEmailContent
         AlertKind.ClaimQuestion => $"A moderator has a question about a claim. Please answer it: {title}",
         AlertKind.ClaimDecided => $"A moderator decided the claim about: {title}",
         AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {title}",
+        AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
         AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
@@ -160,6 +162,7 @@ internal static class AlertEmailContent
 
     private static string PathFor(AlertKind kind, Guid subjectId) => kind switch
     {
+        AlertKind.LowStock => $"/products/{subjectId}/inventory",
         AlertKind.ListingChanged => $"/listings/{subjectId}",
         AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",

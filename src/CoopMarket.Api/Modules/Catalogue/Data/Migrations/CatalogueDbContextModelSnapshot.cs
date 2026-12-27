@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227092405_ProductPrices";
+    public override string LastMigrationId => "20261227133603_Stock";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,42 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Alerts.OutgoingAlert", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AlertId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int?>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.HasKey("Id");
+
+                b.ToTable("OutgoingAlerts", "catalogue");
+            });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
             {
@@ -84,6 +120,12 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<bool>("AutoHide")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Available")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("BusinessId")
                     .HasColumnType("uniqueidentifier");
 
@@ -98,6 +140,14 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(2000)
                     .HasColumnType("nvarchar(2000)");
 
+                b.Property<int>("Incoming")
+                    .HasColumnType("int");
+
+                b.Property<int>("LowStockThreshold")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasDefaultValue(10);
+
                 b.Property<int>("MinimumOrderQuantity")
                     .HasColumnType("int");
 
@@ -111,6 +161,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("PublishedAtUtc")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Reserved")
+                    .HasColumnType("int");
 
                 b.Property<DateOnly?>("SaleFrom")
                     .HasColumnType("date");
@@ -133,6 +186,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("State")
                     .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("StockUpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<string>("Unit")
                     .IsRequired()
@@ -165,6 +221,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Products", "catalogue", t =>
                     {
                         t.HasCheckConstraint("CK_Products_Minimum", "[MinimumOrderQuantity] >= 1");
+
+                        t.HasCheckConstraint("CK_Products_Stock", "[Available] >= [Reserved] AND [Reserved] >= 0 AND [Incoming] >= 0 AND [LowStockThreshold] > 0");
                     });
             });
 

@@ -1,3 +1,5 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,6 +8,7 @@ namespace CoopMarket.Api.Modules.Catalogue.Data;
 internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> options) : DbContext(options)
 {
     public const string Schema = "catalogue";
+    public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
@@ -13,6 +16,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.AddOutgoingAlerts(Alert.TitleMaxLength);
         model.Entity<PriceTier>(tier =>
         {
             tier.HasOne<Product>().WithMany(p => p.Tiers).HasForeignKey(t => t.ProductId);
@@ -43,6 +47,9 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             product.Property(p => p.Unit).HasMaxLength(Product.UnitLimit);
             product.HasIndex(p => new { p.BusinessId, p.Sku }).IsUnique();
             product.HasIndex(p => new { p.BusinessId, p.SellerRole, p.CreatedAtUtc });
+            product.Property(p => p.LowStockThreshold).HasDefaultValue(10);
+            product.ToTable(table => table.HasCheckConstraint("CK_Products_Stock",
+                "[Available] >= [Reserved] AND [Reserved] >= 0 AND [Incoming] >= 0 AND [LowStockThreshold] > 0"));
             product.Property(p => p.Version).IsRowVersion();
             product.ToTable(table => table.HasCheckConstraint("CK_Products_Minimum", "[MinimumOrderQuantity] >= 1"));
         });
@@ -76,6 +83,14 @@ internal sealed class Product
     public bool PublishOnCompletion { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? PublishedAtUtc { get; set; }
+    public int Available { get; set; }
+    public int Reserved { get; set; }
+    public int Incoming { get; set; }
+    public int LowStockThreshold { get; set; } = 10;
+    public bool AutoHide { get; set; }
+    public DateTimeOffset? StockUpdatedAtUtc { get; set; }
+    public int Sellable => Available - Reserved;
+    public string StockStatus => Sellable == 0 ? "Out of stock" : Sellable <= LowStockThreshold ? "Low stock" : "In stock";
     public decimal? UnitPrice { get; set; }
     public decimal VatRate { get; set; }
     public decimal? SalePrice { get; set; }

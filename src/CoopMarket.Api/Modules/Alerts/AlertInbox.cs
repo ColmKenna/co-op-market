@@ -241,6 +241,9 @@ internal sealed class AlertInbox(AlertsDbContext db, IMemberDirectory members, I
     public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
     {
         await db.EmailQueue.Where(email => email.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        // Mail for someone else may still be waiting for delivery or a retry.
+        await db.EmailQueue.Where(email => email.ActorId == memberId)
+            .ExecuteUpdateAsync(set => set.SetProperty(email => email.ActorId, (Guid?)null), cancellationToken);
         await db.EmailPreferences.Where(preference => preference.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
         await db.Alerts.Where(alert => alert.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
     }

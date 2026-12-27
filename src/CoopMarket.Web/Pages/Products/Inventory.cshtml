@@ -1,0 +1,70 @@
+@page "/products/{id:guid}/inventory"
+@model CoopMarket.Web.Pages.Products.InventoryModel
+@{
+    ViewData["Title"] = "Inventory";
+    ViewData["HasForm"] = true;
+}
+
+<a asp-page="/Products/Index">Back to my products</a>
+@if (Model.Stock is not { } stock)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <h1>Inventory for @stock.Name</h1>
+    <p>@stock.Sku · @stock.Unit</p>
+    @if (TempData["StatusMessage"] is string status)
+    {
+        <div class="alert alert-success" role="status">@status</div>
+    }
+    @if (TempData["Warning"] is string warning)
+    {
+        <div class="alert alert-error" role="alert">@warning</div>
+    }
+    <section class="card">
+        <h2><span class="badge">@stock.StockStatus</span> · @stock.Sellable sellable</h2>
+        <dl>
+            <dt>Available</dt><dd>@stock.Available</dd>
+            <dt>Reserved for orders</dt><dd>@stock.Reserved</dd>
+            <dt>Incoming</dt><dd>@stock.Incoming</dd>
+            <dt>Average sales per month</dt><dd>No sales history yet</dd>
+        </dl>
+        @if (stock.StockUpdatedAtUtc is { } updated)
+        {
+            <p>Last updated @IrishTime.Describe(updated)</p>
+        }
+        else
+        {
+            <p role="note">No stock set — buyers will see this product as out of stock until you add a quantity.</p>
+        }
+        <form method="post" class="form-stack" id="inventory">
+            <div asp-validation-summary="ModelOnly" role="alert"></div>
+            <input asp-for="Version" type="hidden" />
+            <div class="field">
+                <label asp-for="Available">Available quantity</label>
+                <input asp-for="Available" type="number" step="1" min="@stock.Reserved" required aria-describedby="floor available-error" />
+                <span class="hint" id="floor">Minimum @stock.Reserved to cover reserved stock.</span>
+                <span id="available-error" asp-validation-for="Available"></span>
+            </div>
+            <div class="field">
+                <label asp-for="LowStockThreshold">Low-stock threshold</label>
+                <input asp-for="LowStockThreshold" type="number" step="1" min="1" required aria-describedby="threshold-help threshold-error" />
+                <span class="hint" id="threshold-help">You get an alert when sellable stock falls to or below this number.</span>
+                <span id="threshold-error" asp-validation-for="LowStockThreshold"></span>
+            </div>
+            <div class="field check">
+                <input asp-for="AutoHide" />
+                <label asp-for="AutoHide">Hide this product from search when sellable stock reaches zero</label>
+            </div>
+            <button type="submit" class="btn btn-primary">Save inventory</button>
+        </form>
+        <p><a asp-page="/Account/Notifications">Manage business email alerts</a></p>
+        <dialog id="reserved-stock" aria-labelledby="reserved-heading" open="@Model.ModelState.ContainsKey("reserved")">
+            <h2 id="reserved-heading">Reserved stock</h2>
+            <p>@stock.Reserved units are reserved. Enter at least @stock.Reserved.</p>
+            <form method="dialog"><button class="btn btn-secondary">Re-enter quantity</button></form>
+        </dialog>
+        <script src="~/js/inventory.js" asp-append-version="true" defer></script>
+    </section>
+}

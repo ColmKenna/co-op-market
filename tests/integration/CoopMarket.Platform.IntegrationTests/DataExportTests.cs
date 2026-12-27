@@ -27,6 +27,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",
         ["catalogue.PriceTier"] = "Volume and role prices for the member’s products",
+        ["catalogue.OutgoingAlerts"] = "Delivered into the alerts section",
         ["catalogue.Products"] = "All products of the member’s business",
         ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "All for the member's business",

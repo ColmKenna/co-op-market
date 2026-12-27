@@ -102,6 +102,18 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Remove image 1' }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · DRAFT' })).toBeVisible();
 
+  await page.getByRole('link', { name: 'Inventory', exact: true }).click();
+  await expect(page.getByText(/No stock set/)).toBeVisible();
+  await page.getByLabel('Available quantity').fill('30');
+  await page.getByLabel('Low-stock threshold').fill('20');
+  await page.getByRole('button', { name: 'Save inventory' }).click();
+  await expect(page.getByRole('heading', { name: 'In stock · 30 sellable' })).toBeVisible();
+  await page.getByLabel('Available quantity').fill('20');
+  await page.getByRole('button', { name: 'Save inventory' }).click();
+  await expect(page.getByRole('heading', { name: 'Low stock · 20 sellable' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to my products' }).click();
+  await expect(page.getByText(/Low stock · 20 sellable/)).toBeVisible();
+
   // Switch to Customer in one click from the home page, and verify US-061 chrome adapts.
   await page.goto('/');
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
