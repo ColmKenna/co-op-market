@@ -25,29 +25,21 @@ public sealed partial class UserDetailsService
         switch (outcome.Status)
         {
             case PasswordResetStatus.UserNotFound:
-                await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.NotFound, userId, outcome.TargetName,
-                    "User not found.", cancellationToken);
-                return PasswordResetResult.Failed("User not found.");
+                return await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.NotFound, userId,
+                    outcome.TargetName, "User not found.", PasswordResetResult.Failed("User not found."),
+                    cancellationToken);
 
             case PasswordResetStatus.ValidationFailed:
-                await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId,
-                    outcome.TargetName,
-                    outcome.ErrorMessage!, cancellationToken);
-                return PasswordResetResult.Failed(outcome.ErrorMessage!);
+                return await _audit.AuditDeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed,
+                    userId, outcome.TargetName, outcome.ErrorMessage!,
+                    PasswordResetResult.Failed(outcome.ErrorMessage!), cancellationToken);
         }
 
-        await _audit.AuditSucceededAsync(
-            AuditAction.ResetPassword, userId, outcome.TargetName,
-            "Password was reset by administrator", cancellationToken);
-
-        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
-
-        // External I/O is deliberately outside both database transactions. A failed client
-        // notification cannot roll back the committed password reset or grant deletion.
-        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+        string? warningMessage = await CompleteMutationWithRevocationAsync(
+            AuditAction.ResetPassword,
             userId,
             outcome.TargetName,
-            clientIds,
+            "Password was reset by administrator",
             "Password was reset and access was revoked locally, but one or more clients could not be notified.",
             cancellationToken);
 
@@ -84,18 +76,11 @@ public sealed partial class UserDetailsService
                     outcome.TargetName, outcome.ErrorMessage!, TwoFactorResetResult.Failed(outcome.ErrorMessage!), cancellationToken);
         }
 
-        await _audit.AuditSucceededAsync(
-            AuditAction.ResetTwoFactor, userId, outcome.TargetName,
-            "Two-factor sign-in was turned off by administrator", cancellationToken);
-
-        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
-
-        // External I/O is deliberately outside both database transactions. A failed client
-        // notification cannot roll back the committed two-factor reset or grant deletion.
-        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+        string? warningMessage = await CompleteMutationWithRevocationAsync(
+            AuditAction.ResetTwoFactor,
             userId,
             outcome.TargetName,
-            clientIds,
+            "Two-factor sign-in was turned off by administrator",
             "Two-factor sign-in was turned off and access was revoked locally, but one or more clients could not be notified.",
             cancellationToken);
 
@@ -119,34 +104,26 @@ public sealed partial class UserDetailsService
         switch (outcome.Status)
         {
             case UserSuspendStatus.UserNotFound:
-                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
-                    "User not found.", cancellationToken);
-                return UserSuspendResult.Failed("User not found.");
+                return await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.NotFound, userId,
+                    outcome.TargetName, "User not found.", UserSuspendResult.Failed("User not found."),
+                    cancellationToken);
 
             case UserSuspendStatus.SelfActionBlocked:
-                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
-                    "Cannot suspend your own account.", cancellationToken);
-                return UserSuspendResult.Failed("You cannot suspend your own account.");
+                return await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.SelfAction, userId,
+                    outcome.TargetName, "Cannot suspend your own account.",
+                    UserSuspendResult.Failed("You cannot suspend your own account."), cancellationToken);
 
             case UserSuspendStatus.ValidationFailed:
-                await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.ValidationFailed, userId,
-                    outcome.TargetName,
-                    "Failed to suspend user.", cancellationToken);
-                return UserSuspendResult.Failed("Failed to suspend user.");
+                return await _audit.AuditDeniedAsync(AuditAction.SuspendUser, AuditReasonCode.ValidationFailed, userId,
+                    outcome.TargetName, "Failed to suspend user.",
+                    UserSuspendResult.Failed("Failed to suspend user."), cancellationToken);
         }
 
-        await _audit.AuditSucceededAsync(
-            AuditAction.SuspendUser, userId, outcome.TargetName,
-            "User suspended manually by administrator", cancellationToken);
-
-        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
-
-        // External I/O is deliberately outside both database transactions. A failed client
-        // notification cannot roll back the committed suspension or grant deletion.
-        string? warningMessage = await SendBackChannelLogoutNotificationsAsync(
+        string? warningMessage = await CompleteMutationWithRevocationAsync(
+            AuditAction.SuspendUser,
             userId,
             outcome.TargetName,
-            clientIds,
+            "User suspended manually by administrator",
             "User was suspended and access was revoked locally, but one or more clients could not be notified.",
             cancellationToken);
 
@@ -174,36 +151,23 @@ public sealed partial class UserDetailsService
         switch (outcome.Status)
         {
             case UserDeleteStatus.UserNotFound:
-                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.NotFound, userId, outcome.TargetName,
-                    "User not found.", cancellationToken);
-                return UserDeleteResult.Failed("User not found.");
+                return await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.NotFound, userId,
+                    outcome.TargetName, "User not found.", UserDeleteResult.Failed("User not found."),
+                    cancellationToken);
 
             case UserDeleteStatus.SelfActionBlocked:
-                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.SelfAction, userId, outcome.TargetName,
-                    "Cannot delete your own account.", cancellationToken);
-                return UserDeleteResult.Failed("You cannot delete your own account.");
+                return await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.SelfAction, userId,
+                    outcome.TargetName, "Cannot delete your own account.",
+                    UserDeleteResult.Failed("You cannot delete your own account."), cancellationToken);
 
             case UserDeleteStatus.ValidationFailed:
-                await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.ValidationFailed, userId,
-                    outcome.TargetName,
-                    "Failed to delete user.", cancellationToken);
-                return UserDeleteResult.Failed("Failed to delete user.");
+                return await _audit.AuditDeniedAsync(AuditAction.DeleteUser, AuditReasonCode.ValidationFailed, userId,
+                    outcome.TargetName, "Failed to delete user.",
+                    UserDeleteResult.Failed("Failed to delete user."), cancellationToken);
         }
 
-        List<string> clientIds = [];
-        bool grantsDeleted = false;
-
-        // Delete grants for the user as well.
-        try
-        {
-            (_, clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
-            grantsDeleted = true;
-        }
-        catch (Exception ex)
-        {
-            await _audit.AuditFailedAsync(AuditAction.RemoveGrantsOnUserDelete, userId, outcome.TargetName, ex,
-                cancellationToken);
-        }
+        (bool grantsDeleted, List<string> clientIds) =
+            await TryDeletePersistedGrantsOnDeleteAsync(userId, outcome.TargetName, cancellationToken);
 
         await _audit.AuditSucceededAsync(
             AuditAction.DeleteUser, userId, outcome.TargetName,
@@ -221,5 +185,42 @@ public sealed partial class UserDetailsService
             : null;
 
         return UserDeleteResult.Succeeded(warningMessage);
+    }
+
+    private async Task<string?> CompleteMutationWithRevocationAsync(
+        AuditAction action,
+        UserId userId,
+        string targetName,
+        string successDetails,
+        string logoutFailureWarning,
+        CancellationToken cancellationToken)
+    {
+        await _audit.AuditSucceededAsync(action, userId, targetName, successDetails, cancellationToken);
+
+        (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+
+        // External I/O is deliberately outside both database transactions. A failed client
+        // notification cannot roll back the committed mutation or grant deletion.
+        return await SendBackChannelLogoutNotificationsAsync(
+            userId, targetName, clientIds, logoutFailureWarning, cancellationToken);
+    }
+
+    private async Task<(bool GrantsDeleted, List<string> ClientIds)> TryDeletePersistedGrantsOnDeleteAsync(
+        UserId userId,
+        string targetName,
+        CancellationToken cancellationToken)
+    {
+        // Delete grants for the user as well.
+        try
+        {
+            (_, List<string> clientIds) = await DeletePersistedGrantsAsync(userId, cancellationToken);
+            return (true, clientIds);
+        }
+        catch (Exception ex)
+        {
+            await _audit.AuditFailedAsync(AuditAction.RemoveGrantsOnUserDelete, userId, targetName, ex,
+                cancellationToken);
+            return (false, []);
+        }
     }
 }

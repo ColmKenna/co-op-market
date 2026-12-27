@@ -72,12 +72,29 @@ else
                 <p class="hint">One alert in Activity and an email if <a asp-page="/Account/Notifications">Business emails</a> are on.</p>
             </form>
         }
-        <form method="get" class="form-row">
+        @if (TempData["CartStatus"] is string added)
+        {
+            <p class="alert alert-success" role="status">@added <a asp-page="/Cart">View your cart</a></p>
+        }
+        <form method="post" asp-route-id="@item.Id" class="form-row">
             <label class="field">Quantity
-                <input type="number" min="@item.MinimumOrderQuantity" step="1" name="quantity" value="@item.Quantity" required />
+                <input type="number" min="@item.MinimumOrderQuantity" step="1" name="quantity" value="@(Model.Refused?.Entered ?? item.Quantity.ToString())" required
+                       aria-invalid="@(Model.Refused is null ? null : "true")" aria-describedby="@(Model.Refused is null ? null : "quantity-error")" />
             </label>
-            <button type="submit" class="btn btn-secondary">Update price</button>
+            <button type="submit" class="btn btn-secondary" asp-page-handler="Price">Update price</button>
+            @if (!item.IsYours)
+            {
+                <button type="submit" class="btn btn-primary" asp-page-handler="Cart" disabled="@(item.StockStatus == "Out of stock")">Add to cart</button>
+            }
         </form>
+        @if (Model.Refused is { } refused)
+        {
+            <p id="quantity-error" class="field-validation-error" role="alert">@refused.Message</p>
+        }
+        @if (item.IsYours)
+        {
+            <p class="hint">This is your own product, so you can't buy it.</p>
+        }
         <p>Sold by <button type="button" class="btn btn-secondary" popovertarget="seller">@business.Name</button></p>
         <div popover id="seller" class="seller-popover">
             <h2>@business.Name</h2>
