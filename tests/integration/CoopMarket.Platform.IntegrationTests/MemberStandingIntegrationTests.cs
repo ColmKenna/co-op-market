@@ -297,7 +297,7 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
     public async Task Should_ReuseRequestScopedRequestsOnActivityAndDelete_And_PrefetchOnOtherPages_When_Suspended()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
-        var profileStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commerceStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requestsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool synchronizeHomePrefetch = false;
 
@@ -316,15 +316,15 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
                     return;
 
                 string path = req.RequestUri!.AbsolutePath;
-                if (path == "/api/v1/members/me")
+                if (path == "/api/v1/commerce/me")
                 {
-                    profileStarted.TrySetResult();
+                    commerceStarted.TrySetResult();
                     await requestsStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
                 }
                 else if (path == "/api/v1/requests")
                 {
                     requestsStarted.TrySetResult();
-                    await profileStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                    await commerceStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
                 }
             }
         };
@@ -350,7 +350,7 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
         synchronizeHomePrefetch = true;
         using HttpResponseMessage home = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
-        Assert.True(profileStarted.Task.IsCompletedSuccessfully);
+        Assert.True(commerceStarted.Task.IsCompletedSuccessfully);
         Assert.True(requestsStarted.Task.IsCompletedSuccessfully);
         Assert.Equal(3, api.CountCalls("/api/v1/requests"));
     }
