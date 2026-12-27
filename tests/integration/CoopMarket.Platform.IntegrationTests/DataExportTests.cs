@@ -60,6 +60,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["moderation.ConversationAccesses"] = "None. Hold only IDs, and which moderator looked",
         ["moderation.OutgoingAlerts"] = "None. Delivered within a minute",
         ["moderation.Reports"] = "Those that the member sent, but not those about them",
+        ["ordering.CartLines"] = "All products in the member's carts",
+        ["ordering.Carts"] = "All",
         ["security.RefusedRequests"] = "None. Security records",
         ["sharing.Listings"] = "All",
         ["sharing.OutgoingAlerts"] = "None. Delivered within a minute",
@@ -98,7 +100,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests"
+                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);

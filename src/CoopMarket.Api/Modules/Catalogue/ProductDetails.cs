@@ -40,6 +40,7 @@ internal static class ProductDetails
             product.Brand, product.Highlights, product.Specifications, product.StockStatus,
             Images = images, Seller = seller, Quantity = units,
             Subscribed = await db.RestockRequests.AnyAsync(r => r.ProductId == id && r.MemberId == member.Id, token),
+            IsYours = (await commerce.FindBusinessAsync(member.Id, token))?.Id == product.BusinessId,
             Price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(clock)),
             Breadcrumbs = BuyerCatalogue.Ancestors(categories[product.CategoryId], categories)
                 .Select(c => new { c.Id, c.Name, Path = c.Name })
