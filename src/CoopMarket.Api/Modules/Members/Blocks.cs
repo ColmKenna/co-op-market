@@ -8,16 +8,29 @@ namespace CoopMarket.Api.Modules.Members;
 internal sealed class Blocks(MembersDbContext db, IMemberExchanges exchanges, TimeProvider clock) : IBlocks
 {
     public Task<HashSet<Guid>> FindForAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.Blocks.Where(block => block.BlockerId == memberId || block.BlockedId == memberId)
-            .Select(block => block.BlockerId == memberId ? block.BlockedId : block.BlockerId)
+        db.Blocks.Where(block => block.BlockerId == memberId).Select(block => block.BlockedId)
+            .Concat(db.Blocks.Where(block => block.BlockedId == memberId).Select(block => block.BlockerId))
             .ToHashSetAsync(cancellationToken);
 
     public Task<HashSet<Guid>> FindForAccountAsync(string accountId, CancellationToken cancellationToken) =>
         (from member in db.Members
             where member.AccountId == accountId
-            from block in db.Blocks
-            where block.BlockerId == member.Id || block.BlockedId == member.Id
-            select block.BlockerId == member.Id ? block.BlockedId : block.BlockerId).ToHashSetAsync(cancellationToken);
+            join block in db.Blocks on member.Id equals block.BlockerId
+            select block.BlockedId)
+        .Concat(
+            from member in db.Members
+            where member.AccountId == accountId
+            join block in db.Blocks on member.Id equals block.BlockedId
+            select block.BlockerId)
+        .ToHashSetAsync(cancellationToken);
+
+    public Task<bool> AreBlockedAsync(Guid firstMemberId, Guid secondMemberId, CancellationToken cancellationToken) =>
+        firstMemberId == secondMemberId
+            ? Task.FromResult(false)
+            : db.Blocks.AnyAsync(
+                block => (block.BlockerId == firstMemberId && block.BlockedId == secondMemberId) ||
+                         (block.BlockerId == secondMemberId && block.BlockedId == firstMemberId),
+                cancellationToken);
 
     /// <summary>Whether the first member blocked the second.</summary>
     public Task<bool> ExistsAsync(Guid blockerId, Guid blockedId, CancellationToken cancellationToken) =>

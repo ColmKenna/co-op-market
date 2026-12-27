@@ -47,10 +47,17 @@ internal static class SharingEndpoints
         if (PageNumberValidation.Validate(page) is { } invalidPage)
             return invalidPage;
 
-        bool seesHidden = await SeesHiddenAsync(memberId, user, members, cancellationToken);
-        (IReadOnlyList<ListingSummary> found, bool hasMore) =
-            await listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
-        bool isBlocked = (await FindBlockedAsync(user, blocks, cancellationToken)).Contains(memberId);
+        MemberSummary? viewer = await members.FindAsync(user, cancellationToken);
+        bool seesHidden = CoopMarketAuthPolicies.IsStaff(user) || viewer?.Id == memberId;
+        Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> listingsTask =
+            listings.FindByMemberAsync(memberId, page ?? 1, seesHidden, cancellationToken);
+        Task<bool> blockedTask = viewer is not null && viewer.Id != memberId
+            ? blocks.AreBlockedAsync(viewer.Id, memberId, cancellationToken)
+            : Task.FromResult(false);
+        await Task.WhenAll(listingsTask, blockedTask);
+
+        (IReadOnlyList<ListingSummary> found, bool hasMore) = await listingsTask;
+        bool isBlocked = await blockedTask;
         return Results.Ok(MemberListingsResponse.From(found, hasMore, isBlocked, listings.Today));
     }
 
@@ -117,7 +124,8 @@ internal static class SharingEndpoints
             return Results.NotFound();
 
         // Like a listing that its owner can't offer at the moment, so that nobody learns who blocked them.
-        bool isBlocked = viewer is not null && (await blocks.FindForAsync(viewer.Id, cancellationToken)).Contains(member.Id);
+        bool isBlocked = viewer is not null && viewer.Id != member.Id &&
+                         await blocks.AreBlockedAsync(viewer.Id, member.Id, cancellationToken);
         return Results.Ok(ListingResponse.From(listing, member, viewer, listings.Today, isBlocked, await reviewsTask, verified, vouchCount));
     }
 
