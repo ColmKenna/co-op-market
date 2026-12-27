@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model ClaimModel
 @{
-    ViewData["Title"] = Model.Current is { } shown ? $"Claim: {shown.Claim.ListingTitle}" : "Claim";
+    ViewData["Title"] = Model.Current is { } shown
+        ? $"Claim: {shown.Claim.ListingTitle}"
+        : Model.ApiFailed ? "Claim unavailable" : "Claim not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.Current is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,10 @@
 {
     <div class="alert alert-error" role="alert">Something changed before your click, so nothing was done. This is how the claim stands now.</div>
 }
-<p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+@if (Model.Current is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+}
 @if (Model.Current is { } current)
 {
     ClaimCaseSummaryDto claim = current.Claim;
@@ -124,9 +129,12 @@
             <section class="card">
                 <h2>The conversation</h2>
                 <p>This is private. Open it only if you need it to decide. That you did is recorded for good.</p>
-                <form method="post" asp-page-handler="Conversation" asp-route-id="@claim.Id">
-                    <button type="submit" class="btn btn-secondary">Read the conversation</button>
-                </form>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: "Read the conversation",
+                    Consequence: "Opening private messages is recorded permanently in moderator history.",
+                    ConfirmText: "Confirm and read conversation",
+                    Handler: "Conversation",
+                    RouteValues: new Dictionary<string, string> { ["id"] = claim.Id.ToString() })' />
             </section>
         }
         @if (Model.Askable.Count > 0)
@@ -177,7 +185,13 @@
                         <span id="reason-hint" class="hint">Both members read this. The profile of whoever is at fault shows for 2 years that a dispute was decided against them, without the reason.</span>
                         <span id="reason-error" asp-validation-for="Reason"></span>
                     </div>
-                    <div><button type="submit" class="btn btn-primary">Close the claim</button></div>
+                    <div>
+                        <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                            TriggerText: "Close the claim",
+                            Consequence: "This permanently closes the claim, notifies both members, and records a two-year dispute mark on the profile of whoever is found at fault.",
+                            ConfirmText: "Confirm and close the claim",
+                            IsPrimary: true)' />
+                    </div>
                 </form>
             }
         </section>
@@ -198,7 +212,11 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Claim unavailable", "/Moderation/Claims", "Claims to review")' />
+}
+else
 {
     <section class="card">
         <h1>Claim not found</h1>

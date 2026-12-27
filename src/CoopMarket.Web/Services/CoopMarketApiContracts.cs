@@ -696,5 +696,29 @@ public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string C
 public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
-    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed);
+    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed, bool IsYours = false);
 public sealed record RestockDto(Guid ProductId, string? Name, DateTimeOffset RequestedAtUtc);
+
+/// <summary>What stands in the way of buying a line in the cart. Withdrawn and sold-out lines aren't counted.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CartProblem>))]
+public enum CartProblem
+{
+    Withdrawn,
+    SoldOut,
+    ShortStock,
+    BelowMinimum
+}
+
+/// <param name="PriceSeen">The price that the buyer last saw, if it is different now.</param>
+/// <param name="Left">How many are left, if that is fewer than the buyer wants.</param>
+public sealed record CartLineDto(
+    Guid ProductId, string Name, string Unit, Guid? ImageId, int Quantity, int? MinimumOrderQuantity,
+    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left);
+
+/// <param name="Name">Null when the seller isn't trading any more.</param>
+public sealed record CartSellerDto(
+    Guid BusinessId, string? Name, CommerceRole? Role, CartLineDto[] Lines, decimal Subtotal);
+
+public sealed record CartDto(CartSellerDto[] Sellers, decimal Total);
+
+public sealed record CartCountDto(int Count);

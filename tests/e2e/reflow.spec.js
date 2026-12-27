@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
 
 const mailbox = 'http://localhost:8025';
-const password = 'Browser123!';
+const password = randomUUID() + 'aA1!';
 
 async function linkFromEmail(request, address, subject) {
   let link;
@@ -44,7 +44,10 @@ async function signInWithMultipleRoles(page, request) {
   await page.getByRole('checkbox', { name: /^Wholesaler\b/ }).check();
   await page.getByRole('checkbox', { name: /^Customer\b/ }).check();
   await page.getByRole('radio', { name: 'Wholesaler' }).check();
-  await page.getByRole('button', { name: 'Save roles' }).click();
+  await page.locator('summary', { hasText: 'Save roles' }).click();
+  await page.getByLabel('I understand that added marketplace roles cannot be removed.').check();
+  await page.getByRole('button', { name: 'Confirm and save roles' }).click();
+  await expect(page.getByText(/Your marketplace roles are saved/)).toBeVisible();
   await page.goto('/');
   await expect(page.locator('.account-menu > summary')).toBeVisible();
 }
@@ -66,10 +69,16 @@ async function expectWithinViewport(page, locator) {
   return box;
 }
 
-test('header dropdown panels reflow in-flow on narrow viewports without clipping or horizontal scroll', async ({ page, request }) => {
+test('header dropdown panels reflow in-flow on narrow viewports without clipping or horizontal scroll', async ({ page, request, browser, baseURL }) => {
   test.setTimeout(120000);
   await signInWithMultipleRoles(page, request);
 
+  // Native disclosures can both stay open when the enhancement script is disabled.
+  const native = await browser.newContext({
+    baseURL, javaScriptEnabled: false, ignoreHTTPSErrors: true,
+    storageState: await page.context().storageState()
+  });
+  const plain = await native.newPage();
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 375, height: 667 }
@@ -91,7 +100,17 @@ test('header dropdown panels reflow in-flow on narrow viewports without clipping
     const seeAllBox = await expectWithinViewport(page, seeAllLink);
     expect(seeAllBox.x).toBeGreaterThan(0);
 
-    // Open account menu while notifications is also open to verify both stack without overflow.
+    await plain.setViewportSize(viewport);
+    await plain.goto('/');
+    await plain.locator('.notifications-menu > summary').click();
+    await plain.locator('.account-menu > summary').click();
+    for (const panel of ['.notifications-panel', '.account-menu-panel']) {
+      await expect(plain.locator(panel)).toBeVisible();
+      await expectWithinViewport(plain, plain.locator(panel));
+    }
+    await expectNoHorizontalOverflow(plain);
+
+    // Check the account controls with progressive enhancement enabled.
     const accountTrigger = page.locator('.account-menu > summary');
     const accountPanel = page.locator('.account-menu-panel');
     await accountTrigger.click();
@@ -113,10 +132,15 @@ test('header dropdown panels reflow in-flow on narrow viewports without clipping
     }
 
     // Verify the See all link is clickable without horizontal scrolling.
+    await accountTrigger.click();
+    if (!(await notificationsPanel.isVisible())) await notificationsTrigger.click();
+    await expect(seeAllLink).toBeVisible();
     await seeAllLink.click();
     await expect(page).toHaveURL(/\/activity/i);
     await expectNoHorizontalOverflow(page);
   }
+
+  await native.close();
 
   // Verify desktop viewports above 720px retain right-aligned floating dropdown positioning.
   await page.setViewportSize({ width: 1280, height: 720 });
