@@ -49,6 +49,7 @@ internal static class CatalogueEndpoints
         ProductChanges.Map(seller);
         PriceEndpoints.Map(seller);
         InventoryEndpoints.Map(seller);
+        DeliveryEndpoints.Map(seller);
     }
 
     private static async Task<IResult> ListAsync(

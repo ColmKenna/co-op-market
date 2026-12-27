@@ -24,6 +24,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["alerts.Alerts"] = "All",
         ["alerts.EmailPreferences"] = "All (or defaults when none were saved)",
         ["alerts.EmailQueue"] = "None. Transient delivery queue without email addresses",
+        ["catalogue.DeliverySettings"] = "All delivery and collection settings",
+        ["catalogue.DeliveryFees"] = "All delivery and collection settings",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",
         ["catalogue.PriceTier"] = "Volume and role prices for the member’s products",
@@ -82,6 +84,9 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         await ArrangeWhatOthersDidAsync(alice, bob, carol, danId);
         using var draft = await Alice.PostAsJsonAsync(CatalogueTests.Path, CatalogueTests.Draft("EXPORT-01"));
         draft.EnsureSuccessStatusCode();
+        using var settings = await Alice.PutAsJsonAsync("/api/v1/catalogue/me/delivery",
+            new { version = Guid.Empty, collection = true, fees = new Dictionary<string, decimal> { ["Donegal"] = 5m } });
+        settings.EnsureSuccessStatusCode();
 
         Dictionary<string, byte[]> files = await DownloadAsync("alice");
 
@@ -92,7 +97,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products"
+                "businessProfileChanges", "affiliations", "products", "delivery"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);
@@ -103,7 +108,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                      "A rung broke", "It was cracked before", "Mend it", "When did it break?", "Bobby was kind", "Ally was patient",
                      "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me",
                      "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler",
-                     "Experienced in Munster retail", "EXPORT-01"
+                     "Experienced in Munster retail", "EXPORT-01", "Donegal"
                  })
         {
             Assert.Contains(expected, words);

@@ -75,6 +75,16 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('Your business profile is complete.')).toBeVisible();
 
   await page.locator('.side-rail').getByRole('link', { name: 'Products' }).click();
+  await page.getByRole('link', { name: 'Delivery and collection' }).click();
+  await page.getByLabel('Offer free collection').check();
+  await page.getByLabel('Cork (€)', { exact: true }).fill('4.50');
+  await page.getByLabel('Antrim (€)', { exact: true }).fill('0');
+  await page.getByRole('button', { name: 'Save delivery settings' }).click();
+  await expect(page.getByText('Delivery and collection saved.')).toBeVisible();
+  await expect(page.getByLabel('Cork (€)', { exact: true })).toHaveValue(/^4[.]50?$/);
+  await expect(page.getByLabel('Antrim (€)', { exact: true })).toHaveValue(/^0([.]00?)?$/);
+  await expect(page.getByLabel('Dublin (€)', { exact: true })).toHaveValue('');
+  await page.getByRole('link', { name: 'Back to my products' }).click();
   await page.getByLabel('Product name').fill('Carrots');
   await page.getByLabel('SKU', { exact: true }).fill('BOX-1');
   await page.getByLabel('New category', { exact: true }).fill('Vegetables');

@@ -681,3 +681,5 @@ public sealed record SellerPricingDto(string Name, string Version, CommerceRole 
 public sealed record InventoryDto(string Name, string Sku, string Unit, string Version, string StockStatus,
     int Available, int Reserved, int Incoming, int Sellable, int LowStockThreshold, bool AutoHide, DateTimeOffset? StockUpdatedAtUtc);
 public sealed record StockInput(string Version, int Available, int LowStockThreshold, bool AutoHide);
+
+public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<string, decimal?> Fees);

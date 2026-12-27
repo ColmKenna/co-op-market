@@ -32,7 +32,10 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     {
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
+        {
+            await db.DeliverySettings.Where(s => s.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.Products.Where(p => p.BusinessId == business.Id).ExecuteDeleteAsync(token);
+        }
     }
 
     public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken token)
@@ -54,6 +57,11 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
                 p.SellerRole, State = p.State.ToString(), p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc
             }).ToArrayAsync(token);
+        var delivery = await db.DeliverySettings.AsNoTracking().Where(s => s.BusinessId == business.Id)
+            .Select(s => new
+            {
+                s.Collection, Fees = s.Fees.OrderBy(f => f.County).Select(f => new { f.County, f.Amount }).ToArray()
+            }).ToArrayAsync(token);
         return [new ExportSection("products", "Your products", products.Select(p => new
         {
             p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
@@ -62,6 +70,6 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray())];
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery)];
     }
 }

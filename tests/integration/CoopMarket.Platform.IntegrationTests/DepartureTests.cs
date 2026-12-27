@@ -30,6 +30,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["alerts.Alerts"] = "Those sent to them are deleted",
         ["alerts.EmailPreferences"] = "Deleted",
         ["alerts.EmailQueue"] = "Deleted for the recipient, actor reference cleared on mail for others",
+        ["catalogue.DeliverySettings"] = "Removed before the business is erased",
+        ["catalogue.DeliveryFees"] = "Removed before the business is erased",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.PriceTier"] = "Deleted with the product",
@@ -163,6 +165,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         });
         using var draft = await leaving.PostAsJsonAsync(CatalogueTests.Path, CatalogueTests.Draft(Secret));
         draft.EnsureSuccessStatusCode();
+        using var settings = await leaving.PutAsJsonAsync("/api/v1/catalogue/me/delivery",
+            new { version = Guid.Empty, collection = true, fees = new Dictionary<string, decimal> { ["Donegal"] = 5m } });
+        settings.EnsureSuccessStatusCode();
         Assert.NotEmpty(await FindAsync(name));
         Assert.NotEmpty(await FindAsync(Secret));
 

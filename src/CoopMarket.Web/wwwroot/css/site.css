@@ -689,3 +689,9 @@ legend {
         padding-bottom: 0.5rem;
     }
 }
+
+.county-fees {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 1rem;
+}
