@@ -31,6 +31,7 @@ internal static class BuyerCatalogue
             .RequireCommerceRole(CommerceRole.Customer, CommerceRole.Retailer, CommerceRole.Wholesaler, CommerceRole.Salesperson)
             .WithTags(CatalogueModule.Name);
         group.MapGet("/products", SearchAsync);
+        ProductDetails.Map(group);
         group.MapGet("/products/{id:guid}/images/{imageId:guid}", ImageAsync);
     }
 
@@ -61,6 +62,21 @@ internal static class BuyerCatalogue
         var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
         var paths = categories.Values.Select(c => new { c.Id, Chain = Ancestors(c, categories) }).ToArray();
         var products = Published(db).Where(p => p.Available > p.Reserved || (!p.AutoHide && role != CommerceRole.Customer));
+        // Count before applying search filters. A product contributes once to every ancestor.
+        var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
+            .Select(g => new { g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, Count = g.Count() })
+            .ToArrayAsync(token);
+        var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
+        var sellers = (await commerce.VisibleSellersAsync(idsToCheck, token)).ToDictionary(s => (s.Id, s.Role));
+        Dictionary<Guid, int> counts = [];
+        foreach (var group in groups)
+        {
+            if (!sellers.ContainsKey((group.BusinessId, group.SellerRole)) ||
+                !categories.TryGetValue(group.CategoryId, out var leaf))
+                continue;
+            foreach (var node in Ancestors(leaf, categories))
+                counts[node.Id] = counts.GetValueOrDefault(node.Id) + group.Count;
+        }
         if (input.Category is { } category)
         {
             var ids = paths.Where(path => path.Chain.Any(c => c.Id == category)).Select(path => path.Id).ToArray();
@@ -95,8 +111,6 @@ internal static class BuyerCatalogue
                 Product = p,
                 ImageId = p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()
             }).ToArrayAsync(token);
-        var idsToCheck = candidates.Select(p => p.Product.BusinessId).Distinct().ToArray();
-        var sellers = (await commerce.VisibleSellersAsync(idsToCheck, token)).ToDictionary(s => (s.Id, s.Role));
         DateOnly today = Ireland.Today(clock);
         List<SearchCard> matches = [];
         foreach (var (product, imageId) in candidates.Select(c => (c.Product, c.ImageId)))
@@ -129,12 +143,16 @@ internal static class BuyerCatalogue
         {
             Products = sorted.ThenBy(p => p.Name).ThenBy(p => p.Id).Skip((number - 1) * size).Take(size).ToArray(),
             Total = matches.Count, HasMore = number * size < matches.Count, Counties = DeliveryEndpoints.Counties,
-            Categories = paths.Select(path => new { path.Id, Path = string.Join(" / ", path.Chain.Select(c => c.Name)) })
+            Categories = paths.Select(path => new
+            {
+                path.Id, Name = path.Chain[^1].Name, ParentId = path.Chain[^1].ParentId,
+                Count = counts.GetValueOrDefault(path.Id), Path = string.Join(" / ", path.Chain.Select(c => c.Name))
+            })
                 .OrderBy(c => c.Path)
         });
     }
 
-    private static Category[] Ancestors(Category category, Dictionary<Guid, Category> categories)
+    internal static Category[] Ancestors(Category category, Dictionary<Guid, Category> categories)
     {
         Stack<Category> chain = new();
         chain.Push(category);

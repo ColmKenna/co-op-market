@@ -1,0 +1,33 @@
+@model CoopMarket.Web.Services.SellerProfileDto
+@{
+    var seller = Model.Business;
+}
+<section class="card">
+    <h2>Business details</h2>
+    <p><strong>@seller.Name</strong> · @seller.Role</p>
+    <address>
+        @string.Join(", ", new[] { seller.AddressLine1, seller.AddressLine2, seller.Place, seller.Postcode }.Where(s => !string.IsNullOrWhiteSpace(s)))
+        <br />@seller.ContactEmail
+    </address>
+    <p>@(seller.IsNotVatRegistered ? "Not registered for VAT" : $"VAT number {seller.VatNumber}")</p>
+    <h2>Delivery and collection</h2>
+    @if (Model.Collection)
+    {
+        <p>Free collection available</p>
+    }
+    @if (Model.Fees.Count > 0)
+    {
+        <p>One delivery fee per order from this seller</p>
+        <dl>
+            @foreach (var group in Model.Fees.GroupBy(pair => pair.Value).OrderBy(g => g.Key))
+            {
+                <dt>@string.Join(", ", group.Select(pair => pair.Key))</dt>
+                <dd>@(group.Key == 0 ? "Free delivery" : $"€{group.Key:F2}")</dd>
+            }
+        </dl>
+    }
+    else
+    {
+        <p>No delivery regions listed.</p>
+    }
+</section>

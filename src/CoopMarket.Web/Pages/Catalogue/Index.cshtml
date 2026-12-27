@@ -14,6 +14,25 @@ else if (Model.Results is not { } results)
 }
 else
 {
+    <nav class="actions" aria-label="Category path">
+        <a asp-page="/Catalogue/Index">All products</a>
+        @foreach (var entry in Model.Breadcrumbs)
+        {
+            <span aria-hidden="true">/</span>
+            <a asp-page="/Catalogue/Index" asp-route-category="@entry.Id"
+               aria-current="@(entry.Id == Model.Category?.Id ? "page" : null)">@entry.Name</a>
+        }
+    </nav>
+    var children = results.Categories.Where(c => c.ParentId == Model.Category?.Id).ToArray();
+    @if (children.Length > 0)
+    {
+        <nav class="actions category-links" aria-label="Browse categories">
+            @foreach (var child in children)
+            {
+                <a class="btn btn-secondary" asp-page="/Catalogue/Index" asp-route-category="@child.Id">@child.Name (@child.Count)</a>
+            }
+        </nav>
+    }
     <form method="get" class="catalogue-search">
         <div class="field">
             <label for="q">Find products</label>
@@ -100,7 +119,15 @@ else
     @if (results.Products.Length == 0)
     {
         <section class="card">
-            <h2>No matching products</h2>
+            @if (Model.Category is { Count: 0 } empty)
+            {
+                <h2>No products in @empty.Name yet</h2>
+                <a asp-page="/Catalogue/Index" asp-route-category="@empty.ParentId">Explore other categories</a>
+            }
+            else
+            {
+                <h2>No matching products</h2>
+            }
             <p>Try a shorter search, choose another category in Filters or <a asp-page="/Catalogue/Index">browse all products</a>.</p>
         </section>
     }
@@ -108,8 +135,10 @@ else
         @foreach (var product in results.Products)
         {
             <article class="card">
-                <img loading="lazy" src="@Url.Page("/Catalogue/Index", "Image", new { id = product.Id, imageId = product.ImageId })" alt="" />
-                <h2>@product.Name</h2>
+                <a asp-page="/Catalogue/Details" asp-route-id="@product.Id">
+                    <img loading="lazy" src="@Url.Page("/Catalogue/Index", "Image", new { id = product.Id, imageId = product.ImageId })" alt="" />
+                    <h2>@product.Name</h2>
+                </a>
                 <p>@product.Seller · @product.SellerRole · @(product.Rating is { } rating ? $"{rating:F1} stars" : "Not yet rated")</p>
                 <p><strong>€@product.UnitPrice.ToString("F2")</strong> per @product.Unit · @product.VatLabel</p>
                 <p>Minimum @product.MinimumOrderQuantity × @product.Unit</p>

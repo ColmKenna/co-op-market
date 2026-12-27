@@ -69,6 +69,44 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
         (await buyer.GetFromJsonAsync<JsonElement>($"{Path}?{query}")).GetProperty("products").EnumerateArray().ToArray();
 
     [Fact]
+    public async Task Should_CountVisibleDescendantsAndDiscloseOnlyTheBuyersPricesOnDetail()
+    {
+        await PrepareAsync();
+        async Task<int> CountAsync(HttpClient client)
+        {
+            var results = await client.GetFromJsonAsync<JsonElement>($"{Path}?category={_root}");
+            var parent = results.GetProperty("categories").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == _root);
+            return parent.GetProperty("count").GetInt32();
+        }
+        Assert.Equal(1, await CountAsync(Carol));
+        Assert.Equal(2, await CountAsync(Bob));
+        string product = $"{Path}/{_item}";
+        var trade = await Bob.GetFromJsonAsync<JsonElement>(product);
+        Assert.Equal(2, trade.GetProperty("price").GetProperty("tiers").GetArrayLength());
+        Assert.Equal(7m, trade.GetProperty("price").GetProperty("unitPrice").GetDecimal());
+        Assert.Equal("Hand picked", trade.GetProperty("highlights").GetString());
+        Assert.Equal("Box of twelve", trade.GetProperty("specifications").GetString());
+        Assert.Equal(["Produce", "Roots"], trade.GetProperty("breadcrumbs").EnumerateArray().Select(c => c.GetProperty("name").GetString()));
+        Assert.Equal(_image, trade.GetProperty("images")[0].GetGuid());
+        var customer = await Carol.GetFromJsonAsync<JsonElement>($"{product}?quantity=10");
+        Assert.Empty(customer.GetProperty("price").GetProperty("tiers").EnumerateArray());
+        Assert.Equal(12.30m, customer.GetProperty("price").GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Carol.GetAsync($"{product}?quantity=4")).StatusCode);
+        string seller = $"/api/v1/catalogue/sellers/{_business}/Wholesaler";
+        var profile = await Carol.GetFromJsonAsync<JsonElement>(seller);
+        Assert.Equal("farm@example.ie", profile.GetProperty("business").GetProperty("contactEmail").GetString());
+        Assert.Equal("IE1234567T", profile.GetProperty("business").GetProperty("vatNumber").GetString());
+        Assert.Equal(0m, profile.GetProperty("fees").GetProperty("Cork").GetDecimal());
+        Assert.True(profile.GetProperty("collection").GetBoolean());
+        await WithAsync<CommerceDbContext, int>(db => db.Businesses.Where(b => b.Id == _business)
+            .ExecuteUpdateAsync(set => set.SetProperty(b => b.IsHidden, true)));
+        Assert.Equal(0, await CountAsync(Carol));
+        Assert.Equal(HttpStatusCode.NotFound, (await Carol.GetAsync(product)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Carol.GetAsync(seller)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Carol.GetAsync($"{product}/images/{_image}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Should_FilterDiscoverableProductsByRolePriceTextHierarchyAndDelivery()
     {
         using var noRole = await SignInAsync("dan", "Dan");

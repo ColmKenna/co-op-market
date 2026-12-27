@@ -1,0 +1,16 @@
+@page "/catalogue/sellers/{id:guid}/{role}"
+@model CoopMarket.Web.Pages.Catalogue.SellerModel
+@{
+    ViewData["Title"] = Model.Profile?.Business.Name ?? "Seller profile";
+}
+<a asp-page="/Catalogue/Index">Product catalogue</a>
+@if (Model.Profile is { } seller)
+{
+    <h1>@seller.Business.Name</h1>
+    <p>@seller.Business.Role since @IrishTime.DescribeDay(seller.Business.JoinedAtUtc) · Not yet rated</p>
+    <partial name="_Business" model="seller" />
+}
+else
+{
+    <partial name="_ApiFailed" />
+}

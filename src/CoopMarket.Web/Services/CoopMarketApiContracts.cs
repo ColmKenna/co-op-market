@@ -664,7 +664,7 @@ public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Produc
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
     Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus,
     string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null);
-public sealed record CategoryDto(Guid Id, string Path);
+public sealed record CategoryDto(Guid Id, string Path, string? Name = null, Guid? ParentId = null, int Count = 0);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
     Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
@@ -689,3 +689,10 @@ public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<strin
 public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
     decimal? Rating, decimal UnitPrice, string VatLabel, bool Sale, string Unit, int MinimumOrderQuantity, string StockStatus);
 public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories);
+
+public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
+    string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc);
+public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
+public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
+    string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
+    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs);
