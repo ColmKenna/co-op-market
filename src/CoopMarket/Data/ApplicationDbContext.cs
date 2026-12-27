@@ -57,11 +57,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IDataPro
             entity.Property(x => x.Action).HasMaxLength(450).IsRequired();
             entity.Property(x => x.CorrelationId).HasMaxLength(450).IsRequired();
             entity.Property(x => x.TargetId).HasMaxLength(450);
+            entity.Property(x => x.TargetName).HasMaxLength(AuditLogEntry.MaxTargetNameLength);
             entity.Property(x => x.Outcome).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(x => x.ReasonCode).HasMaxLength(64).IsRequired();
             entity.HasIndex(x => x.Timestamp);
             entity.HasIndex(x => new { x.ActorSubjectId, x.Timestamp });
             entity.HasIndex(x => new { x.TargetId, x.Timestamp });
+            entity.HasIndex(x => x.TargetName);
             entity.HasIndex(x => new { x.Category, x.Action, x.Timestamp });
             entity.HasIndex(x => new { x.Outcome, x.Timestamp });
             entity.HasIndex(x => new { x.Action, x.Timestamp });

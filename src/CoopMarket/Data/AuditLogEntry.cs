@@ -7,6 +7,14 @@ public class AuditLogEntry
     /// <summary>Replaces the name of someone who deleted their account. The table's trigger knows this text too.</summary>
     public const string DeletedAccount = "Deleted account";
 
+    /// <summary>Fits SQL Server's 900-byte nonclustered index key limit (450 UTF-16 code units).</summary>
+    public const int MaxTargetNameLength = 450;
+
+    public static string? ClampTargetName(string? targetName) =>
+        targetName is not null && targetName.Length > MaxTargetNameLength
+            ? targetName[..MaxTargetNameLength]
+            : targetName;
+
     public int Id { get; set; }
 
     public DateTime Timestamp { get; set; } // UTC
