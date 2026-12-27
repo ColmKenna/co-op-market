@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,7 +15,7 @@ public sealed class BorrowedModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         // An account without a public name has no profile to borrow with.
-        if (User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!User.HasDisplayName())
             return RedirectToPage("/Index");
 
         Loans = (await apiClient.GetLoansAsync(cancellationToken)).Value;

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -49,7 +48,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         {
             Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
             // An account without a public name has no profile to ask from.
-            if (User.FindFirstValue("nickname") is { Length: > 0 } && !Listing.IsYours)
+            if (User.HasDisplayName() && !Listing.IsYours)
             {
                 Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(id, cancellationToken);
                 Task<ApiResult<LoanDto[]>>? loansTask = Listing is { IsAvailable: true, HasExpired: false }

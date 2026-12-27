@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,7 +16,7 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+        if (!User.TryGetDisplayName(out string displayName))
             return RedirectToPage("/Index");
 
         ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);

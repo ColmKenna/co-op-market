@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -52,7 +51,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
         if (!ModelState.IsValid || About == Guid.Empty)
             return NotFound();
         // An account without a public name has no profile to report from.
-        if (User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!User.HasDisplayName())
             return RedirectToPage("/Index");
 
         Id = Guid.NewGuid();
@@ -61,7 +60,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
-        if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+        if (!User.TryGetDisplayName(out string displayName))
             return RedirectToPage("/Index");
 
         // The API says what is missing.

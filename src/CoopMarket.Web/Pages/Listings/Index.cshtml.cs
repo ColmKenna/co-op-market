@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -46,7 +45,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 
         // Members start from their own area. An account without a public name has no profile, so it has no area.
         bool asked = Request.Query.ContainsKey(nameof(Place));
-        if (!asked && User.FindFirstValue("nickname") is { Length: > 0 } displayName)
+        if (!asked && User.TryGetDisplayName(out string displayName))
             Place = (await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken)).Value?.Area;
 
         if (asked || Place is not null)
