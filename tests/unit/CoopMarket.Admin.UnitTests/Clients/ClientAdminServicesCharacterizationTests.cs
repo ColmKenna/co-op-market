@@ -3,6 +3,7 @@ using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Options;
 using Duende.IdentityServer.Validation;
+using CoopMarket.Services;
 using CoopMarket.Services.AuditLogs;
 using CoopMarket.Services.Caching;
 using CoopMarket.Services.Clients;
@@ -560,6 +561,73 @@ public sealed class ClientAdminServicesCharacterizationTests : IDisposable
         Assert.Equal(AuditOutcome.Denied, audit.Outcome);
         Assert.Equal(AuditReasonCode.NotFound, audit.ReasonCode);
         Assert.Equal("missing-delete-client", audit.TargetName);
+    }
+
+    [Theory]
+    [InlineData(null, "SPA with BFF")]
+    [InlineData("authorization_code", "SPA with BFF")]
+    [InlineData("client_credentials", "Machine to Machine")]
+    [InlineData("hybrid", "Hybrid App")]
+    [InlineData("implicit", "Implicit App")]
+    [InlineData("urn:ietf:params:oauth:grant-type:device_code", "Device App")]
+    [InlineData("custom_grant_type", "Custom Grant Type")]
+    [InlineData("  my__custom_grant  ", "My Custom Grant")]
+    public async Task Should_DeriveDetailsClientTypeLabel_When_GetClientDetailsAsync(
+        string? grantType,
+        string expectedClientType)
+    {
+        var client = new Client
+        {
+            ClientId = "details-type-client",
+            ClientName = "Details Type Client",
+            Enabled = true,
+            AllowedGrantTypes = grantType is null
+                ? []
+                : [new ClientGrantType { GrantType = grantType }]
+        };
+        await SeedClientAsync(client);
+
+        await using ConfigurationDbContext context = CreateContext();
+        ClientDetailsService service = CreateClientDetailsService(context);
+
+        ClientDetailsModel? details = await service.GetClientDetailsAsync(ClientId.Create("details-type-client"));
+
+        Assert.NotNull(details);
+        Assert.Equal(expectedClientType, details.ClientType);
+    }
+
+    [Theory]
+    [InlineData(null, "Unknown")]
+    [InlineData("authorization_code", "Authorization Code")]
+    [InlineData("client_credentials", "Client Credentials")]
+    [InlineData("hybrid", "Hybrid")]
+    [InlineData("implicit", "Implicit")]
+    [InlineData("urn:ietf:params:oauth:grant-type:device_code", "Device Flow")]
+    [InlineData("custom_grant_type", "Custom Grant Type")]
+    [InlineData("  my__custom_grant  ", "My Custom Grant")]
+    public async Task Should_DeriveListClientTypeLabel_When_GetClientsAsync(
+        string? grantType,
+        string expectedClientType)
+    {
+        var client = new Client
+        {
+            ClientId = "list-type-client",
+            ClientName = "List Type Client",
+            Enabled = true,
+            AllowedGrantTypes = grantType is null
+                ? []
+                : [new ClientGrantType { GrantType = grantType }]
+        };
+        await SeedClientAsync(client);
+
+        await using ConfigurationDbContext context = CreateContext();
+        var service = new ClientListService(context);
+
+        ListResult<ClientListItem> result =
+            await service.GetClientsAsync(new ListQuery("list-type-client", Pagination.From(1, 10)));
+
+        ClientListItem item = Assert.Single(result.Items);
+        Assert.Equal(expectedClientType, item.ClientType);
     }
 
     private ConfigurationDbContext CreateContext()
