@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Modules.Ordering.Data;
@@ -179,9 +180,11 @@ public sealed class CartTests(SqlServerFixture sqlServer) : MarketTests(sqlServe
         await using (AsyncServiceScope scope = Services.CreateAsyncScope())
         {
             OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
-            PendingExportSections pending = await data.CollectAsync(new ExportedMember(bob, "bob"), CancellationToken.None);
-            ExportSection section = pending.Build(new ExportedNames(bob, new Dictionary<Guid, string>()))
-                .Single(part => part.Key == "carts");
+            var subject = new ExportedMember(bob, "test-account");
+            PendingExportSections pending = await data.CollectAsync(subject, CancellationToken.None);
+            IMemberDirectory directory = scope.ServiceProvider.GetRequiredService<IMemberDirectory>();
+            ExportedNames names = await directory.FindExportedNamesAsync(subject, pending.MemberIds, CancellationToken.None);
+            ExportSection section = pending.Build(names).Single(part => part.Key == "carts");
             string json = JsonSerializer.Serialize(section.Content);
             Assert.Contains("Retailer", json);
             Assert.Contains("Carrots", json);

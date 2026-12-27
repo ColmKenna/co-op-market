@@ -37,22 +37,29 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Products = cart.Lines.OrderBy(line => line.AddedAtUtc)
                     .Select(line => new { line.Name, line.Unit, line.Quantity, line.PriceSeen, line.AddedAtUtc }).ToArray()
             }).ToArrayAsync(token);
-        SellerBusiness? business = await AskCommerceAsync(commerce => commerce.FindBusinessAsync(member.Id, token));
-        CreditSettings? settings = business is null ? null : await db.CreditSettings.AsNoTracking()
-            .SingleOrDefaultAsync(set => set.BusinessId == business.Id, token);
-        BuyerAccount[] buyers = business is null ? [] : await db.BuyerAccounts.AsNoTracking()
-            .Where(account => account.BusinessId == business.Id).OrderBy(account => account.CreatedAtUtc).ToArrayAsync(token);
-        object[] sellerTerms = await CollectSellerTermsAsync(member.Id, token);
+        // CommerceData collects concurrently. Keep its context separate from these lookups.
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+        ICommerceDirectory directory = scope.ServiceProvider.GetRequiredService<ICommerceDirectory>();
+        CreditSettings? settings = null;
+        BuyerAccount[] buyers = [];
+        if (await directory.FindBusinessAsync(member.Id, token) is { } business)
+        {
+            settings = await db.CreditSettings.AsNoTracking()
+                .SingleOrDefaultAsync(set => set.BusinessId == business.Id, token);
+            buyers = await db.BuyerAccounts.AsNoTracking().Where(account => account.BusinessId == business.Id)
+                .OrderBy(account => account.CreatedAtUtc).ToArrayAsync(token);
+        }
 
+        object[] terms = await CollectSellerTermsAsync(member.Id, directory, token);
         return new PendingExportSections([.. buyers.Select(account => account.BuyerId)], names =>
         [
             new ExportSection("carts", "Your carts", carts),
-            new ExportSection("creditSettings", "Your payment terms and buyers", DescribeCreditSettings(settings, buyers, names)),
-            new ExportSection("sellerTerms", "What sellers set for you", sellerTerms)
+            new ExportSection("creditSettings", "Your payment terms and buyers", CreditDetails(settings, buyers, names)),
+            new ExportSection("sellerTerms", "What sellers set for you", terms)
         ]);
     }
 
-    private static object[] DescribeCreditSettings(CreditSettings? settings, BuyerAccount[] buyers, ExportedNames names)
+    private static object[] CreditDetails(CreditSettings? settings, BuyerAccount[] buyers, ExportedNames names)
     {
         if (settings is null && buyers.Length == 0)
             return [];
@@ -65,22 +72,21 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit,
                 Buyers = buyers.Select(account => new
                 {
-                    Name = names[account.BuyerId], account.Term, account.LimitChoice, account.CreditLimit, account.Status,
-                    account.CreatedAtUtc
+                    Name = names[account.BuyerId], account.Term, account.LimitChoice, account.CreditLimit,
+                    account.Status, account.CreatedAtUtc
                 }).ToArray()
             }
         ];
     }
 
     /// <summary>Leaves out the sellers that blocked them. The page says so.</summary>
-    private async Task<object[]> CollectSellerTermsAsync(Guid memberId, CancellationToken token)
+    private async Task<object[]> CollectSellerTermsAsync(Guid memberId, ICommerceDirectory directory, CancellationToken token)
     {
         BuyerAccount[] accounts = await db.BuyerAccounts.AsNoTracking()
             .Where(account => account.BuyerId == memberId && account.Status != BuyerStatus.Blocked)
             .OrderBy(account => account.CreatedAtUtc).ToArrayAsync(token);
         Dictionary<Guid, string> names =
-            (await AskCommerceAsync(
-                commerce => commerce.VisibleSellersAsync([.. accounts.Select(account => account.BusinessId)], token)))
+            (await directory.VisibleSellersAsync([.. accounts.Select(account => account.BusinessId)], token))
             .DistinctBy(seller => seller.Id).ToDictionary(seller => seller.Id, seller => seller.Name);
         return
         [
@@ -90,12 +96,5 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 account.Status, account.CreatedAtUtc
             })
         ];
-    }
-
-    /// <summary>In a scope of its own, because Commerce collects its part of the copy on its context at the same time.</summary>
-    private async Task<TAnswer> AskCommerceAsync<TAnswer>(Func<ICommerceDirectory, Task<TAnswer>> ask)
-    {
-        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-        return await ask(scope.ServiceProvider.GetRequiredService<ICommerceDirectory>());
     }
 }
