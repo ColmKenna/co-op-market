@@ -20,6 +20,21 @@ internal sealed partial class Claims(ExchangesDbContext db, ExchangeWriter excha
         WithStatements(db.Claims.Where(claim => claim.Id == id)).Include(claim => claim.Exchange.Request)
             .SingleOrDefaultAsync(cancellationToken);
 
+    /// <returns>Who is part of a claim and whether it is still open, or null.</returns>
+    public Task<ClaimParties?> FindPartiesAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Claims.AsNoTracking().Where(claim => claim.Id == id)
+            .Select(claim => new ClaimParties(
+                claim.Id, claim.ExchangeId, claim.Exchange.Request.SharerId, claim.Exchange.Request.SeekerId,
+                claim.ClosedAtUtc == null))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    /// <returns>Who a moderator's question on a claim was put to, or null.</returns>
+    public Task<Guid?> FindQuestionMemberIdAsync(Guid claimId, Guid questionId, CancellationToken cancellationToken) =>
+        db.ClaimQuestions.AsNoTracking()
+            .Where(question => question.ClaimId == claimId && question.Id == questionId)
+            .Select(question => (Guid?)question.MemberId)
+            .SingleOrDefaultAsync(cancellationToken);
+
     /// <returns>The IDs of the photos of each statement, by its ID. The photos themselves are large.</returns>
     public async Task<ILookup<Guid, Guid>> FindPhotoIdsAsync(IEnumerable<Claim> claims, CancellationToken cancellationToken)
     {
