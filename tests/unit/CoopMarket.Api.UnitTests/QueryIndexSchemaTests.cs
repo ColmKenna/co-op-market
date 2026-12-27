@@ -104,6 +104,32 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal(["RemindOn"], remindOn.Properties.Select(p => p.Name).ToArray());
         Assert.Equal("[Status] = 4 AND [RemindOn] IS NOT NULL", remindOn.GetFilter());
 
+        IIndex closedBy = Assert.Contains("IX_Exchanges_ClosedById", exchangeIndexes);
+        Assert.Equal(["ClosedById"], closedBy.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[ClosedById] IS NOT NULL", closedBy.GetFilter());
+        Assert.False(closedBy.IsUnique);
+
+        IEntityType review = model.FindEntityType(typeof(Review))!;
+        Dictionary<string, IIndex> reviewIndexes = review.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex reviewSubject = Assert.Contains("IX_Reviews_SubjectId_CreatedAtUtc", reviewIndexes);
+        Assert.Equal(["SubjectId", "CreatedAtUtc"], reviewSubject.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reviewSubject.GetFilter());
+        Assert.False(reviewSubject.IsUnique);
+
+        IIndex reviewAuthor = Assert.Contains("IX_Reviews_AuthorId_CreatedAtUtc", reviewIndexes);
+        Assert.Equal(["AuthorId", "CreatedAtUtc"], reviewAuthor.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reviewAuthor.GetFilter());
+        Assert.False(reviewAuthor.IsUnique);
+
+        IEntityType message = model.FindEntityType(typeof(ExchangeMessage))!;
+        Dictionary<string, IIndex> messageIndexes = message.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex messageAuthor = Assert.Contains("IX_Messages_AuthorId", messageIndexes);
+        Assert.Equal(["AuthorId"], messageAuthor.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal("[IsDeleted] = 0", messageAuthor.GetFilter());
+        Assert.Equal(["ExchangeId"], messageAuthor.GetIncludeProperties());
+        Assert.False(messageAuthor.IsUnique);
         IEntityType claim = model.FindEntityType(typeof(Claim))!;
         Dictionary<string, IIndex> claimIndexes = claim.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
 
@@ -127,6 +153,13 @@ public sealed class QueryIndexSchemaTests
             .Options;
         using var db = new ModerationDbContext(options);
 
+        IEntityType report = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Report))!;
+        Dictionary<string, IIndex> reportIndexes = report.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex reporter = Assert.Contains("IX_Reports_ReporterId_ReportedAtUtc", reportIndexes);
+        Assert.Equal(["ReporterId", "ReportedAtUtc"], reporter.Properties.Select(p => p.Name).ToArray());
+        Assert.Null(reporter.GetFilter());
+        Assert.False(reporter.IsUnique);
         IEntityType moderated = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(ModerationCase))!;
         Dictionary<string, IIndex> indexes = moderated.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
 

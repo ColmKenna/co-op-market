@@ -233,6 +233,14 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByRole('button', { name: 'Confirm and save roles' }).click();
   await buyer.goto(buyerPage);
   await expect(buyer.locator('.cart-link')).toContainText('0 products');
+  // With a marketplace role the cart is the next focus stop after notifications.
+  await buyer.locator('.notifications-menu > summary').click();
+  await buyer.locator('.notifications-menu a').last().focus();
+  await buyer.keyboard.press('Tab');
+  await expect(buyer.locator('.notifications-menu')).not.toHaveAttribute('open', '');
+  await expect(buyer.locator('.cart-link')).toBeFocused();
+  await buyer.keyboard.press('Tab');
+  await expect(buyer.locator('.account-menu > summary')).toBeFocused();
   await expect(buyer.locator('.side-rail').getByRole('link', { name: 'Cart' })).toHaveCount(0);
   await buyer.getByLabel('Quantity', { exact: true }).fill('21');
   await buyer.getByRole('button', { name: 'Add to cart' }).click();

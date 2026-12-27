@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227192303_AddClaimQueueIndexes";
+    public override string LastMigrationId => "20261227192313_AddMemberLookupIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -284,6 +284,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ClosedById")
+                    .HasFilter("[ClosedById] IS NOT NULL");
+
                 b.HasIndex("DueOn")
                     .HasFilter("[Status] = 4 AND [IsOverdueAlertSent] = 0");
 
@@ -329,6 +332,11 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(2000)");
 
                 b.HasKey("Id");
+
+                var index = b.HasIndex("AuthorId")
+                    .HasFilter("[IsDeleted] = 0");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "ExchangeId" });
 
                 b.HasIndex("MustErase")
                     .HasFilter("[MustErase] = 1");
@@ -441,6 +449,8 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uniqueidentifier");
 
                 b.HasKey("ExchangeId", "AuthorId");
+
+                b.HasIndex("AuthorId", "CreatedAtUtc");
 
                 b.HasIndex("SubjectId", "CreatedAtUtc");
 

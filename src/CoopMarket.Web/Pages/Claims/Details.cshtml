@@ -16,6 +16,7 @@
 {
     <div class="alert alert-error" role="alert">This claim changed before your click, so nothing was done. This is how it stands now.</div>
 }
+<partial name="_ValidationAlert" model="@(IsWrong("text") || IsWrong("photos") ? "Nothing was sent yet. Correct the fields below, and choose your photos again." : null)" />
 @if (Model.Current is { } claim)
 {
     string who = claim.MemberName ?? "A former member";

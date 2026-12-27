@@ -11,7 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
-public sealed class CoopMarketWebIntegrationTests
+public sealed partial class CoopMarketWebIntegrationTests
 {
     private const string Profile =
         """{"id":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","displayName":"Ally","joinedAtUtc":"2026-12-23T10:00:00+00:00"}""";
@@ -48,6 +48,17 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.Contains("Sign out", html);
         Assert.DoesNotContain("role=\"alert\"", html);
         Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*</summary>", html); // no count, because there is nothing new
+    }
+
+    [Fact]
+    public async Task Should_RenderHeaderDropdownHooksAndDeferredSiteScript_When_SignedIn()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        string html = await GetHomePageAsync(api, Alice);
+
+        Assert.Contains("<details class=\"notifications-menu\" data-header-dropdown>", html);
+        Assert.Contains("<details class=\"account-menu\" data-header-dropdown>", html);
+        Assert.Matches("<script src=\"/js/site\\.js\\?v=[^\"]+\" defer></script>", html);
     }
 
     [Fact]

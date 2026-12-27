@@ -15,6 +15,7 @@
 {
     <div class="alert alert-error" role="alert">This changed before your click, so your decision wasn't saved. This is how it stands now.</div>
 }
+<partial name="_ValidationAlert" />
 @if (Model.Verification is not null || !Model.ApiFailed)
 {
     <p><a asp-page="/Verifications/Index">Verification</a></p>
