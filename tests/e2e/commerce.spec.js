@@ -69,6 +69,18 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Save business profile' }).click();
   await expect(page.getByText('Your business profile is complete.')).toBeVisible();
 
+  await page.locator('.side-rail').getByRole('link', { name: 'Products' }).click();
+  await page.getByLabel('Product name').fill('Carrots');
+  await page.getByLabel('SKU', { exact: true }).fill('BOX-1');
+  await page.getByLabel('New category', { exact: true }).fill('Vegetables');
+  await page.getByLabel('Description', { exact: true }).fill('Fresh carrots');
+  await page.getByLabel('Unit of measure').fill('box');
+  await page.getByLabel('Minimum order quantity').fill('5');
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect(page.getByText('Product saved as a draft.')).toBeVisible();
+  await expect(page.getByText('DRAFT', { exact: true })).toBeVisible();
+  await expect(page.getByText('BOX-1 · Vegetables')).toBeVisible();
+
   // Switch to Customer in one click from the home page, and verify US-061 chrome adapts.
   await page.goto('/');
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');

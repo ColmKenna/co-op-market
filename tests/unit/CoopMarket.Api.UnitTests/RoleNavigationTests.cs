@@ -24,9 +24,13 @@ public sealed class RoleNavigationTests
     public void Should_ShowOnlyEntriesWhosePagesExist()
     {
         Assert.Empty(RoleNavigation.VisibleEntriesFor(null));
-        RoleNavItem wholesalerItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler));
+        var wholesale = RoleNavigation.VisibleEntriesFor(CommerceRole.Wholesaler);
+        Assert.Equal(2, wholesale.Count);
+        Assert.Equal(("Products", "/Products/Index"), (wholesale[0].Label, wholesale[0].Page));
+        RoleNavItem wholesalerItem = wholesale[1];
         Assert.Equal(("Affiliations", "/Commerce/Affiliations"), (wholesalerItem.Label, wholesalerItem.Page));
-        Assert.Empty(RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer));
+        RoleNavItem retail = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Retailer));
+        Assert.Equal(("My catalogue", "/Products/Index"), (retail.Label, retail.Page));
         RoleNavItem salespersonItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Salesperson));
         Assert.Equal(("Wholesalers", "/Commerce/Wholesalers"), (salespersonItem.Label, salespersonItem.Page));
         RoleNavItem customerItem = Assert.Single(RoleNavigation.VisibleEntriesFor(CommerceRole.Customer));

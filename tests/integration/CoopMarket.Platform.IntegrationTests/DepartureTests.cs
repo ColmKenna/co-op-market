@@ -29,6 +29,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["alerts.Alerts"] = "Those sent to them are deleted",
         ["alerts.EmailPreferences"] = "Deleted",
         ["alerts.EmailQueue"] = "Deleted",
+        ["catalogue.Categories"] = "Shared taxonomy without member links",
+        ["catalogue.Products"] = "Deleted before the business",
         ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
         ["commerce.Businesses"] = "Deleted",
@@ -148,6 +150,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
             db.Blocks.Add(new Block { BlockerId = otherId, BlockedId = leavingId, CreatedAtUtc = Clock.GetUtcNow() });
             return db.SaveChangesAsync();
         });
+        using var draft = await leaving.PostAsJsonAsync(CatalogueTests.Path, CatalogueTests.Draft(Secret));
+        draft.EnsureSuccessStatusCode();
         Assert.NotEmpty(await FindAsync(name));
         Assert.NotEmpty(await FindAsync(Secret));
 

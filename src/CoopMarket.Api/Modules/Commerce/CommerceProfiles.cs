@@ -22,6 +22,38 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             roles.FirstOrDefault(role => role.IsDefault)?.Role);
     }
 
+    public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
+        db.Businesses.AsNoTracking().Where(b => b.OwnerMemberId == memberId)
+            .Select(b => new SellerBusiness(b.Id, b.IsComplete, b.IsHidden)).SingleOrDefaultAsync(token);
+
+    // Seller roles can be chosen before the first business form is saved. Never overwrite
+    // a profile saved concurrently with the first product.
+    public async Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token)
+    {
+        if (await FindBusinessAsync(memberId, token) is { } existing)
+            return existing;
+
+        DateTimeOffset now = clock.GetUtcNow();
+        var business = new Business
+        {
+            Id = Guid.NewGuid(), OwnerMemberId = memberId, CreatedAtUtc = now, UpdatedAtUtc = now
+        };
+        db.Businesses.Add(business);
+        db.BusinessChanges.Add(NewChange(business, memberId, now, "Created"));
+        try
+        {
+            await db.SaveChangesAsync(token);
+            return new SellerBusiness(business.Id, false, false);
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
+        {
+            db.ChangeTracker.Clear();
+            if (await FindBusinessAsync(memberId, token) is { } created)
+                return created;
+            throw;
+        }
+    }
+
     public async Task<CommerceProfileSnapshot> GetAsync(Guid memberId, CancellationToken cancellationToken)
     {
         List<MemberRole> roles = await db.MemberRoles.AsNoTracking()

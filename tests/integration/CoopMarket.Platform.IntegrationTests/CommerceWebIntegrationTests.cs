@@ -28,6 +28,7 @@ public sealed class CommerceWebIntegrationTests
 
     [Theory]
     [InlineData("/commerce/roles")]
+    [InlineData("/products")]
     [InlineData("/commerce/business")]
     [InlineData("/commerce/affiliations")]
     [InlineData("/commerce/wholesalers")]
@@ -47,6 +48,7 @@ public sealed class CommerceWebIntegrationTests
 
     [Theory]
     [InlineData("/commerce/roles")]
+    [InlineData("/products")]
     [InlineData("/commerce/business")]
     [InlineData("/commerce/affiliations")]
     [InlineData("/commerce/wholesalers")]
@@ -170,7 +172,7 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
-    public async Task Should_RenderCustomerRailWithActiveState_AndHideEmptyRailForOtherRoles()
+    public async Task Should_RenderActiveCustomerRailAndAvailableSellerPages()
     {
         using var customerApi = new StubApi
         {
@@ -218,7 +220,8 @@ public sealed class CommerceWebIntegrationTests
         using HttpClient retailerClient = CreateClient(retailerFactory, Alice);
 
         string retailerHome = await retailerClient.GetStringAsync("/");
-        Assert.DoesNotContain("class=\"side-rail\"", retailerHome);
+        Assert.Contains("class=\"side-rail\"", retailerHome);
+        Assert.Contains("href=\"/products\">My catalogue</a>", retailerHome, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

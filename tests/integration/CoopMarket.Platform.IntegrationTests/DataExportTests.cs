@@ -24,6 +24,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["alerts.Alerts"] = "All",
         ["alerts.EmailPreferences"] = "All (or defaults when none were saved)",
         ["alerts.EmailQueue"] = "None. Transient delivery queue without email addresses",
+        ["catalogue.Categories"] = "Shared taxonomy without member links",
+        ["catalogue.Products"] = "All products of the member’s business",
         ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
@@ -75,6 +77,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         Guid alice = await MemberIdAsync(Alice), bob = await MemberIdAsync(Bob), carol = await MemberIdAsync(Carol), danId = await MemberIdAsync(dan);
         await ArrangeALoanWithAClaimAsync();
         await ArrangeWhatOthersDidAsync(alice, bob, carol, danId);
+        using var draft = await Alice.PostAsJsonAsync(CatalogueTests.Path, CatalogueTests.Draft("EXPORT-01"));
+        draft.EnsureSuccessStatusCode();
 
         Dictionary<string, byte[]> files = await DownloadAsync("alice");
 
@@ -85,7 +89,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations"
+                "businessProfileChanges", "affiliations", "products"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);
@@ -96,7 +100,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                      "A rung broke", "It was cracked before", "Mend it", "When did it break?", "Bobby was kind", "Ally was patient",
                      "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me",
                      "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler",
-                     "Experienced in Munster retail"
+                     "Experienced in Munster retail", "EXPORT-01"
                  })
         {
             Assert.Contains(expected, words);
