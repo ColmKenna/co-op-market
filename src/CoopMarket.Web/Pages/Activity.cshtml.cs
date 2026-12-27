@@ -8,7 +8,10 @@ namespace CoopMarket.Web.Pages;
 
 /// <summary>Everything that needs the member's attention. Showing an alert here counts as seeing it.</summary>
 [Authorize]
-public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts unseenAlerts) : PageModel
+public sealed class ActivityModel(
+    CoopMarketApiClient apiClient,
+    UnseenAlerts unseenAlerts,
+    MemberRequests memberRequests) : PageModel
 {
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
@@ -27,7 +30,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
         // Someone may arrive here straight after joining, before they have a profile.
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
         Task<AlertsDto?> alertsTask = LoadAlertsAndMarkSeenAsync(cancellationToken);
-        Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
+        Task<ApiResult<RequestSummaryDto[]>> requestsTask = memberRequests.GetAllAsync(cancellationToken);
         Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
 
         await Task.WhenAll(alertsTask, requestsTask, accountTask);

@@ -28,6 +28,7 @@ builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 .AddHttpMessageHandler<ActiveRoleHeaderHandler>();
 
 builder.Services.AddScoped<MemberStanding>();
+builder.Services.AddScoped<MemberRequests>();
 builder.Services.AddScoped<UnseenAlerts>();
 
 // A page is public only when it says so with [AllowAnonymous], so forgetting to mark one can't expose it.

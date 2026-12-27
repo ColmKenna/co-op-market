@@ -3,6 +3,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Pagination;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Members;
@@ -26,15 +27,37 @@ internal static class SuspensionEndpoints
     }
 
     private static async Task<IResult> GetOwnAsync(
-        ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions, Departures departures,
-        IOptions<SuspensionOptions> options, CancellationToken cancellationToken)
+        ClaimsPrincipal user, MembersDbContext db, IOptions<SuspensionOptions> options, CancellationToken cancellationToken)
     {
-        SuspensionNotice? current = await members.FindAsync(user, cancellationToken) is { IsSuspended: true } member
-                                    && await suspensions.FindRunningAsync(member.Id, cancellationToken) is { } running
+        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+            return Results.Ok(new OwnSuspensionResponse(null, null));
+
+        var standing = await db.Members.AsNoTracking()
+            .Where(member => member.AccountId == accountId)
+            .Select(member => new
+            {
+                Suspension = db.Suspensions
+                    .Where(suspension => suspension.MemberId == member.Id
+                                         && suspension.EndedAtUtc == null
+                                         && !db.Departures.Any(departure =>
+                                             departure.MemberId == member.Id && departure.ConfirmedAtUtc != null))
+                    .Select(suspension => new { suspension.Reason, suspension.StartedAtUtc })
+                    .FirstOrDefault(),
+                Pause = db.Departures
+                    .Where(departure => departure.AccountId == member.AccountId
+                                        && departure.ConfirmedAtUtc != null
+                                        && departure.FinishedAtUtc == null
+                                        && departure.DeleteAtUtc != null)
+                    .Select(departure => new { departure.StartedAtUtc, departure.DeleteAtUtc })
+                    .FirstOrDefault()
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        SuspensionNotice? current = standing?.Suspension is { } running
             ? new SuspensionNotice(running.Reason, running.StartedAtUtc, options.Value.ContactEmail)
             : null;
-        PauseNotice? paused = user.FindFirstValue("sub") is { Length: > 0 } accountId
-            ? await departures.FindPauseAsync(accountId, cancellationToken)
+        PauseNotice? paused = standing?.Pause is { DeleteAtUtc: { } deleteAtUtc } pause
+            ? new PauseNotice(pause.StartedAtUtc, deleteAtUtc)
             : null;
         return Results.Ok(new OwnSuspensionResponse(current, paused));
     }

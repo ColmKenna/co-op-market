@@ -35,6 +35,15 @@ internal sealed class UnseenAlertsPrefetchFilter : IAsyncPageFilter, IOrderedFil
                 commerceSession = context.HttpContext.RequestServices.GetRequiredService<ActiveCommerceSession>();
                 commerceSession.Prefetch(context.HttpContext);
             }
+
+            if (!isActivity &&
+                !string.Equals(path, "/Account/Delete", StringComparison.OrdinalIgnoreCase) &&
+                context.HttpContext.RequestServices.GetRequiredService<MemberStanding>()
+                    .IsKnownSuspended(context.HttpContext))
+            {
+                context.HttpContext.RequestServices.GetRequiredService<MemberRequests>()
+                    .Prefetch(context.HttpContext.RequestAborted);
+            }
         }
 
         await next();
