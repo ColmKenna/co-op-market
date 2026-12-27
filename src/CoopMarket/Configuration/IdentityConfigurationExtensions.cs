@@ -95,6 +95,7 @@ internal static class IdentityConfigurationExtensions
             };
 
             // The person may be any member, so the permanent record leaves out what identifies them outside the site.
+            // Pass the full path so telemetry logs capture it; EfAdminAuditStore clamps TargetName to MaxTargetNameLength for storage.
             Func<RedirectContext<CookieAuthenticationOptions>, Task> redirect = options.Events.OnRedirectToAccessDenied;
             options.Events.OnRedirectToAccessDenied = async context =>
             {

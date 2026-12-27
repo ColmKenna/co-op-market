@@ -28,7 +28,7 @@ public sealed class EfAdminAuditStore(ApplicationDbContext dbContext) : IAdminAu
             ReasonCode = record.ReasonCode.Value,
             IsSuccess = record.IsSuccess,
             TargetId = record.TargetId,
-            TargetName = record.TargetName,
+            TargetName = AuditLogEntry.ClampTargetName(record.TargetName),
             OldValuesJson = record.OldValuesJson,
             NewValuesJson = record.NewValuesJson,
             Details = record.Details

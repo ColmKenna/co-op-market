@@ -2,6 +2,7 @@ using Duende.IdentityServer.EntityFramework.DbContexts;
 using CoopMarket.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -32,6 +33,7 @@ public sealed class DatabaseSchemaReadinessTests
         {
             "IX_AuditLogEntries_ActorSubjectId_Timestamp",
             "IX_AuditLogEntries_TargetId_Timestamp",
+            "IX_AuditLogEntries_TargetName",
             "IX_AuditLogEntries_Category_Action_Timestamp",
             "IX_AuditLogEntries_Outcome_Timestamp",
             "IX_AuditLogEntries_Action_Timestamp",
@@ -385,6 +387,201 @@ public sealed class DatabaseSchemaReadinessTests
             Assert.Contains(xml.Descendants(ns + "IndexScan"), access =>
                 access.Element(ns + "SeekPredicates") != null &&
                 access.Element(ns + "Object")?.Attribute("Index")?.Value == "[RoleNameIndex]");
+        }
+        finally
+        {
+            await using var disable = new SqlCommand("SET SHOWPLAN_XML OFF", connection);
+            await disable.ExecuteNonQueryAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Should_UseIndexSeeksWithoutClusteredScan_When_SqlServerRunsSplitAccountDeletionRedactionQueries()
+    {
+        string databaseName = $"TargetNamePlan_{Guid.NewGuid():N}";
+        string connectionString = _factory.BuildConnectionString(databaseName);
+        DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(connectionString, sql =>
+                sql.MigrationsAssembly(typeof(Program).Assembly.FullName))
+            .Options;
+
+        await using var db = new ApplicationDbContext(options);
+        try
+        {
+            await db.Database.MigrateAsync();
+
+            // Seed enough rows so the cost-based optimizer evaluates index selectivity realistically.
+            var seedRows = Enumerable.Range(1, 500).Select(i => new AuditLogEntry
+            {
+                Timestamp = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i),
+                CorrelationId = $"corr-{i}",
+                ActorSubjectId = $"actor-{i}",
+                ActorName = $"actor-{i}@example.com",
+                Category = "User",
+                Action = "Unlock",
+                Outcome = Services.AuditLogs.AuditOutcome.Succeeded,
+                ReasonCode = "Succeeded",
+                IsSuccess = true,
+                TargetId = $"user-{i}",
+                TargetName = $"user-{i}@example.com",
+                Details = $"Unlocked user 'user-{i}@example.com'"
+            });
+            db.AuditLogEntries.AddRange(seedRows);
+            await db.SaveChangesAsync();
+
+            await using var connection = new SqlConnection(connectionString);
+            await connection.OpenAsync();
+            await using (var stats = new SqlCommand("UPDATE STATISTICS [dbo].[AuditLogEntries] WITH FULLSCAN;", connection))
+                await stats.ExecuteNonQueryAsync();
+
+            await AssertUsesIndexSeekWithoutClusteredScanAsync(
+                connection,
+                """
+                UPDATE [a]
+                SET [a].[TargetId] = CASE WHEN [a].[TargetId] = [a].[TargetName] THEN N'Deleted account' ELSE [a].[TargetId] END,
+                    [a].[Details] = REPLACE([a].[Details], [a].[TargetName], N'Deleted account'),
+                    [a].[TargetName] = N'Deleted account'
+                FROM [dbo].[AuditLogEntries] AS [a]
+                WHERE [a].[TargetId] = @p0 AND [a].[TargetName] IS NOT NULL AND [a].[TargetName] <> @p0;
+                """,
+                "IX_AuditLogEntries_TargetId_Timestamp",
+                ("@p0", "user-42"));
+
+            await AssertUsesIndexSeekWithoutClusteredScanAsync(
+                connection,
+                """
+                UPDATE [a]
+                SET [a].[TargetId] = CASE WHEN [a].[TargetId] = [a].[TargetName] THEN N'Deleted account' ELSE [a].[TargetId] END,
+                    [a].[Details] = REPLACE([a].[Details], [a].[TargetName], N'Deleted account'),
+                    [a].[TargetName] = N'Deleted account'
+                FROM [dbo].[AuditLogEntries] AS [a]
+                WHERE [a].[TargetName] = @p0;
+                """,
+                "IX_AuditLogEntries_TargetName",
+                ("@p0", "user-42@example.com"));
+
+            await AssertUsesIndexSeekWithoutClusteredScanAsync(
+                connection,
+                """
+                UPDATE [a]
+                SET [a].[TargetId] = CASE WHEN [a].[TargetId] = [a].[TargetName] THEN N'Deleted account' ELSE [a].[TargetId] END,
+                    [a].[Details] = REPLACE([a].[Details], [a].[TargetName], N'Deleted account'),
+                    [a].[TargetName] = N'Deleted account'
+                FROM [dbo].[AuditLogEntries] AS [a]
+                WHERE [a].[TargetName] = @p0 OR [a].[TargetName] = @p1;
+                """,
+                "IX_AuditLogEntries_TargetName",
+                ("@p0", "user-42"),
+                ("@p1", "user-42@example.com"));
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Should_TruncateLongTargetNameAndKeepTriggerEnabled_When_MigratingExistingRows()
+    {
+        string databaseName = $"TargetNameMigration_{Guid.NewGuid():N}";
+        string connectionString = _factory.BuildConnectionString(databaseName);
+        DbContextOptions<ApplicationDbContext> options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(connectionString, sql =>
+                sql.MigrationsAssembly(typeof(Program).Assembly.FullName))
+            .Options;
+
+        await using var db = new ApplicationDbContext(options);
+        try
+        {
+            var migrator = db.Database.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
+            await migrator.MigrateAsync("20261224231854_DeleteAccounts");
+
+            string longTargetName = "/Admin/Clients/Details/" + new string('x', 577);
+            Assert.Equal(600, longTargetName.Length);
+
+            await using (var setupConnection = new SqlConnection(connectionString))
+            {
+                await setupConnection.OpenAsync();
+                await using var insert = new SqlCommand(
+                    """
+                    INSERT INTO [dbo].[AuditLogEntries]
+                        ([Timestamp], [CorrelationId], [ActorSubjectId], [ActorName], [Category], [Action], [Outcome], [ReasonCode], [IsSuccess], [TargetId], [TargetName], [Details])
+                    VALUES
+                        (SYSUTCDATETIME(), N'long-row', N'actor-1', N'', N'Access', N'OpenPage', N'Denied', N'MissingPermission', 0, NULL, @longTargetName, N'Refused GET request'),
+                        (SYSUTCDATETIME(), N'short-row', N'actor-1', N'alice', N'User', N'Unlock', N'Succeeded', N'Succeeded', 1, N'7', N'carol', N'Unlocked user ''carol''');
+                    """,
+                    setupConnection);
+                insert.Parameters.Add("@longTargetName", System.Data.SqlDbType.NVarChar, -1).Value = longTargetName;
+                await insert.ExecuteNonQueryAsync();
+            }
+
+            await migrator.MigrateAsync();
+
+            AuditLogEntry migratedLong = await db.AuditLogEntries.AsNoTracking().SingleAsync(e => e.CorrelationId == "long-row");
+            Assert.Equal(longTargetName[..AuditLogEntry.MaxTargetNameLength], migratedLong.TargetName);
+
+            AuditLogEntry migratedShort = await db.AuditLogEntries.AsNoTracking().SingleAsync(e => e.CorrelationId == "short-row");
+            Assert.Equal("carol", migratedShort.TargetName);
+
+            await using var verifyConnection = new SqlConnection(connectionString);
+            await verifyConnection.OpenAsync();
+            await using (var triggerCheck = new SqlCommand(
+                "SELECT is_disabled FROM sys.triggers WHERE name = N'TR_AuditLogEntries_Permanent' AND parent_id = OBJECT_ID(N'dbo.AuditLogEntries');",
+                verifyConnection))
+            {
+                Assert.Equal(false, await triggerCheck.ExecuteScalarAsync());
+            }
+
+            SqlException deleteError = await Assert.ThrowsAsync<SqlException>(() =>
+                db.Database.ExecuteSqlRawAsync("DELETE FROM [dbo].[AuditLogEntries] WHERE [CorrelationId] = 'short-row'"));
+            Assert.Equal(51000, deleteError.Number);
+
+            SqlException updateError = await Assert.ThrowsAsync<SqlException>(() =>
+                db.Database.ExecuteSqlRawAsync("UPDATE [dbo].[AuditLogEntries] SET [TargetName] = N'tampered' WHERE [CorrelationId] = 'short-row'"));
+            Assert.Equal(51000, updateError.Number);
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync();
+        }
+    }
+
+    private static async Task AssertUsesIndexSeekWithoutClusteredScanAsync(
+        SqlConnection connection,
+        string sql,
+        string expectedIndex,
+        params (string Name, string Value)[] parameters)
+    {
+        await using var enable = new SqlCommand("SET SHOWPLAN_XML ON", connection);
+        await enable.ExecuteNonQueryAsync();
+        try
+        {
+            string declarations = string.Join(
+                Environment.NewLine,
+                parameters.Select(p => $"DECLARE {p.Name} nvarchar({AuditLogEntry.MaxTargetNameLength}) = N'{p.Value.Replace("'", "''", StringComparison.Ordinal)}';"));
+            await using var query = new SqlCommand($"{declarations}{Environment.NewLine}{sql}", connection);
+
+            var plans = new List<System.Xml.Linq.XDocument>();
+            await using (SqlDataReader reader = await query.ExecuteReaderAsync())
+            {
+                do
+                {
+                    while (await reader.ReadAsync())
+                        plans.Add(System.Xml.Linq.XDocument.Parse(reader.GetString(0)));
+                }
+                while (await reader.NextResultAsync());
+            }
+
+            Assert.NotEmpty(plans);
+            System.Xml.Linq.XNamespace ns = "http://schemas.microsoft.com/sqlserver/2004/07/showplan";
+
+            Assert.Contains(plans.SelectMany(p => p.Descendants(ns + "IndexScan")), access =>
+                access.Element(ns + "SeekPredicates") != null &&
+                access.Element(ns + "Object")?.Attribute("Index")?.Value == $"[{expectedIndex}]");
+
+            Assert.DoesNotContain(plans.SelectMany(p => p.Descendants(ns + "RelOp")), op =>
+                op.Attribute("PhysicalOp")?.Value == "Clustered Index Scan" &&
+                op.Descendants(ns + "Object").Any(obj => obj.Attribute("Table")?.Value == "[AuditLogEntries]"));
         }
         finally
         {
