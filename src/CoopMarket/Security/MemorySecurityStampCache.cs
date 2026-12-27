@@ -97,14 +97,14 @@ public sealed class MemorySecurityStampCache : ISecurityStampCache, ISecuritySta
                 }
                 else
                 {
-                    fetch = new InFlightFetch();
+                    fetch = new InFlightFetch(userId, key);
                     _inFlight[userId] = fetch;
                     isLeader = true;
                 }
             }
 
             if (isLeader)
-                return await RunLeaderFetchAsync(userId, key, fetch, fetchAsync, cancellationToken);
+                return await RunLeaderFetchAsync(fetch, fetchAsync, cancellationToken);
 
             try
             {
@@ -119,65 +119,64 @@ public sealed class MemorySecurityStampCache : ISecurityStampCache, ISecuritySta
     }
 
     private async Task<string?> RunLeaderFetchAsync(
-        string userId,
-        string key,
         InFlightFetch fetch,
         Func<CancellationToken, Task<string?>> fetchAsync,
         CancellationToken cancellationToken)
     {
-        string? stamp = null;
-        bool completed = false;
-        OperationCanceledException? canceled = null;
-        Exception? fault = null;
+        LeaderFetchOutcome outcome = default;
 
         try
         {
-            stamp = await fetchAsync(cancellationToken);
-            completed = true;
+            string? stamp = await fetchAsync(cancellationToken);
+            outcome = LeaderFetchOutcome.FromResult(stamp);
             return stamp;
         }
         catch (OperationCanceledException ex)
         {
-            canceled = ex;
+            outcome = LeaderFetchOutcome.FromCanceled(ex, cancellationToken);
             throw;
         }
         catch (Exception ex)
         {
-            fault = ex;
+            outcome = LeaderFetchOutcome.FromFault(ex);
             throw;
         }
         finally
         {
-            lock (_sync)
-            {
-                if (_inFlight.TryGetValue(userId, out InFlightFetch? current) && ReferenceEquals(current, fetch))
-                    _inFlight.Remove(userId);
-
-                if (completed && !fetch.IsInvalidated)
-                    StoreStampLocked(key, stamp);
-            }
-
-            if (completed)
-            {
-                fetch.Completion.TrySetResult(stamp);
-            }
-            else if (canceled is not null)
-            {
-                CancellationToken token = canceled.CancellationToken.CanBeCanceled
-                    ? canceled.CancellationToken
-                    : cancellationToken;
-                fetch.Completion.TrySetCanceled(token);
-            }
-            else if (fault is not null)
-            {
-                fetch.Completion.TrySetException(fault);
-                _ = fetch.Completion.Task.Exception;
-            }
-            else
-            {
-                fetch.Completion.TrySetCanceled();
-            }
+            CompleteLeaderFetch(fetch, outcome);
         }
+    }
+
+    private void CompleteLeaderFetch(InFlightFetch fetch, LeaderFetchOutcome outcome)
+    {
+        lock (_sync)
+        {
+            if (_inFlight.TryGetValue(fetch.UserId, out InFlightFetch? current) && ReferenceEquals(current, fetch))
+                _inFlight.Remove(fetch.UserId);
+
+            if (outcome.Succeeded && !fetch.IsInvalidated)
+                StoreStampLocked(fetch.CacheKey, outcome.Stamp);
+        }
+
+        ResolveCompletion(fetch.Completion, outcome);
+    }
+
+    private static void ResolveCompletion(TaskCompletionSource<string?> completion, LeaderFetchOutcome outcome)
+    {
+        if (outcome.Succeeded)
+        {
+            completion.TrySetResult(outcome.Stamp);
+            return;
+        }
+
+        if (outcome.Fault is not null)
+        {
+            completion.TrySetException(outcome.Fault);
+            _ = completion.Task.Exception;
+            return;
+        }
+
+        completion.TrySetCanceled(outcome.CancellationToken);
     }
 
     private bool TryGetCachedStamp(string key, out string? stamp)
@@ -215,12 +214,41 @@ public sealed class MemorySecurityStampCache : ISecurityStampCache, ISecuritySta
         }
     }
 
-    private sealed class InFlightFetch
+    private sealed class InFlightFetch(string userId, string cacheKey)
     {
+        public string UserId { get; } = userId;
+
+        public string CacheKey { get; } = cacheKey;
+
         public TaskCompletionSource<string?> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool IsInvalidated { get; set; }
+    }
+
+    private readonly record struct LeaderFetchOutcome
+    {
+        public bool Succeeded { get; init; }
+
+        public string? Stamp { get; init; }
+
+        public Exception? Fault { get; init; }
+
+        public CancellationToken CancellationToken { get; init; }
+
+        public static LeaderFetchOutcome FromResult(string? stamp) =>
+            new() { Succeeded = true, Stamp = stamp };
+
+        public static LeaderFetchOutcome FromCanceled(OperationCanceledException canceled, CancellationToken fallbackToken) =>
+            new()
+            {
+                CancellationToken = canceled.CancellationToken.CanBeCanceled
+                    ? canceled.CancellationToken
+                    : fallbackToken
+            };
+
+        public static LeaderFetchOutcome FromFault(Exception fault) =>
+            new() { Fault = fault };
     }
 
     private sealed record CachedSecurityStamp(string SecurityStamp, DateTimeOffset ExpiresAtUtc);
