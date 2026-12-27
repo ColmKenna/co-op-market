@@ -304,21 +304,30 @@ internal static class ConversationEndpoints
         IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
-        List<ExchangeMessage> messages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
-        List<Review> written = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
-        List<Claim> raised = await claims.FindForExchangeAsync(exchange.Id, cancellationToken);
-        ILookup<Guid, Guid> photos = await claims.FindPhotoIdsAsync(raised, cancellationToken);
-        TermsResponse? agreed = await FindTermsAsync(exchange.AgreedId, member.Id, messages, conversations, cancellationToken);
-        TermsResponse? proposed = await FindTermsAsync(exchange.ProposalId, member.Id, messages, conversations, cancellationToken);
         Guid otherMemberId = exchange.Request.OtherMember(member.Id);
-        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan &&
-            await members.FindAsync(otherMemberId, cancellationToken) is { IsSuspended: true };
+        bool isOwner = member.Id == exchange.Request.SharerId;
+        Task<MemberSummary?> otherMemberTask = exchange.Status == ExchangeStatus.OnLoan || (isOwner && !member.IsSuspended)
+            ? members.FindAsync(otherMemberId, cancellationToken)
+            : Task.FromResult<MemberSummary?>(null);
+        Task<(
+            List<ExchangeMessage> Messages,
+            List<Review> Written,
+            List<Claim> Raised,
+            ILookup<Guid, Guid> Photos,
+            TermsResponse? Agreed,
+            TermsResponse? Proposed)> detailsTask = LoadDetailsAsync();
+        await Task.WhenAll(detailsTask, otherMemberTask);
+
+        (List<ExchangeMessage> messages, List<Review> written, List<Claim> raised, ILookup<Guid, Guid> photos,
+            TermsResponse? agreed, TermsResponse? proposed) = await detailsTask;
+        MemberSummary? otherMember = await otherMemberTask;
+
+        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan && otherMember is { IsSuspended: true };
         bool? closedByYou = exchange.ClosedById is { } closer ? closer == member.Id : null;
         bool canConfirm = exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today);
 
-        bool isOwner = member.Id == exchange.Request.SharerId;
         IReadOnlyList<ClaimKind> possibleClaims =
-            isOwner && !member.IsSuspended && await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is not null
+            isOwner && !member.IsSuspended && otherMember is not null
                 ? claims.FindPossible(exchange, raised)
                 : [];
 
@@ -343,6 +352,23 @@ internal static class ConversationEndpoints
             exchange.HandoverPlan is { } plan
                 ? new HandoverPlanResponse(plan.Id, plan.AuthorId == member.Id, plan.Method, plan.Day, plan.Time, plan.Place, plan.IsAgreed)
                 : null);
+
+        async Task<(
+            List<ExchangeMessage> Messages,
+            List<Review> Written,
+            List<Claim> Raised,
+            ILookup<Guid, Guid> Photos,
+            TermsResponse? Agreed,
+            TermsResponse? Proposed)> LoadDetailsAsync()
+        {
+            List<ExchangeMessage> loadedMessages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
+            List<Review> loadedWritten = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
+            List<Claim> loadedRaised = await claims.FindForExchangeAsync(exchange.Id, cancellationToken);
+            ILookup<Guid, Guid> loadedPhotos = await claims.FindPhotoIdsAsync(loadedRaised, cancellationToken);
+            TermsResponse? loadedAgreed = await FindTermsAsync(exchange.AgreedId, member.Id, loadedMessages, conversations, cancellationToken);
+            TermsResponse? loadedProposed = await FindTermsAsync(exchange.ProposalId, member.Id, loadedMessages, conversations, cancellationToken);
+            return (loadedMessages, loadedWritten, loadedRaised, loadedPhotos, loadedAgreed, loadedProposed);
+        }
     }
 
     private static MessageResponse MapMessage(ExchangeMessage message, Guid memberId) =>

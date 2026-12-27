@@ -96,10 +96,12 @@ internal static class ClaimEndpoints
             async (claim, member) =>
             {
                 ListingRequest request = claim.Exchange.Request;
+                Task<MemberSummary?> otherMemberTask = members.FindAsync(request.OtherMember(member.Id), cancellationToken);
+                Task<ILookup<Guid, Guid>> photosTask = claims.FindPhotoIdsAsync([claim], cancellationToken);
+                await Task.WhenAll(otherMemberTask, photosTask);
+
                 return Results.Ok(ClaimResponse.From(
-                    claim, request, member.Id,
-                    (await members.FindAsync(request.OtherMember(member.Id), cancellationToken))?.DisplayName,
-                    await claims.FindPhotoIdsAsync([claim], cancellationToken))
+                    claim, request, member.Id, (await otherMemberTask)?.DisplayName, await photosTask)
                     with { ContactEmail = claim.Status == ClaimStatus.Decided ? options.Value.ContactEmail : null });
             },
             cancellationToken);
@@ -205,10 +207,14 @@ internal static class ClaimEndpoints
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, Func<ListingRequest, Guid?> onlyFor,
         Func<Claim, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (await claims.FindAsync(id, cancellationToken) is not { } claim)
+        Task<Claim?> claimTask = claims.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(claimTask, memberTask);
+
+        if (await claimTask is not { } claim)
             return Results.NotFound();
         ListingRequest request = claim.Exchange.Request;
-        if (await members.FindAsync(user, cancellationToken) is not { } member || !request.IsParty(member.Id) ||
+        if (await memberTask is not { } member || !request.IsParty(member.Id) ||
             (onlyFor(request) ?? member.Id) != member.Id)
             return Results.Forbid();
 
