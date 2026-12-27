@@ -58,6 +58,20 @@ else
         }
         <p><span class="badge">@item.StockStatus</span> · Minimum @item.MinimumOrderQuantity × @item.Unit</p>
         <div asp-validation-summary="All" role="alert"></div>
+        @if (TempData["RestockStatus"] is string status)
+        {
+            <p class="alert alert-success" role="status">@status</p>
+        }
+        @if (item.StockStatus == "Out of stock" || item.Subscribed)
+        {
+            <form method="post" asp-page-handler="Restock" asp-route-id="@item.Id">
+                <input type="hidden" name="quantity" value="@item.Quantity" />
+                <button type="submit" class="btn btn-primary" name="subscribe" value="@(item.Subscribed ? "false" : "true")">
+                    @(item.Subscribed ? "Cancel restock notification" : "Notify me when available")
+                </button>
+                <p class="hint">One alert in Activity and an email if <a asp-page="/Account/Notifications">Business emails</a> are on.</p>
+            </form>
+        }
         <form method="get" class="form-row">
             <label class="field">Quantity
                 <input type="number" min="@item.MinimumOrderQuantity" step="1" name="quantity" value="@item.Quantity" required />

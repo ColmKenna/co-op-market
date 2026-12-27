@@ -1,0 +1,41 @@
+@page "/catalogue/restock"
+@model CoopMarket.Web.Pages.Catalogue.RestockModel
+@{
+    ViewData["Title"] = "My restock notifications";
+}
+<a asp-page="/Catalogue/Index">Product catalogue</a>
+<h1>My restock notifications</h1>
+@if (TempData["RestockStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+<div asp-validation-summary="All" role="alert"></div>
+@if (Model.Requests is null)
+{
+    <partial name="_ApiFailed" />
+}
+else if (Model.Requests.Length == 0)
+{
+    <p>You have no pending restock notifications.</p>
+}
+else
+{
+    <p>Each request ends after one alert. You can also <a asp-page="/Account/Notifications">manage Business emails</a>.</p>
+    @foreach (var request in Model.Requests)
+    {
+        <section class="card">
+            @if (request.Name is { } name)
+            {
+                <h2><a asp-page="/Catalogue/Details" asp-route-id="@request.ProductId">@name</a></h2>
+            }
+            else
+            {
+                <h2>Product currently unavailable</h2>
+            }
+            <p>Requested @IrishTime.Describe(request.RequestedAtUtc)</p>
+            <form method="post">
+                <button type="submit" name="id" value="@request.ProductId" class="btn btn-secondary">Cancel restock notification</button>
+            </form>
+        </section>
+    }
+}

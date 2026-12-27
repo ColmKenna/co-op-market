@@ -13,8 +13,12 @@ internal static class CatalogueModule
     {
         builder.Services.AddScoped<ProductChanges>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
-        builder.Services.AddEveryMinute((services, token) =>
-            services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token));
+        builder.Services.AddScoped<RestockNotifications>();
+        builder.Services.AddEveryMinute(async (services, token) =>
+        {
+            await services.GetRequiredService<RestockNotifications>().QueueReadyAsync(null, token);
+            await services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token);
+        });
         builder.Services.AddScoped<IMemberDataSource, CatalogueData>();
         builder.Services.AddScoped<ICatalogueDirectory, CatalogueData>();
     }

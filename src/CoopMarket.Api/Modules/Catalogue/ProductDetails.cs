@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,9 +16,9 @@ internal static class ProductDetails
     }
 
     private static async Task<IResult> GetAsync(Guid id, int? quantity, HttpContext context, CatalogueDbContext db,
-        ICommerceDirectory commerce, TimeProvider clock, CancellationToken token)
+        ICommerceDirectory commerce, IMemberDirectory members, TimeProvider clock, CancellationToken token)
     {
-        if (context.GetActiveCommerceRole() is not { } role)
+        if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         // Direct links remain useful at zero stock, including for availability notifications.
         var product = await BuyerCatalogue.Published(db).Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
@@ -38,6 +39,7 @@ internal static class ProductDetails
             product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
             product.Brand, product.Highlights, product.Specifications, product.StockStatus,
             Images = images, Seller = seller, Quantity = units,
+            Subscribed = await db.RestockRequests.AnyAsync(r => r.ProductId == id && r.MemberId == member.Id, token),
             Price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(clock)),
             Breadcrumbs = BuyerCatalogue.Ancestors(categories[product.CategoryId], categories)
                 .Select(c => new { c.Id, c.Name, Path = c.Name })

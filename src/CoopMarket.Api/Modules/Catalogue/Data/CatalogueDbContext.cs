@@ -9,6 +9,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
 {
     public const string Schema = "catalogue";
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
+    public DbSet<RestockRequest> RestockRequests => Set<RestockRequest>();
     public DbSet<DeliverySettings> DeliverySettings => Set<DeliverySettings>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
@@ -18,6 +19,12 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     {
         model.HasDefaultSchema(Schema);
         model.AddOutgoingAlerts(Alert.TitleMaxLength);
+        model.Entity<RestockRequest>(request =>
+        {
+            request.HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
+            request.HasIndex(r => new { r.ProductId, r.MemberId }).IsUnique();
+            request.HasIndex(r => r.MemberId);
+        });
         model.Entity<DeliverySettings>(settings =>
         {
             settings.HasKey(s => s.BusinessId);
@@ -155,4 +162,13 @@ internal sealed class DeliveryFee
     public Guid BusinessId { get; init; }
     public required string County { get; init; }
     public decimal Amount { get; set; }
+}
+
+internal sealed class RestockRequest
+{
+    public Guid Id { get; init; }
+    public Guid MemberId { get; init; }
+    public Guid ProductId { get; init; }
+    public Product Product { get; init; } = null!;
+    public DateTimeOffset RequestedAtUtc { get; init; }
 }

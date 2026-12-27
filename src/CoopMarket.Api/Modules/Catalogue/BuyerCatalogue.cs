@@ -32,6 +32,7 @@ internal static class BuyerCatalogue
             .WithTags(CatalogueModule.Name);
         group.MapGet("/products", SearchAsync);
         ProductDetails.Map(group);
+        RestockNotifications.Map(group);
         group.MapGet("/products/{id:guid}/images/{imageId:guid}", ImageAsync);
     }
 

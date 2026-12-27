@@ -26,6 +26,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["alerts.EmailQueue"] = "None. Transient delivery queue without email addresses",
         ["catalogue.DeliverySettings"] = "All delivery and collection settings",
         ["catalogue.DeliveryFees"] = "All delivery and collection settings",
+        ["catalogue.RestockRequests"] = "Only the requests made by the member",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",
         ["catalogue.PriceTier"] = "Volume and role prices for the member’s products",
@@ -97,7 +98,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery"
+                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests"
             ],
             data.EnumerateObject().Select(section => section.Name));
         string words = WebUtility.HtmlDecode(page);

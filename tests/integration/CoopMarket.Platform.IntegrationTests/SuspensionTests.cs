@@ -100,6 +100,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         string[] blocked =
         [
             "DELETE /api/v1/exchanges/{id:guid}/handover",
+            "PUT /api/v1/catalogue/products/{id:guid}/restock",
+            "DELETE /api/v1/catalogue/products/{id:guid}/restock",
             "PUT /api/v1/catalogue/me/delivery",
             "POST /api/v1/catalogue/me/products",
             "POST /api/v1/catalogue/me/products/{id:guid}/actions",

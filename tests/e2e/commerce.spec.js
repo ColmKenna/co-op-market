@@ -135,6 +135,16 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('navigation', { name: 'Category path' })).toContainText('Vegetables');
   await page.locator('.product-grid').getByRole('link', { name: 'Carrots', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Carrots, image 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Notify me when available' }).click();
+  await expect(page.getByText(/notify you once/)).toBeVisible();
+  const buyerPage = page.url();
+  await page.goto('/catalogue');
+  await page.getByRole('link', { name: 'My restock notifications' }).click();
+  await expect(page.getByRole('heading', { name: 'Carrots', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel restock notification' }).click();
+  await expect(page.getByText('You have no pending restock notifications.')).toBeVisible();
+  await page.goto(buyerPage);
+  await expect(page.getByRole('button', { name: 'Notify me when available' })).toBeVisible();
   await expect(page.getByRole('table')).toContainText('Volume prices');
   await page.getByLabel('Quantity', { exact: true }).fill('10');
   await page.getByRole('button', { name: 'Update price' }).click();

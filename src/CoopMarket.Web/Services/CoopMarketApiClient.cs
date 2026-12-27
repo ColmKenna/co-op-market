@@ -542,6 +542,15 @@ public sealed class CoopMarketApiClient(HttpClient httpClient, PlacesCache? plac
         SendAsync(
             token => httpClient.PostAsync($"/api/v1/suspensions/{id}/ending", content: null, token), Nothing, cancellationToken);
 
+    public Task<ApiResult<RestockDto[]>> RestockRequestsAsync(CancellationToken token) =>
+        SendAsync<RestockDto[]>(ct => httpClient.GetAsync("/api/v1/catalogue/me/restock", ct), token);
+
+    public Task<ApiResult<Done>> SetRestockAsync(Guid id, bool subscribe, CancellationToken token)
+    {
+        string url = $"/api/v1/catalogue/products/{id}/restock";
+        return SendAsync(ct => subscribe ? httpClient.PutAsync(url, null, ct) : httpClient.DeleteAsync(url, ct), Nothing, token);
+    }
+
     public Task<ApiResult<ProductDetailsDto>> BrowseProductAsync(Guid id, int? quantity, CancellationToken token) =>
         SendAsync<ProductDetailsDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/products/{id}" +
             (quantity is null ? "" : $"?quantity={quantity}"), ct), token);
