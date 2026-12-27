@@ -54,6 +54,7 @@ internal sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> 
         {
             report.Property(x => x.Id).ValueGeneratedNever();
             report.Property(x => x.Details).HasMaxLength(Report.DetailsMaxLength);
+            report.HasIndex(x => new { x.ReporterId, x.ReportedAtUtc });
         });
 
         modelBuilder.Entity<CaseEvent>(step =>
