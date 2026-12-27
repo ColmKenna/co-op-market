@@ -139,7 +139,7 @@ internal static class ClaimCaseEndpoints
         Guid id, ClaimsPrincipal user, IClaimDesk desk, IMemberDirectory members, Func<ClaimFile, string, Task<IResult>> action,
         CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
         if (await desk.FindAsync(id, cancellationToken) is not { } file)
             return Results.NotFound();

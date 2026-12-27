@@ -132,7 +132,7 @@ internal static class ModerationEndpoints
         Guid id, ClaimsPrincipal user, Cases cases, IMemberDirectory members,
         Func<ModerationCase, string, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
         if (await cases.FindAsync(id, cancellationToken) is not { } moderated)
             return Results.NotFound();

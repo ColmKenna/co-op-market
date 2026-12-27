@@ -157,7 +157,7 @@ internal static class VerificationEndpoints
         Guid id, ClaimsPrincipal user, Verifications verifications, IMemberDirectory members,
         Func<Verification, string, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
         if (await verifications.FindAsync(id, cancellationToken) is not { } verification)
             return Results.NotFound();

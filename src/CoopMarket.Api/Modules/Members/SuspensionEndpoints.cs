@@ -33,7 +33,7 @@ internal static class SuspensionEndpoints
                                     && await suspensions.FindRunningAsync(member.Id, cancellationToken) is { } running
             ? new SuspensionNotice(running.Reason, running.StartedAtUtc, options.Value.ContactEmail)
             : null;
-        PauseNotice? paused = user.FindFirstValue("sub") is { Length: > 0 } accountId
+        PauseNotice? paused = user.TryGetAccountId(out string? accountId)
             ? await departures.FindPauseAsync(accountId, cancellationToken)
             : null;
         return Results.Ok(new OwnSuspensionResponse(current, paused));
@@ -70,7 +70,7 @@ internal static class SuspensionEndpoints
         Guid id, SuspendRequest form, ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions,
         IEscalations escalations, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         Dictionary<string, string[]> errors = ValidateSuspension(form, out string reason, out string? note);
@@ -104,7 +104,7 @@ internal static class SuspensionEndpoints
     private static async Task<IResult> EndAsync(
         Guid id, ClaimsPrincipal user, Suspensions suspensions, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         return await suspensions.EndAsync(id, accountId, cancellationToken) ? Results.NoContent() : Results.Conflict();

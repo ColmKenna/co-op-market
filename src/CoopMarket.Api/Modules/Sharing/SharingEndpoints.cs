@@ -64,7 +64,7 @@ internal static class SharingEndpoints
     /// <returns>Everyone with whom a signed-in member can't start anything.</returns>
     private static async Task<IReadOnlyCollection<Guid>> FindBlockedAsync(
         ClaimsPrincipal user, IBlocks blocks, CancellationToken cancellationToken) =>
-        user.FindFirstValue("sub") is { Length: > 0 } accountId ? await blocks.FindForAccountAsync(accountId, cancellationToken) : [];
+        user.TryGetAccountId(out string? accountId) ? await blocks.FindForAccountAsync(accountId, cancellationToken) : [];
 
     /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
     private static async Task<bool> SeesHiddenAsync(
