@@ -24,7 +24,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 
     public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
         db.Businesses.AsNoTracking().Where(b => b.OwnerMemberId == memberId)
-            .Select(b => new SellerBusiness(b.Id, b.IsComplete, b.IsHidden)).SingleOrDefaultAsync(token);
+            .Select(b => new SellerBusiness(b.Id, b.IsComplete, b.IsHidden, b.IsNotVatRegistered)).SingleOrDefaultAsync(token);
 
     // Seller roles can be chosen before the first business form is saved. Never overwrite
     // a profile saved concurrently with the first product.
@@ -43,7 +43,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         try
         {
             await db.SaveChangesAsync(token);
-            return new SellerBusiness(business.Id, false, false);
+            return new SellerBusiness(business.Id, false, false, false);
         }
         catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
         {

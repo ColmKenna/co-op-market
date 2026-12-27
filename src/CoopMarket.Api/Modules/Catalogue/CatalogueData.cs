@@ -33,11 +33,14 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .Select(p => new
             {
                 p.Id, p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
+                p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate,
+                Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
                 p.SellerRole, State = p.State.ToString(), p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc
             }).ToArrayAsync(token);
         return [new ExportSection("products", "Your products", products.Select(p => new
         {
             p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
+            p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate, p.Tiers,
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()

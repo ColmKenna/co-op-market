@@ -47,6 +47,7 @@ internal static class CatalogueEndpoints
         seller.MapPost("/products", CreateAsync);
         seller.MapPut("/products/{id:guid}", EditAsync);
         ProductChanges.Map(seller);
+        PriceEndpoints.Map(seller);
     }
 
     private static async Task<IResult> ListAsync(

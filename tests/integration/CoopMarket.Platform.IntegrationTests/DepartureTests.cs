@@ -32,6 +32,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["alerts.EmailQueue"] = "Deleted",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "Deleted with the product",
+        ["catalogue.PriceTier"] = "Deleted with the product",
         ["catalogue.Products"] = "Deleted before the business",
         ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",

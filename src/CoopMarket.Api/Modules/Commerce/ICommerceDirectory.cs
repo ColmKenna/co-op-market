@@ -20,4 +20,4 @@ internal interface ICommerceDirectory
 
 internal sealed record HeldRoles(IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole);
 
-internal sealed record SellerBusiness(Guid Id, bool IsComplete, bool IsHidden);
+internal sealed record SellerBusiness(Guid Id, bool IsComplete, bool IsHidden, bool IsNotVatRegistered);

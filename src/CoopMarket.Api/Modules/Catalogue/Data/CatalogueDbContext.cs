@@ -13,6 +13,12 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.Entity<PriceTier>(tier =>
+        {
+            tier.HasOne<Product>().WithMany(p => p.Tiers).HasForeignKey(t => t.ProductId);
+            tier.Property(t => t.Price).HasPrecision(12, 2);
+            tier.HasIndex(t => new { t.ProductId, t.Role, t.Quantity }).IsUnique().HasFilter(null);
+        });
         model.Entity<ProductImage>(image =>
         {
             image.HasOne<Product>().WithMany(p => p.Images).HasForeignKey(i => i.ProductId);
@@ -28,6 +34,9 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
         model.Entity<Product>(product =>
         {
             product.HasOne(p => p.Category).WithMany().HasForeignKey(p => p.CategoryId);
+            product.Property(p => p.UnitPrice).HasPrecision(12, 2);
+            product.Property(p => p.VatRate).HasPrecision(5, 2);
+            product.Property(p => p.SalePrice).HasPrecision(12, 2);
             product.Property(p => p.Name).HasMaxLength(Product.NameLimit);
             product.Property(p => p.Description).HasMaxLength(Product.DescriptionLimit);
             product.Property(p => p.Sku).HasMaxLength(Product.SkuLimit).UseCollation("Latin1_General_100_CI_AS");
@@ -67,6 +76,12 @@ internal sealed class Product
     public bool PublishOnCompletion { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset? PublishedAtUtc { get; set; }
+    public decimal? UnitPrice { get; set; }
+    public decimal VatRate { get; set; }
+    public decimal? SalePrice { get; set; }
+    public DateOnly? SaleFrom { get; set; }
+    public DateOnly? SaleUntil { get; set; }
+    public List<PriceTier> Tiers { get; } = [];
     public List<ProductImage> Images { get; } = [];
     public byte[] Version { get; init; } = [];
 }
@@ -78,4 +93,13 @@ internal sealed class ProductImage
     public Guid ProductId { get; init; }
     public int Position { get; set; }
     public required byte[] Content { get; init; }
+}
+
+internal sealed class PriceTier
+{
+    public Guid Id { get; init; }
+    public Guid ProductId { get; init; }
+    public CommerceRole? Role { get; init; }
+    public int Quantity { get; init; }
+    public decimal Price { get; set; }
 }

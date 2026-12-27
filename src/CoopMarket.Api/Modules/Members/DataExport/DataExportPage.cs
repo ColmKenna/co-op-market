@@ -147,6 +147,7 @@ internal sealed partial class DataExportPage
             DateOnly day => day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture),
             TimeOnly time => time.ToString("HH:mm", CultureInfo.InvariantCulture),
             Enum name => ToWords(name.ToString()),
+            decimal amount => amount.ToString("0.00", CultureInfo.InvariantCulture),
             int number => number.ToString(CultureInfo.InvariantCulture),
             _ => null
         };

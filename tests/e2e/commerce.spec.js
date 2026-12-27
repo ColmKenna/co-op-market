@@ -88,6 +88,15 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByLabel('Product images').setInputFiles({ name: 'carrots.png', mimeType: 'image/png', buffer });
   await page.getByRole('button', { name: 'Upload images' }).click();
   await expect(page.getByRole('img', { name: 'Carrots, image 1' })).toBeVisible();
+  await page.getByRole('link', { name: 'Manage prices' }).click();
+  await page.getByLabel('Unit price (€)').fill('10');
+  await page.getByLabel('VAT rate (%)').fill('23');
+  await page.getByLabel('From quantity').fill('10');
+  await page.getByLabel('Price per unit (€)').fill('8');
+  await page.getByRole('button', { name: 'Save prices' }).click();
+  await expect(page.getByText('Prices saved.')).toBeVisible();
+  await expect(page.getByText(/Customer · €12[.,]30 · Includes VAT/)).toBeVisible();
+  await page.getByRole('link', { name: 'Back to product' }).click();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · ACTIVE' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove image 1' }).click();

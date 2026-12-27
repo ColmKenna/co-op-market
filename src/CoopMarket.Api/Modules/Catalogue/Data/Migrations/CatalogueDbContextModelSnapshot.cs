@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227081306_ProductImages";
+    public override string LastMigrationId => "20261227092405_ProductPrices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -49,6 +49,33 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Categories", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Price")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("int");
+
+                b.Property<int?>("Role")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProductId", "Role", "Quantity")
+                    .IsUnique();
+
+                b.ToTable("PriceTier", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>
@@ -85,6 +112,16 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("PublishedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<DateOnly?>("SaleFrom")
+                    .HasColumnType("date");
+
+                b.Property<decimal?>("SalePrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<DateOnly?>("SaleUntil")
+                    .HasColumnType("date");
+
                 b.Property<int>("SellerRole")
                     .HasColumnType("int");
 
@@ -101,6 +138,14 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(40)
                     .HasColumnType("nvarchar(40)");
+
+                b.Property<decimal?>("UnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<decimal>("VatRate")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
 
                 b.Property<byte[]>("Version")
                     .IsConcurrencyToken()
@@ -154,6 +199,15 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", null)
+                    .WithMany("Tiers")
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Category", "Category")
@@ -177,6 +231,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>
             {
                 b.Navigation("Images");
+
+                b.Navigation("Tiers");
             });
 #pragma warning restore 612, 618
     }

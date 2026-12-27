@@ -666,3 +666,13 @@ public sealed record CategoryDto(Guid Id, string Path);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
     Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null);
+
+public sealed record PriceRowDto(CommerceRole? Role, int Quantity, decimal Price);
+public sealed record PriceChangeDto(string Version, decimal UnitPrice, decimal VatRate, decimal? SalePrice,
+    DateOnly? SaleFrom, DateOnly? SaleUntil, PriceRowDto[] Tiers);
+public sealed record UnitBreakDto(int Quantity, decimal UnitPrice);
+public sealed record BuyerPriceDto(decimal UnitPrice, bool Sale, string VatLabel, UnitBreakDto[] Tiers);
+public sealed record PricePreviewDto(CommerceRole Role, BuyerPriceDto Price);
+public sealed record SellerPricingDto(string Name, string Version, CommerceRole SellerRole, int MinimumOrderQuantity,
+    decimal? UnitPrice, bool NoVat, decimal VatRate, decimal? SalePrice, DateOnly? SaleFrom, DateOnly? SaleUntil,
+    PriceRowDto[] Tiers, PricePreviewDto[]? Preview);

@@ -1,0 +1,99 @@
+@page "/products/{id:guid}/prices"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Products.PricesModel
+@{
+    ViewData["Title"] = "Product prices";
+    ViewData["HasForm"] = true;
+}
+
+<a asp-page="/Products/Index" asp-route-edit="@RouteData.Values["id"]">Back to product</a>
+@if (Model.Product is not { } product)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <h1>Prices for @product.Name</h1>
+    @if (TempData["StatusMessage"] is string status)
+    {
+        <div class="alert alert-success" role="status">@status</div>
+    }
+    @if (TempData["Warning"] is string warning)
+    {
+        <div class="alert alert-error" role="alert">@warning</div>
+    }
+    <form method="post" class="form-stack">
+        <input type="hidden" asp-for="Version" />
+        <div asp-validation-summary="All" role="alert"></div>
+        <section class="card form-stack">
+            <h2>Standard price</h2>
+            <p>@(product.NoVat ? "Your business does not charge VAT." : "Enter euro prices before VAT. Customers see the VAT-inclusive price.")</p>
+            <div class="field">
+                <label asp-for="UnitPrice">Unit price (€)</label>
+                <input asp-for="UnitPrice" type="number" step="0.01" min="0.01" required />
+            </div>
+            @if (!product.NoVat)
+            {
+                <div class="field">
+                    <label asp-for="VatRate">VAT rate (%)</label>
+                    <input asp-for="VatRate" type="number" min="0" max="100" step="0.01" required />
+                </div>
+            }
+        </section>
+        @if (product.SellerRole == CommerceRole.Wholesaler)
+        {
+            <section class="card form-stack">
+                <h2>Volume and role prices</h2>
+                <p>For all roles, start at a quantity of 2 or more. A specific role gets its own price list starting at 1, replacing the shared prices. Larger quantities must cost the same or less per unit.</p>
+                <p>Leave both numbers blank to remove a row.</p>
+                @for (int i = 0; i < Model.Rows.Count; i++)
+                {
+                    <fieldset class="field">
+                        <legend>Price @(i + 1)</legend>
+                        <label asp-for="Rows[i].Role">Buyer role</label>
+                        <select asp-for="Rows[i].Role" asp-items="Html.GetEnumSelectList<CommerceRole>()">
+                            <option value="">All roles</option>
+                        </select>
+                        <label asp-for="Rows[i].Quantity">From quantity</label>
+                        <input asp-for="Rows[i].Quantity" type="number" min="1" />
+                        <label asp-for="Rows[i].Price">Price per unit (€)</label>
+                        <input asp-for="Rows[i].Price" type="number" min="0.01" step="0.01" />
+                    </fieldset>
+                }
+                @if (Model.Rows.Count < 100)
+                {
+                    <button class="btn btn-secondary" name="add" value="true" formnovalidate>Add price row</button>
+                }
+            </section>
+        }
+        <section class="card form-stack">
+            <h2>Sale (optional)</h2>
+            <p>Both dates are included, using Irish time. Buyers keep any lower price they qualify for. Clear all three fields to end a sale.</p>
+            <div class="field">
+                <label asp-for="SalePrice">Sale price (€)</label>
+                <input asp-for="SalePrice" type="number" min="0.01" step="0.01" />
+            </div>
+            <div class="field">
+                <label asp-for="SaleFrom">First day</label>
+                <input asp-for="SaleFrom" type="date" asp-format="{0:yyyy-MM-dd}" />
+            </div>
+            <div class="field">
+                <label asp-for="SaleUntil">Last day</label>
+                <input asp-for="SaleUntil" type="date" asp-format="{0:yyyy-MM-dd}" />
+            </div>
+        </section>
+        <button class="btn btn-primary" type="submit">Save prices</button>
+    </form>
+    @if (product.Preview is { } preview)
+    {
+        <section class="card">
+            <h2>Current prices at the minimum order of @product.MinimumOrderQuantity</h2>
+            <ul>
+                @foreach (var row in preview)
+                {
+                    <li>@row.Role · €@row.Price.UnitPrice.ToString("0.00") · @row.Price.VatLabel @(row.Price.Sale ? " · Sale" : "")</li>
+                }
+            </ul>
+        </section>
+    }
+}

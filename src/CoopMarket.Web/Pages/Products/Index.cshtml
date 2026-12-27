@@ -30,6 +30,7 @@
         <a asp-page="/Products/Index">Back to my products</a>
         <section class="card">
             <h2>@selected.Name · @selected.State.ToUpperInvariant()</h2>
+            <p><a asp-page="/Products/Prices" asp-route-id="@selected.Id">Manage prices</a></p>
             <div asp-validation-summary="All" role="alert"></div>
             <form method="post" asp-page-handler="Change" class="form-stack">
                 <input type="hidden" asp-for="Edit" id="state-id" />
