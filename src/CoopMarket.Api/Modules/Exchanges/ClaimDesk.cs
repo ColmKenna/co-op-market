@@ -32,6 +32,9 @@ internal sealed class ClaimDesk(ExchangesDbContext db, Claims claims, Conversati
                 await claims.FindPhotoIdsAsync([claim], cancellationToken))
             : null;
 
+    public Task<ClaimParties?> FindPartiesAsync(Guid id, CancellationToken cancellationToken) =>
+        claims.FindPartiesAsync(id, cancellationToken);
+
     public Task<byte[]?> ReadPhotoAsync(Guid id, Guid photoId, CancellationToken cancellationToken) =>
         claims.ReadPhotoAsync(id, photoId, cancellationToken);
 
