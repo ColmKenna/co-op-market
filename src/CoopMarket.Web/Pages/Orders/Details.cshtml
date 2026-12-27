@@ -90,5 +90,19 @@ else
             </table>
         </div>
         <partial name="_OrderTotals" model="new TotalsView(order)" />
+        <h3>How to pay</h3>
+        @if (order.Invoice.PaymentInstructions is { } instructions)
+        {
+            <p class="multiline">@instructions</p>
+        }
+        else if (order.IsYours)
+        {
+            <p>Ask the seller how they would like to be paid.</p>
+        }
+        else
+        {
+            <p>This invoice doesn't say how to pay you. <a asp-page="/Credit/Index">Add it for new invoices</a></p>
+        }
+        <p><a class="btn btn-secondary" asp-page="/Orders/Details" asp-route-id="@order.Id" asp-page-handler="Invoice">Download the invoice (PDF)</a></p>
     </section>
 }

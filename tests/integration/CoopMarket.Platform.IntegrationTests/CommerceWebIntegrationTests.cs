@@ -1119,6 +1119,15 @@ public sealed class CommerceWebIntegrationTests
             Assert.Contains(text, html);
         Assert.Equal(!isYours, html.Contains($"/buyers/{MemberId}"));
         Assert.Contains(isYours ? "Farm has your order." : "Shop ordered this from you.", html);
+        Assert.Contains(isYours ? "Ask the seller how they would like to be paid." : "This invoice doesn't say how to pay you.", html);
+
+        string download = Regex.Match(html, "href=\"([^\"]*)\"[^>]*>Download the invoice").Groups[1].Value;
+        api.Responses[$"/api/v1/orders/{OrderId}/invoice"] = (HttpStatusCode.OK, "%PDF");
+        using HttpResponseMessage invoice = await client.GetAsync(download);
+        Assert.Equal("application/pdf", invoice.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("%PDF", await invoice.Content.ReadAsStringAsync());
+        api.Responses[$"/api/v1/orders/{OrderId}/invoice"] = (HttpStatusCode.ServiceUnavailable, "");
+        Assert.Contains("Order 10001", await client.GetStringAsync(download));
 
         using HttpResponseMessage missing = await client.GetAsync($"/orders/{MemberId}");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -1146,7 +1155,7 @@ public sealed class CommerceWebIntegrationTests
             {
                 ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
                 ["/api/v1/credit"] = (HttpStatusCode.OK, $$"""
-                    {"businessTerm":"Net30","privateTerm":"DueOnReceipt","buyers":[{{BuyerJson}}],"hasMore":true}
+                    {"businessTerm":"Net30","privateTerm":"DueOnReceipt","paymentInstructions":"IBAN IE29","buyers":[{{BuyerJson}}],"hasMore":true}
                     """),
                 [buyer] = (HttpStatusCode.OK, BuyerJson)
             }
@@ -1155,7 +1164,7 @@ public sealed class CommerceWebIntegrationTests
         using var client = CreateClient(factory, Alice);
         var cookies = new CookieContainer();
         string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/buyers"));
-        foreach (string text in new[] { "Bobby", "Within 7 days", "€250.50", "On hold", ">Customers</a>", "/buyers?number=2" })
+        foreach (string text in new[] { "Bobby", "Within 7 days", "€250.50", "On hold", ">Customers</a>", "/buyers?number=2", "IBAN IE29" })
             Assert.Contains(text, html, StringComparison.OrdinalIgnoreCase);
         Assert.Matches("<option[^>]*selected=\"selected\"[^>]*>Within 30 days", html);
         Assert.Matches("<option[^>]*selected=\"selected\"[^>]*>Due on receipt", html);

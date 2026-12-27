@@ -831,6 +831,7 @@ legend {
 .table-scroll { overflow-x: auto; }
 .table-scroll table { width: 100%; border-collapse: collapse; }
 .table-scroll th, .table-scroll td { text-align: left; padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--border); }
+.table-scroll th { overflow-wrap: normal; }
 
 .cart-actions { justify-content: flex-end; }
 .checkout .form-stack { max-width: none; }

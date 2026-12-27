@@ -12,7 +12,7 @@ else
 {
     <h1>@(orders.Length == 1 ? "Your order is placed" : $"Your {orders.Length} orders are placed")</h1>
     <section class="card">
-        <p>@(orders.Length == 1 ? "The seller knows about it." : "Each seller knows about theirs.") Pay the seller by the day below. coop-market doesn't take payments.</p>
+        <p>@(orders.Length == 1 ? "The seller knows about it." : "Each seller knows about theirs.") @(orders.Length == 1 ? "The invoice comes by email and is on the order page." : "The invoices come by email and are on the order pages.") Pay the seller by the day below. coop-market doesn't take payments.</p>
         <ul class="activity">
             @foreach (var order in orders)
             {

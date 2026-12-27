@@ -99,7 +99,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                     .Select(line => new { line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total })
                     .ToArray(),
                 VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),
-                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status }
+                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions }
             })
     ];
 
@@ -113,7 +113,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         [
             new
             {
-                settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit,
+                settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit, settings.PaymentInstructions,
                 Buyers = buyers.Select(account => new
                 {
                     Name = names[account.BuyerId], account.Term, account.LimitChoice, account.CreditLimit,

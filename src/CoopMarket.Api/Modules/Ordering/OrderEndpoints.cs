@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
-using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Ordering.Data;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +23,7 @@ internal static class OrderEndpoints
         group.MapGet("/unfinished", FindUnfinishedAsync);
         group.MapGet("/checkouts/{id:guid}", FindCheckoutAsync);
         group.MapGet("/{id:guid}", ShowAsync);
+        group.MapGet("/{id:guid}/invoice", DownloadInvoiceAsync);
     }
 
     /// <summary>What stands in the way of deleting their account.</summary>
@@ -45,18 +45,11 @@ internal static class OrderEndpoints
     }
 
     private static async Task<IResult> ShowAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db,
-        CancellationToken token)
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        Guid? businessId = (await commerce.FindBusinessAsync(member.Id, token))?.Id;
-        // Nobody else learns that it exists.
-        if (await db.Orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats)
-                .Include(order => order.Lines).AsSplitQuery()
-                .SingleOrDefaultAsync(
-                    order => order.Id == id && (order.BuyerId == member.Id || order.BusinessId == businessId), token)
-            is not { } order)
+        if (await orders.FindAsync(id, member.Id, token) is not { } order)
             return Results.NotFound();
 
         return Results.Ok(new
@@ -68,7 +61,20 @@ internal static class OrderEndpoints
             Lines = order.Lines.OrderBy(line => line.Position)
                 .Select(line => new { line.ProductId, line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total }),
             Vats = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }),
-            Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status }
+            Invoice = new
+            {
+                order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions
+            }
         });
+    }
+
+    private static async Task<IResult> DownloadInvoiceAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        return await orders.FindAsync(id, member.Id, token) is { } order
+            ? Results.File(InvoiceDocument.Create(order), InvoiceDocument.ContentType, InvoiceDocument.FileName(order))
+            : Results.NotFound();
     }
 }

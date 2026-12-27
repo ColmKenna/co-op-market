@@ -23,6 +23,7 @@
 
     <ItemGroup>
         <EmbeddedResource Include="Places\places.txt" />
+        <EmbeddedResource Include="Documents\Fonts\*.ttf" />
     </ItemGroup>
 
     <ItemGroup>

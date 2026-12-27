@@ -41,13 +41,21 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<OrderDto>> GetOrderAsync(Guid id, CancellationToken token) =>
         SendAsync<OrderDto>(ct => httpClient.GetAsync($"/api/v1/orders/{id}", ct), token);
 
+    public async Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/orders/{orderId}/invoice");
+        return await StreamAsync(request, token);
+    }
+
     public Task<ApiResult<CreditDto>> GetCreditAsync(int number, CancellationToken token) =>
         SendAsync<CreditDto>(ct => httpClient.GetAsync($"/api/v1/credit?number={number}", ct), token);
 
     public Task<ApiResult<Done>> SaveCreditAsync(
-        PaymentTerm businessTerm, PaymentTerm privateTerm, decimal? creditLimit, CancellationToken token) =>
+        PaymentTerm businessTerm, PaymentTerm privateTerm, decimal? creditLimit, string? paymentInstructions,
+        CancellationToken token) =>
         SendAsync(
-            ct => httpClient.PutAsJsonAsync("/api/v1/credit", new { businessTerm, privateTerm, creditLimit }, ct), Nothing, token);
+            ct => httpClient.PutAsJsonAsync(
+                "/api/v1/credit", new { businessTerm, privateTerm, creditLimit, paymentInstructions }, ct), Nothing, token);
 
     public Task<ApiResult<BuyerDto>> GetBuyerAsync(Guid id, CancellationToken token) =>
         SendAsync<BuyerDto>(ct => httpClient.GetAsync($"/api/v1/credit/buyers/{id}", ct), token);

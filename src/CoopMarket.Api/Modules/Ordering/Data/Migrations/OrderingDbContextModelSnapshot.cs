@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227210436_AddOrders";
+    public override string LastMigrationId => "20261227222352_AddInvoiceDelivery";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -184,6 +184,10 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(12, 2)
                     .HasColumnType("decimal(12,2)");
 
+                b.Property<string>("PaymentInstructions")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
                 b.Property<int>("PrivateTerm")
                     .HasColumnType("int");
 
@@ -206,11 +210,21 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("DueOn")
                     .HasColumnType("date");
 
+                b.Property<int>("EmailAttempts")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("EmailDueAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<DateOnly>("IssuedOn")
                     .HasColumnType("date");
 
                 b.Property<int>("Number")
                     .HasColumnType("int");
+
+                b.Property<string>("PaymentInstructions")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
 
                 b.Property<int>("Status")
                     .HasColumnType("int");
@@ -220,6 +234,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("decimal(28,2)");
 
                 b.HasKey("OrderId");
+
+                b.HasIndex("EmailDueAtUtc")
+                    .HasFilter("[EmailDueAtUtc] IS NOT NULL");
 
                 b.HasIndex("BusinessId", "Number")
                     .IsUnique();

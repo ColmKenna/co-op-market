@@ -75,6 +75,8 @@ public sealed class CreditTests(SqlServerFixture sqlServer) : MarketTests(sqlSer
         Assert.Equal(HttpStatusCode.BadRequest, await SaveAsync(Alice, "Net30", "Net30", -1));
         Assert.Equal(HttpStatusCode.BadRequest, await SaveAsync(Alice, "Net30", "Net30", 1.005m));
         Assert.Equal(HttpStatusCode.BadRequest, await SaveAsync(Alice, "Net31", "Net30", null));
+        Assert.Equal(["PaymentInstructions"], await ErrorsAsync(Alice.PutAsJsonAsync(
+            Credit, new { businessTerm = "Net30", privateTerm = "Net30", paymentInstructions = new string('x', 501) })));
         Assert.Equal(HttpStatusCode.BadRequest, await SaveBuyerAsync(Alice, bob, null, "Own", null));
         Assert.Equal(HttpStatusCode.NotFound, await SaveBuyerAsync(Carol, bob, null, "Standard", null, "Blocked"));
         Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"{Credit}/buyers/{bob}")));

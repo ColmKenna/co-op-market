@@ -63,7 +63,8 @@ public sealed record BuyerDto(
     decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null);
 
 public sealed record CreditDto(
-    PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore);
+    PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore,
+    string? PaymentInstructions = null);
 
 /// <summary>What stands in the way of ordering from one seller.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CheckoutProblem>))]
@@ -132,7 +133,9 @@ public sealed record PartyDto(
 public sealed record OrderLineDto(
     string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
 
-public sealed record InvoiceDto(int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status);
+/// <param name="PaymentInstructions">Null when the seller gave none.</param>
+public sealed record InvoiceDto(
+    int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status, string? PaymentInstructions = null);
 
 /// <param name="BuyerId">Only for the seller.</param>
 /// <param name="DeliverTo">Null when the buyer collects it.</param>

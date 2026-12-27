@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
@@ -264,6 +265,54 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
         Assert.Equal("Cobh", contact.GetProperty("town").GetString());
         Assert.Equal("Cork", contact.GetProperty("county").GetString());
         Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, Guid.NewGuid(), await ReviewAsync(Bob, "Cork")));
+    }
+
+    [Fact]
+    public async Task Should_EmailTheInvoiceToTheBuyer_And_LetBothDownloadIt()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync("/api/v1/credit", new
+        {
+            businessTerm = "Net30", privateTerm = "Net7", paymentInstructions = " IBAN IE29\r\nMarket farm "
+        })));
+        await StartPrivatelyAsync(Bob, Parsnips, 1);
+        var checkout = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, checkout, await ReviewAsync(Bob, "Cork")));
+        Guid id = (await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid();
+        // What the seller changes later doesn't change this invoice.
+        await StatusOfAsync(Alice.PutAsJsonAsync("/api/v1/credit", new { businessTerm = "Net30", privateTerm = "Net7" }));
+        JsonElement order = await Bob.GetFromJsonAsync<JsonElement>($"{Orders}/{id}");
+        Assert.Equal("IBAN IE29\nMarket farm", order.GetProperty("invoice").GetProperty("paymentInstructions").GetString());
+
+        EmailSender.IsFailing = true;
+        await SendInvoicesAsync();
+        EmailSender.IsFailing = false;
+        await SendInvoicesAsync();
+        Assert.DoesNotContain(EmailSender.Sent, email => email.Attachment is not null);
+        Clock.Advance(TimeSpan.FromMinutes(5));
+        await Task.WhenAll(SendInvoicesAsync(), SendInvoicesAsync());
+        Clock.Advance(TimeSpan.FromDays(1));
+        await SendInvoicesAsync();
+        ApiEmailMessage email = Assert.Single(EmailSender.Sent, email => email.Attachment is not null);
+        Assert.Equal("bob@example.com", email.To);
+        Assert.Contains("IBAN IE29", email.Body);
+        string fileName = $"invoice-000001-order-{order.GetProperty("number").GetInt64()}.pdf";
+        Assert.Equal(fileName, email.Attachment!.FileName);
+
+        foreach (HttpClient client in new[] { Alice, Bob })
+        {
+            using HttpResponseMessage response = await client.GetAsync($"{Orders}/{id}/invoice");
+            Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal(fileName, response.Content.Headers.ContentDisposition?.FileName);
+            Assert.True((await response.Content.ReadAsByteArrayAsync()).AsSpan().StartsWith("%PDF"u8));
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"{Orders}/{id}/invoice")));
+
+        Task SendInvoicesAsync() => WithAsync<InvoiceMailer, int>(async mailer =>
+        {
+            await mailer.SendWaitingAsync(CancellationToken.None);
+            return 0;
+        });
     }
 
     [Fact]

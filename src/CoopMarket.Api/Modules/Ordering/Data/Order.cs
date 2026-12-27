@@ -144,6 +144,8 @@ internal sealed class OrderVat
 /// <summary>Asks the buyer to pay for one order. What it says is on the order.</summary>
 internal sealed class Invoice
 {
+    public const int InstructionsLimit = 500;
+
     public Guid OrderId { get; init; }
     public Guid BusinessId { get; init; }
     public Guid BuyerId { get; init; }
@@ -155,6 +157,14 @@ internal sealed class Invoice
     public DateOnly DueOn { get; init; }
     public decimal Total { get; init; }
     public InvoiceStatus Status { get; set; }
+
+    /// <summary>The seller's words, such as a bank account. Null when the seller gave none.</summary>
+    public string? PaymentInstructions { get; init; }
+
+    /// <summary>When to email it to the buyer. Null when that is done, or was given up.</summary>
+    public DateTimeOffset? EmailDueAtUtc { get; init; }
+
+    public int EmailAttempts { get; init; }
 }
 
 /// <summary>

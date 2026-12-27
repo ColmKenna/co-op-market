@@ -310,6 +310,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.getByRole('heading', { name: 'Invoice INV-000001' })).toBeVisible();
   await expect(buyer.getByText('Includes €16.94 VAT.')).toBeVisible();
   const order = buyer.url();
+  const downloading = buyer.waitForEvent('download');
+  await buyer.getByRole('link', { name: 'Download the invoice (PDF)' }).click();
+  expect((await downloading).suggestedFilename()).toMatch(/^invoice-000001-order-\d+\.pdf$/);
   await context.close();
 
   await page.goto('/activity');
@@ -320,6 +323,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: 'Brid', exact: true })).toBeVisible();
   await page.goto('/buyers');
   await expect(page.getByRole('row', { name: /Brid/ })).toContainText('€90.60');
+  await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
+  await page.getByRole('button', { name: 'Save payment terms' }).click();
+  await expect(page.getByLabel('How to pay you')).toHaveValue(/IBAN IE29/);
 
   // Leave nothing for sale, so that the test can run again on the same database.
   await page.goto(sellerPage);

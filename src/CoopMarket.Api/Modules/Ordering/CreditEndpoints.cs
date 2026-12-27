@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Ordering;
 
-internal sealed record CreditInput(PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit);
+internal sealed record CreditInput(PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, string? PaymentInstructions);
 
 internal sealed record BuyerInput(PaymentTerm? Term, LimitChoice LimitChoice, decimal? CreditLimit, BuyerStatus Status);
 
@@ -56,7 +56,7 @@ internal static class CreditEndpoints
         Dictionary<Guid, string> names = await members.FindNamesAsync([.. page.Select(account => account.BuyerId)], token);
         return Results.Ok(new
         {
-            settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit,
+            settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit, settings.PaymentInstructions,
             Buyers = page.Take(PageSize).Select(account => Describe(account, names, debts.GetValueOrDefault(account.BuyerId))),
             HasMore = page.Length > PageSize
         });
@@ -72,6 +72,12 @@ internal static class CreditEndpoints
             return Results.BadRequest();
         if (LimitError(input.CreditLimit) is { } error)
             return error;
+        string? instructions = string.IsNullOrWhiteSpace(input.PaymentInstructions)
+            ? null
+            : input.PaymentInstructions.Trim().ReplaceLineEndings("\n");
+        if (instructions?.Length > Invoice.InstructionsLimit)
+            return Invalid(
+                $"Use at most {Invoice.InstructionsLimit} characters.", nameof(CreditSettings.PaymentInstructions));
         SellerBusiness business = await commerce.EnsureBusinessAsync(member.Id, token);
         if (business.IsHidden)
             return Results.Forbid();
@@ -86,6 +92,7 @@ internal static class CreditEndpoints
         settings.BusinessTerm = input.BusinessTerm;
         settings.PrivateTerm = input.PrivateTerm;
         settings.CreditLimit = input.CreditLimit;
+        settings.PaymentInstructions = instructions;
         try
         {
             await db.SaveChangesAsync(token);
@@ -159,6 +166,6 @@ internal static class CreditEndpoints
             ? null
             : Invalid("Enter an amount in euro of 0 or more, with at most two decimal places.");
 
-    private static IResult Invalid(string message) =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { ["CreditLimit"] = [message] });
+    private static IResult Invalid(string message, string field = nameof(CreditSettings.CreditLimit)) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 }

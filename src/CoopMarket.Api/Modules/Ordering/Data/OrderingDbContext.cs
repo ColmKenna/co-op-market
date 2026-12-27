@@ -34,6 +34,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             settings.HasKey(s => s.BusinessId);
             settings.Property(s => s.BusinessId).ValueGeneratedNever();
             settings.Property(s => s.CreditLimit).HasPrecision(12, 2);
+            settings.Property(s => s.PaymentInstructions).HasMaxLength(Invoice.InstructionsLimit);
         });
         model.Entity<BuyerAccount>(account =>
         {
@@ -137,7 +138,9 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             invoice.HasKey(i => i.OrderId);
             invoice.HasIndex(i => new { i.BusinessId, i.Number }).IsUnique();
             invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
+            invoice.HasIndex(i => i.EmailDueAtUtc).HasFilter("[EmailDueAtUtc] IS NOT NULL");
             invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
+            invoice.Property(i => i.PaymentInstructions).HasMaxLength(Invoice.InstructionsLimit);
         });
     }
 

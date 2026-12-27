@@ -23,4 +23,18 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
             _ => Page()
         };
     }
+
+    public async Task<IActionResult> OnGetInvoiceAsync(Guid id, CancellationToken token)
+    {
+        StreamedResponse invoice = await api.GetInvoiceAsync(id, token);
+        Response.RegisterForDispose(invoice);
+        if (invoice.Content is { } content)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return File(content, "application/pdf", invoice.FileName ?? "invoice.pdf");
+        }
+
+        // The page itself says what is wrong when it can't be shown either.
+        return await OnGetAsync(id, token);
+    }
 }
