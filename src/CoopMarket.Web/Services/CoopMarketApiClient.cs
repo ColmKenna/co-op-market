@@ -6,7 +6,10 @@ using Polly;
 namespace CoopMarket.Web.Services;
 
 /// <summary>Calls <c>CoopMarket.Api</c> as the signed-in user, or as nobody for a visitor.</summary>
-public sealed partial class CoopMarketApiClient(HttpClient httpClient, PlacesCache? placesCache = null)
+public sealed partial class CoopMarketApiClient(
+    HttpClient httpClient,
+    PlacesCache? placesCache = null,
+    OwnProfileCache? ownProfileCache = null)
 {
     private async Task<StreamedResponse> StreamAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

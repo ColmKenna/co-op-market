@@ -28,9 +28,14 @@ internal sealed class UnseenAlertsPrefetchFilter : IAsyncPageFilter, IOrderedFil
             if (!isActivity)
                 context.HttpContext.RequestServices.GetRequiredService<UnseenAlerts>().Prefetch(context.HttpContext);
 
-            // On /Index and /Commerce/Roles, EnsureOwnProfileAsync runs in the handler first.
-            if (!string.Equals(path, "/Index", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(path, "/Commerce/Roles", StringComparison.OrdinalIgnoreCase))
+            bool isProfileBootstrapPage =
+                string.Equals(path, "/Index", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(path, "/Commerce/Roles", StringComparison.OrdinalIgnoreCase);
+
+            // On /Index and /Commerce/Roles, wait for EnsureOwnProfileAsync only when the profile cache is cold.
+            OwnProfileCache? profileCache = context.HttpContext.RequestServices.GetService<OwnProfileCache>();
+            if (!isProfileBootstrapPage ||
+                (profileCache is not null && profileCache.HasCachedProfile(context.HttpContext.User)))
             {
                 commerceSession = context.HttpContext.RequestServices.GetRequiredService<ActiveCommerceSession>();
                 commerceSession.Prefetch(context.HttpContext);
