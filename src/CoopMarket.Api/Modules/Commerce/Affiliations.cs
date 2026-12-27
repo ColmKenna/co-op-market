@@ -2,6 +2,7 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Pagination;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Commerce;
@@ -34,17 +35,11 @@ internal sealed class Affiliations(
             businesses = businesses.Where(business => EF.Functions.Like(business.Name, pattern, LikeEscapeChar.ToString()));
         }
 
-        int safePage = Math.Clamp(page, 1, int.MaxValue / PageSize);
-        var found = await businesses
+        var (pageItems, hasMore) = await businesses
             .OrderBy(business => business.Name)
             .ThenBy(business => business.Id)
-            .Skip((safePage - 1) * PageSize)
-            .Take(PageSize + 1)
             .Select(business => new { business.Id, business.Name, business.Place })
-            .ToListAsync(cancellationToken);
-
-        bool hasMore = found.Count > PageSize;
-        var pageItems = found.Take(PageSize).ToList();
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
         Guid[] businessIds = [.. pageItems.Select(item => item.Id)];
 
         Dictionary<Guid, (Guid Id, AffiliationStatus Status)> existing = businessIds.Length == 0

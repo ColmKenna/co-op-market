@@ -5,6 +5,7 @@ using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Sharing;
+using CoopMarket.Api.Pagination;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -45,18 +46,14 @@ internal sealed class Suspensions(
             suspension => suspension.MemberId == memberId && suspension.EndedAtUtc == null, cancellationToken);
 
     /// <summary>One page of the members who are suspended now, latest first.</summary>
-    public async Task<(IReadOnlyList<RunningSuspension> Running, bool HasMore)> FindRunningAsync(
-        int page, CancellationToken cancellationToken)
-    {
-        List<RunningSuspension> found = await (
-                from suspension in db.Suspensions
-                join member in db.Members on suspension.MemberId equals member.Id
-                where suspension.EndedAtUtc == null
-                orderby suspension.StartedAtUtc descending, suspension.Id
-                select new RunningSuspension(member.Id, member.DisplayName, suspension.StartedAtUtc))
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize)], found.Count > PageSize);
-    }
+    public Task<(IReadOnlyList<RunningSuspension> Running, bool HasMore)> FindRunningAsync(
+        int page, CancellationToken cancellationToken) =>
+        (from suspension in db.Suspensions
+         join member in db.Members on suspension.MemberId equals member.Id
+         where suspension.EndedAtUtc == null
+         orderby suspension.StartedAtUtc descending, suspension.Id
+         select new RunningSuspension(member.Id, member.DisplayName, suspension.StartedAtUtc))
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
 
     /// <summary>Everything on record about a member, latest first.</summary>
     public Task<List<Suspension>> FindHistoryAsync(Guid memberId, CancellationToken cancellationToken) =>

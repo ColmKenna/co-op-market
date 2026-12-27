@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Pagination;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -25,14 +26,11 @@ internal sealed class Reviews(
     /// <param name="memberId">Who they are about.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    public async Task<(IReadOnlyList<Review> Reviews, bool HasMore)> FindAboutAsync(
-        Guid memberId, int page, CancellationToken cancellationToken)
-    {
-        List<Review> found = await db.Reviews.AsNoTracking().Where(review => review.SubjectId == memberId)
+    public Task<(IReadOnlyList<Review> Reviews, bool HasMore)> FindAboutAsync(
+        Guid memberId, int page, CancellationToken cancellationToken) =>
+        db.Reviews.AsNoTracking().Where(review => review.SubjectId == memberId)
             .OrderByDescending(review => review.CreatedAtUtc).ThenBy(review => review.ExchangeId)
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize)], found.Count > PageSize);
-    }
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
 
     public async Task<Dictionary<Guid, ReviewSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)

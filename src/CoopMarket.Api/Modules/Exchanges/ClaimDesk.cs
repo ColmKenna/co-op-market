@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Pagination;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -21,8 +22,8 @@ internal sealed class ClaimDesk(ExchangesDbContext db, Claims claims, Conversati
         wanted = isClosed
             ? wanted.OrderByDescending(claim => claim.ClosedAtUtc).ThenBy(claim => claim.Id)
             : wanted.OrderBy(claim => claim.RaisedAtUtc).ThenBy(claim => claim.Id);
-        List<Claim> found = await wanted.Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize).Select(claim => new ClaimFile(claim, Agreed: null, NoPhotos))], found.Count > PageSize);
+        (IReadOnlyList<Claim> found, bool hasMore) = await wanted.ToOffsetPageAsync(page, PageSize, cancellationToken);
+        return ([.. found.Select(claim => new ClaimFile(claim, Agreed: null, NoPhotos))], hasMore);
     }
 
     public async Task<ClaimFile?> FindAsync(Guid id, CancellationToken cancellationToken) =>

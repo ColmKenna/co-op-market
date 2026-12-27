@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -98,15 +99,12 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     /// <param name="includeHidden">Whether to include listings hidden by a suspension.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
-    public async Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
-        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken)
-    {
-        List<ListingSummary> found = await db.Listings
+    public Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
+        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken) =>
+        db.Listings
             .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
             .OrderByDescending(listing => listing.PublishedAtUtc)
             .ThenBy(listing => listing.Id)
-            .Skip((page - 1) * MemberPageSize)
-            .Take(MemberPageSize + 1)
             .Select(listing => new ListingSummary(
                 listing.Id,
                 listing.Kind,
@@ -116,10 +114,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 listing.IsOnLoan,
                 listing.UseBy,
                 listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
-            .ToListAsync(cancellationToken);
-
-        return ([.. found.Take(MemberPageSize)], found.Count > MemberPageSize);
-    }
+            .ToOffsetPageAsync(page, MemberPageSize, cancellationToken);
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked
@@ -142,7 +137,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         BoundingBox bounds = centre.BoundingBoxFor(radiusKm);
 
         // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
-        var found = await (hiddenOwners.Count == 0 ? db.Listings : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId)))
+        var (found, hasMore) = await (hiddenOwners.Count == 0 ? db.Listings : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId)))
             .Where(listing => listing.IsAvailable && !listing.IsHidden &&
                               listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
                               listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
@@ -161,8 +156,6 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             .OrderBy(near => near.DistanceKm)
             .ThenByDescending(near => near.Listing.PublishedAtUtc)
             .ThenBy(near => near.Listing.Id)
-            .Skip((page - 1) * NearbyPageSize)
-            .Take(NearbyPageSize + 1)
             .Select(near => new
             {
                 near.Listing.Id,
@@ -176,15 +169,15 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 near.Listing.IsOnLoan,
                 near.DistanceKm
             })
-            .ToListAsync(cancellationToken);
+            .ToOffsetPageAsync(page, NearbyPageSize, cancellationToken);
 
         return (
             [
-                .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
+                .. found.Select(near => new NearbyListing(
                     near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
                     near.IsOnLoan, (int)Math.Round(near.DistanceKm)))
             ],
-            found.Count > NearbyPageSize);
+            hasMore);
     }
 
     public Task<bool> PhotoExistsAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>

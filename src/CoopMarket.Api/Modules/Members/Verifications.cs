@@ -2,6 +2,7 @@ using System.Text;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -103,22 +104,18 @@ internal sealed class Verifications(
     /// <param name="administratorId">The administrator's own profile, if any. Their own evidence is left out.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    public async Task<(IReadOnlyList<WaitingVerification> Waiting, bool HasMore)> FindWaitingAsync(
-        Guid? administratorId, int page, CancellationToken cancellationToken)
-    {
-        List<WaitingVerification> found = await (
-                from verification in db.Verifications
-                join member in db.Members on verification.MemberId equals member.Id
-                where verification.Status == VerificationStatus.Pending && member.Id != administratorId
-                orderby verification.SentAtUtc, verification.Id
-                select new WaitingVerification(
-                    verification.Id, member.Id, member.DisplayName, verification.Kind, verification.Place, verification.SentAtUtc,
-                    verification.Kind == VerificationKind.Address && db.Verifications.Any(
-                        earlier => earlier.MemberId == member.Id && earlier.Kind == VerificationKind.Address &&
-                                   earlier.Status == VerificationStatus.Approved)))
-            .Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. found.Take(PageSize)], found.Count > PageSize);
-    }
+    public Task<(IReadOnlyList<WaitingVerification> Waiting, bool HasMore)> FindWaitingAsync(
+        Guid? administratorId, int page, CancellationToken cancellationToken) =>
+        (from verification in db.Verifications
+         join member in db.Members on verification.MemberId equals member.Id
+         where verification.Status == VerificationStatus.Pending && member.Id != administratorId
+         orderby verification.SentAtUtc, verification.Id
+         select new WaitingVerification(
+             verification.Id, member.Id, member.DisplayName, verification.Kind, verification.Place, verification.SentAtUtc,
+             verification.Kind == VerificationKind.Address && db.Verifications.Any(
+                 earlier => earlier.MemberId == member.Id && earlier.Kind == VerificationKind.Address &&
+                            earlier.Status == VerificationStatus.Approved)))
+            .ToOffsetPageAsync(page, PageSize, cancellationToken);
 
     public Task<Verification?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Verifications.AsNoTracking().SingleOrDefaultAsync(verification => verification.Id == id, cancellationToken);
