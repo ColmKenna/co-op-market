@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +8,7 @@ namespace CoopMarket.Web.Pages.Listings;
 [Authorize]
 [NotWhileSuspended]
 [RequestSizeLimit(MaxRequestBytes)]
-public sealed class NewModel(CoopMarketApiClient apiClient) : ListingFormModel(apiClient)
+public sealed class NewModel(CoopMarketApiClient apiClient, TimeProvider clock) : ListingFormModel(apiClient, clock)
 {
     private readonly CoopMarketApiClient _apiClient = apiClient;
 
@@ -23,7 +22,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : ListingFormModel(a
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         // An account without a public name has no profile to lend from.
-        if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+        if (!User.TryGetDisplayName(out string displayName))
             return RedirectToPage("/Index");
 
         Id = Guid.NewGuid();

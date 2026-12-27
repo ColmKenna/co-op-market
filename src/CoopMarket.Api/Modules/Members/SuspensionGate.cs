@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using CoopMarket.Api.Auth;
 using Microsoft.AspNetCore.Authentication;
 
 namespace CoopMarket.Api.Modules.Members;
@@ -25,7 +25,7 @@ internal static class SuspensionGate
         app.Use(async (context, next) =>
         {
             if (context.GetEndpoint() is { } endpoint && !IsRead(context.Request.Method) &&
-                context.User.FindFirstValue("sub") is { Length: > 0 } accountId &&
+                context.User.TryGetAccountId(out string? accountId) &&
                 await IsRefusedAsync(context, endpoint, accountId))
             {
                 await context.ForbidAsync();
@@ -35,13 +35,17 @@ internal static class SuspensionGate
             await next(context);
         });
 
-    private static async Task<bool> IsRefusedAsync(HttpContext context, Endpoint endpoint, string accountId) =>
-        (endpoint.Metadata.GetMetadata<AllowedWhileLeaving>() is null &&
-         await context.RequestServices.GetRequiredService<MemberProfiles>()
-             .IsLeavingAsync(accountId, context.RequestAborted)) ||
-        (endpoint.Metadata.GetMetadata<AllowedWhileSuspended>() is null &&
-         await context.RequestServices.GetRequiredService<IMemberDirectory>()
-             .FindByAccountAsync(accountId, context.RequestAborted) is { IsSuspended: true });
+    private static async Task<bool> IsRefusedAsync(HttpContext context, Endpoint endpoint, string accountId)
+    {
+        bool checkLeaving = endpoint.Metadata.GetMetadata<AllowedWhileLeaving>() is null;
+        bool checkSuspended = endpoint.Metadata.GetMetadata<AllowedWhileSuspended>() is null;
+        if (!checkLeaving && !checkSuspended)
+            return false;
+
+        AccountStatus status = await context.RequestServices.GetRequiredService<MemberProfiles>()
+            .GetAccountStatusAsync(accountId, context.RequestAborted);
+        return (checkLeaving && status.IsLeaving) || (checkSuspended && status.Member is { IsSuspended: true });
+    }
 
     private static bool IsRead(string method) => HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
 }

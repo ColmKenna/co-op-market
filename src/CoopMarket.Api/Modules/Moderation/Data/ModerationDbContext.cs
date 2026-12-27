@@ -35,7 +35,12 @@ internal sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> 
             moderated.Property(x => x.Version).IsRowVersion();
             // One open case for the same thing at a time.
             moderated.HasIndex(x => new { x.SubjectType, x.SubjectId, x.MemberId }).IsUnique().HasFilter("[Outcome] IS NULL");
-            moderated.HasIndex(x => x.ClosedAtUtc);
+            moderated.HasIndex(x => new { x.Severity, x.OpenedAtUtc, x.Id }, "IX_Cases_OpenQueue")
+                .IsDescending(true, false, false)
+                .HasFilter("[Outcome] IS NULL");
+            moderated.HasIndex(x => new { x.ClosedAtUtc, x.Id }, "IX_Cases_ClosedAtUtc")
+                .IsDescending(true, false)
+                .IncludeProperties(x => x.Outcome);
             moderated.HasIndex(x => x.MemberId);
             moderated.Property(x => x.ReviewNote).HasMaxLength(ModerationCase.NoteMaxLength);
             moderated.HasIndex(x => x.ClosedAtUtc, "IX_Cases_Escalated")
@@ -49,6 +54,7 @@ internal sealed class ModerationDbContext(DbContextOptions<ModerationDbContext> 
         {
             report.Property(x => x.Id).ValueGeneratedNever();
             report.Property(x => x.Details).HasMaxLength(Report.DetailsMaxLength);
+            report.HasIndex(x => new { x.ReporterId, x.ReportedAtUtc });
         });
 
         modelBuilder.Entity<CaseEvent>(step =>

@@ -19,7 +19,7 @@ internal static class DataExportEndpoints
         ClaimsPrincipal user, HttpContext context, IMemberDirectory members, DataExporter exporter, ExportTurns turns,
         TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
         if (FreshSignIn.Require(user, context, clock) is { } signInAgain)
             return signInAgain;

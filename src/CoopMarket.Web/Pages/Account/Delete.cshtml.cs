@@ -20,9 +20,10 @@ internal sealed class DeleteModel(
     CoopMarketApiClient apiClient,
     EndedSessions endedSessions,
     MemberStanding standing,
+    MemberRequests memberRequests,
     TimeProvider clock) : PageModel
 {
-    public string DisplayName => User.FindFirstValue("nickname") ?? "";
+    public string DisplayName => User.TryGetDisplayName(out string displayName) ? displayName : "";
 
     /// <summary>What they still have to finish with other members.</summary>
     public IReadOnlyList<RequestSummaryDto> Unfinished { get; private set; } = [];
@@ -52,7 +53,7 @@ internal sealed class DeleteModel(
         if (DisplayName.Length == 0)
             return RedirectToPage("/Index");
 
-        Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
+        Task<ApiResult<RequestSummaryDto[]>> requestsTask = memberRequests.GetAllAsync(cancellationToken);
         Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
         Task<PauseNoticeDto?> pausedTask = standing.FindPauseAsync(HttpContext);
         Task<ApiResult<OrderSummaryDto[]>> ordersTask = apiClient.GetUnfinishedOrdersAsync(cancellationToken);
@@ -101,6 +102,8 @@ internal sealed class DeleteModel(
             ApiFailed |= result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
             return page;
         }
+
+        standing.Invalidate(User);
 
         // On every device. The sign-in server's clock set the sign-in time, and may be ahead of this one.
         await endedSessions.EndAllAsync(

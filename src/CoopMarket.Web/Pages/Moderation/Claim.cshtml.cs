@@ -60,10 +60,7 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
 
         Current = result.Value;
         if (Current is null)
-        {
-            ApiFailed = result.Status != HttpStatusCode.NotFound;
-            Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
-        }
+            ApiFailed = this.SetMissingStatus(result.Status);
 
         return Page();
     }
@@ -71,8 +68,12 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
     public async Task<IActionResult> OnPostConversationAsync(Guid id, CancellationToken cancellationToken)
     {
         ApiResult<ReadMessageDto[]> result = await apiClient.OpenClaimConversationAsync(id, cancellationToken);
+        if (result.Value is null)
+            return await FinishAsync(id, result, cancellationToken);
+
         Messages = result.Value;
-        return await ShowAsync(id, result, cancellationToken);
+        ModelState.Clear();
+        return await OnGetAsync(id, cancellationToken);
     }
 
     public async Task<IActionResult> OnPostAskAsync(Guid id, CancellationToken cancellationToken) =>
@@ -84,22 +85,16 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
     public async Task<IActionResult> OnPostDecideAsync(Guid id, int steps, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.DecideClaimAsync(id, Decision, Reason, steps, cancellationToken), cancellationToken);
 
-    private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
-        result.Value is not null ? RedirectToPage(new { id }) : await ShowAsync(id, result, cancellationToken);
-
-    private async Task<IActionResult> ShowAsync<T>(Guid id, ApiResult<T> result, CancellationToken cancellationToken)
-        where T : class
-    {
-        // The API has recorded the refusal.
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        // The API says what is missing.
-        ModelState.Clear();
-        IActionResult page = await OnGetAsync(id, cancellationToken);
-        HasChanged = result.Status == HttpStatusCode.Conflict;
-        ApiFailed |= result.Value is null && !ModelState.AddErrors(result) &&
-                     result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
-        return page;
-    }
+    private Task<IActionResult> FinishAsync<T>(Guid id, ApiResult<T> result, CancellationToken cancellationToken)
+        where T : class =>
+        this.FinishMutationAsync(
+            result,
+            () => RedirectToPage(new { id }),
+            () => OnGetAsync(id, cancellationToken),
+            (isConflict, apiFailed) =>
+            {
+                HasChanged = isConflict;
+                ApiFailed |= apiFailed;
+            },
+            clearModelState: true);
 }

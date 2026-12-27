@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using CoopMarket.Web.Services;
 using CoopMarket.Web.Sessions.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -10,7 +11,11 @@ namespace CoopMarket.Web.Sessions;
 ///     Remembers which sessions have ended. The session itself is in the browser's cookie, so without this a
 ///     copy of the cookie would keep working.
 /// </summary>
-internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCache, TimeProvider timeProvider)
+internal sealed class EndedSessions(
+    SessionsDbContext db,
+    IMemoryCache memoryCache,
+    TimeProvider timeProvider,
+    OwnProfileCache? ownProfileCache = null)
 {
     /// <summary>How long a session lasts after the last visit, if the member asked to be remembered.</summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(30);
@@ -47,6 +52,8 @@ internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCac
     /// <summary>Ends the session that a signed-in person is using.</summary>
     public async Task EndAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
+        ownProfileCache?.Invalidate(user);
+
         if (user.FindFirstValue("sid") is not { } sessionId || SignedInAt(user) is not { } signedInAtUtc)
             return;
 
@@ -60,8 +67,11 @@ internal sealed class EndedSessions(SessionsDbContext db, IMemoryCache memoryCac
         SaveAsync(SessionKey(sessionId), untilUtc, cancellationToken);
 
     /// <summary>Ends every session of an account that began by a moment. Later ones carry on.</summary>
-    public Task EndAllAsync(string accountId, DateTimeOffset untilUtc, CancellationToken cancellationToken) =>
-        SaveAsync(AccountKey(accountId), untilUtc, cancellationToken);
+    public async Task EndAllAsync(string accountId, DateTimeOffset untilUtc, CancellationToken cancellationToken)
+    {
+        ownProfileCache?.Invalidate(accountId);
+        await SaveAsync(AccountKey(accountId), untilUtc, cancellationToken);
+    }
 
     /// <summary>Forgets up to <paramref name="batchSize" /> ended sessions whose cookies have all expired.</summary>
     public async Task<int> CleanupExpiredAsync(

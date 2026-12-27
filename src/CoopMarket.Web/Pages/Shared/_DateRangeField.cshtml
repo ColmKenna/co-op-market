@@ -1,0 +1,8 @@
+@using CoopMarket.Web.Pages.Shared
+@model DateRangeField
+<div class="field">
+    <label for="@Model.Id">@Model.Label</label>
+    <input id="@Model.Id" name="@Model.Name" type="date" value="@Model.Value" min="@Model.Min" max="@Model.Max" required="@Model.Required" aria-describedby="@Model.DescribedBy" />
+    <span id="@Model.HintId" class="hint">@Model.HintText</span>
+    @Html.ValidationMessage(Model.ValidationKey, message: null, htmlAttributes: new { id = Model.ErrorId }, tag: "span")
+</div>

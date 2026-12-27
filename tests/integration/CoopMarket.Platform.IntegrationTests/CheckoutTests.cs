@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Catalogue.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Modules.Ordering.Data;
@@ -378,7 +379,10 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : MarketTests(sqlS
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
-        IReadOnlyList<ExportSection> sections = await data.CollectAsync(new ExportedMember(member, "x"), CancellationToken.None);
-        return JsonSerializer.Serialize(sections.Single(section => section.Key == key).Content);
+        var exported = new ExportedMember(member, "x");
+        PendingExportSections pending = await data.CollectAsync(exported, CancellationToken.None);
+        ExportedNames names = await scope.ServiceProvider.GetRequiredService<IMemberDirectory>()
+            .FindExportedNamesAsync(exported, pending.MemberIds, CancellationToken.None);
+        return JsonSerializer.Serialize(pending.Build(names).Single(section => section.Key == key).Content);
     }
 }

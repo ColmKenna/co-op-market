@@ -1,6 +1,7 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Sharing.Data;
+using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +30,16 @@ internal sealed record ListingDetails(
 internal sealed record NearbyListing(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
     bool IsOnLoan, int DistanceKm);
+
+/// <summary>Criteria for searching nearby listings.</summary>
+/// <param name="Centre">The middle of the search.</param>
+/// <param name="RadiusKm">How far to look.</param>
+/// <param name="Kind">What to look for, or null for everything.</param>
+/// <param name="AvailableOnly">Whether to leave out items on loan as well.</param>
+/// <param name="HiddenOwners">The members whose listings are left out.</param>
+/// <param name="Page">Counted from 1.</param>
+internal sealed record NearbySearchQuery(
+    Area Centre, int RadiusKm, ListingKind? Kind, bool AvailableOnly, IReadOnlyCollection<Guid> HiddenOwners, int Page);
 
 /// <summary>One listing on a member's profile.</summary>
 /// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
@@ -98,15 +109,12 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     /// <param name="includeHidden">Whether to include listings hidden by a suspension.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
-    public async Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
-        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken)
-    {
-        List<ListingSummary> found = await db.Listings
+    public Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
+        Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken) =>
+        db.Listings
             .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
             .OrderByDescending(listing => listing.PublishedAtUtc)
             .ThenBy(listing => listing.Id)
-            .Skip((page - 1) * MemberPageSize)
-            .Take(MemberPageSize + 1)
             .Select(listing => new ListingSummary(
                 listing.Id,
                 listing.Kind,
@@ -116,75 +124,26 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 listing.IsOnLoan,
                 listing.UseBy,
                 listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
-            .ToListAsync(cancellationToken);
-
-        return ([.. found.Take(MemberPageSize)], found.Count > MemberPageSize);
-    }
+            .ToOffsetPageAsync(page, MemberPageSize, cancellationToken);
 
     /// <summary>
     ///     Finds the listings around a place, nearest first and then newest first. Leaves out what its owner marked
     ///     unavailable, what is promised but not yet handed over, produce that is past its date, and what a suspension hides.
     /// </summary>
-    /// <param name="centre">The middle of the search.</param>
-    /// <param name="radiusKm">How far to look.</param>
-    /// <param name="kind">What to look for, or null for everything.</param>
-    /// <param name="availableOnly">Whether to leave out items on loan as well.</param>
-    /// <param name="hiddenOwners">The members whose listings are left out.</param>
-    /// <param name="page">Counted from 1.</param>
+    /// <param name="query">The search centre, filters, and page.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     /// <returns>One page, and whether another one follows.</returns>
     public async Task<(IReadOnlyList<NearbyListing> Listings, bool HasMore)> FindNearbyAsync(
-        Area centre, int radiusKm, ListingKind? kind, bool availableOnly, IReadOnlyCollection<Guid> hiddenOwners, int page,
-        CancellationToken cancellationToken)
+        NearbySearchQuery query, CancellationToken cancellationToken)
     {
-        DateOnly today = Today;
-        double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
-        BoundingBox bounds = centre.BoundingBoxFor(radiusKm);
+        BoundingBox bounds = query.Centre.BoundingBoxFor(query.RadiusKm);
+        IQueryable<Listing> candidates = FilterNearbyCandidates(query, bounds, Today);
+        IQueryable<NearbyDistance> withDistance = WithDistanceKm(candidates, query.Centre);
 
-        // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
-        var found = await (hiddenOwners.Count == 0 ? db.Listings : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId)))
-            .Where(listing => listing.IsAvailable && !listing.IsHidden &&
-                              listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
-                              listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
-                              (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
-                              (listing.UseBy == null || listing.UseBy >= today) &&
-                              (kind == null || listing.Kind == kind))
-            .Select(listing => new
-            {
-                Listing = listing,
-                DistanceKm = EarthDiameterKm * Math.Asin(Math.Sqrt(
-                    Math.Pow(Math.Sin((listing.Area.Latitude - latitude) * Radian / 2), 2) +
-                    (shrink * Math.Cos(listing.Area.Latitude * Radian) *
-                     Math.Pow(Math.Sin((listing.Area.Longitude - longitude) * Radian / 2), 2))))
-            })
-            .Where(near => near.DistanceKm <= radiusKm)
-            .OrderBy(near => near.DistanceKm)
-            .ThenByDescending(near => near.Listing.PublishedAtUtc)
-            .ThenBy(near => near.Listing.Id)
-            .Skip((page - 1) * NearbyPageSize)
-            .Take(NearbyPageSize + 1)
-            .Select(near => new
-            {
-                near.Listing.Id,
-                near.Listing.MemberId,
-                near.Listing.Kind,
-                near.Listing.Title,
-                near.Listing.Quantity,
-                near.Listing.UseBy,
-                Area = near.Listing.Area.Name,
-                PhotoId = near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First(),
-                near.Listing.IsOnLoan,
-                near.DistanceKm
-            })
+        List<NearbyRow> found = await SelectNearbyPage(withDistance, query.RadiusKm, query.Page)
             .ToListAsync(cancellationToken);
 
-        return (
-            [
-                .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
-                    near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
-                    near.IsOnLoan, (int)Math.Round(near.DistanceKm)))
-            ],
-            found.Count > NearbyPageSize);
+        return ToNearbyPage(found);
     }
 
     public Task<bool> PhotoExistsAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
@@ -267,9 +226,81 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == null).ExecuteDeleteAsync(cancellationToken) == 1;
 
+    private IQueryable<Listing> FilterNearbyCandidates(NearbySearchQuery query, BoundingBox bounds, DateOnly today)
+    {
+        IReadOnlyCollection<Guid> hiddenOwners = query.HiddenOwners;
+        bool availableOnly = query.AvailableOnly;
+        ListingKind? kind = query.Kind;
+
+        // Prefilter with a conservative bounding box so SQL Server can seek on coordinates before exact Haversine math.
+        IQueryable<Listing> source = hiddenOwners.Count == 0
+            ? db.Listings
+            : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId));
+
+        return source.Where(listing =>
+            listing.IsAvailable && !listing.IsHidden &&
+            listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
+            listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
+            (listing.PromisedTo == null || (listing.IsOnLoan && !availableOnly)) &&
+            (listing.UseBy == null || listing.UseBy >= today) &&
+            (kind == null || listing.Kind == kind));
+    }
+
+    private static IQueryable<NearbyDistance> WithDistanceKm(IQueryable<Listing> candidates, Area centre)
+    {
+        double latitude = centre.Latitude, longitude = centre.Longitude, shrink = Math.Cos(centre.Latitude * Radian);
+        return candidates.Select(listing => new NearbyDistance
+        {
+            Listing = listing,
+            DistanceKm = EarthDiameterKm * Math.Asin(Math.Sqrt(
+                Math.Pow(Math.Sin((listing.Area.Latitude - latitude) * Radian / 2), 2) +
+                (shrink * Math.Cos(listing.Area.Latitude * Radian) *
+                 Math.Pow(Math.Sin((listing.Area.Longitude - longitude) * Radian / 2), 2))))
+        });
+    }
+
+    private static IQueryable<NearbyRow> SelectNearbyPage(IQueryable<NearbyDistance> nearby, int radiusKm, int page) =>
+        nearby
+            .Where(near => near.DistanceKm <= radiusKm)
+            .OrderBy(near => near.DistanceKm)
+            .ThenByDescending(near => near.Listing.PublishedAtUtc)
+            .ThenBy(near => near.Listing.Id)
+            .Skip((page - 1) * NearbyPageSize)
+            .Take(NearbyPageSize + 1)
+            .Select(near => new NearbyRow(
+                near.Listing.Id,
+                near.Listing.MemberId,
+                near.Listing.Kind,
+                near.Listing.Title,
+                near.Listing.Quantity,
+                near.Listing.UseBy,
+                near.Listing.Area.Name,
+                near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First(),
+                near.Listing.IsOnLoan,
+                near.DistanceKm));
+
+    private static (IReadOnlyList<NearbyListing> Listings, bool HasMore) ToNearbyPage(List<NearbyRow> found) =>
+        (
+            [
+                .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
+                    near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
+                    near.IsOnLoan, (int)Math.Round(near.DistanceKm)))
+            ],
+            found.Count > NearbyPageSize);
+
     private static IQueryable<ListingDetails> Details(IQueryable<Listing> listings) =>
         listings.Select(listing => new ListingDetails(
             listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
             listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.IsOnLoan, listing.PublishedAtUtc,
             listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList(), listing.IsHidden));
+
+    private sealed class NearbyDistance
+    {
+        public required Listing Listing { get; init; }
+        public required double DistanceKm { get; init; }
+    }
+
+    private sealed record NearbyRow(
+        Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
+        bool IsOnLoan, double DistanceKm);
 }

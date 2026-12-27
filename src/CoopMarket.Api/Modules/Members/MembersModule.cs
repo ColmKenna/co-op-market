@@ -17,6 +17,7 @@ internal static class MembersModule
     public static IHostApplicationBuilder AddMembersModule(this IHostApplicationBuilder builder, string authority)
     {
         builder.Services.AddScoped<MemberProfiles>();
+        builder.Services.AddScoped<MemberProfileReader>();
         builder.Services.AddScoped<IMemberDirectory>(services => services.GetRequiredService<MemberProfiles>());
         builder.Services.AddOptions<VerificationOptions>().BindConfiguration("Verification")
             .Validate(

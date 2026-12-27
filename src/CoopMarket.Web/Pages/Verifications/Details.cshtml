@@ -2,10 +2,12 @@
 @using CoopMarket.Web.Services
 @model DetailsModel
 @{
-    ViewData["Title"] = Model.Verification is { } shown ? $"Verify {shown.MemberName ?? "a former member"}" : "Verification";
+    ViewData["Title"] = Model.Verification is { } shown
+        ? $"Verify {shown.MemberName ?? "a former member"}"
+        : Model.ApiFailed ? "Verification unavailable" : "Verification not found";
 }
 
-@if (Model.ApiFailed)
+@if (Model.Verification is not null && Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
@@ -13,7 +15,11 @@
 {
     <div class="alert alert-error" role="alert">This changed before your click, so your decision wasn't saved. This is how it stands now.</div>
 }
-<p><a asp-page="/Verifications/Index">Verification</a></p>
+<partial name="_ValidationAlert" />
+@if (Model.Verification is not null || !Model.ApiFailed)
+{
+    <p><a asp-page="/Verifications/Index">Verification</a></p>
+}
 @if (Model.Verification is { } verification)
 {
     bool isIdentity = verification.Kind == VerificationKind.Identity;
@@ -49,9 +55,13 @@
         <section class="card">
             <h2>Decide</h2>
             <p>Either choice deletes the photos and the full name for good, and tells the member.</p>
-            <form method="post" asp-page-handler="Approve" asp-route-id="@verification.Id">
-                <p><button type="submit" class="btn btn-primary">Approve</button></p>
-            </form>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: "Approve",
+                Consequence: "Approving permanently deletes the verification photos and full name, and notifies the member.",
+                ConfirmText: "Confirm approval",
+                Handler: "Approve",
+                RouteValues: new Dictionary<string, string> { ["id"] = verification.Id.ToString() },
+                IsPrimary: true)' />
             <form method="post" asp-page-handler="Reject" asp-route-id="@verification.Id" class="form-stack">
                 <div class="field">
                     <label for="reason">Why do you reject it?</label>
@@ -81,10 +91,14 @@
         </section>
     }
 }
-else if (!Model.ApiFailed)
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Verification unavailable", "/Verifications/Index", "Verification")' />
+}
+else
 {
     <section class="card">
-        <h1>Not found</h1>
+        <h1>Verification not found</h1>
         <p>Check the link, or go back to the list.</p>
     </section>
 }

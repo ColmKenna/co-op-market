@@ -1,0 +1,142 @@
+using System.Text.Json.Serialization;
+
+namespace CoopMarket.Web.Services;
+
+/// <summary>What stands in the way of buying a line in the cart. Withdrawn and sold-out lines aren't counted.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CartProblem>))]
+public enum CartProblem
+{
+    Withdrawn,
+    SoldOut,
+    ShortStock,
+    BelowMinimum
+}
+
+/// <param name="PriceSeen">The price that the buyer last saw, if it is different now.</param>
+/// <param name="Left">How many are left, if that is fewer than the buyer wants.</param>
+public sealed record CartLineDto(
+    Guid ProductId, string Name, string Unit, Guid? ImageId, int Quantity, int? MinimumOrderQuantity,
+    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left);
+
+/// <param name="Name">Null when the seller doesn't trade any more, or not with this buyer.</param>
+/// <param name="IsOnHold">Whether the seller stopped this buyer from placing new orders.</param>
+public sealed record CartSellerDto(
+    Guid BusinessId, string? Name, CommerceRole? Role, string? ContactEmail, PaymentTerm? Term, bool IsOnHold, CartLineDto[] Lines, decimal Subtotal);
+
+public sealed record CartDto(CartSellerDto[] Sellers, decimal Total);
+
+public sealed record CartCountDto(int Count);
+
+/// <summary>When an invoice is due.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PaymentTerm>))]
+public enum PaymentTerm
+{
+    DueOnReceipt,
+    Net7,
+    Net14,
+    Net30,
+    Net60
+}
+
+/// <summary>Whether a buyer can order from a seller. A blocked buyer doesn't see the seller's products either.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<BuyerStatus>))]
+public enum BuyerStatus
+{
+    Active,
+    OnHold,
+    Blocked
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<LimitChoice>))]
+public enum LimitChoice
+{
+    Standard,
+    Unlimited,
+    Own
+}
+
+/// <param name="Name">Null when the buyer left coop-market.</param>
+/// <param name="OldestUnpaidOn">When the oldest unpaid invoice was sent.</param>
+/// <param name="Term">Null for what the seller set for everyone.</param>
+public sealed record BuyerDto(
+    Guid Id, string? Name, PaymentTerm? Term, LimitChoice LimitChoice, decimal? CreditLimit, BuyerStatus Status,
+    decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null);
+
+public sealed record CreditDto(
+    PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore);
+
+/// <summary>What stands in the way of ordering from one seller.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CheckoutProblem>))]
+public enum CheckoutProblem
+{
+    Lines,
+    OnHold,
+    NotForPrivateCustomers,
+    CountyNeeded,
+    NoDelivery,
+    OverCreditLimit
+}
+
+public sealed record VatShareDto(decimal Rate, decimal Net, decimal Amount);
+
+/// <param name="Goods">All lines together, with or without VAT like the prices.</param>
+/// <param name="DeliveryFee">What the buyer pays for delivery, with VAT.</param>
+/// <param name="Net">Goods and delivery without VAT.</param>
+/// <param name="Vats">One for each rate. Empty when the seller isn't registered for VAT.</param>
+public sealed record OrderTotalsDto(
+    decimal Goods, decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, VatShareDto[] Vats);
+
+/// <param name="Counties">Where the seller delivers to.</param>
+/// <param name="Totals">Null while something on the lines or about the delivery is still wrong.</param>
+/// <param name="CreditLeft">How much more the buyer may owe this seller, when that is too little.</param>
+public sealed record SellerReviewDto(
+    CartSellerDto Cart, string? Phone, bool CanCollect, bool Collects, string[] Counties, OrderTotalsDto? Totals, DateOnly? DueOn,
+    CheckoutProblem? Problem, decimal? CreditLeft);
+
+/// <param name="Fingerprint">Stands for everything the buyer agrees to. Null when it can't be ordered like this.</param>
+public sealed record CheckoutReviewDto(
+    SellerReviewDto[] Sellers, decimal? Total, bool PricesIncludeVat, bool NeedsBusinessProfile, string? Fingerprint);
+
+public sealed record ContactDto(
+    string? Name, string? Phone, string? Line1, string? Line2, string? Town, string? County, string? Postcode);
+
+public sealed record CheckoutContactDto(ContactDto Contact, string[] Counties);
+
+public sealed record PlaceOrderInput(
+    Guid CheckoutId, string? Fingerprint, ContactDto Contact, Guid[] CollectFrom, string? Reference, DateOnly? WishedOn,
+    bool SaveContact);
+
+[JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
+public enum OrderStatus
+{
+    Placed
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
+public enum InvoiceStatus
+{
+    Unpaid
+}
+
+/// <param name="IsYours">Whether the member bought it. Otherwise they sold it.</param>
+/// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
+public sealed record OrderSummaryDto(
+    Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
+    InvoiceStatus InvoiceStatus, DateOnly DueOn);
+
+/// <summary>A buyer or seller as they were when the order was placed.</summary>
+public sealed record PartyDto(
+    string Name, string? AddressLine1, string? AddressLine2, string? Town, string? Postcode, string? VatNumber, string? Email,
+    string? Phone);
+
+public sealed record OrderLineDto(
+    string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
+
+public sealed record InvoiceDto(int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status);
+
+/// <param name="BuyerId">Only for the seller.</param>
+/// <param name="DeliverTo">Null when the buyer collects it.</param>
+public sealed record OrderDto(
+    Guid Id, long Number, bool IsYours, OrderStatus Status, DateTimeOffset PlacedAtUtc, Guid? BuyerId, PartyDto Seller, PartyDto Buyer,
+    ContactDto? DeliverTo, string? Reference, DateOnly? WishedOn, PaymentTerm Term, bool PricesIncludeVat, decimal Goods,
+    decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice);

@@ -24,7 +24,7 @@ internal static class MemberDirectoryExtensions
     /// <returns>The signed-in member, or null for a visitor, an application or an account without a profile.</returns>
     public static async Task<MemberSummary?> FindAsync(
         this IMemberDirectory members, ClaimsPrincipal user, CancellationToken cancellationToken) =>
-        user.FindFirstValue("sub") is { Length: > 0 } accountId
+        user.TryGetAccountId(out string? accountId)
             ? await members.FindByAccountAsync(accountId, cancellationToken)
             : null;
 

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +13,7 @@ namespace CoopMarket.Web.Pages.Account;
 [Authorize]
 internal sealed class DownloadModel(CoopMarketApiClient apiClient, TimeProvider clock) : PageModel
 {
-    public string DisplayName => User.FindFirstValue("nickname") ?? "";
+    public string DisplayName => User.TryGetDisplayName(out string displayName) ? displayName : "";
     public bool IsFresh { get; private set; }
     public bool ApiFailed { get; private set; }
 
@@ -41,9 +40,15 @@ internal sealed class DownloadModel(CoopMarketApiClient apiClient, TimeProvider 
         if (DisplayName.Length == 0)
             return RedirectToPage("/Index");
 
-        // Someone may arrive here straight after joining, before they have a profile.
-        await apiClient.EnsureOwnProfileAsync(DisplayName, cancellationToken);
         StreamedResponse copy = await apiClient.ExportDataAsync(cancellationToken);
+        if (copy.Status == HttpStatusCode.NotFound)
+        {
+            copy.Dispose();
+            // Someone may arrive here straight after joining, before they have a profile.
+            await apiClient.EnsureOwnProfileAsync(DisplayName, cancellationToken);
+            copy = await apiClient.ExportDataAsync(cancellationToken);
+        }
+
         Response.RegisterForDispose(copy);
         if (copy is { Status: HttpStatusCode.OK, Content: { } content })
         {

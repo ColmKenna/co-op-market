@@ -15,8 +15,8 @@ namespace CoopMarket.Api.Modules.Members.DataExport;
 
 /// <summary>Makes the copy of their data that a member can download. Nothing is stored.</summary>
 internal sealed class DataExporter(
-    IEnumerable<IMemberDataSource> sources, MembersDbContext db, AlertSender<MembersDbContext> alerts,
-    IOptions<SuspensionOptions> contact, TimeProvider clock)
+    IEnumerable<IMemberDataSource> sources, IMemberDirectory members, MembersDbContext db,
+    AlertSender<MembersDbContext> alerts, IOptions<SuspensionOptions> contact, TimeProvider clock)
 {
     public const string PageName = "your-data.html";
     public const string JsonName = "your-data.json";
@@ -39,9 +39,13 @@ internal sealed class DataExporter(
     public async Task<PreparedExport> PrepareAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
+        PendingExportSections[] collected = await Task.WhenAll(
+            sources.Select(source => source.CollectAsync(member, cancellationToken)));
+        ExportedNames names = await members.FindExportedNamesAsync(
+            member, collected.SelectMany(part => part.MemberIds), cancellationToken);
         List<ExportSection> sections = [];
-        foreach (IMemberDataSource source in sources)
-            sections.AddRange(await source.CollectAsync(member, cancellationToken));
+        foreach (PendingExportSections part in collected)
+            sections.AddRange(part.Build(names));
 
         var page = new DataExportPage();
         string html = page.Write(now, sections, contact.Value.ContactEmail);

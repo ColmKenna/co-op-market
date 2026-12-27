@@ -57,6 +57,8 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
                 .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [IsOverdueAlertSent] = 0");
             exchange.HasIndex(x => x.RemindOn)
                 .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [RemindOn] IS NOT NULL");
+            exchange.HasIndex(x => x.ClosedById)
+                .HasFilter("[ClosedById] IS NOT NULL");
         });
 
         modelBuilder.Entity<Review>(review =>
@@ -65,6 +67,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             review.Property(x => x.Comment).HasMaxLength(Review.CommentMaxLength);
             review.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
             review.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc });
+            review.HasIndex(x => new { x.AuthorId, x.CreatedAtUtc });
         });
 
         modelBuilder.Entity<Claim>(claim =>
@@ -78,7 +81,10 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             // One open claim about a loan at a time.
             claim.HasIndex(x => x.ExchangeId, "IX_Claims_Open").IsUnique().HasFilter("[ClosedAtUtc] IS NULL");
             claim.HasIndex(x => x.ExchangeId);
-            claim.HasIndex(x => x.ClosedAtUtc);
+            claim.HasIndex(x => new { x.RaisedAtUtc, x.Id }, "IX_Claims_OpenQueue")
+                .HasFilter("[ClosedAtUtc] IS NULL");
+            claim.HasIndex(x => new { x.ClosedAtUtc, x.Id }, "IX_Claims_ClosedAtUtc")
+                .IsDescending(true, false);
         });
 
         modelBuilder.Entity<ClaimStatement>(statement =>
@@ -111,6 +117,9 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             message.Property(x => x.InReturn).HasMaxLength(ExchangeMessage.InReturnMaxLength);
             message.HasOne<Exchange>().WithMany().HasForeignKey(x => x.ExchangeId);
             message.HasIndex(x => new { x.ExchangeId, x.SentAtUtc });
+            message.HasIndex(x => x.AuthorId)
+                .HasFilter("[IsDeleted] = 0")
+                .IncludeProperties(x => x.ExchangeId);
         });
     }
 }

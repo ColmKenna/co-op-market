@@ -91,10 +91,10 @@ internal static class ExchangesEndpoints
         if (listing.MemberId == member.Id)
             return Results.Forbid();
         // The same answer as for something that is no longer available, so that nobody learns who blocked them.
-        if ((await blocks.FindForAsync(member.Id, cancellationToken)).Contains(listing.MemberId))
+        if (await blocks.AreBlockedAsync(member.Id, listing.MemberId, cancellationToken))
             listing = listing with { CanBeAskedFor = false };
 
-        return Answer(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
+        return ApiResults.NoContentOrConflict(await SendOrConfirmExistingAsync(id, listing, member.Id, details, requests, loans, clock, cancellationToken));
     }
 
     private static (CheckedSendRequest? Details, Dictionary<string, string[]> Errors) CheckSendRequest(SendRequest form)
@@ -142,8 +142,6 @@ internal static class ExchangesEndpoints
         };
     }
 
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
-
     /// <summary>Says yes or no. Only the listing's owner may.</summary>
     private static async Task<IResult> AnswerAsync(
         Guid id, AnswerRequest answer, ClaimsPrincipal user, Requests requests, IMemberDirectory members,
@@ -172,7 +170,7 @@ internal static class ExchangesEndpoints
         if ((await memberTask)?.Id != whoMay(request))
             return Results.Forbid();
 
-        return await change() ? Results.NoContent() : Results.Conflict();
+        return ApiResults.NoContentOrConflict(await change());
     }
 }
 

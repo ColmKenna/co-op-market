@@ -33,12 +33,7 @@
             <details open="@IsWrong("dueOn")">
                 <summary>@(exchange.AskedDueOn is null ? "Ask for more time" : "Ask for another day")</summary>
                 <form method="post" asp-page-handler="AskForTime" asp-route-id="@request.Id" class="form-stack">
-                    <div class="field">
-                        <label for="dueOn">When can you return it?</label>
-                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-hint dueOn-error" />
-                        <span id="dueOn-hint" class="hint">@who decides. You can explain why in a message below.</span>
-                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
-                    </div>
+                    <partial name="_DateRangeField" model='Model.DueOnField("When can you return it?", $"{who} decides. You can explain why in a message below.")' />
                     <div><button type="submit" class="btn btn-secondary">Ask @who</button></div>
                 </form>
             </details>
@@ -60,10 +55,14 @@
             <div class="actions">
                 @if (Model.CanGiveAskedTime)
                 {
-                    <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id">
-                        <input type="hidden" name="dueOn" value="@askedDay" />
-                        <button type="submit" class="btn btn-primary">Yes, until @Day(asked)</button>
-                    </form>
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: $"Yes, until {Day(asked)}",
+                        Consequence: $"This extends the due date to {Day(asked)}. Due dates cannot be shortened once extended.",
+                        ConfirmText: $"Confirm extension until {Day(asked)}",
+                        Handler: "ExtendLoan",
+                        RouteValues: new Dictionary<string, string> { ["id"] = request.Id.ToString() },
+                        HiddenFields: new Dictionary<string, string?> { ["dueOn"] = askedDay },
+                        IsPrimary: true)' />
                 }
                 <form method="post" asp-page-handler="DeclineTime" asp-route-id="@request.Id">
                     <input type="hidden" name="dueOn" value="@askedDay" />
@@ -73,18 +72,18 @@
         }
         @if (!request.IsYours)
         {
-            <form method="post" asp-page-handler="Return" asp-route-id="@request.Id">
-                <p>Confirm once you have it back in good condition. It is then offered to others again.</p>
-                <button type="submit" class="btn btn-primary">It's back</button>
-            </form>
+            <p>Confirm once you have it back in good condition. It is then offered to others again.</p>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: "It\u0027s back",
+                Consequence: "This permanently closes the loan and offers the listing to others again.",
+                ConfirmText: "Confirm it\u0027s back",
+                Handler: "Return",
+                RouteValues: new Dictionary<string, string> { ["id"] = request.Id.ToString() },
+                IsPrimary: true)' />
             <details open="@IsWrong("dueOn")">
                 <summary>Give @who more time</summary>
                 <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id" class="form-stack">
-                    <div class="field">
-                        <label for="dueOn">New due date</label>
-                        <input id="dueOn" name="dueOn" type="date" value="@Model.DueOn" min="@Model.DueOnMin" max="@Model.ReturnByMax" required aria-describedby="dueOn-error" />
-                        <span id="dueOn-error" asp-validation-for="DueOn"></span>
-                    </div>
+                    <partial name="_DateRangeField" model='Model.DueOnField("New due date")' />
                     <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>
                 </form>
             </details>
@@ -256,12 +255,7 @@
                 </div>
                 @if (!isProduce)
                 {
-                    <div class="field">
-                        <label for="returnBy">Back by</label>
-                        <input id="returnBy" name="returnBy" type="date" value="@Model.ReturnBy" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="returnBy-hint returnBy-error" />
-                        <span id="returnBy-hint" class="hint">Choose a date from today to a year from now.</span>
-                        <span id="returnBy-error" asp-validation-for="ReturnBy"></span>
-                    </div>
+                    <partial name="_DateRangeField" model="Model.ReturnByField" />
                 }
                 <div><button type="submit" class="btn btn-secondary">Send proposal</button></div>
             </form>
@@ -315,11 +309,7 @@
                         }
                         <span id="method-error" asp-validation-for="Method"></span>
                     </fieldset>
-                    <div class="field">
-                        <label for="day">Day</label>
-                        <input id="day" name="day" type="date" value="@Model.Day" min="@Model.ReturnByMin" max="@Model.ReturnByMax" required aria-describedby="day-error" />
-                        <span id="day-error" asp-validation-for="Day"></span>
-                    </div>
+                    <partial name="_DateRangeField" model="Model.DayField" />
                     <div class="field">
                         <label for="time">Time</label>
                         <input id="time" name="time" type="time" value="@Model.Time" required aria-describedby="time-error" />

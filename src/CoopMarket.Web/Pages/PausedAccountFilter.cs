@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -29,7 +28,7 @@ internal sealed class PausedAccountFilter : IAsyncPageFilter, IOrderedFilter
         string viewPath = context.ActionDescriptor.ViewEnginePath;
         if (HttpMethods.IsGet(context.HttpContext.Request.Method)
             && context.HttpContext.User.Identity?.IsAuthenticated == true
-            && context.HttpContext.User.FindFirstValue("nickname") is { Length: > 0 }
+            && context.HttpContext.User.HasDisplayName()
             && !ExemptPages.Contains(viewPath)
             && await context.HttpContext.RequestServices.GetRequiredService<MemberStanding>()
                 .FindPauseAsync(context.HttpContext) is not null)

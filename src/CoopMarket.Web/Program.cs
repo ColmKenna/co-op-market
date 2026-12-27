@@ -17,6 +17,7 @@ builder.AddRefusalLog();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<PlacesCache>();
+builder.Services.AddSingleton<OwnProfileCache>();
 builder.Services.AddSingleton<RoleSessionCookie>();
 builder.Services.AddScoped<ActiveCommerceSession>();
 builder.Services.AddTransient<ActiveRoleHeaderHandler>();
@@ -28,6 +29,7 @@ builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 .AddHttpMessageHandler<ActiveRoleHeaderHandler>();
 
 builder.Services.AddScoped<MemberStanding>();
+builder.Services.AddScoped<MemberRequests>();
 builder.Services.AddScoped<UnseenAlerts>();
 
 // A page is public only when it says so with [AllowAnonymous], so forgetting to mark one can't expose it.

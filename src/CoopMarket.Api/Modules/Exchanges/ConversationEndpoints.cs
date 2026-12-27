@@ -26,16 +26,6 @@ internal static class ConversationEndpoints
         exchanges.MapPut("/handover-plans/{planId:guid}", PlanHandoverAsync);
         exchanges.MapPost("/handover-plans/{planId:guid}/acceptance", AcceptPlanAsync);
         exchanges.MapPost("/closing", CloseAsync);
-        exchanges.MapPut("/handover", ConfirmHandoverAsync);
-        exchanges.MapDelete("/handover", TakeBackHandoverAsync);
-        exchanges.MapPost("/return", ReturnAsync).AllowWhileSuspended();
-        exchanges.MapPut("/due-date", ExtendAsync).AllowWhileSuspended();
-        exchanges.MapPut("/more-time", AskForTimeAsync).AllowWhileSuspended();
-        exchanges.MapPost("/more-time/refusal", DeclineTimeAsync).AllowWhileSuspended();
-
-        app.MapGet("/api/v1/loans", GetBorrowedAsync)
-            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
-            .WithTags(ExchangesModule.Name);
     }
 
     private static Task<IResult> GetAsync(
@@ -65,7 +55,7 @@ internal static class ConversationEndpoints
                         ["text"] = [$"Write a message of up to {ExchangeMessage.TextMaxLength} characters."]
                     });
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -102,7 +92,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.SendAsync(
+                return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
                         Id = messageId,
@@ -123,7 +113,7 @@ internal static class ConversationEndpoints
         AsPartyAsync(
             id, user, conversations, members,
             async (_, member) =>
-                Answer(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
+                ApiResults.NoContentOrConflict(await conversations.AgreeAsync(id, messageId, member.Id, Ireland.Today(clock), cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> PlanHandoverAsync(
@@ -146,7 +136,7 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return Answer(await conversations.PlanHandoverAsync(
+                return ApiResults.NoContentOrConflict(await conversations.PlanHandoverAsync(
                     id, new HandoverPlan { Id = planId, AuthorId = member.Id, Method = method, Day = day, Time = time, Place = place },
                     cancellationToken));
             },
@@ -157,7 +147,7 @@ internal static class ConversationEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
-            async (_, member) => Answer(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
+            async (_, member) => ApiResults.NoContentOrConflict(await conversations.AcceptPlanAsync(id, planId, member.Id, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> CloseAsync(
@@ -174,113 +164,9 @@ internal static class ConversationEndpoints
                         ["reason"] = [$"Say why, in up to {Exchange.ReasonMaxLength} characters."]
                     });
 
-                return Answer(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
+                return ApiResults.NoContentOrConflict(await conversations.CloseAsync(id, member.Id, reason == "" ? null : reason, cancellationToken));
             },
             cancellationToken);
-
-    private static Task<IResult> ConfirmHandoverAsync(
-        Guid id, HandoverRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (_, member) => Answer(await loans.ConfirmHandoverAsync(id, form.TermsId, member.Id, cancellationToken)),
-            cancellationToken);
-
-    private static Task<IResult> TakeBackHandoverAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (_, member) => Answer(await loans.TakeBackHandoverAsync(id, member.Id, cancellationToken)),
-            cancellationToken);
-
-    /// <summary>What the member has borrowed, soonest due first.</summary>
-    private static async Task<IResult> GetBorrowedAsync(
-        ClaimsPrincipal user, Loans loans, IMemberDirectory members, CancellationToken cancellationToken)
-    {
-        // Someone who has just joined may have no profile yet, and so no loans.
-        if (await members.FindAsync(user, cancellationToken) is not { } member)
-            return Results.Ok(Array.Empty<LoanResponse>());
-
-        List<Exchange> borrowed = await loans.FindBorrowedAsync(member.Id, cancellationToken);
-        Dictionary<Guid, string> names = await members.FindNamesAsync(
-            [.. borrowed.Select(loan => loan.Request.SharerId).Distinct()], cancellationToken);
-        DateOnly today = loans.Today;
-        return Results.Ok(borrowed.Select(loan => new LoanResponse(
-            loan.Id, loan.Request.ListingTitle, names.GetValueOrDefault(loan.Request.SharerId), loan.DueOn!.Value,
-            loan.IsOverdue(today))));
-    }
-
-    /// <summary>Confirms that a lent item is back. Only its owner may.</summary>
-    private static Task<IResult> ReturnAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? Answer(await loans.ReturnAsync(id, cancellationToken))
-                : Results.Forbid(),
-            cancellationToken);
-
-    /// <summary>Gives the borrower more time. Only the item's owner may.</summary>
-    private static Task<IResult> ExtendAsync(
-        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (exchange, member) =>
-            {
-                if (member.Id != exchange.Request.SharerId)
-                    return Results.Forbid();
-
-                return FindLaterDate(form, exchange, loans.Today) is { } due
-                    ? Answer(await loans.ExtendAsync(id, due, cancellationToken))
-                    : AskForLaterDate();
-            },
-            cancellationToken);
-
-    /// <summary>Asks the owner for more time. Only the borrower may.</summary>
-    private static Task<IResult> AskForTimeAsync(
-        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (exchange, member) =>
-            {
-                if (member.Id != exchange.Request.SeekerId)
-                    return Results.Forbid();
-
-                return FindLaterDate(form, exchange, loans.Today) is { } due && due != exchange.DueOn
-                    ? Answer(await loans.AskForTimeAsync(id, due, cancellationToken))
-                    : AskForLaterDate();
-            },
-            cancellationToken);
-
-    /// <summary>Says no to the day that the borrower asked for. Only the item's owner may. They say yes by choosing it as the due date.</summary>
-    private static Task<IResult> DeclineTimeAsync(
-        Guid id, ExtensionRequest form, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, conversations, members,
-            async (exchange, member) =>
-            {
-                if (member.Id != exchange.Request.SharerId)
-                    return Results.Forbid();
-
-                return TryReadDate(form.DueOn) is { } due
-                    ? Answer(await loans.DeclineTimeAsync(id, due, cancellationToken))
-                    : AskForLaterDate();
-            },
-            cancellationToken);
-
-    private static DateOnly? FindLaterDate(ExtensionRequest form, Exchange exchange, DateOnly today) =>
-        TryReadDate(form.DueOn) is { } due && due >= today && !(due < exchange.DueOn) && due <= today.AddYears(1) ? due : null;
-
-    private static DateOnly? TryReadDate(string? text) =>
-        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day) ? day : null;
-
-    private static IResult AskForLaterDate() =>
-        Results.ValidationProblem(new Dictionary<string, string[]> { ["dueOn"] = ["Choose a later date, up to a year from now."] });
 
     /// <summary>Does something for one of the two members of an exchange, and refuses anyone else.</summary>
     internal static async Task<IResult> AsPartyAsync(
@@ -304,46 +190,56 @@ internal static class ConversationEndpoints
         IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
+        Guid otherMemberId = exchange.Request.OtherMember(member.Id);
+        bool isOwner = member.Id == exchange.Request.SharerId;
+        Task<MemberSummary?> otherMemberTask = exchange.Status == ExchangeStatus.OnLoan || (isOwner && !member.IsSuspended)
+            ? members.FindAsync(otherMemberId, cancellationToken)
+            : Task.FromResult<MemberSummary?>(null);
+        Task<ExchangeDetails> detailsTask = LoadDetailsAsync(exchange, member.Id, conversations, reviews, claims, cancellationToken);
+        await Task.WhenAll(detailsTask, otherMemberTask);
+
+        (List<ExchangeMessage> messages, List<Review> written, List<Claim> raised, ILookup<Guid, Guid> photos,
+            TermsResponse? agreed, TermsResponse? proposed) = await detailsTask;
+        MemberSummary? otherMember = await otherMemberTask;
+        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan && otherMember is { IsSuspended: true };
+        IReadOnlyList<ClaimKind> possibleClaims =
+            isOwner && !member.IsSuspended && otherMember is not null ? claims.FindPossible(exchange, raised) : [];
+
+        return new ExchangeResponse(
+            exchange.Status, agreed, exchange.AgreedAtUtc, proposed,
+            exchange.ClosedById is { } closer ? closer == member.Id : null, exchange.ClosedAtUtc, exchange.CloseReason,
+            exchange.ConfirmedAtUtc(member.Id) is not null, exchange.ConfirmedAtUtc(otherMemberId) is not null,
+            exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
+            exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc, exchange.WasMemberUnavailable, isOtherSuspended,
+            DescribeReview(written, member.Id, isYours: true), DescribeReview(written, member.Id, isYours: false),
+            [.. messages.Select(message => MapMessage(message, member.Id))],
+            [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
+            possibleClaims, isOwner && Claims.CanGiveUp(exchange, raised), exchange.AskedDueOn,
+            MapHandoverPlan(exchange.HandoverPlan, member.Id));
+    }
+
+    private sealed record ExchangeDetails(
+        List<ExchangeMessage> Messages, List<Review> Written, List<Claim> Raised, ILookup<Guid, Guid> Photos,
+        TermsResponse? Agreed, TermsResponse? Proposed);
+
+    /// <summary>One query after the other, because they share a database context.</summary>
+    private static async Task<ExchangeDetails> LoadDetailsAsync(
+        Exchange exchange, Guid memberId, Conversations conversations, Reviews reviews, Claims claims,
+        CancellationToken cancellationToken)
+    {
         List<ExchangeMessage> messages = await conversations.FindMessagesAsync(exchange.Id, cancellationToken);
         List<Review> written = await reviews.FindForExchangeAsync(exchange.Id, cancellationToken);
         List<Claim> raised = await claims.FindForExchangeAsync(exchange.Id, cancellationToken);
-        ILookup<Guid, Guid> photos = await claims.FindPhotoIdsAsync(raised, cancellationToken);
-        TermsResponse? agreed = await FindTermsAsync(exchange.AgreedId, member.Id, messages, conversations, cancellationToken);
-        TermsResponse? proposed = await FindTermsAsync(exchange.ProposalId, member.Id, messages, conversations, cancellationToken);
-        Guid otherMemberId = exchange.Request.OtherMember(member.Id);
-        bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan &&
-            await members.FindAsync(otherMemberId, cancellationToken) is { IsSuspended: true };
-        bool? closedByYou = exchange.ClosedById is { } closer ? closer == member.Id : null;
-        bool canConfirm = exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today);
-
-        bool isOwner = member.Id == exchange.Request.SharerId;
-        IReadOnlyList<ClaimKind> possibleClaims =
-            isOwner && !member.IsSuspended && await members.FindAsync(exchange.Request.SeekerId, cancellationToken) is not null
-                ? claims.FindPossible(exchange, raised)
-                : [];
-
-        return new ExchangeResponse(
-            exchange.Status,
-            agreed, exchange.AgreedAtUtc,
-            proposed,
-            closedByYou, exchange.ClosedAtUtc, exchange.CloseReason,
-            exchange.ConfirmedAtUtc(member.Id) is not null,
-            exchange.ConfirmedAtUtc(otherMemberId) is not null,
-            canConfirm,
-            exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc,
-            exchange.WasMemberUnavailable,
-            isOtherSuspended,
-            DescribeReview(written, member.Id, isYours: true),
-            DescribeReview(written, member.Id, isYours: false),
-            [.. messages.Select(message => MapMessage(message, member.Id))],
-            [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
-            possibleClaims,
-            isOwner && Claims.CanGiveUp(exchange, raised),
-            exchange.AskedDueOn,
-            exchange.HandoverPlan is { } plan
-                ? new HandoverPlanResponse(plan.Id, plan.AuthorId == member.Id, plan.Method, plan.Day, plan.Time, plan.Place, plan.IsAgreed)
-                : null);
+        return new ExchangeDetails(
+            messages, written, raised, await claims.FindPhotoIdsAsync(raised, cancellationToken),
+            await FindTermsAsync(exchange.AgreedId, memberId, messages, conversations, cancellationToken),
+            await FindTermsAsync(exchange.ProposalId, memberId, messages, conversations, cancellationToken));
     }
+
+    private static HandoverPlanResponse? MapHandoverPlan(HandoverPlan? plan, Guid memberId) =>
+        plan is not null
+            ? new HandoverPlanResponse(plan.Id, plan.AuthorId == memberId, plan.Method, plan.Day, plan.Time, plan.Place, plan.IsAgreed)
+            : null;
 
     private static MessageResponse MapMessage(ExchangeMessage message, Guid memberId) =>
         message.IsDeleted
@@ -365,6 +261,4 @@ internal static class ConversationEndpoints
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
             ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
             : null;
-
-    private static IResult Answer(bool isDone) => isDone ? Results.NoContent() : Results.Conflict();
 }

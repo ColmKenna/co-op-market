@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,11 +16,25 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     public WholesalerSearchDto? SearchResults { get; private set; }
     public SalespersonAffiliationsDto? Affiliations { get; private set; }
+    public Guid? FailedBusinessId { get; private set; }
+    public string? FailedNote { get; private set; }
     public bool ApiFailed { get; private set; }
+
+    public string? SummaryErrorMessage =>
+        ModelState.TryGetValue(string.Empty, out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
+
+    public static string NoteErrorKey(Guid businessId) => $"note-{businessId}";
+
+    public string? GetNoteError(Guid businessId) =>
+        ModelState.TryGetValue(NoteErrorKey(businessId), out var entry) && entry.Errors.Count > 0
+            ? string.Join(" ", entry.Errors.Select(error => error.ErrorMessage))
+            : null;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+        if (!User.TryGetDisplayName(out string displayName))
             return RedirectToPage("/Index");
 
         ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
@@ -41,34 +54,49 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
         Guid id = requestId == Guid.Empty ? Guid.NewGuid() : requestId;
         ApiResult<Done> result = await apiClient.RequestAffiliationAsync(id, businessId, note, cancellationToken);
 
-        if (result.Value is not null)
+        return await this.FinishMutationAsync(
+            result,
+            "Affiliation request sent.",
+            () => LoadPageAsync(cancellationToken),
+            failed => ApiFailed = failed,
+            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
+            conflictMessage: "You already have a waiting request or an active affiliation with this wholesaler.",
+            notFoundMessage: "That wholesaler is no longer available.",
+            beforeReload: () => RestoreSearchState(query, pageNumber),
+            handleValidationErrors: r => TryAddRequestValidationErrors(r, businessId, note));
+    }
+
+    private bool TryAddRequestValidationErrors(ApiResult<Done> result, Guid businessId, string? note)
+    {
+        if (result.Status != HttpStatusCode.BadRequest || result.Errors is not { Count: > 0 })
+            return false;
+
+        bool hasNoteError = false;
+        foreach ((string field, string[] messages) in result.Errors)
         {
-            TempData["StatusMessage"] = "Affiliation request sent.";
-            return RedirectToPage(new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) });
+            bool isNoteField = string.Equals(field, "note", StringComparison.OrdinalIgnoreCase);
+            bool isBusinessIdField = string.Equals(field, "businessId", StringComparison.OrdinalIgnoreCase);
+
+            string key = isNoteField
+                ? businessId != Guid.Empty ? NoteErrorKey(businessId) : string.Empty
+                : isBusinessIdField
+                    ? string.Empty
+                    : field;
+
+            if (isNoteField)
+                hasNoteError = true;
+
+            foreach (string message in messages)
+                ModelState.AddModelError(key, message);
         }
 
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        if (result.Status == HttpStatusCode.Conflict)
+        if (hasNoteError && businessId != Guid.Empty)
         {
-            TempData["ErrorMessage"] = "You already have a waiting request or an active affiliation with this wholesaler.";
-            return RedirectToPage(new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) });
+            FailedBusinessId = businessId;
+            FailedNote = note;
         }
 
-        if (result.Status == HttpStatusCode.NotFound)
-        {
-            TempData["ErrorMessage"] = "That wholesaler is no longer available.";
-            return RedirectToPage(new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) });
-        }
-
-        Query = query;
-        PageNumber = pageNumber;
-        ModelState.Remove(nameof(Query));
-        ModelState.Remove(nameof(PageNumber));
-        ApiFailed = !ModelState.AddErrors(result);
-        await LoadPageAsync(cancellationToken);
-        return Page();
+        return true;
     }
 
     public async Task<IActionResult> OnPostEndAsync(
@@ -76,28 +104,23 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
     {
         ApiResult<Done> result = await apiClient.EndAffiliationAsync(affiliationId, cancellationToken);
 
-        if (result.Value is not null)
-        {
-            TempData["StatusMessage"] = "Affiliation ended.";
-            return RedirectToPage(new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) });
-        }
+        return await this.FinishMutationAsync(
+            result,
+            "Affiliation ended.",
+            () => LoadPageAsync(cancellationToken),
+            failed => ApiFailed = failed,
+            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
+            conflictMessage: "That affiliation has already changed.",
+            notFoundMessage: "That affiliation has already changed.",
+            beforeReload: () => RestoreSearchState(query, pageNumber));
+    }
 
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        if (result.Status is HttpStatusCode.NotFound or HttpStatusCode.Conflict)
-        {
-            TempData["ErrorMessage"] = "That affiliation has already changed.";
-            return RedirectToPage(new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) });
-        }
-
+    private void RestoreSearchState(string? query, int pageNumber)
+    {
         Query = query;
         PageNumber = pageNumber;
         ModelState.Remove(nameof(Query));
         ModelState.Remove(nameof(PageNumber));
-        ApiFailed = true;
-        await LoadPageAsync(cancellationToken);
-        return Page();
     }
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)

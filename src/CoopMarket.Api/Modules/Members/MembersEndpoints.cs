@@ -31,7 +31,7 @@ internal static class MembersEndpoints
         CreateProfileRequest request, ClaimsPrincipal user, MemberProfiles profiles, CancellationToken cancellationToken)
     {
         // An application's own token has no account behind it.
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         string displayName = request.DisplayName?.Trim() ?? "";
@@ -49,7 +49,7 @@ internal static class MembersEndpoints
         ClaimsPrincipal user, HttpContext context, Departures departures, TimeProvider clock, CancellationToken cancellationToken)
     {
         // Someone has to stay to run the site, so staff lose their role first.
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId || CoopMarketAuthPolicies.IsStaff(user))
+        if (!user.TryGetAccountId(out string? accountId) || CoopMarketAuthPolicies.IsStaff(user))
             return Results.Forbid();
 
         if (FreshSignIn.Require(user, context, clock) is { } signInAgain)
@@ -67,7 +67,7 @@ internal static class MembersEndpoints
     private static async Task<IResult> PauseAsync(
         ClaimsPrincipal user, HttpContext context, Departures departures, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId || CoopMarketAuthPolicies.IsStaff(user))
+        if (!user.TryGetAccountId(out string? accountId) || CoopMarketAuthPolicies.IsStaff(user))
             return Results.Forbid();
 
         if (FreshSignIn.Require(user, context, clock) is { } signInAgain)
@@ -85,7 +85,7 @@ internal static class MembersEndpoints
     private static async Task<IResult> ReopenAsync(
         ClaimsPrincipal user, Departures departures, CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         return await departures.ReopenAsync(accountId, cancellationToken) switch
@@ -99,7 +99,7 @@ internal static class MembersEndpoints
         SetAreaRequest request, ClaimsPrincipal user, MemberProfiles profiles, PlaceDirectory places,
         CancellationToken cancellationToken)
     {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
+        if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         if (places.Find(request.Place) is not { } area)
@@ -113,42 +113,14 @@ internal static class MembersEndpoints
     private static async Task<IResult> TakeAreaPromptAsync(
         ClaimsPrincipal user, MemberProfiles profiles, CancellationToken cancellationToken) =>
         Results.Ok(new AreaPromptResponse(
-            user.FindFirstValue("sub") is { Length: > 0 } accountId &&
+            user.TryGetAccountId(out string? accountId) &&
             await profiles.TakeAreaPromptAsync(accountId, cancellationToken)));
 
     private static async Task<IResult> GetProfileAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
-        Vouches vouches, Blocks blocks, CancellationToken cancellationToken)
-    {
-        if (await profiles.FindAsync(id, cancellationToken) is not { } member ||
-            await directory.FindVisibleAsync(id, user, cancellationToken) is not { } summary)
-            return Results.NotFound();
-
-        MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
-        bool isBlockedByYou = viewer is not null && await blocks.ExistsAsync(viewer.Id, id, cancellationToken);
-        return Results.Ok(MemberResponse.From(member, user) with
-        {
-            DistanceKm = viewer?.DistanceKmFrom(summary),
-            Verification = (await verifications.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
-            IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null,
-            IsSuspended = summary.IsSuspended,
-            CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id,
-            Vouches = new VouchesResponse(
-                await vouches.CountAsync(id, viewer?.Id, cancellationToken), await vouches.FindAsync(id, viewer?.Id, cancellationToken),
-                isBlockedByYou ? VouchState.None : await FindVouchStateAsync(viewer, id, vouches, cancellationToken)),
-            IsBlockedByYou = isBlockedByYou
-        });
-    }
-
-    private static async Task<VouchState> FindVouchStateAsync(
-        MemberSummary? viewer, Guid id, Vouches vouches, CancellationToken cancellationToken)
-    {
-        if (viewer is null or { IsSuspended: true } || viewer.Id == id)
-            return VouchState.None;
-        if (await vouches.ExistsAsync(viewer.Id, id, cancellationToken))
-            return VouchState.Given;
-        return await vouches.MayVouchAsync(viewer.Id, cancellationToken) ? VouchState.Possible : VouchState.NeedsVerification;
-    }
+        Guid id, ClaimsPrincipal user, MemberProfileReader profiles, CancellationToken cancellationToken) =>
+        await profiles.FindAsync(id, user, cancellationToken) is { } profile
+            ? Results.Ok(profile)
+            : Results.NotFound();
 
     /// <summary>The answer is 409 when whoever asks isn't verified.</summary>
     private static async Task<IResult> VouchAsync(
@@ -240,5 +212,5 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
 
     public static MemberResponse From(Member member, ClaimsPrincipal user) =>
         new(member.Id, member.DisplayName, member.JoinedAtUtc, member.Area?.Name,
-            member.AccountId == user.FindFirstValue("sub"));
+            member.AccountId == user.GetAccountId());
 }

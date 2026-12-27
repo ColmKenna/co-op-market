@@ -664,7 +664,8 @@ public sealed class ListingTests : IAsyncLifetime
         {
             var listings = new Listings(capturingDb, null!, Clock);
             (IReadOnlyList<NearbyListing> results, _) = await listings.FindNearbyAsync(
-                cork, radiusKm, kind: null, availableOnly: false, hiddenOwners: [], page: 1, CancellationToken.None);
+                new NearbySearchQuery(cork, radiusKm, Kind: null, AvailableOnly: false, HiddenOwners: [], Page: 1),
+                CancellationToken.None);
             Assert.Equal(5, results.Count);
         }
 

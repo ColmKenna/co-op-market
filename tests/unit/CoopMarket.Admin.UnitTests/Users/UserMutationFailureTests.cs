@@ -148,7 +148,171 @@ public sealed class UserMutationFailureTests
         VerifyAudit(revoke ? AuditAction.RevokeUserAccess : AuditAction.RemoveRole, AuditOutcome.Failed);
     }
 
+    [Fact]
+    public async Task Should_AuditDeniedWithoutCallingStore_When_ResetPasswordIsBlank()
+    {
+        PasswordResetResult result = await _service.ResetPasswordAsync(Target, "   ");
+
+        Assert.False(result.Success);
+        Assert.Equal("Password is required.", result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, Target.Value,
+            "Password is required.");
+        _store.VerifyNoOtherCalls();
+    }
+
+    public static TheoryData<PasswordResetStatus, AuditReasonCode, string> ResetPasswordDenialCases => new()
+    {
+        { PasswordResetStatus.UserNotFound, AuditReasonCode.NotFound, "User not found." },
+        { PasswordResetStatus.ValidationFailed, AuditReasonCode.ValidationFailed, "Password too weak." }
+    };
+
+    [Theory]
+    [MemberData(nameof(ResetPasswordDenialCases))]
+    public async Task Should_AuditDenied_When_ResetPasswordStoreDenies(
+        PasswordResetStatus status,
+        AuditReasonCode expectedReasonCode,
+        string expectedMessage)
+    {
+        _store.Setup(s => s.ResetPasswordAsync(Target, "NewPass123!", default))
+            .ReturnsAsync(new PasswordResetOutcome(status, "Alice", "Password too weak."));
+
+        PasswordResetResult result = await _service.ResetPasswordAsync(Target, "NewPass123!");
+
+        Assert.False(result.Success);
+        Assert.Equal(expectedMessage, result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.ResetPassword, expectedReasonCode, "Alice", expectedMessage);
+    }
+
+    public static TheoryData<TwoFactorResetStatus, AuditReasonCode, string> ResetTwoFactorDenialCases => new()
+    {
+        { TwoFactorResetStatus.UserNotFound, AuditReasonCode.NotFound, "User not found." },
+        {
+            TwoFactorResetStatus.SelfActionBlocked, AuditReasonCode.SelfAction,
+            "Turn off your own two-factor sign-in on your account page."
+        },
+        { TwoFactorResetStatus.ValidationFailed, AuditReasonCode.ValidationFailed, "Store rejected 2FA reset." }
+    };
+
+    [Theory]
+    [MemberData(nameof(ResetTwoFactorDenialCases))]
+    public async Task Should_AuditDenied_When_ResetTwoFactorStoreDenies(
+        TwoFactorResetStatus status,
+        AuditReasonCode expectedReasonCode,
+        string expectedMessage)
+    {
+        var context = new UserActionContext(Target, UserId.Create("admin"));
+        _store.Setup(s => s.ResetTwoFactorAsync(context, default))
+            .ReturnsAsync(new TwoFactorResetOutcome(status, "Alice", "Store rejected 2FA reset."));
+
+        TwoFactorResetResult result = await _service.ResetTwoFactorAsync(context);
+
+        Assert.False(result.Success);
+        Assert.Equal(expectedMessage, result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.ResetTwoFactor, expectedReasonCode, "Alice", expectedMessage);
+    }
+
+    public static TheoryData<UserSuspendStatus, AuditReasonCode, string, string> SuspendUserDenialCases => new()
+    {
+        { UserSuspendStatus.UserNotFound, AuditReasonCode.NotFound, "User not found.", "User not found." },
+        {
+            UserSuspendStatus.SelfActionBlocked, AuditReasonCode.SelfAction,
+            "Cannot suspend your own account.", "You cannot suspend your own account."
+        },
+        {
+            UserSuspendStatus.ValidationFailed, AuditReasonCode.ValidationFailed,
+            "Failed to suspend user.", "Failed to suspend user."
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(SuspendUserDenialCases))]
+    public async Task Should_AuditDeniedWithExactMessages_When_SuspendUserStoreDenies(
+        UserSuspendStatus status,
+        AuditReasonCode expectedReasonCode,
+        string expectedAuditDetails,
+        string expectedResultMessage)
+    {
+        var context = new UserActionContext(Target, UserId.Create("admin"));
+        _store.Setup(s => s.SuspendUserAsync(context, default))
+            .ReturnsAsync(new UserSuspendOutcome(status, "Alice"));
+
+        UserSuspendResult result = await _service.SuspendUserAsync(context);
+
+        Assert.False(result.Success);
+        Assert.Equal(expectedResultMessage, result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.SuspendUser, expectedReasonCode, "Alice", expectedAuditDetails);
+    }
+
+    public static TheoryData<UserDeleteStatus, AuditReasonCode, string, string> DeleteUserDenialCases => new()
+    {
+        { UserDeleteStatus.UserNotFound, AuditReasonCode.NotFound, "User not found.", "User not found." },
+        {
+            UserDeleteStatus.SelfActionBlocked, AuditReasonCode.SelfAction,
+            "Cannot delete your own account.", "You cannot delete your own account."
+        },
+        {
+            UserDeleteStatus.ValidationFailed, AuditReasonCode.ValidationFailed,
+            "Failed to delete user.", "Failed to delete user."
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(DeleteUserDenialCases))]
+    public async Task Should_AuditDeniedWithExactMessages_When_DeleteUserStoreDenies(
+        UserDeleteStatus status,
+        AuditReasonCode expectedReasonCode,
+        string expectedAuditDetails,
+        string expectedResultMessage)
+    {
+        var context = new UserActionContext(Target, UserId.Create("admin"));
+        _store.Setup(s => s.DeleteUserAsync(context, default))
+            .ReturnsAsync(new UserDeleteOutcome(status, "Alice"));
+
+        UserDeleteResult result = await _service.DeleteUserAsync(context);
+
+        Assert.False(result.Success);
+        Assert.Equal(expectedResultMessage, result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.DeleteUser, expectedReasonCode, "Alice", expectedAuditDetails);
+    }
+
+    public static TheoryData<SecurityStampRotationStatus, AuditReasonCode, string, string> RevokeAccessDenialCases => new()
+    {
+        { SecurityStampRotationStatus.UserNotFound, AuditReasonCode.NotFound, Target.Value, "User not found." },
+        {
+            SecurityStampRotationStatus.SelfActionBlocked, AuditReasonCode.SelfAction, "Alice",
+            "You cannot revoke your own access from this page. Ask another administrator to do this if needed."
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(RevokeAccessDenialCases))]
+    public async Task Should_AuditDenied_When_RevokeUserAccessStoreDenies(
+        SecurityStampRotationStatus status,
+        AuditReasonCode expectedReasonCode,
+        string expectedTargetName,
+        string expectedMessage)
+    {
+        var context = new UserActionContext(Target, UserId.Create("admin"));
+        _store.Setup(s => s.RotateSecurityStampAsync(context, default))
+            .ReturnsAsync(new SecurityStampRotationOutcome(status, "Alice"));
+
+        UserAccessRevokeResult result = await _service.RevokeUserAccessAsync(context);
+
+        Assert.False(result.Success);
+        Assert.Equal(expectedMessage, result.ErrorMessage);
+        VerifyDeniedAudit(AuditAction.RevokeUserAccess, expectedReasonCode, expectedTargetName, expectedMessage);
+    }
+
     private void VerifyAudit(AuditAction action, AuditOutcome outcome) =>
         _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e => e.Action == action && e.Outcome == outcome &&
             e.TargetId == Target.Value), It.IsAny<CancellationToken>()), Times.Once);
+
+    private void VerifyDeniedAudit(AuditAction action, AuditReasonCode reasonCode, string targetName, string details) =>
+        _audit.Verify(a => a.WriteAsync(It.Is<AdminAuditEvent>(e =>
+            e.Action == action &&
+            e.Outcome == AuditOutcome.Denied &&
+            e.ReasonCode == reasonCode &&
+            e.TargetId == Target.Value &&
+            e.TargetName == targetName &&
+            e.Details == details), It.IsAny<CancellationToken>()), Times.Once);
 }

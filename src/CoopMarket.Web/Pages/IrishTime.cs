@@ -10,6 +10,23 @@ internal static class IrishTime
     public static DateOnly Today(TimeProvider clock) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Ireland).DateTime);
 
+    /// <summary>HTML date input format (yyyy-MM-dd).</summary>
+    public static string ToHtmlDate(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Inclusive date bounds from Irish today through one year later.</summary>
+    public static (DateOnly Min, DateOnly Max) WithinOneYearRange(DateOnly today) => (today, today.AddYears(1));
+
+    /// <summary>Inclusive date bounds from Irish today through one year later.</summary>
+    public static (DateOnly Min, DateOnly Max) WithinOneYearRange(TimeProvider clock) => WithinOneYearRange(Today(clock));
+
+    /// <summary>Inclusive date bounds for extending a loan: after the current due date (or today when overdue) through one year from today.</summary>
+    public static (DateOnly Min, DateOnly Max) LaterDueDateRange(DateOnly today, DateOnly? currentDueOn) =>
+        (currentDueOn is { } due && due >= today ? due.AddDays(1) : today, today.AddYears(1));
+
+    /// <summary>Inclusive date bounds for extending a loan using the Irish calendar clock.</summary>
+    public static (DateOnly Min, DateOnly Max) LaterDueDateRange(TimeProvider clock, DateOnly? currentDueOn) =>
+        LaterDueDateRange(Today(clock), currentDueOn);
+
     /// <summary>Such as "24 December 2026".</summary>
     public static string Describe(DateOnly day) => day.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 

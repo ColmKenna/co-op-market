@@ -105,6 +105,16 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         alertsOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(AlertsDbContext.Schema);
         using var alertsDb = new AlertsDbContext(alertsOptions.Options);
         Assert.False(alertsDb.Database.HasPendingModelChanges());
+
+        var exchangesOptions = new DbContextOptionsBuilder<ExchangesDbContext>();
+        exchangesOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(ExchangesDbContext.Schema);
+        using var exchangesDb = new ExchangesDbContext(exchangesOptions.Options);
+        Assert.False(exchangesDb.Database.HasPendingModelChanges());
+
+        var moderationOptions = new DbContextOptionsBuilder<ModerationDbContext>();
+        moderationOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(ModerationDbContext.Schema);
+        using var moderationDb = new ModerationDbContext(moderationOptions.Options);
+        Assert.False(moderationDb.Database.HasPendingModelChanges());
     }
 
     [Fact]
@@ -118,6 +128,10 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
             ExchangesDbContext.Schema,
             options => new ExchangesDbContext(options),
             previousMigration: "20261225152803_AddClaims");
+        await VerifyMigrationRoundTripAsync<ModerationDbContext>(
+            ModerationDbContext.Schema,
+            options => new ModerationDbContext(options),
+            previousMigration: "20261224225616_ReviewEscalations");
     }
 
     private async Task VerifyMigrationRoundTripAsync<TContext>(
