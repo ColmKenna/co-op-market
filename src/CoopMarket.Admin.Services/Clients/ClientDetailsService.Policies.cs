@@ -11,7 +11,7 @@ public sealed partial class ClientDetailsService
         if (grantTypes.Count == 0)
             return true;
 
-        return grantTypes.Any(g => g != GrantTypeClientCredentials);
+        return grantTypes.Any(g => g != ClientGrantTypes.GrantTypeClientCredentials);
     }
 
     private static (bool HasDrifted, string? DriftDetails) EvaluatePresetDrift(Client entity,
@@ -23,9 +23,9 @@ public sealed partial class ClientDetailsService
 
         (bool Pkce, bool Secret, string[] GrantTypes) expected = preset switch
         {
-            ClientPresetIds.MachineToMachine => (false, true, [GrantTypeClientCredentials]),
-            ClientPresetIds.SpaNoBff => (true, false, [GrantTypeAuthorizationCode]),
-            _ => (true, true, [GrantTypeAuthorizationCode])
+            ClientPresetIds.MachineToMachine => (false, true, [ClientGrantTypes.GrantTypeClientCredentials]),
+            ClientPresetIds.SpaNoBff => (true, false, [ClientGrantTypes.GrantTypeAuthorizationCode]),
+            _ => (true, true, [ClientGrantTypes.GrantTypeAuthorizationCode])
         };
 
         List<string> mismatches = [];
@@ -80,26 +80,17 @@ public sealed partial class ClientDetailsService
             $"Client has been disabled for {(int)Math.Floor(daysDisabled)} day(s). It can be deleted in {daysRemaining} more day(s) (90-day retention rule).");
     }
 
-    private static string DeriveClientType(Client entity) =>
-        DeriveClientType(entity.AllowedGrantTypes.Select(g => g.GrantType).FirstOrDefault());
-
     private static string DeriveClientType(string? grantType)
     {
         return grantType switch
         {
             null => "SPA with BFF",
-            GrantTypeAuthorizationCode => "SPA with BFF",
-            GrantTypeClientCredentials => "Machine to Machine",
-            GrantTypeHybrid => "Hybrid App",
-            GrantTypeImplicit => "Implicit App",
-            GrantTypeDeviceCode => "Device App",
-            _ => Prettify(grantType)
+            ClientGrantTypes.GrantTypeAuthorizationCode => "SPA with BFF",
+            ClientGrantTypes.GrantTypeClientCredentials => "Machine to Machine",
+            ClientGrantTypes.GrantTypeHybrid => "Hybrid App",
+            ClientGrantTypes.GrantTypeImplicit => "Implicit App",
+            ClientGrantTypes.GrantTypeDeviceCode => "Device App",
+            _ => ClientGrantTypes.Prettify(grantType)
         };
-    }
-
-    private static string Prettify(string grantType)
-    {
-        string[] words = grantType.Replace('_', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return string.Join(" ", words.Select(w => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(w)));
     }
 }
