@@ -502,14 +502,16 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
         using var memoryCache = new MemoryCache(new MemoryCacheOptions());
         var accessor = new HttpContextAccessor();
         var profileCache = new OwnProfileCache(memoryCache, accessor);
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(50), request =>
-            (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        using var handler = new DelayedStubHandler(
+            TimeSpan.Zero,
+            request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
             {
                 ("PUT", "/api/v1/members/me") => JsonResponse(CorkMemberJson),
                 ("GET", "/api/v1/commerce/me") => JsonResponse(CommerceProfileJson),
                 ("GET", "/api/v1/alerts/unseen") => JsonResponse("""{"count":1,"recent":[]}"""),
                 _ => throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}")
-            });
+            },
+            overlapBarrier: ("/api/v1/alerts/unseen", "/api/v1/commerce/me"));
 
         // Warm the profile cache.
         DefaultHttpContext warmSetup = CreateFilterHttpContext(handler, memoryCache, profileCache, accessor);
@@ -518,13 +520,15 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
         Assert.True(profileCache.HasCachedProfile(warmSetup.User));
 
         bool commerceAlreadyStartedBeforeHandler = false;
+        UnseenSummary? unseenSummary = null;
         DefaultHttpContext warmContext = CreateFilterHttpContext(handler, memoryCache, profileCache, accessor);
         await RunThroughPrefetchFilterAsync(warmContext, viewEnginePath, async () =>
         {
-            // Give the prefetched task a moment to enter the HTTP handler; it must already be started by the filter.
+            // The filter must have already started GET /api/v1/commerce/me before the page handler body executes.
             commerceAlreadyStartedBeforeHandler = handler.CountFor("GET", "/api/v1/commerce/me") == 1;
             CoopMarketApiClient client = warmContext.RequestServices.GetRequiredService<CoopMarketApiClient>();
             ActiveCommerceSession commerce = warmContext.RequestServices.GetRequiredService<ActiveCommerceSession>();
+            UnseenAlerts unseen = warmContext.RequestServices.GetRequiredService<UnseenAlerts>();
             if (viewEnginePath == "/Index")
             {
                 var page = AttachContext(new IndexModel(client, commerce, EmptyConfig()), warmContext);
@@ -541,11 +545,16 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
                 Assert.Equal([CommerceRole.Wholesaler, CommerceRole.Customer], page.ExistingRoles);
                 Assert.Equal(CommerceRole.Wholesaler, page.ActiveRole);
             }
+
+            // Await the prefetched unseen alerts summary just as _Layout does during rendering.
+            unseenSummary = await unseen.GetSummaryAsync(warmContext);
         });
 
         Assert.True(commerceAlreadyStartedBeforeHandler, $"Expected filter to prefetch GET /api/v1/commerce/me on warm {viewEnginePath}.");
+        Assert.Equal(1, unseenSummary?.Count);
         Assert.Equal(1, handler.CountFor("PUT", "/api/v1/members/me"));
         Assert.Equal(1, handler.CountFor("GET", "/api/v1/commerce/me"));
+        Assert.Equal(1, handler.CountFor("GET", "/api/v1/alerts/unseen"));
         Assert.True(
             handler.Overlapped("/api/v1/alerts/unseen", "/api/v1/commerce/me"),
             $"Expected GET /api/v1/commerce/me to overlap with GET /api/v1/alerts/unseen on warm {viewEnginePath}.");
@@ -701,7 +710,10 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
         // unseen alerts and commerce prefetch run concurrently on /Index and /Commerce/Roles.
         clock.Advance(UnseenAlerts.CacheDuration + TimeSpan.FromSeconds(1));
 
-        using var warmHandler = CreateBenchmarkHandler(simulatedRtt);
+        (string First, string Second)? warmOverlapBarrier = route is "/Index" or "/Commerce/Roles"
+            ? ("/api/v1/alerts/unseen", "/api/v1/commerce/me")
+            : null;
+        using var warmHandler = CreateBenchmarkHandler(simulatedRtt, warmOverlapBarrier);
         DefaultHttpContext warmContext = CreateFilterHttpContext(warmHandler, memoryCache, profileCache, accessor, clock);
         var warmSw = Stopwatch.StartNew();
         await ExecuteRouteThroughFilterAsync(warmContext, route);
@@ -714,23 +726,37 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
             $"warm={warmSw.ElapsedMilliseconds}ms ({warmHandler.Paths.Count} calls, {warmProfileCalls} PUT /members/me), " +
             $"saved={coldSw.ElapsedMilliseconds - warmSw.ElapsedMilliseconds}ms");
 
+        string dependentPath = route switch
+        {
+            "/Index" => "/api/v1/commerce/me",
+            "/Commerce/Roles" => "/api/v1/commerce/me",
+            "/Activity" => "/api/v1/alerts",
+            "/Listings/Index" => "/api/v1/listings/nearby",
+            "/Account/Notifications" => "/api/v1/alerts/email-preferences",
+            _ => throw new InvalidOperationException($"Unsupported route: {route}")
+        };
+
+        // Cold must complete PUT /api/v1/members/me strictly before the route's dependent API call;
+        // warm eliminates that serial round-trip entirely while still issuing the dependent call.
         Assert.Equal(1, coldProfileCalls);
         Assert.Equal(0, warmProfileCalls);
+        Assert.Equal(coldHandler.Paths.Count - 1, warmHandler.Paths.Count);
         Assert.True(
-            warmSw.ElapsedMilliseconds <= coldSw.ElapsedMilliseconds - 30,
-            $"Expected warm {route} ({warmSw.ElapsedMilliseconds}ms) to save at least one simulated round-trip vs cold ({coldSw.ElapsedMilliseconds}ms).");
+            coldHandler.CompletedBefore("/api/v1/members/me", dependentPath),
+            $"Expected cold {route} to wait for PUT /api/v1/members/me before {dependentPath}.");
+        Assert.Equal(1, warmHandler.CountFor("GET", dependentPath));
 
         if (route is "/Index" or "/Commerce/Roles")
         {
-            Assert.True(coldHandler.CompletedBefore("/api/v1/members/me", "/api/v1/commerce/me"));
-            Assert.Equal(1, warmHandler.CountFor("GET", "/api/v1/commerce/me"));
             Assert.True(
                 warmHandler.Overlapped("/api/v1/alerts/unseen", "/api/v1/commerce/me"),
                 $"Expected warm {route} to overlap prefetched GET /api/v1/commerce/me with GET /api/v1/alerts/unseen.");
         }
     }
 
-    private static DelayedStubHandler CreateBenchmarkHandler(TimeSpan delay) =>
+    private static DelayedStubHandler CreateBenchmarkHandler(
+        TimeSpan delay,
+        (string First, string Second)? overlapBarrier = null) =>
         new(delay, request => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
         {
             ("PUT", "/api/v1/members/me") => JsonResponse(CorkMemberJson),
@@ -743,7 +769,7 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
             ("GET", "/api/v1/places") => JsonResponse("""["Cork","Galway"]"""),
             ("GET", "/api/v1/alerts/email-preferences") => JsonResponse(EmailPreferencesJson),
             _ => throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}")
-        });
+        }, overlapBarrier);
 
     private static Task ExecuteRouteThroughFilterAsync(DefaultHttpContext httpContext, string route) =>
         RunThroughPrefetchFilterAsync(httpContext, route, async () =>
@@ -911,10 +937,13 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
 
     private sealed class DelayedStubHandler(
         TimeSpan delay,
-        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+        Func<HttpRequestMessage, HttpResponseMessage> respond,
+        (string First, string Second)? overlapBarrier = null) : HttpMessageHandler
     {
         private readonly ConcurrentQueue<(string Method, string Path)> _requests = new();
         private readonly ConcurrentDictionary<string, (long Start, long End)> _timings = new();
+        private readonly TaskCompletionSource _firstArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _secondArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IReadOnlyCollection<(string Method, string Path)> Paths => _requests.ToArray();
 
@@ -940,6 +969,20 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
             long start = Stopwatch.GetTimestamp();
             try
             {
+                if (overlapBarrier is { } barrier)
+                {
+                    if (string.Equals(path, barrier.First, StringComparison.Ordinal))
+                    {
+                        _firstArrived.TrySetResult();
+                        await _secondArrived.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                    }
+                    else if (string.Equals(path, barrier.Second, StringComparison.Ordinal))
+                    {
+                        _secondArrived.TrySetResult();
+                        await _firstArrived.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                    }
+                }
+
                 if (delay > TimeSpan.Zero)
                     await Task.Delay(delay, cancellationToken);
                 return respond(request);
