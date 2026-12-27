@@ -15,6 +15,45 @@
             return;
         }
 
+        let pointerDown = false;
+        let pointerResetTimer = null;
+
+        const clearPointerDown = () => {
+            pointerDown = false;
+            if (pointerResetTimer !== null) {
+                clearTimeout(pointerResetTimer);
+                pointerResetTimer = null;
+            }
+        };
+
+        const scheduleClearPointerDown = () => {
+            if (!pointerDown) {
+                return;
+            }
+
+            if (pointerResetTimer !== null) {
+                clearTimeout(pointerResetTimer);
+            }
+
+            // Defer clearing until after the click event dispatches in the same gesture.
+            pointerResetTimer = setTimeout(() => {
+                pointerDown = false;
+                pointerResetTimer = null;
+            }, 0);
+        };
+
+        document.addEventListener('pointerdown', () => {
+            pointerDown = true;
+            if (pointerResetTimer !== null) {
+                clearTimeout(pointerResetTimer);
+                pointerResetTimer = null;
+            }
+        }, true);
+
+        window.addEventListener('pointerup', scheduleClearPointerDown, true);
+        window.addEventListener('pointercancel', clearPointerDown, true);
+        window.addEventListener('blur', clearPointerDown);
+
         for (const dropdown of dropdowns) {
             // Opening one header menu closes any other open header menu.
             dropdown.addEventListener('toggle', () => {
@@ -31,9 +70,12 @@
 
             // Close when keyboard focus moves to a control outside this menu so the
             // floating .dropdown-panel cannot obscure subsequent controls in tab order.
-            // Ignore null relatedTarget (e.g. clicking non-focusable text inside the panel).
+            // Ignore null relatedTarget (e.g. clicking non-focusable text inside the panel)
+            // and ignore focus changes during an in-progress pointer press so collapsing
+            // an in-flow panel on narrow viewports does not shift the click target before
+            // the click/toggle event completes.
             dropdown.addEventListener('focusout', event => {
-                if (!dropdown.open) {
+                if (!dropdown.open || pointerDown) {
                     return;
                 }
 
@@ -45,6 +87,8 @@
         }
 
         document.addEventListener('click', event => {
+            clearPointerDown();
+
             const target = event.target;
             if (!(target instanceof Node)) {
                 return;
@@ -58,6 +102,8 @@
         });
 
         document.addEventListener('keydown', event => {
+            clearPointerDown();
+
             if (event.key !== 'Escape') {
                 return;
             }
