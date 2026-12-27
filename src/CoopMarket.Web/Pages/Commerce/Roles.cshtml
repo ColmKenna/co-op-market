@@ -65,8 +65,22 @@
             }
         </fieldset>
 
+        @{
+            bool canAddRoles = Model.ExistingRoles.Count < RolesModel.AllRoles.Length;
+            bool confirmError = ViewData.ModelState[nameof(RolesModel.ConfirmPermanentRoles)] is { Errors.Count: > 0 };
+        }
         <div class="actions">
-            <button type="submit" class="btn btn-primary">Save roles</button>
+            <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                TriggerText: "Save roles",
+                Consequence: canAddRoles
+                    ? "Any newly added marketplace roles are permanent and cannot be removed later."
+                    : "This saves your starting marketplace role.",
+                ConfirmText: "Confirm and save roles",
+                IsPrimary: true,
+                Open: confirmError,
+                CheckboxName: canAddRoles ? nameof(RolesModel.ConfirmPermanentRoles) : null,
+                CheckboxLabel: canAddRoles ? "I understand that added marketplace roles cannot be removed." : null,
+                CheckboxChecked: Model.ConfirmPermanentRoles)' />
             @if (Model.ActiveRole is CommerceRole.Wholesaler or CommerceRole.Retailer)
             {
                 <a class="btn btn-secondary" asp-page="/Commerce/Business">Business profile</a>

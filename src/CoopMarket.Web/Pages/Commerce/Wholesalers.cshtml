@@ -121,12 +121,17 @@
                             <p class="multiline">@request.Note</p>
                         }
                     </div>
-                    <form method="post" asp-page-handler="End">
-                        <input type="hidden" name="affiliationId" value="@request.Id" />
-                        <input type="hidden" name="query" value="@Model.Query" />
-                        <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
-                        <button type="submit" class="btn btn-secondary">Withdraw request</button>
-                    </form>
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Withdraw request",
+                        Consequence: "This permanently withdraws your pending request and notifies the wholesaler.",
+                        ConfirmText: "Confirm withdrawal",
+                        Handler: "End",
+                        HiddenFields: new Dictionary<string, string?>
+                        {
+                            ["affiliationId"] = request.Id.ToString(),
+                            ["query"] = Model.Query,
+                            ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        })' />
                 </li>
             }
         </ul>
@@ -156,12 +161,17 @@
                                 }
                             </div>
                         </div>
-                        <form method="post" asp-page-handler="End">
-                            <input type="hidden" name="affiliationId" value="@item.Id" />
-                            <input type="hidden" name="query" value="@Model.Query" />
-                            <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
-                            <button type="submit" class="btn btn-secondary">End affiliation</button>
-                        </form>
+                        <partial name="_ConfirmAction" model='new ConfirmAction(
+                            TriggerText: "End affiliation",
+                            Consequence: "This permanently ends your affiliation and notifies the wholesaler.",
+                            ConfirmText: "Confirm end affiliation",
+                            Handler: "End",
+                            HiddenFields: new Dictionary<string, string?>
+                            {
+                                ["affiliationId"] = item.Id.ToString(),
+                                ["query"] = Model.Query,
+                                ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            })' />
                     </li>
                 }
             </ul>
