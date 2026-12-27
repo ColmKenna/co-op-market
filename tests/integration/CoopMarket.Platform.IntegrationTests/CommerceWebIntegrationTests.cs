@@ -599,6 +599,34 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_ShowProductDetailsAndBusinessDisclosureInTheBuyersRole()
+    {
+        const string id = "11111111-1111-1111-1111-111111111111";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [$"/api/v1/catalogue/products/{id}"] = (HttpStatusCode.OK, """
+                    {"id":"11111111-1111-1111-1111-111111111111","name":"Carrots","description":"Washed","unit":"box",
+                    "highlights":"Organic","specifications":"Box of twelve","minimumOrderQuantity":5,"stockStatus":"In stock",
+                    "images":["22222222-2222-2222-2222-222222222222"],"quantity":5,"breadcrumbs":[],
+                    "price":{"unitPrice":8,"vatLabel":"Excludes VAT","tiers":[{"quantity":1,"unitPrice":8}]},
+                    "seller":{"business":{"id":"33333333-3333-3333-3333-333333333333","role":"Wholesaler","name":"Farm",
+                    "contactEmail":"farm@example.ie","isNotVatRegistered":false,"vatNumber":"IE1234567T","place":"Cork",
+                    "addressLine1":"Quay Street","joinedAtUtc":"2026-03-10T12:00:00Z"},"collection":true,"fees":{"Antrim":0}}}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync($"/catalogue/{id}");
+        foreach (var text in new[] { "Carrots, image 1", "Washed", "Organic", "Box of twelve", "Volume prices",
+                     "10 March 2026", "farm@example.ie", "Free delivery", "Quay Street", "IE1234567T", "Full seller profile" })
+            Assert.Contains(text, html);
+    }
+
+    [Fact]
     public async Task Should_KeepQueryAndSortWhenClearingFilters()
     {
         using var api = new StubApi

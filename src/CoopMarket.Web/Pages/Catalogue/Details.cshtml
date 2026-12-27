@@ -1,0 +1,91 @@
+@page "/catalogue/{id:guid}"
+@model CoopMarket.Web.Pages.Catalogue.DetailsModel
+@{
+    ViewData["Title"] = Model.Product?.Name ?? "Product";
+}
+@if (Model.Product is not { } item)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    var business = item.Seller.Business;
+    <section class="product-gallery" aria-label="Product images">
+        @for (int i = 0; i < item.Images.Length; i++)
+        {
+            <img id="photo-@(i + 1)" src="@Url.Page("/Catalogue/Index", "Image", new { id = item.Id, imageId = item.Images[i] })"
+                 alt="@item.Name, image @(i + 1)" loading="@(i == 0 ? "eager" : "lazy")" />
+        }
+    </section>
+    @if (item.Images.Length > 1)
+    {
+        <nav class="actions" aria-label="Choose image">
+            @for (int i = 1; i <= item.Images.Length; i++)
+            {
+                <a href="#photo-@i">Image @i</a>
+            }
+        </nav>
+    }
+    <section class="product-overview">
+        <h1>@item.Name</h1>
+        <p class="multiline">@item.Description</p>
+        @if (!string.IsNullOrEmpty(item.Brand))
+        {
+            <p><strong>@item.Brand</strong></p>
+        }
+        @if (!string.IsNullOrEmpty(item.Highlights))
+        {
+            <p class="multiline">@item.Highlights</p>
+        }
+        <p><strong>€@item.Price.UnitPrice.ToString("F2")</strong> per @item.Unit · @item.Price.VatLabel
+            @if (item.Price.Sale)
+            {
+                <span class="badge">Sale</span>
+            }
+        </p>
+        @if (item.Price.Tiers.Length > 0)
+        {
+            <table>
+                <caption>Volume prices</caption>
+                <thead><tr><th>From quantity</th><th>Price per @item.Unit</th></tr></thead>
+                <tbody>
+                    @foreach (var row in item.Price.Tiers)
+                    {
+                        <tr><td>@row.Quantity</td><td>€@row.UnitPrice.ToString("F2")</td></tr>
+                    }
+                </tbody>
+            </table>
+        }
+        <p><span class="badge">@item.StockStatus</span> · Minimum @item.MinimumOrderQuantity × @item.Unit</p>
+        <div asp-validation-summary="All" role="alert"></div>
+        <form method="get" class="form-row">
+            <label class="field">Quantity
+                <input type="number" min="@item.MinimumOrderQuantity" step="1" name="quantity" value="@item.Quantity" required />
+            </label>
+            <button type="submit" class="btn btn-secondary">Update price</button>
+        </form>
+        <p>Sold by <button type="button" class="btn btn-secondary" popovertarget="seller">@business.Name</button></p>
+        <div popover id="seller" class="seller-popover">
+            <h2>@business.Name</h2>
+            <p>@business.Role · Not yet rated</p>
+            <p>Joined @IrishTime.DescribeDay(business.JoinedAtUtc)</p>
+            <p><a asp-page="/Catalogue/Seller" asp-route-id="@business.Id" asp-route-role="@business.Role">Full seller profile</a></p>
+            <button class="btn btn-secondary" type="button" popovertarget="seller" popovertargetaction="hide">Close</button>
+        </div>
+    </section>
+    @if (!string.IsNullOrEmpty(item.Specifications))
+    {
+        <section class="card">
+            <h2>Specifications</h2>
+            <p class="multiline">@item.Specifications</p>
+        </section>
+    }
+    <partial name="_Business" model="item.Seller" />
+    <nav class="actions" aria-label="Category path">
+        <a asp-page="/Catalogue/Index">All products</a>
+        @foreach (var category in item.Breadcrumbs)
+        {
+            <a asp-page="/Catalogue/Index" asp-route-category="@category.Id">@category.Name</a>
+        }
+    </nav>
+}

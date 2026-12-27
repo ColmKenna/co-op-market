@@ -716,3 +716,33 @@ legend {
 
 .product-grid .card { min-width: 0; overflow-wrap: anywhere; margin: 0; }
 .product-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--bg); }
+
+.category-links, .product-overview { margin-block: 1rem; }
+.product-overview { overflow-wrap: anywhere; }
+.product-overview h1, .product-overview p { margin-block: .6rem; }
+.product-overview .field { max-width: 10rem; }
+.product-overview th, .product-overview td { text-align: left; padding-right: 1rem; }
+.product-gallery {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    border-radius: 8px;
+    background: var(--surface);
+}
+.product-gallery img {
+    flex: none;
+    width: 100%;
+    height: clamp(10rem, 26vh, 20rem);
+    object-fit: contain;
+    scroll-snap-align: start;
+}
+.seller-popover {
+    width: min(22rem, 90vw);
+    background: var(--surface);
+    color: var(--text);
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 36px #0002;
+    overflow-wrap: anywhere;
+}

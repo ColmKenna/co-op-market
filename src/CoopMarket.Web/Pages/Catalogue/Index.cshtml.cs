@@ -14,6 +14,8 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     private static readonly string[] Fields = ["q", "sort", "min", "max", "seller", "stock", "moq", "category", "county", "rating"];
     private readonly Dictionary<string, string?> _values = [];
     public SearchPageDto? Results { get; private set; }
+    public Stack<CategoryDto> Breadcrumbs { get; } = new();
+    public CategoryDto? Category { get; private set; }
     public int Number { get; private set; }
     public bool Invalid { get; private set; }
     public string? Value(string key) => _values.GetValueOrDefault(key);
@@ -51,6 +53,15 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
             return Forbid();
         Invalid = response.Status == HttpStatusCode.BadRequest;
         Results = response.Value;
+        if (Results is not null && Guid.TryParse(Value("category"), out var categoryId))
+        {
+            var categories = Results.Categories.ToDictionary(c => c.Id);
+            Category = categories.GetValueOrDefault(categoryId);
+            if (Category is null)
+                return NotFound();
+            for (var entry = Category; entry is not null; entry = entry.ParentId is { } id ? categories[id] : null)
+                Breadcrumbs.Push(entry);
+        }
         return Page();
     }
 
