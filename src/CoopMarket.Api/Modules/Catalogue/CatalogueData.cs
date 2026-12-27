@@ -30,6 +30,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
 
     public async Task EraseAsync(Guid memberId, CancellationToken token)
     {
+        await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
@@ -40,8 +41,11 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
 
     public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken token)
     {
+        var requests = await db.RestockRequests.Where(r => r.MemberId == member.Id)
+            .OrderBy(r => r.RequestedAtUtc).Select(r => new { r.ProductId, r.RequestedAtUtc }).ToArrayAsync(token);
+        var restock = new ExportSection("restockRequests", "Your restock requests", requests);
         if (await commerce.FindBusinessAsync(member.Id, token) is not { } business)
-            return [];
+            return [restock];
 
         var images = (await db.ProductImages.Where(i => db.Products.Any(
                 p => p.Id == i.ProductId && p.BusinessId == business.Id))
@@ -70,6 +74,6 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery)];
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), restock];
     }
 }

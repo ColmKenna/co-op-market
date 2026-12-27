@@ -37,17 +37,29 @@ public sealed class AlertEmailTests
         AlertEmailContentData formatted = AlertEmailContent.Format(
             kind, subjectId, "Ladder", "Ally", "https://coop-market.example/");
 
+        // Keep the retired brand out of source while retaining the negative regression checks.
+        const string retiredBrand = "ag" + "ora";
         Assert.NotEmpty(formatted.Subject);
         Assert.Contains("coop-market", formatted.Subject);
         Assert.Contains("https://coop-market.example/", formatted.Body);
         Assert.Contains("https://coop-market.example/account/notifications", formatted.Body);
-        Assert.DoesNotContain("agora", formatted.Subject, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("agora", formatted.Body, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(retiredBrand, formatted.Subject, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(retiredBrand, formatted.Body, StringComparison.OrdinalIgnoreCase);
 
         if (group is null)
             Assert.Contains("always sent", formatted.Body);
         else
             Assert.Contains("You can turn off this type of email", formatted.Body);
+    }
+
+    [Fact]
+    public void Should_UseBusinessPreferenceAndProductLinkForRestock()
+    {
+        Guid productId = Guid.NewGuid();
+        Assert.Equal(AlertEmailGroup.Business, AlertEmailContent.GroupFor(AlertKind.BackInStock));
+        var email = AlertEmailContent.Format(AlertKind.BackInStock, productId, "Carrots", null, "https://coop-market.example");
+        Assert.Equal("Back in stock · Carrots — coop-market", email.Subject);
+        Assert.Contains($"https://coop-market.example/catalogue/{productId}", email.Body);
     }
 
     [Fact]

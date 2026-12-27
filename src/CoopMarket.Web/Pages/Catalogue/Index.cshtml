@@ -4,6 +4,7 @@
     ViewData["Title"] = "Product catalogue";
 }
 <h1>Product catalogue</h1>
+<p><a asp-page="/Catalogue/Restock">My restock notifications</a></p>
 @if (Model.Invalid)
 {
     <p class="alert alert-error" role="alert">Check your filters and price range. <a asp-page="/Catalogue/Index">Reset search</a></p>

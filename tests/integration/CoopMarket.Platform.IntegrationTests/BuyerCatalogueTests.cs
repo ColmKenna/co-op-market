@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +69,94 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
 
     private static async Task<JsonElement[]> SearchAsync(HttpClient buyer, string query = "") =>
         (await buyer.GetFromJsonAsync<JsonElement>($"{Path}?{query}")).GetProperty("products").EnumerateArray().ToArray();
+
+    [Fact]
+    public async Task Should_NotifyOncePerBuyerAndRespectCancellationsAndBusinessEmail()
+    {
+        await PrepareAsync();
+        const string mine = "/api/v1/catalogue/me/restock";
+        Assert.Equal(HttpStatusCode.Conflict, (await Bob.PutAsync($"{Path}/{_item}/restock", null)).StatusCode);
+        var empty = Assert.Single(await SearchAsync(Bob, "stock=out"));
+        var id = empty.GetProperty("id").GetGuid();
+        string url = $"{Path}/{id}/restock";
+        Assert.Equal(HttpStatusCode.NoContent, (await Bob.PutAsync(url, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Bob.PutAsync(url, null)).StatusCode);
+        Assert.Single((await Bob.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
+        Assert.Empty((await Alice.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
+        Assert.False((await Alice.GetFromJsonAsync<JsonElement>($"{Path}/{id}")).GetProperty("subscribed").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, (await Carol.PutAsync(url, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Carol.DeleteAsync(url)).StatusCode);
+        Assert.Empty((await Carol.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
+        Assert.True((await Bob.GetFromJsonAsync<JsonElement>($"{Path}/{id}")).GetProperty("subscribed").GetBoolean());
+
+        async Task StockAsync(int quantity)
+        {
+            string stock = $"/api/v1/catalogue/me/products/{id}/inventory";
+            var current = await Alice.GetFromJsonAsync<JsonElement>(stock);
+            using var result = await Alice.PutAsJsonAsync(stock,
+                new StockInput(current.GetProperty("version").GetString()!, quantity, 10, true));
+            result.EnsureSuccessStatusCode();
+        }
+        Task DispatchAsync() => WithAsync<AlertEmailDispatcher, int>(async dispatcher =>
+        {
+            await dispatcher.SendWaitingAsync(default);
+            return 0;
+        });
+
+        await StockAsync(5);
+        await StockAsync(8);
+        await DispatchAsync();
+        Assert.Empty((await Bob.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
+        Assert.Empty(await AlertsAsync(Carol));
+        var alert = Read(Assert.Single(await AlertsAsync(Bob)));
+        Assert.Equal("BackInStock", alert.Item1);
+        Assert.Equal(id, alert.Item2);
+        var email = Assert.Single(EmailSender.Sent);
+        Assert.Equal("bob@example.com", email.To);
+        Assert.Contains("Parsnips", email.Body);
+        Assert.Contains($"/catalogue/{id}", email.Body);
+
+        await StockAsync(0);
+        Assert.Empty(await SearchAsync(Bob, "stock=out"));
+        using var settings = await Bob.PutAsJsonAsync("/api/v1/alerts/email-preferences", new
+        {
+            requestsAndMessages = true, loansAndReturns = true, reviewsAndVouches = true,
+            reportsAndClaims = true, business = false
+        });
+        settings.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await Bob.PutAsync(url, null)).StatusCode);
+        await StockAsync(6);
+        await DispatchAsync();
+        Assert.Single(EmailSender.Sent);
+        Assert.Equal(2, (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock"));
+    }
+
+    [Fact]
+    public async Task Should_HoldSubscriptionsWhilePausedAndQueueOnRepublication()
+    {
+        await PrepareAsync();
+        Guid id = Assert.Single(await SearchAsync(Bob, "stock=out")).GetProperty("id").GetGuid();
+        string url = $"{Path}/{id}/restock";
+        Assert.Equal(HttpStatusCode.NoContent, (await Carol.PutAsync(url, null)).StatusCode);
+        Task StateAsync(ProductState state) => WithAsync<CatalogueDbContext, int>(db =>
+            db.Products.Where(p => p.Id == id).ExecuteUpdateAsync(set =>
+                set.SetProperty(p => p.Available, 10).SetProperty(p => p.State, state)));
+        Task QueueAsync() => WithAsync<RestockNotifications, int>(async job =>
+        {
+            await job.QueueReadyAsync(null, default);
+            return 0;
+        });
+        await StateAsync(ProductState.Paused);
+        await QueueAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await Bob.PutAsync(url, null)).StatusCode);
+        var mine = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/restock");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(mine.EnumerateArray()).GetProperty("name").ValueKind);
+        await StateAsync(ProductState.Active);
+        await QueueAsync();
+        await QueueAsync();
+        Assert.Equal(1, await WithAsync<CatalogueDbContext, int>(db => db.OutgoingAlerts.CountAsync(a => a.SubjectId == id)));
+        Assert.Equal(0, await WithAsync<CatalogueDbContext, int>(db => db.RestockRequests.CountAsync()));
+    }
 
     [Fact]
     public async Task Should_CountVisibleDescendantsAndDiscloseOnlyTheBuyersPricesOnDetail()

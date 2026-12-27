@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227151547_ProductDetails";
+    public override string LastMigrationId => "20261227162419_RestockRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -301,6 +301,31 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ProductImages", "catalogue");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.RestockRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("RequestedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MemberId");
+
+                b.HasIndex("ProductId", "MemberId")
+                    .IsUnique();
+
+                b.ToTable("RestockRequests", "catalogue");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Category", null)
@@ -345,6 +370,17 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ProductId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.RestockRequest", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", "Product")
+                    .WithMany()
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Product");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliverySettings", b =>

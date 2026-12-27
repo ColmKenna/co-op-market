@@ -32,6 +32,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["alerts.EmailQueue"] = "Deleted for the recipient, actor reference cleared on mail for others",
         ["catalogue.DeliverySettings"] = "Removed before the business is erased",
         ["catalogue.DeliveryFees"] = "Removed before the business is erased",
+        ["catalogue.RestockRequests"] = "Deleted for the requester or with the product",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.PriceTier"] = "Deleted with the product",

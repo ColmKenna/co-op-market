@@ -53,7 +53,7 @@ internal static class InventoryEndpoints
 
     private static async Task<IResult> UpdateAsync(Guid id, StockInput input, HttpContext context,
         ProductChanges changes, IMemberDirectory members, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
-        TimeProvider clock, CancellationToken token)
+        RestockNotifications restock, TimeProvider clock, CancellationToken token)
     {
         if (await changes.FindAsync(context, id, token) is not { } owned ||
             await members.FindAsync(context.User, token) is not { } member)
@@ -67,6 +67,7 @@ internal static class InventoryEndpoints
             return Results.Conflict();
 
         DateTimeOffset now = clock.GetUtcNow();
+        bool wasEmpty = product.Sellable == 0;
         bool crossed = input.Apply(product, now);
         if (crossed)
         {
@@ -84,7 +85,10 @@ internal static class InventoryEndpoints
         {
             return Results.Conflict();
         }
-        if (crossed)
+        bool availableAgain = wasEmpty && product.Sellable > 0 && product.State == ProductState.Active;
+        if (availableAgain)
+            await restock.QueueReadyAsync(id, token);
+        if (crossed || availableAgain)
             await alerts.DeliverAsync(token);
         return Results.NoContent();
     }

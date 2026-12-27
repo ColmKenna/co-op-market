@@ -413,7 +413,8 @@ public enum AlertKind
     AffiliationDeclined,
     AffiliationEndedByWholesaler,
     AffiliationEndedBySalesperson,
-    LowStock
+    LowStock,
+    BackInStock
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,
@@ -695,4 +696,5 @@ public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string C
 public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
-    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs);
+    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed);
+public sealed record RestockDto(Guid ProductId, string? Name, DateTimeOffset RequestedAtUtc);
