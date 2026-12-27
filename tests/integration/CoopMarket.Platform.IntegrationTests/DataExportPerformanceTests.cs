@@ -76,8 +76,8 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         string[] richCommands = _sql.Snapshot();
         int richNameLookups = richCommands.Count(IsNameLookupQuery);
         output.WriteLine($"RICH_MEMBER: total_sql={richCommands.Length}, name_lookups={richNameLookups}, elapsed_ms={sw.ElapsedMilliseconds}");
-        // 1 batched FindExportedNamesAsync query during export + 1 lookup inside AlertSender.DeliverAsync.
-        Assert.Equal(2, richNameLookups);
+        // 1 batched FindExportedNamesAsync query. A single alert is delivered without looking up names.
+        Assert.Equal(1, richNameLookups);
 
         // 2. Measure empty member (no listings, requests, claims, alerts, roles).
         _sql.Reset();
@@ -94,8 +94,8 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
             $"EMPTY_MEMBER: total_sql={emptyCommands.Length}, name_lookups={emptyNameLookups}, " +
             $"sharing_photos={emptySharingPhotos}, messages={emptyMessages}, claims={emptyClaims}, claim_photos={emptyClaimPhotos}");
 
-        // 0 export name lookups (no other members referenced) + 1 lookup inside AlertSender.DeliverAsync.
-        Assert.Equal(1, emptyNameLookups);
+        // No other members to look up.
+        Assert.Equal(0, emptyNameLookups);
         Assert.Equal(0, emptySharingPhotos);
         Assert.Equal(0, emptyMessages);
         Assert.Equal(0, emptyClaims);
