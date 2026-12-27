@@ -44,45 +44,60 @@ public sealed class ProfileModel(
     {
         ApiResult<MemberDto> result = await apiClient.GetMemberAsync(id, cancellationToken);
         Member = result.Value;
-        if (Member is not null)
+        if (Member is null)
         {
-            if (Member.IsYou)
-                ManageAccountUrl = AccountServerLinks.ManageAccountUrl(configuration, $"/members/{id}");
-            ListingsPage = PageNumberClamp.Clamp(ListingsPage);
-            PageNumber = PageNumberClamp.Clamp(PageNumber);
-            Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
-            Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
-            Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = Member.IsYou
-                ? apiClient.GetOwnVerificationAsync(cancellationToken)
-                : null;
-            Task<ActiveCommerceState?>? commerceTask = Member.IsYou
-                ? commerceSession.GetAsync(HttpContext, cancellationToken)
-                : null;
-            Task<bool> askForLocationTask = Member.IsYou
-                ? Task.FromResult(false)
-                : apiClient.ShouldAskForLocationAsync(Member.DistanceKm, cancellationToken);
-
-            await Task.WhenAll(
-                listingsTask,
-                reviewsTask,
-                ownVerificationTask ?? Task.CompletedTask,
-                commerceTask ?? Task.CompletedTask,
-                askForLocationTask);
-
-            MemberListingsDto? listings = (await listingsTask).Value;
-            ListingsFailed = listings is null;
-            Listings = listings?.Listings ?? [];
-            HasMoreListings = listings?.HasMore == true;
-            Reviews = (await reviewsTask).Value;
-            OwnVerification = ownVerificationTask is not null ? (await ownVerificationTask).Value : null;
-            ActiveCommerceState? commerceState = commerceTask is not null ? await commerceTask : null;
-            Commerce = commerceState?.Profile;
-            ActiveRole = commerceState?.ActiveRole;
-            AskForLocation = await askForLocationTask;
+            ApiFailed = this.SetMissingStatus(result.Status);
             return;
         }
 
-        ApiFailed = this.SetMissingStatus(result.Status);
+        await LoadMemberDetailsAsync(id, Member, cancellationToken);
+    }
+
+    private async Task LoadMemberDetailsAsync(Guid id, MemberDto member, CancellationToken cancellationToken)
+    {
+        ListingsPage = PageNumberClamp.Clamp(ListingsPage);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
+
+        Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
+        Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
+        Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = null;
+        Task<ActiveCommerceState?>? commerceTask = null;
+        Task<bool> askForLocationTask;
+
+        if (member.IsYou)
+        {
+            ManageAccountUrl = AccountServerLinks.ManageAccountUrl(configuration, $"/members/{id}");
+            ownVerificationTask = apiClient.GetOwnVerificationAsync(cancellationToken);
+            commerceTask = commerceSession.GetAsync(HttpContext, cancellationToken);
+            askForLocationTask = Task.FromResult(false);
+        }
+        else
+        {
+            askForLocationTask = apiClient.ShouldAskForLocationAsync(member.DistanceKm, cancellationToken);
+        }
+
+        await Task.WhenAll(
+            listingsTask,
+            reviewsTask,
+            ownVerificationTask ?? Task.CompletedTask,
+            commerceTask ?? Task.CompletedTask,
+            askForLocationTask);
+
+        MemberListingsDto? listings = (await listingsTask).Value;
+        ListingsFailed = listings is null;
+        Listings = listings?.Listings ?? [];
+        HasMoreListings = listings?.HasMore == true;
+        Reviews = (await reviewsTask).Value;
+        if (ownVerificationTask is not null)
+            OwnVerification = (await ownVerificationTask).Value;
+        if (commerceTask is not null)
+        {
+            ActiveCommerceState? commerceState = await commerceTask;
+            Commerce = commerceState?.Profile;
+            ActiveRole = commerceState?.ActiveRole;
+        }
+
+        AskForLocation = await askForLocationTask;
     }
 
     public async Task<IActionResult> OnPostVouchAsync(Guid id, CancellationToken cancellationToken) =>

@@ -76,42 +76,54 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
             return RedirectToPage("/Account/AccessDenied");
 
         Current = result.Value;
-        if (Current is not null)
+        if (Current is null)
         {
-            Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
-            Task<ApiResult<ExchangeDto>>? exchangeTask = Current.Status == RequestStatus.Accepted
-                ? apiClient.GetExchangeAsync(id, cancellationToken)
-                : null;
-            Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(Current.DistanceKm, cancellationToken);
-
-            await Task.WhenAll(
-                suspensionTask,
-                exchangeTask ?? Task.CompletedTask,
-                askForLocationTask);
-
-            IsSuspended = await suspensionTask is not null;
-            if (exchangeTask is not null)
-            {
-                Exchange = (await exchangeTask).Value;
-                ApiFailed = Exchange is null;
-                TermsDto? terms = Exchange?.Proposed ?? Exchange?.Agreed;
-                InReturn ??= terms?.InReturn;
-                HandoverPlanDto? plan = Exchange?.HandoverPlan;
-                Method ??= plan?.Method;
-                Day ??= plan?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                Time ??= plan?.Time.ToString("HH:mm", CultureInfo.InvariantCulture);
-                Place ??= plan?.Place;
-                Rating ??= Exchange?.YourReview?.Rating;
-                Comment ??= Exchange?.YourReview?.Comment;
-                ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            }
-
-            AskForLocation = await askForLocationTask;
+            ApiFailed = this.SetMissingStatus(result.Status);
             return Page();
         }
 
-        ApiFailed = this.SetMissingStatus(result.Status);
+        await LoadAcceptedExchangeAsync(id, Current, cancellationToken);
         return Page();
+    }
+
+    private async Task LoadAcceptedExchangeAsync(Guid id, RequestDto current, CancellationToken cancellationToken)
+    {
+        Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);
+        Task<ApiResult<ExchangeDto>>? exchangeTask = current.Status == RequestStatus.Accepted
+            ? apiClient.GetExchangeAsync(id, cancellationToken)
+            : null;
+        Task<bool> askForLocationTask = apiClient.ShouldAskForLocationAsync(current.DistanceKm, cancellationToken);
+
+        await Task.WhenAll(
+            suspensionTask,
+            exchangeTask ?? Task.CompletedTask,
+            askForLocationTask);
+
+        IsSuspended = await suspensionTask is not null;
+        AskForLocation = await askForLocationTask;
+        if (exchangeTask is null)
+            return;
+
+        Exchange = (await exchangeTask).Value;
+        ApiFailed = Exchange is null;
+        if (Exchange is not null)
+            HydrateExchangeForm(Exchange);
+    }
+
+    private void HydrateExchangeForm(ExchangeDto exchange)
+    {
+        TermsDto? terms = exchange.Proposed ?? exchange.Agreed;
+        InReturn ??= terms?.InReturn;
+        ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        HandoverPlanDto? plan = exchange.HandoverPlan;
+        Method ??= plan?.Method;
+        Day ??= plan?.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Time ??= plan?.Time.ToString("HH:mm", CultureInfo.InvariantCulture);
+        Place ??= plan?.Place;
+
+        Rating ??= exchange.YourReview?.Rating;
+        Comment ??= exchange.YourReview?.Comment;
     }
 
     public async Task<IActionResult> OnPostAnswerAsync(Guid id, bool accept, CancellationToken cancellationToken) =>

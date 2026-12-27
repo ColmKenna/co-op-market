@@ -49,50 +49,57 @@ public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSess
     {
         ApiResult<CommerceProfileDto> result = await apiClient.SaveCommerceRolesAsync(SelectedRoles, DefaultRole, cancellationToken);
         if (result.Value is { } saved)
-        {
-            commerceSession.SetInitialRoleIfUnset(HttpContext, saved.DefaultRole);
-            if (saved.NeedsBusinessProfile && saved.Business?.IsComplete != true)
-            {
-                TempData["StatusMessage"] = "Your marketplace roles are saved. Complete your business profile when you're ready so buyers can find you.";
-                return RedirectToPage("/Commerce/Business");
-            }
-
-            if (saved.Roles.Count == 1 && saved.Roles[0] == CommerceRole.Customer)
-            {
-                TempData["StatusMessage"] = "Your marketplace roles are saved.";
-                return RedirectToPage("/Index");
-            }
-
-            TempData["StatusMessage"] = saved.Roles.Contains(CommerceRole.Salesperson) && !saved.NeedsBusinessProfile
-                ? "Your marketplace roles are saved. As a salesperson, you only need your name — no business profile or VAT number is required."
-                : "Your marketplace roles are saved.";
-            return RedirectToPage();
-        }
+            return RedirectAfterRoleSave(saved);
 
         if (result.Status == HttpStatusCode.Forbidden)
             return RedirectToPage("/Account/AccessDenied");
 
-        if (result.Status == HttpStatusCode.BadRequest && result.Errors is not null)
-        {
-            foreach ((string field, string[] messages) in result.Errors)
-            {
-                string key = field switch
-                {
-                    "roles" => nameof(SelectedRoles),
-                    "defaultRole" => nameof(DefaultRole),
-                    _ => field
-                };
-                foreach (string message in messages)
-                    ModelState.AddModelError(key, message);
-            }
-        }
-        else
-        {
+        if (!AddRoleValidationErrors(result))
             ApiFailed = true;
-        }
 
         await LoadCommerceAsync(cancellationToken);
         return Page();
+    }
+
+    private IActionResult RedirectAfterRoleSave(CommerceProfileDto saved)
+    {
+        commerceSession.SetInitialRoleIfUnset(HttpContext, saved.DefaultRole);
+        if (saved.NeedsBusinessProfile && saved.Business?.IsComplete != true)
+        {
+            TempData["StatusMessage"] = "Your marketplace roles are saved. Complete your business profile when you're ready so buyers can find you.";
+            return RedirectToPage("/Commerce/Business");
+        }
+
+        if (saved.Roles.Count == 1 && saved.Roles[0] == CommerceRole.Customer)
+        {
+            TempData["StatusMessage"] = "Your marketplace roles are saved.";
+            return RedirectToPage("/Index");
+        }
+
+        TempData["StatusMessage"] = saved.Roles.Contains(CommerceRole.Salesperson) && !saved.NeedsBusinessProfile
+            ? "Your marketplace roles are saved. As a salesperson, you only need your name — no business profile or VAT number is required."
+            : "Your marketplace roles are saved.";
+        return RedirectToPage();
+    }
+
+    private bool AddRoleValidationErrors(ApiResult<CommerceProfileDto> result)
+    {
+        if (result.Status != HttpStatusCode.BadRequest || result.Errors is null)
+            return false;
+
+        foreach ((string field, string[] messages) in result.Errors)
+        {
+            string key = field switch
+            {
+                "roles" => nameof(SelectedRoles),
+                "defaultRole" => nameof(DefaultRole),
+                _ => field
+            };
+            foreach (string message in messages)
+                ModelState.AddModelError(key, message);
+        }
+
+        return true;
     }
 
     public static string LabelFor(CommerceRole role) => role switch
