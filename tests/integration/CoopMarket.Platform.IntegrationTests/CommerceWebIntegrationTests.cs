@@ -365,6 +365,153 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("href=\"/commerce/business\"", html, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Should_RenderAccessibleValidationErrors_WithoutDanglingDescribedBy_OnWholesalersSearchAndAffiliationRequests()
+    {
+        Guid firstBusinessId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        Guid secondBusinessId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        Guid noteRequestId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+        Guid missingBusinessRequestId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        string twoWholesalersJson =
+            $$"""{"wholesalers":[{"businessId":"{{firstBusinessId}}","name":"Emerald Growers","place":"Cobh, Co. Cork","affiliationId":null,"affiliationStatus":null},{"businessId":"{{secondBusinessId}}","name":"Atlantic Catch","place":"Killybegs, Co. Donegal","affiliationId":null,"affiliationStatus":null}],"hasMore":false}""";
+
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/commerce/wholesalers"] = (HttpStatusCode.OK, twoWholesalersJson),
+                ["/api/v1/commerce/me/wholesalers"] = (HttpStatusCode.OK, """{"active":[],"pending":[]}"""),
+                [$"/api/v1/commerce/affiliations/{noteRequestId}"] = (HttpStatusCode.BadRequest, """{"errors":{"note":["Enter a note of up to 500 characters."]}}"""),
+                [$"/api/v1/commerce/affiliations/{missingBusinessRequestId}"] = (HttpStatusCode.BadRequest, """{"errors":{"businessId":["Choose a wholesaler."]}}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        string initialHtml = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/commerce/wholesalers");
+        string token = ExtractToken(initialHtml);
+        AssertNoDanglingAriaDescribedBy(initialHtml);
+
+        // 1. Overlong note on the first wholesaler card only marks that card invalid and preserves text.
+        string overlongNote = new('x', 501);
+        using (HttpResponseMessage noteResponse = await SendFormAsync(client, cookies, "/commerce/wholesalers?handler=Request", new()
+        {
+            ["__RequestVerificationToken"] = token,
+            ["requestId"] = noteRequestId.ToString(),
+            ["businessId"] = firstBusinessId.ToString(),
+            ["note"] = overlongNote,
+            ["query"] = "",
+            ["pageNumber"] = "1"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.OK, noteResponse.StatusCode);
+            string html = await noteResponse.Content.ReadAsStringAsync();
+
+            Assert.Contains($"id=\"note-{firstBusinessId}-error\" class=\"field-validation-error\">Enter a note of up to 500 characters.</span>", html);
+            Assert.Contains($"id=\"note-{firstBusinessId}\"", html);
+            Assert.Contains($"aria-describedby=\"note-{firstBusinessId}-error\"", html);
+            Assert.Contains(overlongNote, html);
+
+            Match firstTextarea = Regex.Match(html, $@"<textarea\b[^>]*id=""note-{firstBusinessId}""[^>]*>", RegexOptions.Singleline);
+            Assert.True(firstTextarea.Success);
+            Assert.Contains("aria-invalid=\"true\"", firstTextarea.Value);
+            Assert.Contains("class=\"input-validation-error\"", firstTextarea.Value);
+            Assert.Contains($"aria-describedby=\"note-{firstBusinessId}-error\"", firstTextarea.Value);
+
+            Match secondTextarea = Regex.Match(html, $@"<textarea\b[^>]*id=""note-{secondBusinessId}""[^>]*>", RegexOptions.Singleline);
+            Assert.True(secondTextarea.Success);
+            Assert.DoesNotContain("aria-invalid", secondTextarea.Value);
+            Assert.DoesNotContain("input-validation-error", secondTextarea.Value);
+            Assert.DoesNotContain("aria-describedby", secondTextarea.Value);
+            Assert.DoesNotContain($"id=\"note-{secondBusinessId}-error\"", html);
+
+            AssertNoDanglingAriaDescribedBy(html);
+        }
+
+        // 2. Empty businessId surfaces "Choose a wholesaler." in the alert region.
+        using (HttpResponseMessage businessResponse = await SendFormAsync(client, cookies, "/commerce/wholesalers?handler=Request", new()
+        {
+            ["__RequestVerificationToken"] = token,
+            ["requestId"] = missingBusinessRequestId.ToString(),
+            ["businessId"] = Guid.Empty.ToString(),
+            ["note"] = "",
+            ["query"] = "",
+            ["pageNumber"] = "1"
+        }))
+        {
+            Assert.Equal(HttpStatusCode.OK, businessResponse.StatusCode);
+            string html = await businessResponse.Content.ReadAsStringAsync();
+
+            Assert.Contains("role=\"alert\">Choose a wholesaler.</div>", html);
+            AssertNoDanglingAriaDescribedBy(html);
+        }
+
+        // 3. Overlong search query renders #query-error and links #query via aria-invalid and aria-describedby.
+        api.Responses["/api/v1/commerce/wholesalers"] = (HttpStatusCode.BadRequest, """{"errors":{"query":["Enter a search of up to 120 characters."]}}""");
+        string overlongQuery = new('a', 121);
+        string queryErrorHtml = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/commerce/wholesalers?query={overlongQuery}");
+
+        Match queryInput = Regex.Match(queryErrorHtml, @"<input\b[^>]*id=""query""[^>]*>", RegexOptions.Singleline);
+        Assert.True(queryInput.Success);
+        Assert.Contains("aria-invalid=\"true\"", queryInput.Value);
+        Assert.Contains("aria-describedby=\"query-error\"", queryInput.Value);
+        Assert.Contains("id=\"query-error\"", queryErrorHtml);
+        Assert.Contains("Enter a search of up to 120 characters.", queryErrorHtml);
+        AssertNoDanglingAriaDescribedBy(queryErrorHtml);
+    }
+
+    [Fact]
+    public async Task Should_RenderAccessibleValidationErrors_WithoutDanglingDescribedBy_OnRolesPage()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, EmptyCommerceJson),
+                ["/api/v1/commerce/me/roles"] = (HttpStatusCode.BadRequest, """{"errors":{"roles":["Choose at least one role."],"defaultRole":["Choose which role to start in."]}}""")
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        string initialHtml = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/commerce/roles");
+        string token = ExtractToken(initialHtml);
+
+        using HttpResponseMessage response = await SendFormAsync(client, cookies, "/commerce/roles", new()
+        {
+            ["__RequestVerificationToken"] = token
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        string html = await response.Content.ReadAsStringAsync();
+
+        Assert.Contains("id=\"SelectedRoles-error\"", html);
+        Assert.Contains("Choose at least one role.", html);
+        Assert.Contains("id=\"DefaultRole-error\"", html);
+        Assert.Contains("Choose which role to start in.", html);
+        Assert.Contains("aria-describedby=\"SelectedRoles-error\"", html);
+        Assert.Contains("aria-describedby=\"DefaultRole-error\"", html);
+        AssertNoDanglingAriaDescribedBy(html);
+    }
+
+    private static void AssertNoDanglingAriaDescribedBy(string html)
+    {
+        HashSet<string> ids = Regex.Matches(html, @"\bid=""([^""]+)""", RegexOptions.IgnoreCase)
+            .Select(match => match.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (Match describedBy in Regex.Matches(html, @"\baria-describedby=""([^""]+)""", RegexOptions.IgnoreCase))
+        {
+            foreach (string token in describedBy.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Assert.True(ids.Contains(token), $"Dangling aria-describedby reference '{token}' not found in rendered HTML IDs.");
+            }
+        }
+    }
+
     [Theory]
     [InlineData(EmptyCommerceJson)]
     [InlineData("""{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Customer"],"defaultRole":"Customer","needsBusinessProfile":false,"business":null}""")]
