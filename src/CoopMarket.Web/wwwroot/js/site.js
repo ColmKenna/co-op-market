@@ -15,6 +15,12 @@
             return;
         }
 
+        // Where the panels are part of the page, closing one as the pointer goes down would move what is being clicked
+        // out from under it. The click closes the menu in that case.
+        let focusFollowsPointer = false;
+        document.addEventListener('pointerdown', () => { focusFollowsPointer = true; }, true);
+        document.addEventListener('keydown', () => { focusFollowsPointer = false; }, true);
+
         for (const dropdown of dropdowns) {
             // Opening one header menu closes any other open header menu.
             dropdown.addEventListener('toggle', () => {
@@ -33,7 +39,7 @@
             // floating .dropdown-panel cannot obscure subsequent controls in tab order.
             // Ignore null relatedTarget (e.g. clicking non-focusable text inside the panel).
             dropdown.addEventListener('focusout', event => {
-                if (!dropdown.open) {
+                if (!dropdown.open || focusFollowsPointer) {
                     return;
                 }
 

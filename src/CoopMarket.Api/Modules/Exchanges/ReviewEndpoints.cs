@@ -35,9 +35,8 @@ internal static class ReviewEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
-                return await reviews.SaveAsync(exchange, member.Id, form.Rating!.Value, comment, cancellationToken)
-                    ? Results.NoContent()
-                    : Results.Conflict();
+                return ApiResults.NoContentOrConflict(
+                    await reviews.SaveAsync(exchange, member.Id, form.Rating!.Value, comment, cancellationToken));
             },
             cancellationToken);
 

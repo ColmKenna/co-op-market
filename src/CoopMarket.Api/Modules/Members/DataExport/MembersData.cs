@@ -3,12 +3,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Members.DataExport;
 
-internal sealed class MembersData(MembersDbContext db, IMemberDirectory members, IAccountDetails accounts, Vouches vouches)
+internal sealed class MembersData(MembersDbContext db, IAccountDetails accounts, Vouches vouches)
     : IMemberDataSource
 {
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
-        AccountDetails account = await accounts.GetAsync(member.AccountId, cancellationToken);
+        Task<AccountDetails> accountTask = accounts.GetAsync(member.AccountId, cancellationToken);
         Member profile = await db.Members.AsNoTracking().SingleAsync(own => own.Id == member.Id, cancellationToken);
         List<Verification> checks = await db.Verifications.AsNoTracking().Where(check => check.MemberId == member.Id)
             .OrderBy(check => check.SentAtUtc).ToListAsync(cancellationToken);
@@ -19,12 +19,16 @@ internal sealed class MembersData(MembersDbContext db, IMemberDirectory members,
             .OrderBy(block => block.CreatedAtUtc).ToListAsync(cancellationToken);
         List<Suspension> suspensions = await db.Suspensions.AsNoTracking().Where(suspension => suspension.MemberId == member.Id)
             .OrderBy(suspension => suspension.StartedAtUtc).ToListAsync(cancellationToken);
-        ExportedNames names = await members.FindExportedNamesAsync(
-            member,
-            [.. given.Select(vouch => vouch.SubjectId), .. received.Select(vouch => vouch.AuthorId), .. blocks.Select(block => block.BlockedId)],
-            cancellationToken);
+        AccountDetails account = await accountTask;
 
-        return
+        Guid[] memberIds =
+        [
+            .. given.Select(vouch => vouch.SubjectId),
+            .. received.Select(vouch => vouch.AuthorId),
+            .. blocks.Select(block => block.BlockedId)
+        ];
+
+        return new PendingExportSections(memberIds, names =>
         [
             new ExportSection("account", "Your account", new
             {
@@ -70,6 +74,6 @@ internal sealed class MembersData(MembersDbContext db, IMemberDirectory members,
             {
                 From = suspension.StartedAtUtc, Until = suspension.EndedAtUtc, suspension.Reason
             }).ToArray())
-        ];
+        ]);
     }
 }

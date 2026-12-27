@@ -34,9 +34,17 @@ else
                 }
                 else
                 {
-                    @:Seller not trading any more
+                    @:Seller not available
                 }
             </h2>
+            @if (seller.Term is { } term)
+            {
+                <p>Payment: @PaymentTerms.Describe(term)</p>
+            }
+            @if (seller.IsOnHold)
+            {
+                <p class="line-marker">This seller put your account on hold, so you can't order from them now. Contact them at <a href="mailto:@seller.ContactEmail">@seller.ContactEmail</a>.</p>
+            }
             <ul class="cart-lines">
                 @foreach (var line in seller.Lines)
                 {

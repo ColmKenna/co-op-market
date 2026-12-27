@@ -73,7 +73,7 @@ internal sealed partial class DataExportPage
     private static readonly string[] LeftOut =
     [
         "Who reported you, and reports about you that we didn't act on",
-        "Whether another member blocked you",
+        "Whether another member or a seller blocked you",
         "Private notes of the people who run coop-market, and which of them dealt with something",
         "Our security records, such as when you tried to open a page without permission",
         "Photos you sent to get verified that still wait for a check. We delete them within 30 days",

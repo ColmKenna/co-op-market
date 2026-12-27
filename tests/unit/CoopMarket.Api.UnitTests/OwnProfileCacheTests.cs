@@ -607,7 +607,7 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
         Assert.Equal(indexCold.ApiFailed, indexWarm.ApiFailed);
 
         // 2. /Activity
-        var activity = AttachContext(new ActivityModel(client, new UnseenAlerts(client, memoryCache, TimeProvider.System)), NextContext(accessor));
+        var activity = AttachContext(new ActivityModel(client, new UnseenAlerts(client, memoryCache, TimeProvider.System), new MemberRequests(client)), NextContext(accessor));
         Assert.IsType<PageResult>(await activity.OnGetAsync(CancellationToken.None));
         Assert.False(activity.ApiFailed);
 
@@ -790,7 +790,7 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
                 }
                 case "/Activity":
                 {
-                    var page = AttachContext(new ActivityModel(client, unseen), httpContext);
+                    var page = AttachContext(new ActivityModel(client, unseen, new MemberRequests(client)), httpContext);
                     await page.OnGetAsync(CancellationToken.None);
                     Assert.False(page.ApiFailed);
                     break;
@@ -855,6 +855,8 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
         services.AddSingleton(roleCookie);
         services.AddScoped<ActiveCommerceSession>();
         services.AddScoped<UnseenAlerts>();
+        services.AddScoped<MemberStanding>();
+        services.AddScoped<MemberRequests>();
 
         ServiceProvider provider = services.BuildServiceProvider();
         DefaultHttpContext context = CreateHttpContext(sub: "alice", nickname: "Ally");

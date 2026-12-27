@@ -132,6 +132,7 @@ app.MapClaimCaseEndpoints();
 app.MapCommerceEndpoints();
 app.MapCatalogueEndpoints();
 app.MapCartEndpoints();
+app.MapCreditEndpoints();
 
 app.MapDefaultEndpoints();
 

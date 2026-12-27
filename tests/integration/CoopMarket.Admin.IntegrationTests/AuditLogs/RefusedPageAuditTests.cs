@@ -38,6 +38,26 @@ public sealed class RefusedPageAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_ClampTargetNameTo450Characters_When_RefusedPathExceedsLimit()
+    {
+        await _site.CreateUserAsync(Email);
+        using Browser browser = _site.OpenBrowser();
+        await browser.SignInAsync(Email);
+        Assert.Empty(await ReadEntriesAsync());
+
+        string longPath = "/Admin/Clients/Details/" + new string('a', 577);
+        Assert.Equal(600, longPath.Length);
+
+        await browser.OpenAsync(longPath);
+
+        Assert.Contains("does not have permission", browser.Text);
+        AuditLogEntry entry = Assert.Single(await ReadEntriesAsync());
+        Assert.Equal(AuditLogEntry.MaxTargetNameLength, entry.TargetName?.Length);
+        Assert.Equal(longPath[..AuditLogEntry.MaxTargetNameLength], entry.TargetName);
+        Assert.Equal("Refused GET request", entry.Details);
+    }
+
+    [Fact]
     public async Task Should_RecordNothing_When_AVisitorOpensTheConsole()
     {
         using Browser browser = _site.OpenBrowser();
@@ -78,6 +98,41 @@ public sealed class PermanentAuditLogSqlServerTests(Task02SqlServerFactory sqlSe
 
             Assert.Contains("permanent record", error.Message);
             Assert.Equal("alice", (await db.AuditLogEntries.AsNoTracking().SingleAsync(entry => entry.CorrelationId == id)).ActorName);
+        });
+    }
+
+    [Fact]
+    public async Task Should_PersistClampedTargetNameWithoutTruncationError_When_TargetNameExceeds450CharactersOnSqlServer()
+    {
+        string correlationId = Guid.NewGuid().ToString();
+        string longPath = "/Admin/Clients/Details/" + new string('p', 577);
+        Assert.Equal(600, longPath.Length);
+
+        await sqlServer.RunInScopeAsync(async services =>
+        {
+            var store = services.GetRequiredService<IAdminAuditStore>();
+            await store.WriteAsync(new AuditLogRecord(
+                DateTime.UtcNow,
+                correlationId,
+                Services.Users.UserId.Create("member-1"),
+                string.Empty,
+                null,
+                AuditCategory.Access,
+                AuditAction.OpenPage,
+                AuditOutcome.Denied,
+                AuditReasonCode.MissingPermission,
+                false,
+                null,
+                longPath,
+                null,
+                null,
+                "Refused GET request"));
+
+            var db = services.GetRequiredService<ApplicationDbContext>();
+            AuditLogEntry entry = await db.AuditLogEntries.AsNoTracking()
+                .SingleAsync(e => e.CorrelationId == correlationId);
+            Assert.Equal(AuditLogEntry.MaxTargetNameLength, entry.TargetName?.Length);
+            Assert.Equal(longPath[..AuditLogEntry.MaxTargetNameLength], entry.TargetName);
         });
     }
 }

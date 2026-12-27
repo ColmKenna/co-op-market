@@ -1,0 +1,93 @@
+@page "/buyers"
+@model CoopMarket.Web.Pages.Credit.IndexModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Buyers and credit";
+    ViewData["HasForm"] = true;
+}
+<h1>Buyers and credit</h1>
+@if (TempData["StatusMessage"] is string status)
+{
+    <div class="alert alert-success" role="status">@status</div>
+}
+@if (Model.Credit is not { } credit)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <form method="post" class="card form-stack">
+        <h2>Terms for everyone</h2>
+        <p>These apply to every buyer, unless you set something else for one of them. A change only affects new orders.</p>
+        <div asp-validation-summary="ModelOnly" role="alert"></div>
+        <div class="field-grid">
+            <div class="field">
+                <label asp-for="BusinessTerm">Businesses pay</label>
+                <select asp-for="BusinessTerm" asp-items="PaymentTerms.Options"></select>
+            </div>
+            <div class="field">
+                <label asp-for="PrivateTerm">Private customers pay</label>
+                <select asp-for="PrivateTerm" asp-items="PaymentTerms.Options"></select>
+            </div>
+            <div class="field">
+                <label asp-for="CreditLimit">Credit limit (€)</label>
+                <input asp-for="CreditLimit" type="number" step="0.01" min="0" max="9999999999.99" aria-describedby="limit-help" />
+                <span asp-validation-for="CreditLimit"></span>
+            </div>
+        </div>
+        <p id="limit-help" class="hint">How much one buyer may owe you at the same time. Leave it blank for no limit.</p>
+        <button class="btn btn-primary" type="submit">Save payment terms</button>
+    </form>
+    <section class="card">
+        <h2>Your buyers</h2>
+        @if (credit.Buyers.Length == 0)
+        {
+            <p>@(Model.Number == 1 ? "Buyers appear here after their first order." : "There are no more buyers.")</p>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table>
+                    <thead><tr><th scope="col">Buyer</th><th scope="col">Pays</th><th scope="col">Credit limit</th><th scope="col">Account</th></tr></thead>
+                    <tbody>
+                        @foreach (var buyer in credit.Buyers)
+                        {
+                            <tr>
+                                <td><a asp-page="/Credit/Buyer" asp-route-id="@buyer.Id">@(buyer.Name ?? "A former member")</a></td>
+                                <td>@(buyer.Term is { } term ? PaymentTerms.Describe(term) : "Same as everyone")</td>
+                                <td>
+                                    @switch (buyer.LimitChoice)
+                                    {
+                                        case LimitChoice.Own:
+                                            @:€@buyer.CreditLimit?.ToString("F2")
+                                            break;
+                                        case LimitChoice.Unlimited:
+                                            @:No limit
+                                            break;
+                                        default:
+                                            @:Same as everyone
+                                            break;
+                                    }
+                                </td>
+                                <td>@PaymentTerms.Describe(buyer.Status)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Model.Number > 1 || credit.HasMore)
+        {
+            <nav class="actions" aria-label="Pages of buyers">
+                @if (Model.Number > 1)
+                {
+                    <a asp-page="/Credit/Index" asp-route-number="@(Model.Number - 1)">Previous</a>
+                }
+                @if (credit.HasMore)
+                {
+                    <a asp-page="/Credit/Index" asp-route-number="@(Model.Number + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

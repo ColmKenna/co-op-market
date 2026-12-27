@@ -16,7 +16,7 @@ internal static class SharingEndpoints
     /// <summary>Reaches from any place on the island to any other.</summary>
     internal const int MaxRadiusKm = 500;
 
-    private const long MaxRequestBytes = (Listing.MaxPhotos * (long)PhotoCleaner.MaxUploadBytes) + (1024 * 1024);
+    private static readonly long MaxRequestBytes = PhotoUploadValidation.MaxRequestBytes(Listing.MaxPhotos);
     // A photo never changes, but it can be removed or hidden, so shared caches must not keep it.
     private const string PhotoCacheControl = "private, max-age=86400";
 
@@ -64,7 +64,7 @@ internal static class SharingEndpoints
     /// <returns>Everyone with whom a signed-in member can't start anything.</returns>
     private static async Task<IReadOnlyCollection<Guid>> FindBlockedAsync(
         ClaimsPrincipal user, IBlocks blocks, CancellationToken cancellationToken) =>
-        user.FindFirstValue("sub") is { Length: > 0 } accountId ? await blocks.FindForAccountAsync(accountId, cancellationToken) : [];
+        user.TryGetAccountId(out string? accountId) ? await blocks.FindForAccountAsync(accountId, cancellationToken) : [];
 
     /// <summary>Whether someone sees a member's listings while a suspension hides them.</summary>
     private static async Task<bool> SeesHiddenAsync(
@@ -190,7 +190,7 @@ internal static class SharingEndpoints
 
         await listings.PublishAsync(details.ToListing(id, memberId, parsed, clock.GetUtcNow()), cancellationToken);
         // An ID that was already taken by someone else must not look like success.
-        return (await listings.FindAsync(id, cancellationToken))?.MemberId == memberId ? Results.NoContent() : Results.Conflict();
+        return ApiResults.NoContentOrConflict((await listings.FindAsync(id, cancellationToken))?.MemberId == memberId);
     }
 
     /// <summary>Replaces the details, removes the photos that aren't in <paramref name="keepPhotos" /> and adds the new ones.</summary>

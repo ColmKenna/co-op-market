@@ -66,6 +66,8 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["moderation.ConversationAccesses"] = "Stay. Hold only IDs",
         ["moderation.OutgoingAlerts"] = "Delivered within a minute",
         ["moderation.Reports"] = "Stay with the case",
+        ["ordering.BuyerAccounts"] = "Deleted, as seller or buyer",
+        ["ordering.CreditSettings"] = "Deleted",
         ["ordering.CartLines"] = "Deleted with the cart, and with the seller of the product",
         ["ordering.Carts"] = "Deleted",
         ["security.RefusedRequests"] = "Stay. Hold only IDs",

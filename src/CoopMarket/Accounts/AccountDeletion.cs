@@ -108,12 +108,38 @@ public sealed class AccountDeletion(
                 .SetProperty(entry => entry.IpAddress, (string?)null), cancellationToken);
 
         // A failed attempt to create an account has the name in place of an ID.
-        await db.AuditLogEntries
-            .Where(entry => entry.TargetName != null && entry.TargetName != account.Id &&
-                            (entry.TargetId == account.Id || entry.TargetName == account.UserName || entry.TargetName == account.Email))
-            .ExecuteUpdateAsync(update => update
-                .SetProperty(entry => entry.TargetId, entry => entry.TargetId == entry.TargetName ? gone : entry.TargetId)
-                .SetProperty(entry => entry.Details, entry => entry.Details!.Replace(entry.TargetName!, gone))
-                .SetProperty(entry => entry.TargetName, gone), cancellationToken);
+        // Split the target redaction into separate index-backed updates so SQL Server seeks
+        // IX_AuditLogEntries_TargetId_Timestamp and IX_AuditLogEntries_TargetName instead of scanning.
+        await RedactTargetsAsync(
+            db.AuditLogEntries.Where(entry =>
+                entry.TargetId == account.Id && entry.TargetName != null && entry.TargetName != account.Id),
+            cancellationToken);
+
+        string[] targetNames = new[] { account.UserName, account.Email }
+            .Where(name => name is not null && !string.Equals(name, account.Id, StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray()!;
+
+        if (targetNames.Length == 1)
+        {
+            string targetName = targetNames[0];
+            await RedactTargetsAsync(
+                db.AuditLogEntries.Where(entry => entry.TargetName == targetName),
+                cancellationToken);
+        }
+        else if (targetNames.Length == 2)
+        {
+            string first = targetNames[0];
+            string second = targetNames[1];
+            await RedactTargetsAsync(
+                db.AuditLogEntries.Where(entry => entry.TargetName == first || entry.TargetName == second),
+                cancellationToken);
+        }
     }
+
+    private static Task<int> RedactTargetsAsync(IQueryable<AuditLogEntry> entries, CancellationToken cancellationToken) =>
+        entries.ExecuteUpdateAsync(update => update
+            .SetProperty(entry => entry.TargetId, entry => entry.TargetId == entry.TargetName ? AuditLogEntry.DeletedAccount : entry.TargetId)
+            .SetProperty(entry => entry.Details, entry => entry.Details!.Replace(entry.TargetName!, AuditLogEntry.DeletedAccount))
+            .SetProperty(entry => entry.TargetName, AuditLogEntry.DeletedAccount), cancellationToken);
 }

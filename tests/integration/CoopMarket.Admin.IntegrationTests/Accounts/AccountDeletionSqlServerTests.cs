@@ -234,6 +234,46 @@ public sealed class AccountDeletionSqlServerTests : IAsyncLifetime
         Assert.False(await ExistsAsync(id));
     }
 
+    [Fact]
+    public async Task Should_RedactDistinctUserNameAndEmailTargets_When_UserNameDiffersFromEmail()
+    {
+        string distinctUserName = $"member-{_run}";
+        var user = new ApplicationUser
+        {
+            UserName = distinctUserName,
+            Email = Email,
+            EmailConfirmed = true,
+            FullName = FullName
+        };
+        await RunAsync<AccountRegistration>(async registration =>
+            Assert.True((await registration.CreateAsync(user, $"Moll {FullName}", Password, CancellationToken.None)).Succeeded));
+
+        await RunAsync<ApplicationDbContext>(async db =>
+        {
+            db.AuditLogEntries.AddRange(
+                Entry(targetId: distinctUserName, targetName: distinctUserName, details: "User creation validation failed."),
+                Entry(targetId: Email, targetName: Email, details: $"Lookup for '{Email}'"),
+                Entry(targetId: user.Id, targetName: "prior-handle", details: "Renamed 'prior-handle'"));
+            await db.SaveChangesAsync();
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, await DeleteAsync(user.Id));
+
+        await RunAsync<ApplicationDbContext>(async db =>
+        {
+            List<AuditLogEntry> history = await db.AuditLogEntries.AsNoTracking()
+                .Where(entry => entry.CorrelationId == _run)
+                .OrderBy(entry => entry.Id)
+                .ToListAsync();
+            Assert.Equal(3, history.Count);
+            Assert.Equal(("Deleted account", "Deleted account"), (history[0].TargetId, history[0].TargetName));
+            Assert.Equal(("Deleted account", "Deleted account", "Lookup for 'Deleted account'"),
+                (history[1].TargetId, history[1].TargetName, history[1].Details));
+            Assert.Equal((user.Id, "Deleted account", "Renamed 'Deleted account'"),
+                (history[2].TargetId, history[2].TargetName, history[2].Details));
+        });
+    }
+
     private const string AccountDeletionEndpointScope = "accounts.delete";
 
     private string ClientId(string name) => $"{name}-{_run}";

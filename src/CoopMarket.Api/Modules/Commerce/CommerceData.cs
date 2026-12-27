@@ -1,13 +1,12 @@
 using CoopMarket.Api.Modules.Commerce.Data;
-using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Commerce;
 
-internal sealed class CommerceData(CommerceDbContext db, IMemberDirectory members) : IMemberDataSource
+internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
 {
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         List<MemberRole> roles = await db.MemberRoles.AsNoTracking()
             .Where(role => role.MemberId == member.Id)
@@ -36,13 +35,9 @@ internal sealed class CommerceData(CommerceDbContext db, IMemberDirectory member
         [
             .. affiliations.Select(affiliation =>
                 affiliation.WholesalerMemberId == member.Id ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId)
-                .Distinct()
         ];
-        Dictionary<Guid, string> otherNames = otherMemberIds.Length == 0
-            ? []
-            : await members.FindNamesAsync(otherMemberIds, cancellationToken);
 
-        return
+        return new PendingExportSections(otherMemberIds, names =>
         [
             new ExportSection("marketplaceRoles", "Your marketplace roles", roles.Select(role => new
             {
@@ -91,7 +86,7 @@ internal sealed class CommerceData(CommerceDbContext db, IMemberDirectory member
                 {
                     Role = isWholesaler ? "Wholesaler" : "Salesperson",
                     BusinessName = businessNames.GetValueOrDefault(affiliation.BusinessId) ?? "",
-                    OtherMember = otherNames.GetValueOrDefault(otherId) ?? "A former member",
+                    OtherMember = names[otherId],
                     affiliation.Status,
                     affiliation.Note,
                     RequestedAt = affiliation.RequestedAtUtc,
@@ -99,6 +94,6 @@ internal sealed class CommerceData(CommerceDbContext db, IMemberDirectory member
                     EndedAt = affiliation.EndedAtUtc
                 };
             }).ToArray())
-        ];
+        ]);
     }
 }

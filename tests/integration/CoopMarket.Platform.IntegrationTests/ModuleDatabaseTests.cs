@@ -101,6 +101,11 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         using var commerceDb = new CommerceDbContext(commerceOptions.Options);
         Assert.False(commerceDb.Database.HasPendingModelChanges());
 
+        var orderingOptions = new DbContextOptionsBuilder<OrderingDbContext>();
+        orderingOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(OrderingDbContext.Schema);
+        using var orderingDb = new OrderingDbContext(orderingOptions.Options);
+        Assert.False(orderingDb.Database.HasPendingModelChanges());
+
         var alertsOptions = new DbContextOptionsBuilder<AlertsDbContext>();
         alertsOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(AlertsDbContext.Schema);
         using var alertsDb = new AlertsDbContext(alertsOptions.Options);
@@ -137,6 +142,13 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
             options => new ModerationDbContext(options),
             previousMigration: "20261224225616_ReviewEscalations");
     }
+
+    [Fact]
+    public Task Should_RollBackCreditTermsToCartsAndReapply_When_MigratingOrderingOnSqlServer() =>
+        VerifyMigrationRoundTripAsync<OrderingDbContext>(
+            OrderingDbContext.Schema,
+            options => new OrderingDbContext(options),
+            previousMigration: "20261227201436_AddCarts");
 
     private async Task VerifyMigrationRoundTripAsync<TContext>(
         string schema,

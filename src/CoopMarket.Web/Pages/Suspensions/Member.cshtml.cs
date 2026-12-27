@@ -8,7 +8,7 @@ namespace CoopMarket.Web.Pages.Suspensions;
 
 /// <summary>Every suspension of one member, for administrators to start or end one.</summary>
 [Authorize]
-public sealed class MemberModel(CoopMarketApiClient apiClient) : PageModel
+public sealed class MemberModel(CoopMarketApiClient apiClient, MemberStanding standing) : PageModel
 {
     [BindProperty(SupportsGet = true)] public Guid Id { get; set; }
 
@@ -47,8 +47,12 @@ public sealed class MemberModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnPostReinstateAsync(Guid suspension, CancellationToken cancellationToken) =>
         await FinishAsync(await apiClient.ReinstateAsync(suspension, cancellationToken), cancellationToken);
 
-    private Task<IActionResult> FinishAsync(ApiResult<Done> result, CancellationToken cancellationToken) =>
-        this.FinishMutationAsync(
+    private Task<IActionResult> FinishAsync(ApiResult<Done> result, CancellationToken cancellationToken)
+    {
+        if (result.Value is not null || result.Status == HttpStatusCode.Conflict)
+            standing.InvalidateAll();
+
+        return this.FinishMutationAsync(
             result,
             () => RedirectToPage(new { Id }),
             () => OnGetAsync(cancellationToken),
@@ -58,4 +62,5 @@ public sealed class MemberModel(CoopMarketApiClient apiClient) : PageModel
                 ApiFailed |= apiFailed;
             },
             clearModelState: true);
+    }
 }
