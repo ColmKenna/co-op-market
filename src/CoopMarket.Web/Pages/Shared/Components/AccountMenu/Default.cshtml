@@ -1,7 +1,7 @@
 @using CoopMarket.Web.Services
 @model CoopMarket.Web.Components.AccountMenuModel
 
-<details class="account-menu">
+<details class="account-menu" data-header-dropdown>
     <summary class="btn btn-secondary account-menu-trigger">
         <span class="role-pill @Model.RoleBadgeCssClass">@Model.RoleLabel</span>
         <span class="account-menu-name">@Model.IdentityName</span>
