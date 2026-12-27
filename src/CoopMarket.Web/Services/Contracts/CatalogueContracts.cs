@@ -35,5 +35,5 @@ public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string C
 public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
-    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed);
+    int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed, bool IsYours = false);
 public sealed record RestockDto(Guid ProductId, string? Name, DateTimeOffset RequestedAtUtc);
