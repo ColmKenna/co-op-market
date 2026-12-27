@@ -122,12 +122,33 @@ public sealed class CommerceWebIntegrationTests
         string home = await client.GetStringAsync("/");
         Assert.Contains("role-pill--wholesaler", home);
         Assert.Contains("Complete your business profile", home);
+        Assert.Contains("2 of 5 complete", home);
+        Assert.Contains("View your checklist", home);
+        Assert.Contains("Prepare draft products", home);
         // Single-role members do not see switch controls.
         Assert.DoesNotContain("Switch to ", home);
 
         string profile = await client.GetStringAsync($"/members/{MemberId}");
         Assert.Contains("Business profile", profile);
         Assert.Contains("href=\"/commerce/business\"", profile, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Wholesaler", "Review representation requests")]
+    [InlineData("Customer", "Add your town or village")]
+    [InlineData("Retailer", "You can browse now")]
+    [InlineData("Salesperson", "Find businesses to represent")]
+    public async Task Should_ShowActiveDashboardForCompletedSellerAndOtherRoles(string role, string action)
+    {
+        var profile = role == "Wholesaler" ? CompleteWholesalerJson :
+            IncompleteWholesalerJson.Replace("Wholesaler", role, StringComparison.Ordinal);
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, profile) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Contains($"{role} dashboard", home);
+        Assert.Contains(action, home);
+        Assert.DoesNotContain("View your checklist", home);
     }
 
     [Theory]

@@ -96,7 +96,7 @@ public sealed class BusinessModel(CoopMarketApiClient apiClient, ActiveCommerceS
         _ => field
     };
 
-    private static string[] DefaultMissingFields() => ["name", "contactEmail", "vat", "addressLine1", "place"];
+    internal static string[] DefaultMissingFields() => ["name", "contactEmail", "vat", "addressLine1", "place"];
 
     private void PopulateFrom(BusinessProfileDto? business)
     {

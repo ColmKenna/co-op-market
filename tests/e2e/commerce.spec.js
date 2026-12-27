@@ -52,6 +52,11 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page).toHaveURL(/\/commerce\/business/i);
   await expect(page.getByText('Shown publicly:')).toBeVisible();
 
+  await page.goto('/');
+  await page.getByRole('link', { name: 'View your checklist' }).click();
+  await expect(page.locator('#completion')).toContainText('0 of 5 complete');
+  await page.getByRole('link', { name: 'Continue setup' }).click();
+
   // On a form page, switching asks for confirmation first.
   await page.locator('.account-menu > summary').click();
   await page.getByRole('link', { name: 'Switch to Customer' }).click();
@@ -116,6 +121,8 @@ test('a member takes two roles, completes a business profile, switches roles and
 
   // Switch to Customer in one click from the home page, and verify US-061 chrome adapts.
   await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Wholesaler dashboard' })).toBeVisible();
+  await expect(page.locator('#completion')).toHaveCount(0);
   await expect(page.locator('.role-pill')).toHaveText('Wholesaler');
   await expect(page.locator('#header-search-input')).toHaveAttribute('placeholder', 'Search products, orders and customers');
   await expect(page.locator('.side-rail').getByRole('link', { name: 'Affiliations' })).toBeVisible();

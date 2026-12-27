@@ -22,6 +22,15 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             roles.FirstOrDefault(role => role.IsDefault)?.Role);
     }
 
+    public Task<List<VisibleSeller>> VisibleSellersAsync(Guid[] businessIds, CancellationToken token) =>
+        (from business in db.Businesses.AsNoTracking()
+         join role in db.MemberRoles on business.OwnerMemberId equals role.MemberId
+         where businessIds.Contains(business.Id) && business.IsComplete && !business.IsHidden &&
+               (role.Role == CommerceRole.Wholesaler || role.Role == CommerceRole.Retailer)
+         select new VisibleSeller(business.Id, role.Role, business.Name, business.ContactEmail,
+             business.IsNotVatRegistered, business.VatNumber, business.AddressLine1, business.AddressLine2,
+             business.Place, business.Postcode, role.AddedAtUtc)).ToListAsync(token);
+
     public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
         db.Businesses.AsNoTracking().Where(b => b.OwnerMemberId == memberId)
             .Select(b => new SellerBusiness(b.Id, b.IsComplete, b.IsHidden, b.IsNotVatRegistered)).SingleOrDefaultAsync(token);
