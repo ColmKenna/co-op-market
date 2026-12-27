@@ -81,16 +81,23 @@ internal sealed class Cases(
     public async Task<(IReadOnlyList<ModerationCase> Cases, bool HasMore)> FindAsync(
         bool closed, Guid? moderatorId, int page, CancellationToken cancellationToken)
     {
+        List<ModerationCase> cases = await BuildQueueQuery(closed, moderatorId, page).ToListAsync(cancellationToken);
+        return ([.. cases.Take(PageSize)], cases.Count > PageSize);
+    }
+
+    internal IQueryable<ModerationCase> BuildQueueQuery(bool closed, Guid? moderatorId, int page)
+    {
         IQueryable<ModerationCase> found = db.Cases.AsNoTracking().AsSplitQuery()
-            .Include(moderated => moderated.Reports.OrderBy(report => report.ReportedAtUtc))
-            .Where(moderated => (moderated.Outcome != null) == closed);
+            .Include(moderated => moderated.Reports.OrderBy(report => report.ReportedAtUtc));
+        found = closed
+            ? found.Where(moderated => moderated.Outcome != null && moderated.ClosedAtUtc != null)
+            : found.Where(moderated => moderated.Outcome == null);
         if (moderatorId is { } own)
             found = found.Where(moderated => moderated.MemberId != own && moderated.Reports.All(report => report.ReporterId != own));
         found = closed
             ? found.OrderByDescending(moderated => moderated.ClosedAtUtc).ThenBy(moderated => moderated.Id)
             : found.OrderByDescending(moderated => moderated.Severity).ThenBy(moderated => moderated.OpenedAtUtc).ThenBy(moderated => moderated.Id);
-        List<ModerationCase> cases = await found.Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
-        return ([.. cases.Take(PageSize)], cases.Count > PageSize);
+        return found.Skip((page - 1) * PageSize).Take(PageSize + 1);
     }
 
     /// <summary>One page of the escalated cases that wait for an administrator, longest waiting first.</summary>
