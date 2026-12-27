@@ -32,7 +32,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
     public void Prefetch(HttpContext context)
     {
         if (context.User.Identity?.IsAuthenticated != true ||
-            context.User.FindFirstValue("nickname") is not { Length: > 0 } ||
+            !context.User.HasDisplayName() ||
             _inFlight is not null)
             return;
 
@@ -46,7 +46,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
     /// <summary>Returns the cached summary, awaits an in-flight prefetch, or fetches it directly.</summary>
     public Task<UnseenSummary> GetSummaryAsync(HttpContext context)
     {
-        if (context.User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!context.User.HasDisplayName())
             return Task.FromResult(UnseenSummary.Empty);
 
         string? subject = SubjectOf(context.User);

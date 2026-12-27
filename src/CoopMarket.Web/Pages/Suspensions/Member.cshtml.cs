@@ -35,10 +35,7 @@ public sealed class MemberModel(CoopMarketApiClient apiClient) : PageModel
 
         History = result.Value;
         if (History is null)
-        {
-            ApiFailed = result.Status != HttpStatusCode.NotFound;
-            Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
-        }
+            ApiFailed = this.SetMissingStatus(result.Status);
 
         return Page();
     }
@@ -50,18 +47,15 @@ public sealed class MemberModel(CoopMarketApiClient apiClient) : PageModel
     public async Task<IActionResult> OnPostReinstateAsync(Guid suspension, CancellationToken cancellationToken) =>
         await FinishAsync(await apiClient.ReinstateAsync(suspension, cancellationToken), cancellationToken);
 
-    private async Task<IActionResult> FinishAsync(ApiResult<Done> result, CancellationToken cancellationToken)
-    {
-        if (result.Value is not null)
-            return RedirectToPage(new { Id });
-        // The API has recorded the refusal.
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        ModelState.Clear();
-        IActionResult page = await OnGetAsync(cancellationToken);
-        WasTooLate = result.Status == HttpStatusCode.Conflict;
-        ApiFailed |= !ModelState.AddErrors(result) && result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
-        return page;
-    }
+    private Task<IActionResult> FinishAsync(ApiResult<Done> result, CancellationToken cancellationToken) =>
+        this.FinishMutationAsync(
+            result,
+            () => RedirectToPage(new { Id }),
+            () => OnGetAsync(cancellationToken),
+            (isConflict, apiFailed) =>
+            {
+                WasTooLate = isConflict;
+                ApiFailed |= apiFailed;
+            },
+            clearModelState: true);
 }

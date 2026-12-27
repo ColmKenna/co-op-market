@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -19,7 +18,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, ActiveCommerceSess
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         // Accounts that an administrator created have no public name yet, so they get no profile.
-        if (User.Identity?.IsAuthenticated != true || User.FindFirstValue("nickname") is not { Length: > 0 } displayName)
+        if (User.Identity?.IsAuthenticated != true || !User.TryGetDisplayName(out string displayName))
             return;
 
         // Members arrive here after signing in. Asking every time also covers a sign-in while the API was down.

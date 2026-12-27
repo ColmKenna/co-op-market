@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +19,7 @@ public sealed class SettingsModel(
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!User.HasDisplayName())
             return RedirectToPage("/Index");
 
         Task<SuspensionNoticeDto?> suspensionTask = standing.FindSuspensionAsync(HttpContext);

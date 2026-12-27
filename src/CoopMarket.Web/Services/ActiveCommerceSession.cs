@@ -94,7 +94,7 @@ public sealed class ActiveCommerceSession(CoopMarketApiClient apiClient, RoleSes
 
     private static bool CanHaveProfile(HttpContext context) =>
         context.User.Identity?.IsAuthenticated == true &&
-        context.User.FindFirstValue("nickname") is { Length: > 0 };
+        context.User.HasDisplayName();
 
     private async Task<ApiResult<ActiveCommerceState>> FetchAsync(HttpContext context, CancellationToken cancellationToken)
     {

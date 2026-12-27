@@ -1,5 +1,3 @@
-using System.Security.Claims;
-
 namespace CoopMarket.Web.Services;
 
 /// <summary>Whether the signed-in member may take part. Asks the API once for each page.</summary>
@@ -26,7 +24,7 @@ public sealed class MemberStanding(CoopMarketApiClient apiClient)
     private async Task<OwnSuspensionDto?> AskAsync(HttpContext context)
     {
         // An account without a public name has no profile, so nobody can suspend or pause it.
-        if (context.User.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!context.User.HasDisplayName())
             return null;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);

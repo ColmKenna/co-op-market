@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -23,7 +22,7 @@ internal sealed class UnseenAlertsPrefetchFilter : IAsyncPageFilter, IOrderedFil
 
         if ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method)) &&
             context.HttpContext.User.Identity?.IsAuthenticated == true &&
-            context.HttpContext.User.FindFirstValue("nickname") is { Length: > 0 })
+            context.HttpContext.User.HasDisplayName())
         {
             if (!isActivity)
                 context.HttpContext.RequestServices.GetRequiredService<UnseenAlerts>().Prefetch(context.HttpContext);

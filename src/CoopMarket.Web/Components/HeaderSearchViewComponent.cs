@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,7 +8,7 @@ public sealed class HeaderSearchViewComponent(ActiveCommerceSession commerceSess
 {
     public async Task<IViewComponentResult> InvokeAsync()
     {
-        if (UserClaimsPrincipal.FindFirstValue("nickname") is not { Length: > 0 })
+        if (!UserClaimsPrincipal.HasDisplayName())
             return Content("");
 
         ActiveCommerceState? state = await commerceSession.GetAsync(HttpContext, HttpContext.RequestAborted);

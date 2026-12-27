@@ -67,11 +67,10 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
         // A request that nobody accepted has no exchange.
         ApiResult<ExchangeDto> exchange = await apiClient.GetExchangeAsync(Loan, cancellationToken);
         bool isMissing = request.Status == HttpStatusCode.NotFound || exchange.Status == HttpStatusCode.NotFound;
-        ApiFailed = !isMissing && (request.Value is null || exchange.Value is null);
         Current = exchange.Value is null ? null : request.Value;
         Possible = exchange.Value?.PossibleClaims ?? [];
         if (Current is null)
-            Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+            ApiFailed = this.SetMissingStatus(isMissing ? HttpStatusCode.NotFound : null);
         return Page();
     }
 }
