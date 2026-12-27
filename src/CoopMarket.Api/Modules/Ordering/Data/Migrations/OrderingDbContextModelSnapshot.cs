@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227223504_AddFulfilment";
+    public override string LastMigrationId => "20261227230905_AddPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -75,6 +75,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("BuyerId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("AtRiskSinceUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("datetimeoffset");
@@ -172,6 +175,68 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditNote", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("IssuedOn")
+                    .HasColumnType("date");
+
+                b.Property<int>("Number")
+                    .HasColumnType("int");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(600)
+                    .HasColumnType("nvarchar(600)");
+
+                b.Property<decimal>("Total")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
+
+                b.HasKey("OrderId", "Id");
+
+                b.HasIndex("BusinessId", "Number")
+                    .IsUnique();
+
+                b.ToTable("CreditNotes", "ordering", t =>
+                    {
+                        t.HasCheckConstraint("CK_CreditNotes_Total", "[Total] > 0");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditNoteVat", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CreditNoteId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Rate")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("decimal(5,2)");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
+
+                b.Property<decimal>("Net")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
+
+                b.HasKey("OrderId", "CreditNoteId", "Rate");
+
+                b.ToTable("CreditNoteVats", "ordering");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditSettings", b =>
             {
                 b.Property<Guid>("BusinessId")
@@ -196,6 +261,35 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CreditSettings", "ordering");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.DocumentEmail", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("int");
+
+                b.Property<Guid?>("CreditNoteId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("DueAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DueAtUtc");
+
+                b.HasIndex("OrderId");
+
+                b.ToTable("DocumentEmails", "ordering");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Invoice", b =>
             {
                 b.Property<Guid>("OrderId")
@@ -207,13 +301,14 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("BuyerId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<decimal>("Credited")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
+
                 b.Property<DateOnly>("DueOn")
                     .HasColumnType("date");
 
-                b.Property<int>("EmailAttempts")
-                    .HasColumnType("int");
-
-                b.Property<DateTimeOffset?>("EmailDueAtUtc")
+                b.Property<DateTimeOffset?>("HoldSuggestedAtUtc")
                     .HasColumnType("datetimeoffset");
 
                 b.Property<DateOnly>("IssuedOn")
@@ -221,6 +316,13 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Number")
                     .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("OverdueAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal>("Paid")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
 
                 b.Property<string>("PaymentInstructions")
                     .HasMaxLength(500)
@@ -235,11 +337,10 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("OrderId");
 
-                b.HasIndex("EmailDueAtUtc")
-                    .HasFilter("[EmailDueAtUtc] IS NOT NULL");
-
                 b.HasIndex("BusinessId", "Number")
                     .IsUnique();
+
+                b.HasIndex("Status", "DueOn");
 
                 b.HasIndex("BusinessId", "BuyerId", "Status");
 
@@ -555,6 +656,50 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OrderVats", "ordering");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Payment", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(28, 2)
+                    .HasColumnType("decimal(28,2)");
+
+                b.Property<int>("Method")
+                    .HasColumnType("int");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateOnly>("PaidOn")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset>("RecordedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Reference")
+                    .HasMaxLength(60)
+                    .HasColumnType("nvarchar(60)");
+
+                b.Property<string>("UndoReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset?>("UndoneAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("OrderId", "Id");
+
+                b.ToTable("Payments", "ordering", t =>
+                    {
+                        t.HasCheckConstraint("CK_Payments_Amount", "[Amount] > 0");
+                    });
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.SavedAddress", b =>
             {
                 b.Property<Guid>("MemberId")
@@ -603,6 +748,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("BusinessId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<int>("LastCreditNote")
+                    .HasColumnType("int");
+
                 b.Property<int>("LastInvoice")
                     .HasColumnType("int");
 
@@ -616,6 +764,33 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Cart", null)
                     .WithMany("Lines")
                     .HasForeignKey("CartId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditNote", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany("CreditNotes")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditNoteVat", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.CreditNote", null)
+                    .WithMany("Vats")
+                    .HasForeignKey("OrderId", "CreditNoteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.DocumentEmail", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany()
+                    .HasForeignKey("OrderId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -656,17 +831,35 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Payment", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany("Payments")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Cart", b =>
             {
                 b.Navigation("Lines");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CreditNote", b =>
+            {
+                b.Navigation("Vats");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Order", b =>
             {
+                b.Navigation("CreditNotes");
+
                 b.Navigation("Invoice")
                     .IsRequired();
 
                 b.Navigation("Lines");
+
+                b.Navigation("Payments");
 
                 b.Navigation("Steps");
 

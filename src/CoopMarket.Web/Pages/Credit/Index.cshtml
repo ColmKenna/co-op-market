@@ -64,7 +64,7 @@ else
                                     €@buyer.Owed.ToString("F2")
                                     @if (buyer.OldestUnpaidOn is { } oldest)
                                     {
-                                        <span class="hint">@(buyer.UnpaidInvoices == 1 ? "1 unpaid invoice" : $"{buyer.UnpaidInvoices} unpaid invoices, the oldest") from @IrishTime.Describe(oldest)</span>
+                                        <span class="hint">@(buyer.UnpaidInvoices == 1 ? "1 open invoice" : $"{buyer.UnpaidInvoices} open invoices, the oldest") from @IrishTime.Describe(oldest)</span>
                                     }
                                 </td>
                                 <td>@(buyer.Term is { } term ? PaymentTerms.Describe(term) : "Same as everyone")</td>
@@ -82,7 +82,13 @@ else
                                             break;
                                     }
                                 </td>
-                                <td>@PaymentTerms.Describe(buyer.Status)</td>
+                                <td>
+                                    @PaymentTerms.Describe(buyer.Status)
+                                    @if (buyer.IsAtRisk)
+                                    {
+                                        <strong class="at-risk">At risk</strong>
+                                    }
+                                </td>
                             </tr>
                         }
                     </tbody>

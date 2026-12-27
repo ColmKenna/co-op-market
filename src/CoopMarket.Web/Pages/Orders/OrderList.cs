@@ -49,6 +49,10 @@ public abstract class OrderListModel(
         return Page();
     }
 
+    /// <returns>How many invoices have this status, or null when that isn't known.</returns>
+    public int? CountOf(InvoiceStatus status) =>
+        Orders?.InvoiceCounts?.FirstOrDefault(count => count.Status == status)?.Count;
+
     /// <summary>The filters as they are, for a link to another page of the list.</summary>
     public Dictionary<string, string> LinkTo(int number)
     {

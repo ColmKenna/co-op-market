@@ -64,7 +64,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 .SingleOrDefaultAsync(set => set.BusinessId == business.Id, token);
             buyers = await db.BuyerAccounts.AsNoTracking().Where(account => account.BusinessId == business.Id)
                 .OrderBy(account => account.CreatedAtUtc).ToArrayAsync(token);
-            received = await CollectOrdersAsync(db.Orders.Where(order => order.BusinessId == business.Id), token);
+            received = await CollectOrdersAsync(db.Orders.Where(order => order.BusinessId == business.Id), isSeller: true, token);
         }
 
         var addresses = await db.SavedAddresses.AsNoTracking()
@@ -74,7 +74,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 address.Role, address.Name, address.Phone, address.Line1, address.Line2, address.Town, address.County,
                 address.Postcode
             }).ToArrayAsync(token);
-        object[] placed = await CollectOrdersAsync(db.Orders.Where(order => order.BuyerId == member.Id), token);
+        object[] placed = await CollectOrdersAsync(db.Orders.Where(order => order.BuyerId == member.Id), isSeller: false, token);
         object[] terms = await CollectSellerTermsAsync(member.Id, directory, token);
         return new PendingExportSections([.. buyers.Select(account => account.BuyerId)], names =>
         [
@@ -87,10 +87,12 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         ]);
     }
 
-    private static async Task<object[]> CollectOrdersAsync(IQueryable<Order> orders, CancellationToken token) =>
+    private static async Task<object[]> CollectOrdersAsync(
+        IQueryable<Order> orders, bool isSeller, CancellationToken token) =>
     [
         .. (await orders.AsNoTracking().Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-                .Include(order => order.Steps).AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
+                .Include(order => order.Steps).Include(order => order.Payments).Include(order => order.CreditNotes)
+                .ThenInclude(note => note.Vats).AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
             .Select(order => new
             {
                 order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
@@ -102,7 +104,22 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status)
                     .Select(step => new { step.Status, step.AtUtc }).ToArray(),
                 VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),
-                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions }
+                Invoice = new
+                {
+                    order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.Paid,
+                    order.Invoice.Credited, order.Invoice.PaymentInstructions
+                },
+                // The notes are the seller's own.
+                Payments = order.Payments.OrderBy(payment => payment.RecordedAtUtc).Select(payment => new
+                {
+                    payment.Amount, payment.PaidOn, payment.Method, payment.Reference, Notes = isSeller ? payment.Notes : null,
+                    payment.RecordedAtUtc, payment.UndoneAtUtc, payment.UndoReason
+                }).ToArray(),
+                CreditNotes = order.CreditNotes.OrderBy(note => note.Number).Select(note => new
+                {
+                    note.Number, note.IssuedOn, note.Total, note.Reason,
+                    VatRates = note.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray()
+                }).ToArray()
             })
     ];
 
@@ -120,7 +137,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Buyers = buyers.Select(account => new
                 {
                     Name = names[account.BuyerId], account.Term, account.LimitChoice, account.CreditLimit,
-                    account.Status, account.CreatedAtUtc
+                    account.Status, account.AtRiskSinceUtc, account.CreatedAtUtc
                 }).ToArray()
             }
         ];
@@ -140,7 +157,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             .. accounts.Select(account => new
             {
                 Seller = names.GetValueOrDefault(account.BusinessId), account.Term, account.LimitChoice, account.CreditLimit,
-                account.Status, account.CreatedAtUtc
+                account.Status, account.AtRiskSinceUtc, account.CreatedAtUtc
             })
         ];
     }

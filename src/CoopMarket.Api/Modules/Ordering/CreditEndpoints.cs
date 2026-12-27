@@ -158,7 +158,8 @@ internal static class CreditEndpoints
     private static object Describe(BuyerAccount account, Dictionary<Guid, string> names, BuyerDebt? debt) => new
     {
         Id = account.BuyerId, Name = names.GetValueOrDefault(account.BuyerId), account.Term, account.LimitChoice,
-        account.CreditLimit, account.Status, Owed = debt?.Owed ?? 0, UnpaidInvoices = debt?.Invoices ?? 0, OldestUnpaidOn = debt?.OldestOn
+        account.CreditLimit, account.Status, Owed = debt?.Owed ?? 0, UnpaidInvoices = debt?.Invoices ?? 0, OldestUnpaidOn = debt?.OldestOn,
+        IsAtRisk = account.AtRiskSinceUtc is not null
     };
 
     private static IResult? LimitError(decimal? limit) =>

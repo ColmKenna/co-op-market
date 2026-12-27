@@ -1,0 +1,142 @@
+@model CoopMarket.Web.Pages.Orders.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    var order = Model.Order!;
+    var invoice = order.Invoice;
+    var payments = order.Payments ?? [];
+    var notes = order.CreditNotes ?? [];
+    bool canCredit = !order.IsYours && invoice.Status != InvoiceStatus.Void && order.Total > invoice.Credited;
+}
+@if (payments.Length > 0 || notes.Length > 0 || !order.IsYours)
+{
+    <section class="card form-stack">
+        <h2>Payments</h2>
+        @if (invoice.Balance < 0 && !invoice.IsOpen)
+        {
+            <p class="alert alert-error">@(order.IsYours ? "You paid" : "The buyer paid") €@((-invoice.Balance).ToString("F2")) more than the invoice is for now. @(order.IsYours ? "Agree with the seller how you get it back." : "Agree with the buyer how you pay it back.")</p>
+        }
+        @if (payments.Length == 0)
+        {
+            <p>@(order.IsYours ? "The seller hasn't recorded a payment yet." : "You haven't recorded a payment yet.")</p>
+        }
+        else
+        {
+            <ul class="payments">
+                @foreach (var payment in payments)
+                {
+                    <li>
+                        <p>
+                            <strong>€@payment.Amount.ToString("F2")</strong> on @IrishTime.Describe(payment.PaidOn), @OrderWords.Describe(payment.Method).ToLowerInvariant()@(payment.Reference is { } text ? $", {text}" : "")
+                            <span class="hint">Recorded @IrishTime.Describe(payment.RecordedAtUtc)</span>
+                        </p>
+                        @if (payment.Notes is { } own)
+                        {
+                            <p class="multiline hint">Your notes: @own</p>
+                        }
+                        @if (payment.UndoneAtUtc is { } undone)
+                        {
+                            <p><strong>Undone</strong> @IrishTime.Describe(undone), so it doesn't count. The reason:</p>
+                            <p class="multiline">@payment.UndoReason</p>
+                        }
+                        else if (payment.CanUndo)
+                        {
+                            bool isRefused = Model.WasRefused && Model.UndoId == payment.Id;
+                            string field = $"undo-{payment.Id}";
+                            <details class="prompt" open="@isRefused">
+                                <summary class="btn btn-secondary" aria-label="Undo the payment of €@payment.Amount.ToString("F2")">Undo this payment</summary>
+                                <div class="prompt-panel">
+                                    <p>You can do this within 24 hours. The buyer sees your reason, and the payment stays in this list as undone.</p>
+                                    <form method="post" asp-page="/Orders/Details" asp-page-handler="Undo" asp-route-id="@order.Id" class="form-stack">
+                                        <input type="hidden" name="UndoId" value="@payment.Id" />
+                                        <div class="field">
+                                            <label for="@field">Why do you undo it?</label>
+                                            <textarea id="@field" name="UndoReason" rows="2" maxlength="500" required aria-describedby="@field-error">@(isRefused ? Model.UndoReason : "")</textarea>
+                                            <span id="@field-error">@if (isRefused) { @Html.ValidationMessage("UndoReason") }</span>
+                                        </div>
+                                        <button type="submit" class="btn btn-secondary">Undo it</button>
+                                    </form>
+                                </div>
+                            </details>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (!order.IsYours && invoice.IsOpen)
+        {
+            <h3>Record a payment</h3>
+            <form method="post" asp-page="/Orders/Details" asp-page-handler="Pay" asp-route-id="@order.Id" class="form-stack">
+                <input type="hidden" asp-for="PaymentId" />
+                <div class="field-grid">
+                    <div class="field">
+                        <label asp-for="Amount">Amount (€)</label>
+                        <input asp-for="Amount" type="number" step="0.01" min="0.01" max="@invoice.Balance.ToString("F2")" required aria-describedby="amount-help amount-error" />
+                        <span id="amount-help" class="hint">€@invoice.Balance.ToString("F2") is left to pay.</span>
+                        <span id="amount-error" asp-validation-for="Amount"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="PaidOn">Paid on</label>
+                        <input asp-for="PaidOn" type="date" max="@IrishTime.ToHtmlDate(Model.Today)" required aria-describedby="paidon-error" />
+                        <span id="paidon-error" asp-validation-for="PaidOn"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Method">Paid by</label>
+                        <select asp-for="Method" asp-items="OrderWords.PaymentMethods"></select>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Reference">Reference (optional)</label>
+                        <input asp-for="Reference" maxlength="60" aria-describedby="reference-error" />
+                        <span id="reference-error" asp-validation-for="Reference"></span>
+                    </div>
+                </div>
+                <div class="field">
+                    <label asp-for="Notes">Notes, only for you (optional)</label>
+                    <textarea asp-for="Notes" rows="2" maxlength="500" aria-describedby="notes-error"></textarea>
+                    <span id="notes-error" asp-validation-for="Notes"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">Record the payment</button>
+            </form>
+        }
+        @if (notes.Length > 0)
+        {
+            <h3>Credit notes</h3>
+            <ul class="payments">
+                @foreach (var note in notes)
+                {
+                    <li>
+                        <p>
+                            <strong>€@note.Total.ToString("F2")</strong> on @IrishTime.Describe(note.IssuedOn), @OrderWords.CreditNoteNumber(note.Number)
+                            <a asp-page="/Orders/Details" asp-page-handler="CreditNote" asp-route-id="@order.Id" asp-route-noteId="@note.Id" aria-label="Download credit note @OrderWords.CreditNoteNumber(note.Number) (PDF)">PDF</a>
+                        </p>
+                        <p class="multiline">@note.Reason</p>
+                    </li>
+                }
+            </ul>
+        }
+        @if (canCredit)
+        {
+            bool isRefused = Model.WasRefused && (Model.CreditAmount is not null || Model.CreditReason is not null);
+            <details class="prompt" open="@isRefused">
+                <summary class="btn btn-secondary">Give a credit note</summary>
+                <div class="prompt-panel">
+                    <p>Take back some or all of the invoice, for example when products were damaged. The buyer gets it by email. You can't undo this.</p>
+                    <form method="post" asp-page="/Orders/Details" asp-page-handler="Credit" asp-route-id="@order.Id" class="form-stack">
+                        <input type="hidden" asp-for="NoteId" />
+                        <div class="field">
+                            <label asp-for="CreditAmount">Amount with VAT (€)</label>
+                            <input asp-for="CreditAmount" type="number" step="0.01" min="0.01" max="@((order.Total - invoice.Credited).ToString("F2"))" required aria-describedby="creditamount-help creditamount-error" />
+                            <span id="creditamount-help" class="hint">At most €@((order.Total - invoice.Credited).ToString("F2")). The VAT is divided like on the invoice.</span>
+                            <span id="creditamount-error" asp-validation-for="CreditAmount"></span>
+                        </div>
+                        <div class="field">
+                            <label asp-for="CreditReason">What is it for?</label>
+                            <textarea asp-for="CreditReason" rows="2" maxlength="500" required aria-describedby="creditreason-error"></textarea>
+                            <span id="creditreason-error" asp-validation-for="CreditReason"></span>
+                        </div>
+                        <button type="submit" class="btn btn-secondary">Give the credit note for good</button>
+                    </form>
+                </div>
+            </details>
+        }
+    </section>
+}

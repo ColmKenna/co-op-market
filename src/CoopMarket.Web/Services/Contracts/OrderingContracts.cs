@@ -58,9 +58,10 @@ public enum LimitChoice
 /// <param name="Name">Null when the buyer left coop-market.</param>
 /// <param name="OldestUnpaidOn">When the oldest unpaid invoice was sent.</param>
 /// <param name="Term">Null for what the seller set for everyone.</param>
+/// <param name="IsAtRisk">Whether an invoice was 30 days late, and something is still overdue.</param>
 public sealed record BuyerDto(
     Guid Id, string? Name, PaymentTerm? Term, LimitChoice LimitChoice, decimal? CreditLimit, BuyerStatus Status,
-    decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null);
+    decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null, bool IsAtRisk = false);
 
 public sealed record CreditDto(
     PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore,
@@ -121,8 +122,34 @@ public enum OrderStatus
 public enum InvoiceStatus
 {
     Unpaid,
-    Void
+    Void,
+    PartlyPaid,
+    Paid,
+    Overdue
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter<PaymentMethod>))]
+public enum PaymentMethod
+{
+    BankTransfer,
+    Card,
+    Cash,
+    Cheque,
+    Other
+}
+
+/// <param name="Notes">Only for the seller.</param>
+/// <param name="UndoneAtUtc">When the seller took it back, if they did.</param>
+/// <param name="CanUndo">Whether the seller still can.</param>
+public sealed record PaymentDto(
+    Guid Id, decimal Amount, DateOnly PaidOn, PaymentMethod Method, string? Reference, string? Notes, DateTimeOffset RecordedAtUtc,
+    DateTimeOffset? UndoneAtUtc, string? UndoReason, bool CanUndo);
+
+public sealed record CreditNoteDto(Guid Id, int Number, DateOnly IssuedOn, decimal Total, string Reason);
+
+/// <param name="PaidOn">As yyyy-MM-dd.</param>
+/// <param name="Notes">Only for the seller.</param>
+public sealed record PaymentInput(decimal? Amount, string? PaidOn, PaymentMethod Method, string? Reference, string? Notes);
 
 /// <param name="IsYours">Whether the member bought it. Otherwise they sold it.</param>
 /// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
@@ -139,10 +166,20 @@ public sealed record OrderLineDto(
     string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
 
 /// <param name="PaymentInstructions">Null when the seller gave none.</param>
+/// <param name="Balance">What is left to pay. Below zero when the seller has to pay something back.</param>
 public sealed record InvoiceDto(
-    int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status, string? PaymentInstructions = null);
+    int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status, string? PaymentInstructions = null,
+    decimal Paid = 0, decimal Credited = 0, decimal Balance = 0)
+{
+    /// <summary>Whether something is left to pay.</summary>
+    [JsonIgnore]
+    public bool IsOpen => Status is InvoiceStatus.Unpaid or InvoiceStatus.PartlyPaid or InvoiceStatus.Overdue;
+}
 
-public sealed record OrderPageDto(OrderSummaryDto[] Orders, bool HasMore);
+public sealed record InvoiceCountDto(InvoiceStatus Status, int Count);
+
+/// <param name="InvoiceCounts">How many invoices the whole list has with each status, whatever the filters are.</param>
+public sealed record OrderPageDto(OrderSummaryDto[] Orders, bool HasMore, InvoiceCountDto[]? InvoiceCounts = null);
 
 /// <param name="Received">Whether to list what the member sold, instead of what they bought.</param>
 /// <param name="Search">An order number, or a part of the other side's name.</param>
@@ -164,4 +201,5 @@ public sealed record OrderDto(
     Guid Id, long Number, bool IsYours, OrderStatus Status, DateTimeOffset PlacedAtUtc, Guid? BuyerId, PartyDto Seller, PartyDto Buyer,
     ContactDto? DeliverTo, string? Reference, DateOnly? WishedOn, PaymentTerm Term, bool PricesIncludeVat, decimal Goods,
     decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice,
-    OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null);
+    OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null,
+    PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null);

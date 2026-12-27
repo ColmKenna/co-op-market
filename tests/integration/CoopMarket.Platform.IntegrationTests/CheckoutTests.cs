@@ -298,7 +298,7 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
 
         Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Carol.GetAsync($"{OrdersPath}/{id}/invoice")));
 
-        Task SendInvoicesAsync() => WithAsync<InvoiceMailer, int>(async mailer =>
+        Task SendInvoicesAsync() => WithAsync<DocumentMailer, int>(async mailer =>
         {
             await mailer.SendWaitingAsync(CancellationToken.None);
             return 0;

@@ -17,8 +17,8 @@ internal static class InvoiceDocument
     public static string Number(Invoice invoice) => $"INV-{invoice.Number:D6}";
 
     public static string Date(DateOnly date) => date.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
-    public static string Money(decimal amount) => string.Create(CultureInfo.InvariantCulture, $"€{amount:F2}");
-    private static string Percent(decimal rate) => string.Create(CultureInfo.InvariantCulture, $"{rate:0.##}%");
+    public static string Money(decimal amount) => string.Create(CultureInfo.InvariantCulture, $"{(amount < 0 ? "-" : "")}€{Math.Abs(amount):F2}");
+    public static string Percent(decimal rate) => string.Create(CultureInfo.InvariantCulture, $"{rate:0.##}%");
 
     /// <param name="order">With its lines, VAT and invoice.</param>
     public static byte[] Create(Order order)
@@ -51,24 +51,33 @@ internal static class InvoiceDocument
 
     private static void WriteFacts(PdfDocument pdf, Order order)
     {
-        Fact("Invoice number", Number(order.Invoice));
-        Fact("Invoice date", Date(order.Invoice.IssuedOn));
-        Fact("Due date", Date(order.Invoice.DueOn));
-        Fact("Status", order.Invoice.Status switch
+        WriteFact(pdf, "Invoice number", Number(order.Invoice));
+        WriteFact(pdf, "Invoice date", Date(order.Invoice.IssuedOn));
+        WriteFact(pdf, "Due date", Date(order.Invoice.DueOn));
+        WriteFact(pdf, "Status", order.Invoice.Status switch
         {
             InvoiceStatus.Unpaid => "Unpaid",
             InvoiceStatus.Void => "Void",
+            InvoiceStatus.PartlyPaid => "Partly paid",
+            InvoiceStatus.Paid => "Paid",
+            InvoiceStatus.Overdue => "Overdue",
             _ => throw new InvalidOperationException($"No word for {order.Invoice.Status}.")
         });
-        Fact("Order", $"{order.Number}, placed on {Date(DateOnly.FromDateTime(Ireland.At(order.PlacedAtUtc).DateTime))}");
+        WriteFact(pdf, "Order", $"{order.Number}, placed on {Date(DateOnly.FromDateTime(Ireland.At(order.PlacedAtUtc).DateTime))}");
         if (order.Reference is { } reference)
-            Fact("Buyer's reference", reference);
-
-        void Fact(string name, string value) =>
-            pdf.Row([new PdfCell(name, 0, 120, IsBold: true), new PdfCell(value, 125, PdfDocument.Width - 125)]);
+            WriteFact(pdf, "Buyer's reference", reference);
     }
 
-    private static void WriteParties(PdfDocument pdf, Order order)
+    public static void WriteFact(PdfDocument pdf, string name, string value) =>
+        pdf.Row([new PdfCell(name, 0, 120, IsBold: true), new PdfCell(value, 125, PdfDocument.Width - 125)]);
+
+    /// <summary>A line with an amount, under the lines of the invoice.</summary>
+    public static void WriteSum(PdfDocument pdf, string name, decimal amount, bool isBold = false) => pdf.Row([
+        new PdfCell(name, 90, 323, IsRight: true, IsBold: isBold),
+        new PdfCell(Money(amount), 419, PdfDocument.Width - 419, IsRight: true, IsBold: isBold)
+    ]);
+
+    public static void WriteParties(PdfDocument pdf, Order order)
     {
         const float width = Half - 12;
         pdf.Row([new PdfCell("Seller", 0, width, IsBold: true), new PdfCell("Buyer", Half, width, IsBold: true)]);
@@ -129,7 +138,7 @@ internal static class InvoiceDocument
 
     private static void WriteTotals(PdfDocument pdf, Order order)
     {
-        pdf.Reserve(60 + order.Vats.Count * 13);
+        pdf.Reserve(110 + order.Vats.Count * 13);
         OrderVat[] vats = [.. order.Vats.OrderBy(vat => vat.Rate)];
         decimal delivery = order.PricesIncludeVat ? order.DeliveryFee : order.Net - order.Goods;
         Sum("Goods", order.Goods);
@@ -141,7 +150,14 @@ internal static class InvoiceDocument
                 Sum($"VAT at {Percent(vat.Rate)} on {Money(vat.Net)}", vat.Amount);
         }
 
-        Sum("Total to pay", order.Total, isBold: true);
+        bool hasChanged = order.Invoice.Paid > 0 || order.Invoice.Credited > 0;
+        Sum(hasChanged ? "Total" : "Total to pay", order.Total, isBold: true);
+        if (order.Invoice.Credited > 0)
+            Sum("Credited", -order.Invoice.Credited);
+        if (order.Invoice.Paid > 0)
+            Sum("Paid", -order.Invoice.Paid);
+        if (hasChanged)
+            Sum("Left to pay", Math.Max(0, order.Invoice.Balance), isBold: true);
         if (vats.Length == 0)
         {
             pdf.Top += 6;
@@ -155,10 +171,7 @@ internal static class InvoiceDocument
                 Sum($"Included VAT at {Percent(vat.Rate)} on {Money(vat.Net)}", vat.Amount);
         }
 
-        void Sum(string name, decimal amount, bool isBold = false) => pdf.Row([
-            new PdfCell(name, 188, 225, IsRight: true, IsBold: isBold),
-            new PdfCell(Money(amount), 419, PdfDocument.Width - 419, IsRight: true, IsBold: isBold)
-        ]);
+        void Sum(string name, decimal amount, bool isBold = false) => WriteSum(pdf, name, amount, isBold);
     }
 
     private static void WritePayment(PdfDocument pdf, Order order)
@@ -168,13 +181,19 @@ internal static class InvoiceDocument
         {
             pdf.Text("This invoice is void", 11, isBold: true);
             pdf.Top += 2;
-            pdf.Text("The seller cancelled the order, so there is nothing to pay.");
+            pdf.Text("The seller took it back, so there is nothing to pay.");
+            return;
+        }
+
+        if (!order.Invoice.IsOpen)
+        {
+            pdf.Text("This invoice is paid", 11, isBold: true);
             return;
         }
 
         pdf.Text("How to pay", 11, isBold: true);
         pdf.Top += 2;
-        pdf.Text($"Pay {Money(order.Total)} to the seller by {Date(order.Invoice.DueOn)}, and mention {Number(order.Invoice)}.");
+        pdf.Text($"Pay {Money(order.Invoice.Balance)} to the seller by {Date(order.Invoice.DueOn)}, and mention {Number(order.Invoice)}.");
         pdf.Top += 4;
         pdf.Text(PaymentInstructions(order));
     }

@@ -17,6 +17,26 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
     [BindProperty] public string? Tracking { get; set; }
     [BindProperty] public string? Reason { get; set; }
 
+    /// <summary>Chosen here, so that sending the form twice records one payment.</summary>
+    [BindProperty] public Guid PaymentId { get; set; }
+
+    [BindProperty] public decimal? Amount { get; set; }
+    [BindProperty] public string? PaidOn { get; set; }
+    [BindProperty] public PaymentMethod Method { get; set; }
+    [BindProperty] public string? Reference { get; set; }
+    [BindProperty] public string? Notes { get; set; }
+
+    /// <summary>The payment to undo.</summary>
+    [BindProperty] public Guid UndoId { get; set; }
+
+    [BindProperty] public string? UndoReason { get; set; }
+
+    /// <summary>Chosen here, so that sending the form twice makes one credit note.</summary>
+    [BindProperty] public Guid NoteId { get; set; }
+
+    [BindProperty] public decimal? CreditAmount { get; set; }
+    [BindProperty] public string? CreditReason { get; set; }
+
     public DateOnly Today { get; } = IrishTime.Today(clock);
 
     /// <summary>Whether the seller chose something that the API refused.</summary>
@@ -28,6 +48,10 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         Order = result.Value;
         if (Order is { Status: OrderStatus.Dispatched } sent && !WasRefused)
             (ExpectedOn, Courier, Tracking) = (sent.ExpectedOn is { } day ? IrishTime.ToHtmlDate(day) : null, sent.Courier, sent.Tracking);
+        if (PaymentId == Guid.Empty)
+            (PaymentId, Amount, PaidOn) = (Guid.NewGuid(), Order?.Invoice.Balance, IrishTime.ToHtmlDate(Today));
+        if (NoteId == Guid.Empty)
+            NoteId = Guid.NewGuid();
         return result.Status switch
         {
             HttpStatusCode.NotFound => NotFound(),
@@ -36,14 +60,21 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         };
     }
 
-    public async Task<IActionResult> OnGetInvoiceAsync(Guid id, CancellationToken token)
+    public Task<IActionResult> OnGetInvoiceAsync(Guid id, CancellationToken token) =>
+        DownloadAsync(id, api.GetInvoiceAsync(id, token), "invoice.pdf", token);
+
+    public Task<IActionResult> OnGetCreditNoteAsync(Guid id, Guid noteId, CancellationToken token) =>
+        DownloadAsync(id, api.GetCreditNoteAsync(id, noteId, token), "credit-note.pdf", token);
+
+    private async Task<IActionResult> DownloadAsync(
+        Guid id, Task<StreamedResponse> asked, string fallbackName, CancellationToken token)
     {
-        StreamedResponse invoice = await api.GetInvoiceAsync(id, token);
-        Response.RegisterForDispose(invoice);
-        if (invoice.Content is { } content)
+        StreamedResponse document = await asked;
+        Response.RegisterForDispose(document);
+        if (document.Content is { } content)
         {
             Response.Headers.CacheControl = "no-store";
-            return File(content, "application/pdf", invoice.FileName ?? "invoice.pdf");
+            return File(content, "application/pdf", document.FileName ?? fallbackName);
         }
 
         // The page itself says what is wrong when it can't be shown either.
@@ -66,9 +97,33 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
             id, new OrderProgressInput(OrderStatus.Cancelled, Reason: Reason),
             "The order is cancelled, its invoice is void, and the products are for sale again.", token);
 
-    private async Task<IActionResult> MoveAsync(Guid id, OrderProgressInput input, string message, CancellationToken token)
+    public Task<IActionResult> OnPostPayAsync(Guid id, CancellationToken token) =>
+        SaveAsync(
+            id, () => api.RecordPaymentAsync(id, PaymentId, new PaymentInput(Amount, PaidOn, Method, Reference, Notes), token),
+            "The payment is recorded, and the buyer knows.", token);
+
+    public Task<IActionResult> OnPostUndoAsync(Guid id, CancellationToken token) =>
+        SaveAsync(
+            id, () => api.UndoPaymentAsync(id, UndoId, UndoReason, token), "The payment is undone, and the buyer sees your reason.", token);
+
+    public Task<IActionResult> OnPostCreditAsync(Guid id, CancellationToken token) =>
+        SaveAsync(
+            id, () => api.GiveCreditNoteAsync(id, NoteId, CreditAmount, CreditReason, token),
+            "The buyer gets the credit note by email.", token);
+
+    private Task<IActionResult> MoveAsync(Guid id, OrderProgressInput input, string message, CancellationToken token) =>
+        SaveAsync(id, () => api.MoveOrderAsync(id, input, token), message, token);
+
+    private async Task<IActionResult> SaveAsync(Guid id, Func<Task<ApiResult<Done>>> save, string message, CancellationToken token)
     {
-        ApiResult<Done> result = await api.MoveOrderAsync(id, input, token);
+        if (!ModelState.IsValid)
+        {
+            // An amount that isn't a number, for example. The page marks it.
+            WasRefused = true;
+            return await OnGetAsync(id, token);
+        }
+
+        ApiResult<Done> result = await save();
         if (result.Value is not null)
         {
             TempData["StatusMessage"] = message;
@@ -80,6 +135,13 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         if (result.Status is HttpStatusCode.Forbidden)
             return Forbid();
         WasRefused = true;
+        if (result.Status is HttpStatusCode.Conflict)
+        {
+            // What was filled in is about how the order was before.
+            ModelState.Clear();
+            (PaymentId, NoteId) = (Guid.Empty, Guid.Empty);
+        }
+
         if (!ModelState.AddErrors(result))
             ModelState.AddModelError("", result.Status == HttpStatusCode.Conflict
                 ? "The order changed in the meantime. Here is how it stands now."

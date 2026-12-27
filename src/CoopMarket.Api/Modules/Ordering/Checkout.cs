@@ -126,6 +126,10 @@ internal sealed class Checkout(
             foreach (Order order in orders)
             {
                 db.Orders.Add(order);
+                db.DocumentEmails.Add(new DocumentEmail
+                {
+                    Id = Guid.NewGuid(), OrderId = order.Id, Kind = DocumentKind.Invoice, DueAtUtc = order.PlacedAtUtc
+                });
                 await db.SaveChangesAsync(token);
             }
 
@@ -317,7 +321,8 @@ internal sealed class Checkout(
             {
                 OrderId = id, BusinessId = seller.Id, BuyerId = memberId, Number = ++ledger.LastInvoice,
                 IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), Total = totals.Total,
-                PaymentInstructions = paymentInstructions, EmailDueAtUtc = clock.GetUtcNow()
+                PaymentInstructions = paymentInstructions,
+                Status = totals.Total == 0 ? InvoiceStatus.Paid : InvoiceStatus.Unpaid
             }
         };
     }

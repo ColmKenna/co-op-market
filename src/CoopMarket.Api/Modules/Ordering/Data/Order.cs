@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 using CoopMarket.Api.Modules.Commerce.Data;
 
@@ -29,8 +30,16 @@ internal enum InvoiceStatus
 {
     Unpaid = 0,
 
-    /// <summary>The order was cancelled, so nothing has to be paid.</summary>
-    Void = 1
+    /// <summary>The seller took all of it back before anything was paid, or cancelled the order.</summary>
+    Void = 1,
+
+    PartlyPaid = 2,
+
+    /// <summary>Nothing is left to pay, after payments and credit notes together.</summary>
+    Paid = 3,
+
+    /// <summary>Not paid in full on the day after it was due.</summary>
+    Overdue = 4
 }
 
 /// <summary>
@@ -93,6 +102,8 @@ internal sealed class Order
     public List<OrderVat> Vats { get; init; } = [];
 
     public Invoice Invoice { get; init; } = null!;
+    public List<Payment> Payments { get; init; } = [];
+    public List<CreditNote> CreditNotes { get; init; } = [];
 
     /// <summary>Every status after <see cref="OrderStatus.Placed" />, with its time.</summary>
     public List<OrderStep> Steps { get; init; } = [];
@@ -183,6 +194,12 @@ internal sealed class Invoice
 {
     public const int InstructionsLimit = 500;
 
+    /// <summary>Something is left to pay.</summary>
+    public static readonly InvoiceStatus[] OpenStatuses =
+        [InvoiceStatus.Unpaid, InvoiceStatus.PartlyPaid, InvoiceStatus.Overdue];
+
+    public static readonly Expression<Func<Invoice, bool>> IsStillOpen = invoice => OpenStatuses.Contains(invoice.Status);
+
     public Guid OrderId { get; init; }
     public Guid BusinessId { get; init; }
     public Guid BuyerId { get; init; }
@@ -193,25 +210,52 @@ internal sealed class Invoice
     public DateOnly IssuedOn { get; init; }
     public DateOnly DueOn { get; init; }
     public decimal Total { get; init; }
+
+    /// <summary>All payments that weren't undone.</summary>
+    public decimal Paid { get; set; }
+
+    /// <summary>All credit notes, with VAT.</summary>
+    public decimal Credited { get; set; }
+
     public InvoiceStatus Status { get; set; }
+
+    /// <summary>What is left to pay. Below zero when the seller has to pay something back.</summary>
+    public decimal Balance => Total - Credited - Paid;
+
+    public bool IsOpen => OpenStatuses.Contains(Status);
+
+    /// <summary>When both sides were told that it is overdue.</summary>
+    public DateTimeOffset? OverdueAtUtc { get; set; }
+
+    /// <summary>When the seller was asked whether to put the buyer on hold.</summary>
+    public DateTimeOffset? HoldSuggestedAtUtc { get; set; }
 
     /// <summary>The seller's words, such as a bank account. Null when the seller gave none.</summary>
     public string? PaymentInstructions { get; init; }
 
-    /// <summary>When to email it to the buyer. Null when that is done, or was given up.</summary>
-    public DateTimeOffset? EmailDueAtUtc { get; set; }
-
-    public int EmailAttempts { get; init; }
+    /// <summary>Sets the status that fits what was paid and credited. An invoice that is void stays void.</summary>
+    /// <param name="today">Today in Ireland.</param>
+    public void Settle(DateOnly today)
+    {
+        if (Status == InvoiceStatus.Void)
+            return;
+        Status = Balance <= 0
+            ? Paid == 0 && Credited > 0 ? InvoiceStatus.Void : InvoiceStatus.Paid
+            : DueOn < today ? InvoiceStatus.Overdue
+            : Paid > 0 ? InvoiceStatus.PartlyPaid
+            : InvoiceStatus.Unpaid;
+    }
 }
 
 /// <summary>
-///     The last invoice number that a seller used. Lock it before placing an order: that keeps the numbers without gaps,
+///     The last numbers that a seller used. Lock it before placing an order: that keeps the numbers without gaps,
 ///     and stops two orders at once from passing a credit limit.
 /// </summary>
 internal sealed class SellerLedger
 {
     public Guid BusinessId { get; init; }
     public int LastInvoice { get; set; }
+    public int LastCreditNote { get; set; }
 }
 
 /// <summary>What a member filled in at checkout and wants to find there next time. Every role has its own.</summary>

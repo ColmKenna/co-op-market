@@ -13,7 +13,22 @@ internal static class OrderQueries
     /// <summary>With everything that an order page or an invoice shows. Only for reading.</summary>
     public static IQueryable<Order> WithInvoice(this IQueryable<Order> orders) =>
         orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats).Include(order => order.Lines)
-            .Include(order => order.Steps).AsSplitQuery();
+            .Include(order => order.Steps).Include(order => order.Payments).Include(order => order.CreditNotes)
+            .ThenInclude(note => note.Vats).AsSplitQuery();
+
+    /// <summary>
+    ///     Finds an order to change it, with everything on it. Two windows, or a button pressed twice, wait for each other
+    ///     here until the caller's transaction ends.
+    /// </summary>
+    /// <param name="businessId">The seller it must belong to, or null for any.</param>
+    public static async Task<Order?> LockOrderAsync(
+        this OrderingDbContext db, Guid id, Guid? businessId, CancellationToken token)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM [ordering].[Orders] WITH (UPDLOCK) WHERE [Id] = {id}", token);
+        return await db.Orders.Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
+            .Include(order => order.Payments).Include(order => order.CreditNotes).ThenInclude(note => note.Vats).AsSplitQuery()
+            .SingleOrDefaultAsync(order => order.Id == id && (businessId == null || order.BusinessId == businessId), token);
+    }
 }
 
 /// <param name="IsReceived">Whether to list what the member sold, instead of what they bought.</param>
@@ -90,6 +105,20 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             .Select(Summarize(memberId)).ToOffsetPageAsync(page, PageSize, token);
     }
 
+    /// <returns>How many invoices this member sent or got, for each status that there is one with.</returns>
+    public async Task<Dictionary<InvoiceStatus, int>> CountInvoicesAsync(Guid memberId, bool isReceived, CancellationToken token)
+    {
+        IQueryable<Invoice> invoices = db.Invoices.Where(invoice => invoice.BuyerId == memberId);
+        if (isReceived)
+        {
+            Guid? businessId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
+            invoices = db.Invoices.Where(invoice => invoice.BusinessId == businessId);
+        }
+
+        return await invoices.GroupBy(invoice => invoice.Status).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+    }
+
     /// <returns>The orders, bought or sold, that are still open or not paid for.</returns>
     public async Task<OrderSummary[]> FindUnfinishedAsync(Guid memberId, CancellationToken token)
     {
@@ -97,7 +126,7 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
         return await db.Orders
             .Where(order => (order.BuyerId == memberId || order.BusinessId == businessId) &&
                             (order.Status == OrderStatus.Placed || order.Status == OrderStatus.Processing ||
-                             order.Status == OrderStatus.Dispatched || order.Invoice.Status == InvoiceStatus.Unpaid))
+                             order.Status == OrderStatus.Dispatched || Data.Invoice.OpenStatuses.Contains(order.Invoice.Status)))
             .OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number)
             .Select(Summarize(memberId)).ToArrayAsync(token);
     }

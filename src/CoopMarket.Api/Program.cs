@@ -134,6 +134,7 @@ app.MapCatalogueEndpoints();
 app.MapCartEndpoints();
 app.MapCheckoutEndpoints();
 app.MapOrderEndpoints();
+app.MapPaymentEndpoints();
 app.MapCreditEndpoints();
 
 app.MapDefaultEndpoints();
