@@ -29,7 +29,11 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
                (role.Role == CommerceRole.Wholesaler || role.Role == CommerceRole.Retailer)
          select new VisibleSeller(business.Id, role.Role, business.Name, business.ContactEmail,
              business.IsNotVatRegistered, business.VatNumber, business.AddressLine1, business.AddressLine2,
-             business.Place, business.Postcode, role.AddedAtUtc)).ToListAsync(token);
+             business.Place, business.Postcode, role.AddedAtUtc, business.Phone)).ToListAsync(token);
+
+    public Task<Dictionary<Guid, Guid>> FindOwnersAsync(Guid[] businessIds, CancellationToken token) =>
+        db.Businesses.Where(business => businessIds.Contains(business.Id))
+            .ToDictionaryAsync(business => business.Id, business => business.OwnerMemberId, token);
 
     public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
         db.Businesses.AsNoTracking().Where(b => b.OwnerMemberId == memberId)
@@ -245,7 +249,8 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
                 change.AddressLine2,
                 change.Place,
                 change.Postcode,
-                change.IsComplete))
+                change.IsComplete,
+                change.Phone))
             .ToListAsync(cancellationToken);
     }
 
@@ -354,8 +359,13 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         if (postcode is not null && postcode.Length > Business.PostcodeMaxLength)
             errors["postcode"] = [$"Enter a postcode of up to {Business.PostcodeMaxLength} characters."];
 
+        string? phone = NullIfBlank(input.Phone);
+        if (phone is not null && !PhoneNumber.IsValid(phone))
+            errors["phone"] = [PhoneNumber.Error];
+
         normalized = new NormalizedBusiness(
-            name, contactEmail, input.IsNotVatRegistered, vatNumber, addressLine1, addressLine2, place, postcode);
+            name, contactEmail, input.IsNotVatRegistered, vatNumber, addressLine1, addressLine2, place, postcode,
+            phone);
         return errors;
     }
 
@@ -381,6 +391,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         business.AddressLine2 = normalized.AddressLine2;
         business.Place = normalized.Place;
         business.Postcode = normalized.Postcode;
+        business.Phone = normalized.Phone;
         business.IsComplete = business.MissingFields().Count == 0;
     }
 
@@ -403,6 +414,8 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             changed.Add("Town or village");
         if (!string.Equals(existing.Postcode, next.Postcode, StringComparison.Ordinal))
             changed.Add("Postcode");
+        if (!string.Equals(existing.Phone, next.Phone, StringComparison.Ordinal))
+            changed.Add("Phone number");
         return changed;
     }
 
@@ -422,6 +435,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             AddressLine2 = business.AddressLine2,
             Place = business.Place,
             Postcode = business.Postcode,
+            Phone = business.Phone,
             IsComplete = business.IsComplete
         };
 
@@ -451,26 +465,28 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             business.IsComplete,
             business.MissingFields(),
             business.CreatedAtUtc,
-            business.UpdatedAtUtc);
+            business.UpdatedAtUtc,
+            business.Phone);
 
     private sealed record NormalizedBusiness(
         string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
-        string AddressLine1, string? AddressLine2, string Place, string? Postcode);
+        string AddressLine1, string? AddressLine2, string Place, string? Postcode, string? Phone);
 }
 
 internal sealed record BusinessProfileInput(
     string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,
-    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode);
+    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode, string? Phone);
 
 internal sealed record BusinessProfileSnapshot(
     Guid Id, string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
     string AddressLine1, string? AddressLine2, string Place, string? Postcode,
-    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    string? Phone);
 
 internal sealed record BusinessChangeSnapshot(
     Guid Id, DateTimeOffset ChangedAtUtc, string ChangedFields, string Name, string ContactEmail,
     bool IsNotVatRegistered, string? VatNumber, string AddressLine1, string? AddressLine2,
-    string Place, string? Postcode, bool IsComplete);
+    string Place, string? Postcode, bool IsComplete, string? Phone);
 
 internal sealed record CommerceProfileSnapshot(
     Guid MemberId, IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole, bool NeedsBusinessProfile,

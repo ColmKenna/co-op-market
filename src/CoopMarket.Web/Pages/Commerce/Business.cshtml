@@ -20,7 +20,7 @@
     <h1>Business profile</h1>
     <p>Wholesalers and retailers share one business profile per member.</p>
     <div class="alert alert-error" role="note">
-        <strong>Shown publicly:</strong> Your business name, address, contact email and any VAT number will be shown to everyone who can see your products. If you are a sole trader, keep in mind that this may be your home address.
+        <strong>Shown publicly:</strong> Your business name, address, contact email, phone number and any VAT number will be shown to everyone who can see your products. If you are a sole trader, keep in mind that this may be your home address.
     </div>
 
     @if (Model.IsComplete)
@@ -59,6 +59,14 @@
             <input id="contactEmail" name="contactEmail" type="email" value="@Model.ContactEmail" maxlength="254"
                    autocomplete="email" aria-describedby="contactEmail-error" />
             <span id="contactEmail-error" asp-validation-for="ContactEmail"></span>
+        </div>
+
+        <div class="field">
+            <label for="phone">Phone number</label>
+            <input id="phone" name="phone" type="tel" value="@Model.Phone" maxlength="30"
+                   autocomplete="tel" aria-describedby="phone-hint phone-error" />
+            <span id="phone-hint" class="hint">You need one to sell to private customers. Without it, only businesses can order from you.</span>
+            <span id="phone-error" asp-validation-for="Phone"></span>
         </div>
 
         <div class="field check">

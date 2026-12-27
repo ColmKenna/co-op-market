@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226175010_AddAffiliations";
+    public override string LastMigrationId => "20261227210434_AddPhone";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -161,6 +161,10 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("OwnerMemberId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("Phone")
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
+
                 b.Property<string>("Place")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -240,6 +244,10 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(120)
                     .HasColumnType("nvarchar(120)");
+
+                b.Property<string>("Phone")
+                    .HasMaxLength(30)
+                    .HasColumnType("nvarchar(30)");
 
                 b.Property<string>("Place")
                     .IsRequired()

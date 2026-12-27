@@ -59,6 +59,7 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                         business.AddressLine2,
                         TownOrVillage = business.Place,
                         business.Postcode,
+                        business.Phone,
                         Complete = business.IsComplete,
                         CreatedAt = business.CreatedAtUtc,
                         UpdatedAt = business.UpdatedAtUtc
@@ -76,6 +77,7 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 change.AddressLine2,
                 TownOrVillage = change.Place,
                 change.Postcode,
+                change.Phone,
                 Complete = change.IsComplete
             }).ToArray()),
             new ExportSection("affiliations", "Your affiliations", affiliations.Select(affiliation =>

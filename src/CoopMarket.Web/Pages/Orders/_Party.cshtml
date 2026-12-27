@@ -1,0 +1,27 @@
+@model CoopMarket.Web.Services.PartyDto
+<address>
+    <strong>@Model.Name</strong>
+    @foreach (string? line in new[] { Model.AddressLine1, Model.AddressLine2, Model.Town, Model.Postcode })
+    {
+        @if (!string.IsNullOrWhiteSpace(line))
+        {
+            <br />
+            @line
+        }
+    }
+    @if (Model.VatNumber is { } vat)
+    {
+        <br />
+        @:VAT number @vat
+    }
+    @if (Model.Email is { } email)
+    {
+        <br />
+        <a href="mailto:@email">@email</a>
+    }
+    @if (Model.Phone is { } phone)
+    {
+        <br />
+        <a href="tel:@phone.Replace(" ", "")">@phone</a>
+    }
+</address>

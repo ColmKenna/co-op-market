@@ -17,6 +17,10 @@ internal interface IBuyerAccounts
 /// <summary>What applies between one seller and one buyer.</summary>
 internal sealed record TradeTerms(PaymentTerm Term, decimal? CreditLimit, BuyerStatus Status);
 
+/// <param name="Invoices">How many invoices are unpaid.</param>
+/// <param name="OldestOn">When the oldest of them was sent.</param>
+internal sealed record BuyerDebt(decimal Owed, int Invoices, DateOnly OldestOn);
+
 internal sealed class BuyerAccounts(OrderingDbContext db) : IBuyerAccounts
 {
     public Task<HashSet<Guid>> FindSellersBlockingAsync(Guid buyerId, CancellationToken token) =>
@@ -45,6 +49,28 @@ internal sealed class BuyerAccounts(OrderingDbContext db) : IBuyerAccounts
         return businessIds.ToDictionary(id => id, id =>
             Resolve(settings.GetValueOrDefault(id) ?? new CreditSettings(), accounts.GetValueOrDefault(id), role));
     }
+
+    /// <returns>What this buyer still owes each of these sellers. Leaves out sellers that they owe nothing.</returns>
+    public Task<Dictionary<Guid, decimal>> FindOwedAsync(Guid[] businessIds, Guid buyerId, CancellationToken token) =>
+        db.Invoices
+            .Where(invoice => invoice.BuyerId == buyerId && invoice.Status == InvoiceStatus.Unpaid &&
+                              businessIds.Contains(invoice.BusinessId))
+            .GroupBy(invoice => invoice.BusinessId)
+            .Select(group => new { group.Key, Owed = group.Sum(invoice => invoice.Total) })
+            .ToDictionaryAsync(group => group.Key, group => group.Owed, token);
+
+    /// <returns>What each of these buyers still owes this seller. Leaves out buyers who owe nothing.</returns>
+    public Task<Dictionary<Guid, BuyerDebt>> FindDebtsAsync(Guid businessId, Guid[] buyerIds, CancellationToken token) =>
+        db.Invoices
+            .Where(invoice => invoice.BusinessId == businessId && invoice.Status == InvoiceStatus.Unpaid &&
+                              buyerIds.Contains(invoice.BuyerId))
+            .GroupBy(invoice => invoice.BuyerId)
+            .Select(group => new
+            {
+                group.Key,
+                Debt = new BuyerDebt(group.Sum(invoice => invoice.Total), group.Count(), group.Min(invoice => invoice.IssuedOn))
+            })
+            .ToDictionaryAsync(group => group.Key, group => group.Debt, token);
 
     internal static TradeTerms Resolve(CreditSettings settings, BuyerAccount? account, CommerceRole role) => new(
         account?.Term ?? (role == CommerceRole.Customer ? settings.PrivateTerm : settings.BusinessTerm),

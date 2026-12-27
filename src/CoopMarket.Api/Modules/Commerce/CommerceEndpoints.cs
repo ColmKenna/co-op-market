@@ -70,7 +70,8 @@ internal static class CommerceEndpoints
             request.AddressLine1,
             request.AddressLine2,
             request.Place,
-            request.Postcode);
+            request.Postcode,
+            request.Phone);
         CommerceSaveResult<BusinessProfileSnapshot> result =
             await commerce.SaveBusinessAsync(member.Id, input, cancellationToken);
         if (result.IsForbidden)
@@ -236,12 +237,13 @@ internal sealed record SaveRolesRequest(string[]? Roles, string? DefaultRole);
 
 internal sealed record SaveBusinessRequest(
     string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,
-    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode);
+    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode, string? Phone);
 
 internal sealed record BusinessProfileResponse(
     Guid Id, string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
     string AddressLine1, string? AddressLine2, string Place, string? Postcode,
-    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc)
+    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    string? Phone)
 {
     public static BusinessProfileResponse From(BusinessProfileSnapshot snapshot) =>
         new(
@@ -257,13 +259,14 @@ internal sealed record BusinessProfileResponse(
             snapshot.IsComplete,
             snapshot.MissingFields,
             snapshot.CreatedAtUtc,
-            snapshot.UpdatedAtUtc);
+            snapshot.UpdatedAtUtc,
+            snapshot.Phone);
 }
 
 internal sealed record BusinessChangeResponse(
     Guid Id, DateTimeOffset ChangedAtUtc, string ChangedFields, string Name, string ContactEmail,
     bool IsNotVatRegistered, string? VatNumber, string AddressLine1, string? AddressLine2,
-    string Place, string? Postcode, bool IsComplete)
+    string Place, string? Postcode, bool IsComplete, string? Phone)
 {
     public static BusinessChangeResponse From(BusinessChangeSnapshot snapshot) =>
         new(
@@ -278,7 +281,8 @@ internal sealed record BusinessChangeResponse(
             snapshot.AddressLine2,
             snapshot.Place,
             snapshot.Postcode,
-            snapshot.IsComplete);
+            snapshot.IsComplete,
+            snapshot.Phone);
 }
 
 internal sealed record CommerceProfileResponse(

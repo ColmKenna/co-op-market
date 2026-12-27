@@ -154,7 +154,10 @@ public enum AlertKind
     /// <summary>For a wholesaler. A salesperson ended their affiliation or withdrew a waiting request.</summary>
     AffiliationEndedBySalesperson = 52,
     LowStock = 53,
-    BackInStock = 54
+    BackInStock = 54,
+
+    /// <summary>For a seller. Someone ordered from them. It is about the order.</summary>
+    OrderReceived = 55
 }
 
 /// <summary>Something a member should know about.</summary>

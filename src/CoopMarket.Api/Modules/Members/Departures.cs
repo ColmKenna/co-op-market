@@ -295,7 +295,9 @@ internal sealed class Departures(
     {
         IQueryable<Departure> unconfirmed = db.Departures.Where(
             waiting => waiting.AccountId == departure.AccountId && waiting.ConfirmedAtUtc == null);
-        if (!await exchanges.TryLeaveAsync(departure.MemberId, cancellationToken))
+        // Ask about orders first, because exchanges withdraw what is still waiting once nothing else is unfinished.
+        if (await ordering.HasUnfinishedAsync(departure.MemberId, cancellationToken) ||
+            !await exchanges.TryLeaveAsync(departure.MemberId, cancellationToken))
         {
             await unconfirmed.ExecuteDeleteAsync(cancellationToken);
             return false;

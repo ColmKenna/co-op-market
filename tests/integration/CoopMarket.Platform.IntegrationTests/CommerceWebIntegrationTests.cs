@@ -984,6 +984,154 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Your cart is empty.", await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
     }
 
+    private const string OrderId = "77777777-7777-7777-7777-777777777777";
+
+    private static string ReviewJson(string lineProblem, string problem, string? fingerprint) => $$$"""
+        {"total":47.5,"pricesIncludeVat":true,"needsBusinessProfile":false,"fingerprint":{{{(fingerprint is null ? "null" : $"\"{fingerprint}\"")}}},"sellers":[
+        {"cart":{"businessId":"33333333-3333-3333-3333-333333333333","name":"Farm","role":"Wholesaler","contactEmail":"farm@example.ie",
+        "term":"Net14","isOnHold":false,"subtotal":40,"lines":[{"productId":"{{{ProductId}}}","name":"Carrots","unit":"box",
+        "quantity":5,"minimumOrderQuantity":5,"unitPrice":8,"vatLabel":"Includes VAT","total":40,"problem":{{{lineProblem}}},"left":3}]},
+        "canCollect":true,"collects":false,"counties":["Cork","Kerry"],"problem":{{{problem}}},"creditLeft":12.3,"dueOn":"2026-07-15",
+        "totals":{"goods":40,"deliveryFee":7.5,"net":38.62,"vat":8.88,"total":47.5,"vats":[{"rate":23,"net":38.62,"amount":8.88}]}}]}
+        """;
+
+    private static StubApi CheckoutApi() => new()
+    {
+        Responses =
+        {
+            ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+            ["/api/v1/checkout/contact"] = (HttpStatusCode.OK,
+                """{"contact":{"name":"Ally Able","county":"Cork"},"counties":["Cork","Kerry","Mayo"]}"""),
+            ["/api/v1/checkout/review"] = (HttpStatusCode.OK, ReviewJson("null", "null", "F1"))
+        }
+    };
+
+    [Fact]
+    public async Task Should_OrderOnlyWhatTheBuyerLookedAt()
+    {
+        using var api = CheckoutApi();
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/checkout"));
+        foreach (string text in new[]
+                 {
+                     "value=\"Ally Able\"", "Farm", "5 × box at €8.00", "€7.50", "Includes €8.88 VAT.", "15 July 2026", "within 14 days",
+                     "value=\"F1\"", "I'll collect this myself, for free"
+                 })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("disabled", Button(html));
+        Assert.Matches("<option[^>]*selected[^>]*>Cork<", html);
+
+        string checkout = Regex.Match(html, "name=\"CheckoutId\" value=\"([^\"]+)\"").Groups[1].Value;
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["CheckoutId"] = checkout, ["Fingerprint"] = "F1", ["Name"] = "Al",
+            ["County"] = "Kerry", ["Reference"] = "PO 7"
+        };
+        api.Responses["/api/v1/checkout"] = (HttpStatusCode.Conflict, "");
+        api.Responses["/api/v1/checkout/review"] = (HttpStatusCode.OK, ReviewJson("null", "null", "F2"));
+        html = await SendAsync();
+        Assert.Contains("Nothing was ordered, because something changed", html);
+        Assert.Contains("value=\"F2\"", html);
+        Assert.Contains("value=\"PO 7\"", html);
+        Assert.Contains($"value=\"{checkout}\"", html);
+        Assert.Matches("<option[^>]*selected[^>]*>Kerry<", html);
+
+        api.Responses["/api/v1/checkout"] = (HttpStatusCode.BadRequest, """{"errors":{"phone":["Enter a phone number."]}}""");
+        Assert.Contains("Enter a phone number.", await SendAsync());
+        api.Responses["/api/v1/checkout"] = (HttpStatusCode.ServiceUnavailable, "");
+        Assert.Contains("You won't order twice.", await SendAsync());
+
+        api.Responses["/api/v1/checkout"] = (HttpStatusCode.NoContent, "");
+        using var placed = await SendFormAsync(client, cookies, "/checkout", form);
+        Assert.Equal($"/checkout/placed/{checkout}", placed.Headers.Location!.ToString());
+        api.Responses[$"/api/v1/orders/checkouts/{checkout}"] = (HttpStatusCode.OK, $"[{SummaryJson(isYours: true)}]");
+        html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, placed.Headers.Location.ToString()));
+        Assert.Contains("Your order is placed", html);
+        Assert.Contains("Order 10001 from Farm", html);
+        Assert.Contains($"/orders/{OrderId}", html);
+
+        async Task<string> SendAsync()
+        {
+            using var response = await SendFormAsync(client, cookies, "/checkout", form);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData("\"ShortStock\"", "\"Lines\"", "You want 5, but only 3 left.")]
+    [InlineData("null", "\"OnHold\"", "This seller put your account on hold")]
+    [InlineData("null", "\"NotForPrivateCustomers\"", "doesn't take orders from private customers yet")]
+    [InlineData("null", "\"CountyNeeded\"", "Fill in the address above")]
+    [InlineData("null", "\"NoDelivery\"", "doesn't deliver to Cork. They deliver to: Cork, Kerry.")]
+    [InlineData("null", "\"OverCreditLimit\"", "You have €12.30 left.")]
+    public async Task Should_SayWhyTheBuyerCannotOrder(string lineProblem, string problem, string message)
+    {
+        using var api = CheckoutApi();
+        api.Responses["/api/v1/checkout/review"] = (HttpStatusCode.OK, ReviewJson(lineProblem, problem, null));
+        api.Responses["/api/v1/cart/repair"] = (HttpStatusCode.NoContent, "");
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/checkout"));
+        Assert.Contains(message, html);
+        Assert.Contains("disabled", Button(html));
+        Assert.Equal(problem == "\"Lines\"", html.Contains(">Fix my cart</button>"));
+
+        using var repaired = await SendFormAsync(client, cookies, "/checkout?handler=Repair",
+            new() { ["__RequestVerificationToken"] = ExtractToken(html) });
+        Assert.Equal("/cart", repaired.Headers.Location!.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_ShowTheOrderAndInvoiceToBothSides(bool isYours)
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [$"/api/v1/orders/{OrderId}"] = (HttpStatusCode.OK, $$$"""
+                    {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Placed",
+                    "placedAtUtc":"2026-07-01T12:00:00+00:00","buyerId":{{{(isYours ? "null" : $"\"{MemberId}\"")}}},
+                    "seller":{"name":"Farm","addressLine1":"1 Lane","town":"Cobh, Co. Cork","vatNumber":"IE1234567T","email":"farm@example.ie"},
+                    "buyer":{"name":"Shop","addressLine1":"2 Street","town":"Tralee, Co. Kerry","vatNumber":"IE7654321T"},
+                    "deliverTo":{"name":"Bob","phone":"021 123 4567","line1":"3 Quay","town":"Tralee","county":"Kerry"},
+                    "reference":"PO 7","wishedOn":"2026-07-09","term":"Net30","pricesIncludeVat":false,"goods":40,"deliveryFee":7.5,
+                    "net":46.1,"vat":10.6,"total":56.7,"vats":[{"rate":23,"net":46.1,"amount":10.6}],
+                    "lines":[{"name":"Carrots","sku":"C-1","unit":"box","quantity":5,"unitPrice":8,"vatRate":23,"total":40}],
+                    "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-31","status":"Unpaid"}}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = WebUtility.HtmlDecode(await client.GetStringAsync($"/orders/{OrderId}"));
+        foreach (string text in new[]
+                 {
+                     "Order 10001", "Invoice INV-000012", "Unpaid", "31 July 2026", "VAT number IE1234567T", "VAT number IE7654321T",
+                     "Bob, 3 Quay, Tralee, Co. Kerry", "PO 7", "9 July 2026", "VAT at 23% on €46.10", "€6.10", "€56.70"
+                 })
+            Assert.Contains(text, html);
+        Assert.Equal(!isYours, html.Contains($"/buyers/{MemberId}"));
+        Assert.Contains(isYours ? "Farm has your order." : "Shop ordered this from you.", html);
+
+        using HttpResponseMessage missing = await client.GetAsync($"/orders/{MemberId}");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    private static string SummaryJson(bool isYours) => $$"""
+        {"id":"{{OrderId}}","number":10001,"isYours":{{(isYours ? "true" : "false")}},"otherName":"Farm","total":47.5,
+        "placedAtUtc":"2026-07-01T12:00:00+00:00","status":"Placed","invoiceStatus":"Unpaid","dueOn":"2026-07-15"}
+        """;
+
+    private static string Button(string html) =>
+        Regex.Match(html, "<button[^>]*>Place order with obligation to pay</button>").Value;
+
     private const string BuyerJson = $$"""
         {"id":"{{ProductId}}","name":"Bobby","term":"Net7","limitChoice":"Own","creditLimit":250.5,"status":"OnHold"}
         """;

@@ -21,6 +21,7 @@ internal static class CartEndpoints
         group.MapPost("/products/{id:guid}", AddAsync);
         group.MapPut("/products/{id:guid}", SetQuantityAsync);
         group.MapDelete("/products/{id:guid}", RemoveAsync);
+        group.MapPost("/repair", RepairAsync);
     }
 
     private static Task<IResult> ShowAsync(
@@ -51,7 +52,15 @@ internal static class CartEndpoints
             return Results.NoContent();
         }, token);
 
-    private static async Task<IResult> AsBuyerAsync(
+    private static Task<IResult> RepairAsync(
+        HttpContext context, IMemberDirectory members, Carts carts, CancellationToken token) =>
+        AsBuyerAsync(context, members, async (member, role) =>
+        {
+            await carts.RepairAsync(member, role, token);
+            return Results.NoContent();
+        }, token);
+
+    internal static async Task<IResult> AsBuyerAsync(
         HttpContext context, IMemberDirectory members, Func<Guid, CommerceRole, Task<IResult>> answer, CancellationToken token) =>
         context.GetActiveCommerceRole() is { } role && await members.FindAsync(context.User, token) is { } member
             ? await answer(member.Id, role)

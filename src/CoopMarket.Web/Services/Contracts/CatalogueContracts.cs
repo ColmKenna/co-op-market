@@ -31,7 +31,8 @@ public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Se
 public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories);
 
 public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
-    string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc);
+    string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc,
+    string? Phone = null);
 public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,

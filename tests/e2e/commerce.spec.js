@@ -74,6 +74,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   // Complete the business profile.
   await page.getByLabel('Business name').fill('Shannon Valley Foods');
   await page.getByLabel('Contact email').fill('trade@shannonvalley.ie');
+  await page.getByLabel('Phone number').fill('061 555 0100');
   await page.getByLabel('VAT number').fill('IE1234567T');
   await page.getByLabel('Address line 1').fill('12 Quay Street');
   await page.getByLabel('Town or village').fill('Athlone, Co. Westmeath');
@@ -278,9 +279,47 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.reload();
   await expect(buyer.getByText('The price changed from €9.84 to €11.07 per box.')).toBeVisible();
   await expect(buyer.getByText('Only 7 left. Choose a smaller quantity.')).toBeVisible();
-  await buyer.getByRole('button', { name: 'Remove Carrots' }).click();
-  await expect(buyer.getByText('Your cart is empty.')).toBeVisible();
+
+  // Checkout says the same, and repairs the cart. The buyer then orders with an address that wasn't on file.
+  await buyer.getByRole('link', { name: 'Go to checkout' }).click();
+  await expect(buyer.getByText('You want 10, but only 7 left.')).toBeVisible();
+  const place = buyer.getByRole('button', { name: 'Place order with obligation to pay' });
+  await expect(place).toBeDisabled();
+  await buyer.getByRole('button', { name: 'Fix my cart' }).click();
+  await expect(buyer.getByLabel('Quantity of Carrots')).toHaveValue('7');
+  await buyer.getByRole('link', { name: 'Go to checkout' }).click();
+  await expect(buyer.getByText('Fill in the address above to see what delivery costs.')).toBeVisible();
+  await buyer.getByLabel('Name', { exact: true }).fill('Brid Buyer');
+  await buyer.getByLabel('Address line 1').fill('3 Patrick Street');
+  await buyer.getByLabel('Town or village').fill('Cork');
+  await buyer.getByLabel('County').selectOption('Mayo');
+  await buyer.getByLabel('Remember this for my next order').check();
+  await buyer.getByRole('button', { name: 'Show the cost for this address' }).click();
+  await expect(buyer.getByText("This seller doesn't deliver to Mayo.")).toBeVisible();
+  await buyer.getByLabel('County').selectOption('Cork');
+  await buyer.getByRole('button', { name: 'Show the cost for this address' }).click();
+  await expect(buyer.locator('.totals-sum')).toContainText('€90.60');
+  await place.click();
+  await expect(buyer.getByText('Enter a phone number, for example')).toBeVisible();
+  await buyer.getByLabel('Phone number').fill('021 123 4567');
+  await buyer.getByLabel('Your reference').fill('Party');
+  await place.click();
+  await expect(buyer.getByRole('heading', { name: 'Your order is placed' })).toBeVisible();
+  await expect(buyer.locator('.cart-link')).toContainText('0 products');
+  await buyer.getByRole('link', { name: /^Order \d+ from Shannon Valley Foods/ }).click();
+  await expect(buyer.getByRole('heading', { name: 'Invoice INV-000001' })).toBeVisible();
+  await expect(buyer.getByText('Includes €16.94 VAT.')).toBeVisible();
+  const order = buyer.url();
   await context.close();
+
+  await page.goto('/activity');
+  await page.getByRole('link', { name: /^Brid placed an order with you: order \d+, €90.60/ }).click();
+  await expect(page).toHaveURL(order);
+  await expect(page.getByText('Brid Buyer, 3 Patrick Street, Cork, Co. Cork')).toBeVisible();
+  await page.getByRole('link', { name: 'Payment terms for this buyer' }).click();
+  await expect(page.getByRole('heading', { name: 'Brid', exact: true })).toBeVisible();
+  await page.goto('/buyers');
+  await expect(page.getByRole('row', { name: /Brid/ })).toContainText('€90.60');
 
   // Leave nothing for sale, so that the test can run again on the same database.
   await page.goto(sellerPage);

@@ -8,6 +8,7 @@ internal sealed class Business
 {
     public const int NameMaxLength = 120;
     public const int ContactEmailMaxLength = 254;
+    public const int PhoneMaxLength = 30;
     public const int VatNumberMaxLength = 20;
     public const int AddressLineMaxLength = 120;
     public const int PostcodeMaxLength = 16;
@@ -16,6 +17,10 @@ internal sealed class Business
     public Guid OwnerMemberId { get; init; }
     public string Name { get; set; } = "";
     public string ContactEmail { get; set; } = "";
+
+    /// <summary>Needed only to sell to private customers, who are entitled to it before they order.</summary>
+    public string? Phone { get; set; }
+
     public bool IsNotVatRegistered { get; set; }
     public string? VatNumber { get; set; }
     public string AddressLine1 { get; set; } = "";

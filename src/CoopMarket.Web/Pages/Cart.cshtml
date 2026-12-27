@@ -126,7 +126,17 @@ else
     }
     <section class="card">
         <p class="cart-sum">Total <strong>€@cart.Total.ToString("F2")</strong></p>
-        <p class="hint">@(Model.ShowsPricesWithVat ? "Delivery isn't included yet." : "VAT and delivery aren't included yet.") You can't place orders on coop-market yet.</p>
-        <p><a asp-page="/Catalogue/Index">Keep browsing</a></p>
+        <p class="hint">@(Model.ShowsPricesWithVat ? "Delivery isn't included yet." : "VAT and delivery aren't included yet.") You see the full cost before you order.</p>
+        <div class="actions cart-actions">
+            <a class="btn btn-secondary" asp-page="/Catalogue/Index">Keep browsing</a>
+            @if (cart.Total > 0)
+            {
+                <a class="btn btn-primary" asp-page="/Checkout/Index">Go to checkout</a>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" disabled>Go to checkout</button>
+            }
+        </div>
     </section>
 }

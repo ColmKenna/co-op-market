@@ -40,6 +40,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             business.Property(x => x.AddressLine1).HasMaxLength(Business.AddressLineMaxLength);
             business.Property(x => x.AddressLine2).HasMaxLength(Business.AddressLineMaxLength);
             business.Property(x => x.Place).HasMaxLength(Area.NameMaxLength);
+            business.Property(x => x.Phone).HasMaxLength(Business.PhoneMaxLength);
             business.Property(x => x.Postcode).HasMaxLength(Business.PostcodeMaxLength);
             business.Property(x => x.Version).IsRowVersion();
         });
@@ -57,6 +58,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             change.Property(x => x.AddressLine1).HasMaxLength(Business.AddressLineMaxLength);
             change.Property(x => x.AddressLine2).HasMaxLength(Business.AddressLineMaxLength);
             change.Property(x => x.Place).HasMaxLength(Area.NameMaxLength);
+            change.Property(x => x.Phone).HasMaxLength(Business.PhoneMaxLength);
             change.Property(x => x.Postcode).HasMaxLength(Business.PostcodeMaxLength);
         });
 

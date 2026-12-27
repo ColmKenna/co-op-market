@@ -59,6 +59,7 @@ internal static class AlertEmailContent
             AlertKind.AffiliationEndedByWholesaler or
             AlertKind.BackInStock or
             AlertKind.LowStock or
+            AlertKind.OrderReceived or
             AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
 
         AlertKind.DataDownloaded or
@@ -154,6 +155,7 @@ internal static class AlertEmailContent
         AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
+        AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
         AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
         AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
@@ -166,6 +168,7 @@ internal static class AlertEmailContent
     {
         AlertKind.BackInStock => $"/catalogue/{subjectId}",
         AlertKind.LowStock => $"/products/{subjectId}/inventory",
+        AlertKind.OrderReceived => $"/orders/{subjectId}",
         AlertKind.ListingChanged => $"/listings/{subjectId}",
         AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",

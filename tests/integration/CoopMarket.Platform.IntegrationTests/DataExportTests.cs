@@ -64,6 +64,13 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["ordering.CreditSettings"] = "All for the member's business",
         ["ordering.CartLines"] = "All products in the member's carts",
         ["ordering.Carts"] = "All",
+        ["ordering.Orders"] = "All that they placed or received",
+        ["ordering.OrderLines"] = "All of those orders",
+        ["ordering.OrderVats"] = "All of those orders",
+        ["ordering.Invoices"] = "All of those orders",
+        ["ordering.OutgoingAlerts"] = "Left out, because each is delivered within a minute",
+        ["ordering.SavedAddresses"] = "All",
+        ["ordering.SellerLedgers"] = "Left out. It repeats the number of the last invoice",
         ["security.RefusedRequests"] = "None. Security records",
         ["sharing.Listings"] = "All",
         ["sharing.OutgoingAlerts"] = "None. Delivered within a minute",
@@ -102,7 +109,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts", "creditSettings",
+                "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts",
+                "savedAddresses", "ordersPlaced", "ordersReceived", "creditSettings",
                 "sellerTerms"
             ],
             data.EnumerateObject().Select(section => section.Name));

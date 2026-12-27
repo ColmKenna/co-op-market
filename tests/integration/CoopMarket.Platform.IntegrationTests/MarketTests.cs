@@ -59,12 +59,12 @@ public abstract class MarketTests(SqlServerFixture sqlServer) : LadderTests(sqlS
         response.EnsureSuccessStatusCode();
     }
 
-    protected static async Task<Guid> OpenBusinessAsync(HttpClient client, string name)
+    protected static async Task<Guid> OpenBusinessAsync(HttpClient client, string name, string? phone = "021 555 0100")
     {
         using HttpResponseMessage response = await client.PutAsJsonAsync("/api/v1/commerce/me/business", new
         {
             name, contactEmail = "trade@example.ie", vatNumber = "IE1234567T", addressLine1 = "2 Main Street",
-            place = "Cobh, Co. Cork"
+            place = "Cobh, Co. Cork", phone
         });
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

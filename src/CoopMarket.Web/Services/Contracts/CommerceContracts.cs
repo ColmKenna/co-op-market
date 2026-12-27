@@ -15,7 +15,8 @@ public enum CommerceRole
 public sealed record BusinessProfileDto(
     Guid Id, string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
     string AddressLine1, string? AddressLine2, string Place, string? Postcode,
-    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    string? Phone = null);
 
 public sealed record BusinessChangeDto(
     Guid Id, DateTimeOffset ChangedAtUtc, string ChangedFields, string Name, string ContactEmail,
@@ -28,7 +29,7 @@ public sealed record CommerceProfileDto(
 
 public sealed record BusinessProfileInput(
     string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,
-    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode);
+    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode, string? Phone);
 
 /// <summary>How a salesperson's request to represent a wholesaler stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AffiliationStatus>))]

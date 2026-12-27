@@ -44,6 +44,7 @@
         <li>Finished exchanges and the terms you agreed, by "a former member"</li>
         <li>That there was a claim about a loan, and what the two of you agreed to settle it, for 6 years</li>
         <li>Reviews you wrote or received, by or about "a former member". If you wrote something in a review that shows who you are, change it before you go on</li>
+        <li>Orders and invoices, with the names and addresses on them, for 6 years. Tax law asks for that</li>
         <li>Reports, what moderators decided and any suspension, for 6 years, without your name</li>
     </ul>
 </section>
@@ -54,7 +55,7 @@
         <p>You help to run coop-market. Ask another administrator to remove your role first, and then sign in again.</p>
     </section>
 }
-else if (Model.Unfinished.Count > 0)
+else if (Model.Unfinished.Count > 0 || Model.UnfinishedOrders.Count > 0)
 {
     <section class="card">
         <h2>Finish these first</h2>
@@ -65,6 +66,13 @@ else if (Model.Unfinished.Count > 0)
                 <li>
                     <a asp-page="/Requests/Details" asp-route-id="@request.Id">@request.ListingTitle</a>
                     <div class="hint">@ActivityModel.Describe(request)</div>
+                </li>
+            }
+            @foreach (OrderSummaryDto order in Model.UnfinishedOrders)
+            {
+                <li>
+                    <a asp-page="/Orders/Details" asp-route-id="@order.Id">Order @order.Number</a>
+                    <div class="hint">@(order.IsYours ? $"You ordered from {order.OtherName}" : $"{order.OtherName} ordered from you"), and it isn't finished and paid for yet</div>
                 </li>
             }
         </ul>
