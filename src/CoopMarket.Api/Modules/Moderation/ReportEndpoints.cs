@@ -47,9 +47,13 @@ internal static class ReportEndpoints
     private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Cases cases, IMemberDirectory members, CancellationToken cancellationToken)
     {
-        if (await cases.FindAsync(id, cancellationToken) is not { } moderated)
+        Task<ModerationCase?> caseTask = cases.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(caseTask, memberTask);
+
+        if (await caseTask is not { } moderated)
             return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is not { } member)
+        if (await memberTask is not { } member)
             return Results.Forbid();
 
         Report[] own = [.. moderated.Reports.Where(report => report.ReporterId == member.Id)];

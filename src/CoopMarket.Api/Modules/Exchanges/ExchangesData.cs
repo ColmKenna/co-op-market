@@ -10,6 +10,8 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
 {
     private const string Deleted = "Deleted, because its author left";
 
+    private static readonly ILookup<Guid, Guid> NoPhotos = Array.Empty<Guid>().ToLookup(id => id);
+
     public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         IQueryable<ListingRequest> own = db.Requests.Where(request => request.SeekerId == member.Id || request.SharerId == member.Id);
@@ -30,11 +32,11 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
             .ToLookup(claim => claim.ExchangeId);
         Guid[] statements = [.. claims.SelectMany(raised => raised).SelectMany(claim => claim.Statements).Select(said => said.Id)];
         ILookup<Guid, Guid> photos = statements.Length == 0
-            ? Enumerable.Empty<Guid>().ToLookup(id => id)
+            ? NoPhotos
             : (await db.ClaimPhotos.Where(photo => statements.Contains(photo.StatementId))
-                .OrderBy(photo => photo.Position)
-                .Select(photo => new { photo.StatementId, photo.Id }).ToListAsync(cancellationToken))
-            .ToLookup(photo => photo.StatementId, photo => photo.Id);
+                    .OrderBy(photo => photo.Position)
+                    .Select(photo => new { photo.StatementId, photo.Id }).ToListAsync(cancellationToken))
+                .ToLookup(photo => photo.StatementId, photo => photo.Id);
         List<Review> reviews = await db.Reviews.AsNoTracking()
             .Where(review => review.AuthorId == member.Id || review.SubjectId == member.Id)
             .OrderBy(review => review.CreatedAtUtc).ToListAsync(cancellationToken);

@@ -10,6 +10,8 @@ namespace CoopMarket.Api.Modules.Exchanges;
 /// <summary>What owners claim about lent items that came back damaged or not at all, and how the two members settle it.</summary>
 internal sealed partial class Claims(ExchangesDbContext db, ExchangeWriter exchanges, EvidenceVault vault, TimeProvider clock)
 {
+    private static readonly ILookup<Guid, Guid> NoPhotos = Array.Empty<Guid>().ToLookup(id => id);
+
     /// <returns>Every claim about a loan with its statements, newest first.</returns>
     public Task<List<Claim>> FindForExchangeAsync(Guid exchangeId, CancellationToken cancellationToken) =>
         WithStatements(db.Claims.Where(claim => claim.ExchangeId == exchangeId).OrderByDescending(claim => claim.RaisedAtUtc))
@@ -39,6 +41,9 @@ internal sealed partial class Claims(ExchangesDbContext db, ExchangeWriter excha
     public async Task<ILookup<Guid, Guid>> FindPhotoIdsAsync(IEnumerable<Claim> claims, CancellationToken cancellationToken)
     {
         Guid[] statements = [.. claims.SelectMany(claim => claim.Statements).Select(statement => statement.Id)];
+        if (statements.Length == 0)
+            return NoPhotos;
+
         return (await db.ClaimPhotos.Where(photo => statements.Contains(photo.StatementId)).OrderBy(photo => photo.Position)
                 .Select(photo => new { photo.StatementId, photo.Id }).ToListAsync(cancellationToken))
             .ToLookup(photo => photo.StatementId, photo => photo.Id);

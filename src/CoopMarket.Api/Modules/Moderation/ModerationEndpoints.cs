@@ -54,11 +54,17 @@ internal static class ModerationEndpoints
         Guid id, ClaimsPrincipal user, Cases cases, IMemberDirectory members, CancellationToken cancellationToken) =>
         AsModeratorAsync(
             id, user, cases, members,
-            async (moderated, _) => Results.Ok(new CaseResponse(
-                CaseSummaryResponse.From(moderated, await FindNamesAsync([moderated], members, cancellationToken)),
-                moderated.Description, moderated.Note, moderated.Review, moderated.ReviewNote,
-                await cases.CountEarlierAsync(moderated.MemberId, cancellationToken),
-                [.. moderated.Events.Select(step => new CaseEventResponse(step.Kind, step.Detail, step.AccountId, step.AtUtc))])),
+            async (moderated, _) =>
+            {
+                Task<Dictionary<Guid, string>> namesTask = FindNamesAsync([moderated], members, cancellationToken);
+                Task<int> earlierCasesTask = cases.CountEarlierAsync(moderated.MemberId, cancellationToken);
+                await Task.WhenAll(namesTask, earlierCasesTask);
+                return Results.Ok(new CaseResponse(
+                    CaseSummaryResponse.From(moderated, await namesTask),
+                    moderated.Description, moderated.Note, moderated.Review, moderated.ReviewNote,
+                    await earlierCasesTask,
+                    [.. moderated.Events.Select(step => new CaseEventResponse(step.Kind, step.Detail, step.AccountId, step.AtUtc))]));
+            },
             cancellationToken);
 
     private static Task<IResult> RankAsync(
@@ -134,9 +140,14 @@ internal static class ModerationEndpoints
     {
         if (!user.TryGetAccountId(out string? accountId))
             return Results.Forbid();
-        if (await cases.FindAsync(id, cancellationToken) is not { } moderated)
+
+        Task<ModerationCase?> caseTask = cases.FindAsync(id, cancellationToken);
+        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
+        await Task.WhenAll(caseTask, memberTask);
+
+        if (await caseTask is not { } moderated)
             return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is { } member &&
+        if (await memberTask is { } member &&
             (moderated.MemberId == member.Id || moderated.Reports.Any(report => report.ReporterId == member.Id)))
             return Results.Forbid();
 
