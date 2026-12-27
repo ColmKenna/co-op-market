@@ -71,6 +71,64 @@ public sealed class AccountDetailsSqlServerTests(Task02SqlServerFactory site) : 
     }
 
     [Fact]
+    public async Task Should_FetchAccountDetailsAndConsents_InASingleSqlQuery()
+    {
+        ApplicationUser mary = await CreateMemberAsync("single-query");
+        int sqlQueries = 0;
+
+        using var listener = new SqlQueryListener(sql =>
+        {
+            if (sql.Contains("AspNetUsers", StringComparison.OrdinalIgnoreCase) ||
+                sql.Contains("ConsentRecords", StringComparison.OrdinalIgnoreCase))
+                Interlocked.Increment(ref sqlQueries);
+        });
+
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Get, mary.Id, "reads");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, Volatile.Read(ref sqlQueries));
+    }
+
+    private sealed class SqlQueryListener : IDisposable, IObserver<System.Diagnostics.DiagnosticListener>,
+        IObserver<KeyValuePair<string, object?>>
+    {
+        private readonly Action<string> _onSql;
+        private readonly IDisposable _allSubscription;
+        private readonly List<IDisposable> _subscriptions = [];
+
+        public SqlQueryListener(Action<string> onSql)
+        {
+            _onSql = onSql;
+            _allSubscription = System.Diagnostics.DiagnosticListener.AllListeners.Subscribe(this);
+        }
+
+        public void OnNext(System.Diagnostics.DiagnosticListener value)
+        {
+            if (value.Name == DbLoggerCategory.Name)
+                lock (_subscriptions)
+                    _subscriptions.Add(value.Subscribe(this));
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key == Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuting.Name &&
+                value.Value is Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData data)
+                _onSql(data.Command.CommandText);
+        }
+
+        public void OnError(Exception error) { }
+        public void OnCompleted() { }
+
+        public void Dispose()
+        {
+            _allSubscription.Dispose();
+            lock (_subscriptions)
+                foreach (IDisposable sub in _subscriptions)
+                    sub.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Should_FindNothing_When_TheAccountIsGone()
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Get, Guid.NewGuid().ToString(), "reads");

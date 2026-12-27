@@ -1,28 +1,31 @@
 using CoopMarket.Api.Modules.Exchanges.Data;
-using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Api.Photos;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-internal sealed class ExchangesData(ExchangesDbContext db, IMemberDirectory members, EvidenceVault vault, TimeProvider clock)
+internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, TimeProvider clock)
     : IMemberDataSource
 {
     private const string Deleted = "Deleted, because its author left";
 
     private static readonly ILookup<Guid, Guid> NoPhotos = Array.Empty<Guid>().ToLookup(id => id);
 
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         IQueryable<ListingRequest> own = db.Requests.Where(request => request.SeekerId == member.Id || request.SharerId == member.Id);
         List<ListingRequest> requests = await own.AsNoTracking().Include(request => request.Exchange)
             .OrderBy(request => request.CreatedAtUtc).ToListAsync(cancellationToken);
-        ILookup<Guid, ExchangeMessage> messages = (await db.Messages.AsNoTracking()
+        ILookup<Guid, ExchangeMessage> messages = requests.Count == 0
+            ? Enumerable.Empty<ExchangeMessage>().ToLookup(message => message.ExchangeId)
+            : (await db.Messages.AsNoTracking()
                 .Where(message => own.Any(request => request.Id == message.ExchangeId))
                 .OrderBy(message => message.SentAtUtc).ToListAsync(cancellationToken))
             .ToLookup(message => message.ExchangeId);
-        ILookup<Guid, Claim> claims = (await db.Claims.AsNoTracking().AsSplitQuery()
+        ILookup<Guid, Claim> claims = requests.Count == 0
+            ? Enumerable.Empty<Claim>().ToLookup(claim => claim.ExchangeId)
+            : (await db.Claims.AsNoTracking().AsSplitQuery()
                 .Include(claim => claim.Statements).Include(claim => claim.Questions)
                 .Where(claim => own.Any(request => request.Id == claim.ExchangeId))
                 .OrderBy(claim => claim.RaisedAtUtc).ThenBy(claim => claim.Id).ToListAsync(cancellationToken))
@@ -37,12 +40,11 @@ internal sealed class ExchangesData(ExchangesDbContext db, IMemberDirectory memb
         List<Review> reviews = await db.Reviews.AsNoTracking()
             .Where(review => review.AuthorId == member.Id || review.SubjectId == member.Id)
             .OrderBy(review => review.CreatedAtUtc).ToListAsync(cancellationToken);
-        ExportedNames names = await members.FindExportedNamesAsync(
-            member, requests.Select(request => request.OtherMember(member.Id)), cancellationToken);
+        Guid[] memberIds = [.. requests.Select(request => request.OtherMember(member.Id))];
         Dictionary<Guid, string> titles = requests.ToDictionary(request => request.Id, request => request.ListingTitle);
         DateTimeOffset now = clock.GetUtcNow();
 
-        return
+        return new PendingExportSections(memberIds, names =>
         [
             new ExportSection("requests", "Requests and exchanges", requests.Select(request => new
             {
@@ -61,11 +63,11 @@ internal sealed class ExchangesData(ExchangesDbContext db, IMemberDirectory memb
                 Messages = messages[request.Id].Select(message => DescribeMessage(message, names)).ToArray(),
                 Claims = claims[request.Id].Select(claim => DescribeClaim(claim, names, photos)).ToArray()
             }).ToArray()),
-            new ExportSection("reviewsWritten", "Reviews you wrote", Describe(review => review.AuthorId == member.Id)),
-            new ExportSection("reviewsReceived", "Reviews about you", Describe(review => review.SubjectId == member.Id))
-        ];
+            new ExportSection("reviewsWritten", "Reviews you wrote", Describe(review => review.AuthorId == member.Id, names)),
+            new ExportSection("reviewsReceived", "Reviews about you", Describe(review => review.SubjectId == member.Id, names))
+        ]);
 
-        object[] Describe(Func<Review, bool> which) =>
+        object[] Describe(Func<Review, bool> which, ExportedNames names) =>
         [
             .. reviews.Where(which).Select(review => new
             {

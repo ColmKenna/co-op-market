@@ -219,7 +219,8 @@ public sealed class CartTests(SqlServerFixture sqlServer) : LadderTests(sqlServe
         await using (AsyncServiceScope scope = Services.CreateAsyncScope())
         {
             OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
-            ExportSection section = Assert.Single(await data.CollectAsync(new ExportedMember(bob, "bob"), CancellationToken.None));
+            PendingExportSections pending = await data.CollectAsync(new ExportedMember(bob, "bob"), CancellationToken.None);
+            ExportSection section = Assert.Single(pending.Build(new ExportedNames(bob, new Dictionary<Guid, string>())));
             string json = JsonSerializer.Serialize(section.Content);
             Assert.Contains("Retailer", json);
             Assert.Contains("Carrots", json);

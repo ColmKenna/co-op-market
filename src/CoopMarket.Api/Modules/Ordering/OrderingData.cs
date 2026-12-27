@@ -21,7 +21,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             await db.CartLines.Where(line => line.BusinessId == business.Id).ExecuteDeleteAsync(token);
     }
 
-    public async Task<IReadOnlyList<ExportSection>> CollectAsync(ExportedMember member, CancellationToken token)
+    public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken token)
     {
         var carts = await db.Carts.AsNoTracking().Where(cart => cart.MemberId == member.Id)
             .OrderBy(cart => cart.Role)
@@ -31,6 +31,6 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Products = cart.Lines.OrderBy(line => line.AddedAtUtc)
                     .Select(line => new { line.Name, line.Unit, line.Quantity, line.PriceSeen, line.AddedAtUtc }).ToArray()
             }).ToArrayAsync(token);
-        return [new ExportSection("carts", "Your carts", carts)];
+        return PendingExportSections.Ready([new ExportSection("carts", "Your carts", carts)]);
     }
 }
