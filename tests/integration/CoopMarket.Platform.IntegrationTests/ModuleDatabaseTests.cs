@@ -120,6 +120,10 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
     [Fact]
     public async Task Should_ApplyAndRollBackIndexMigrationsCleanly_When_MigratingOnSqlServer()
     {
+        await VerifyMigrationRoundTripAsync<MembersDbContext>(
+            MembersDbContext.Schema,
+            options => new MembersDbContext(options),
+            previousMigration: "20261226225749_AddAccountPause");
         await VerifyMigrationRoundTripAsync<AlertsDbContext>(
             AlertsDbContext.Schema,
             options => new AlertsDbContext(options),
@@ -178,7 +182,7 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         {
             builder.UseEnvironment(environment);
             builder.UseSetting("Verification:EvidenceKey", ApiFactory.EvidenceKey);
-            builder.UseSetting("AccountDeletion:ClientSecret", "only for tests");
+            builder.UseSetting("AccountDeletion:ClientSecret", Guid.NewGuid().ToString("N"));
             builder.UseSetting("Suspension:ContactEmail", "help@example.com");
             builder.UseSetting("AllowedHosts", "localhost");
             builder.UseSetting($"ConnectionStrings:{ModuleDatabaseExtensions.ConnectionName}", _connectionString);
