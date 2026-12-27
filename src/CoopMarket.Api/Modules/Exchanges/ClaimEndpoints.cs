@@ -79,12 +79,12 @@ internal static class ClaimEndpoints
 
     /// <summary>Closes a loan, because the item isn't coming back. Only its owner may, once a claim about it was dealt with.</summary>
     private static Task<IResult> GiveUpAsync(
-        Guid id, ClaimsPrincipal user, Conversations conversations, Claims claims, IMemberDirectory members,
+        Guid id, ClaimsPrincipal user, Conversations conversations, Loans loans, IMemberDirectory members,
         CancellationToken cancellationToken) =>
         ConversationEndpoints.AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => member.Id == exchange.Request.SharerId
-                ? Answer(await claims.GiveUpAsync(id, cancellationToken))
+                ? Answer(await loans.GiveUpAsync(id, cancellationToken))
                 : Results.Forbid(),
             cancellationToken);
 

@@ -74,6 +74,19 @@ internal sealed class ExchangeWriter(ExchangesDbContext db, AlertSender<Exchange
                 .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken) is { } exchange && change(exchange),
             cancellationToken);
 
+    /// <summary>Saves a change together with its alerts.</summary>
+    /// <param name="change">Loads what it changes and changes it, or returns false when that doesn't apply. It may run more than once.</param>
+    /// <param name="cancellationToken">Stops the change.</param>
+    /// <returns>Whether it was saved.</returns>
+    public async Task<bool> TrySaveAndDeliverAsync(Func<Task<bool>> change, CancellationToken cancellationToken)
+    {
+        if (!await TrySaveAsync(change, cancellationToken))
+            return false;
+
+        await alerts.DeliverAsync(cancellationToken);
+        return true;
+    }
+
     /// <summary>
     ///     Saves a change. If someone else, such as the job that sends reminders, saved first, it starts again from what
     ///     they left.
