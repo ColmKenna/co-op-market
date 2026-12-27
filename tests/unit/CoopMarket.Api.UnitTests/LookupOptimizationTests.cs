@@ -146,7 +146,7 @@ public sealed class LookupOptimizationTests
             .AddInterceptors(interceptor)
             .Options;
         await using var db = new ExchangesDbContext(options);
-        var claims = new Claims(db, null!, null!, null!, null!, TimeProvider.System);
+        var claims = new Claims(db, null!, null!, TimeProvider.System);
 
         ILookup<Guid, Guid> result = await claims.FindPhotoIdsAsync([], CancellationToken.None);
 
@@ -163,8 +163,8 @@ public sealed class LookupOptimizationTests
             .AddInterceptors(interceptor)
             .Options;
         await using var db = new ExchangesDbContext(options);
-        var claims = new Claims(db, null!, null!, null!, null!, TimeProvider.System);
-        var claim = new Claim
+        var claims = new Claims(db, null!, null!, TimeProvider.System);
+        var claim = new Modules.Exchanges.Data.Claim
         {
             Id = Guid.NewGuid(),
             ExchangeId = Guid.NewGuid(),
