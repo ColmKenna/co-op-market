@@ -104,3 +104,72 @@ test('a member is refused the admin console, and the audit log shows it', async 
   await expect(admin.getByText(customer)).toHaveCount(0);
   await office.close();
 });
+
+test('header dropdown menus dismiss on Tab, Escape, mutual exclusion, and outside clicks', async ({ page, browser, baseURL }) => {
+  await signIn(page);
+
+  const notifications = page.locator('details.notifications-menu[data-header-dropdown]');
+  const notificationsSummary = notifications.locator('> summary');
+  const account = page.locator('details.account-menu[data-header-dropdown]');
+  const accountSummary = account.locator('> summary');
+
+  // Mutual exclusion: opening Account closes Notifications.
+  await notificationsSummary.click();
+  await expect(notifications).toHaveAttribute('open', '');
+  await accountSummary.click();
+  await expect(account).toHaveAttribute('open', '');
+  await expect(notifications).not.toHaveAttribute('open', '');
+
+  // Clicking non-focusable text inside the panel keeps it open.
+  await account.locator('.account-menu-identity strong').click();
+  await expect(account).toHaveAttribute('open', '');
+
+  // Escape with focus inside closes the menu and restores focus to <summary>.
+  await account.getByRole('button', { name: 'Sign out' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(account).not.toHaveAttribute('open', '');
+  await expect(accountSummary).toBeFocused();
+
+  // Tabbing past the last item in Notifications closes it before focus moves on.
+  await notificationsSummary.click();
+  await expect(notifications).toHaveAttribute('open', '');
+  await notifications.locator('a').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(notifications).not.toHaveAttribute('open', '');
+  await expect(accountSummary).toBeFocused();
+
+  // Escape while focus is outside closes the open menu without moving focus.
+  await notificationsSummary.click();
+  await expect(notifications).toHaveAttribute('open', '');
+  const brand = page.locator('a.brand');
+  await brand.evaluate(el => el.focus());
+  await expect(brand).toBeFocused();
+  // Re-open programmatically to verify Escape preserves outside focus.
+  await notifications.evaluate(el => { el.open = true; });
+  await expect(notifications).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(notifications).not.toHaveAttribute('open', '');
+  await expect(brand).toBeFocused();
+
+  // Outside click closes an open menu without blocking the click.
+  await accountSummary.click();
+  await expect(account).toHaveAttribute('open', '');
+  await page.locator('main h1').click();
+  await expect(account).not.toHaveAttribute('open', '');
+
+  // Native <details> remains operable via Enter/Space when JavaScript is disabled.
+  const noJsContext = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, javaScriptEnabled: false });
+  const cookies = await page.context().cookies();
+  await noJsContext.addCookies(cookies);
+  const noJsPage = await noJsContext.newPage();
+  await noJsPage.goto('/');
+  const noJsNotifications = noJsPage.locator('details.notifications-menu[data-header-dropdown]');
+  const noJsSummary = noJsNotifications.locator('> summary');
+  await noJsSummary.focus();
+  await noJsPage.keyboard.press('Enter');
+  await expect(noJsNotifications).toHaveAttribute('open', '');
+  await noJsPage.keyboard.press('Space');
+  await expect(noJsNotifications).not.toHaveAttribute('open', '');
+  await noJsContext.close();
+});
+

@@ -115,6 +115,7 @@ public sealed class WebsiteAccessTests : IAsyncLifetime
     [InlineData("/")]
     [InlineData("/Error")]
     [InlineData("/css/site.css")]
+    [InlineData("/js/site.js")]
     [InlineData("/health")]
     [InlineData("/alive")]
     public async Task Should_AnswerWithoutSignIn(string page)
