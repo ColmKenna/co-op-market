@@ -1571,8 +1571,14 @@ public sealed class CoopMarketWebIntegrationTests
         Assert.DoesNotContain("role=\"alert\"", profile);
         if (missing is not null)
             Assert.DoesNotContain(missing, profile);
+        if (status is "Rejected" or "Expired")
+        {
+            Assert.Contains("Try verifying again</a>", profile);
+            Assert.DoesNotContain(">Try again</a>", profile);
+        }
         Assert.Equal(status != "Pending", form.Contains(">Send for checking</button>"));
         Assert.Equal(status is "Pending" or "Rejected" or "Expired", form.Contains(text));
+        Assert.DoesNotContain("href=\"/members/verify\"", form);
     }
 
     [Theory]
