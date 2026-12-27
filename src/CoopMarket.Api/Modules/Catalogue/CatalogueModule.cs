@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Members.DataExport;
 using CoopMarket.Modules;
@@ -12,6 +13,8 @@ internal static class CatalogueModule
     {
         builder.Services.AddScoped<ProductChanges>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
+        builder.Services.AddEveryMinute((services, token) =>
+            services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token));
         builder.Services.AddScoped<IMemberDataSource, CatalogueData>();
         builder.Services.AddScoped<ICatalogueDirectory, CatalogueData>();
     }

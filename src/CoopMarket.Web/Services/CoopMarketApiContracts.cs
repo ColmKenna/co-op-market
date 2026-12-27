@@ -412,7 +412,8 @@ public enum AlertKind
     AffiliationAccepted,
     AffiliationDeclined,
     AffiliationEndedByWholesaler,
-    AffiliationEndedBySalesperson
+    AffiliationEndedBySalesperson,
+    LowStock
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,
@@ -661,7 +662,7 @@ public sealed record ApiResult<T>(
 
 public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Products, CategoryDto[] Categories);
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
-    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds);
+    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus);
 public sealed record CategoryDto(Guid Id, string Path);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
@@ -676,3 +677,7 @@ public sealed record PricePreviewDto(CommerceRole Role, BuyerPriceDto Price);
 public sealed record SellerPricingDto(string Name, string Version, CommerceRole SellerRole, int MinimumOrderQuantity,
     decimal? UnitPrice, bool NoVat, decimal VatRate, decimal? SalePrice, DateOnly? SaleFrom, DateOnly? SaleUntil,
     PriceRowDto[] Tiers, PricePreviewDto[]? Preview);
+
+public sealed record InventoryDto(string Name, string Sku, string Unit, string Version, string StockStatus,
+    int Available, int Reserved, int Incoming, int Sellable, int LowStockThreshold, bool AutoHide, DateTimeOffset? StockUpdatedAtUtc);
+public sealed record StockInput(string Version, int Available, int LowStockThreshold, bool AutoHide);

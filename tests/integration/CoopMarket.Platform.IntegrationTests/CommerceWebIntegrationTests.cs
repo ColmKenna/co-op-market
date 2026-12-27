@@ -577,6 +577,32 @@ public sealed class CommerceWebIntegrationTests
         Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
     }
 
+    [Fact]
+    public async Task Should_ShowStockFloorAndStatusOnInventoryPage()
+    {
+        Guid id = Guid.NewGuid();
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [$"/api/v1/catalogue/me/products/{id}/inventory"] = (HttpStatusCode.OK, """
+                    {"name":"Carrots","sku":"C1","unit":"box","version":"AQ==","available":12,"reserved":8,
+                     "incoming":5,"sellable":4,"lowStockThreshold":10,"stockStatus":"Low stock","stockUpdatedAtUtc":"2026-07-01T10:00:00Z"}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync($"/products/{id}/inventory");
+        Assert.Contains("Inventory for Carrots", html);
+        Assert.Contains("Low stock", html);
+        Assert.Contains("4 sellable", html);
+        Assert.Contains("min=\"8\"", html);
+        Assert.DoesNotContain("No stock set", html);
+        Assert.DoesNotContain(" open=", html);
+    }
+
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>
         new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
         {

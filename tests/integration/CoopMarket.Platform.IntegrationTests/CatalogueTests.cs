@@ -177,6 +177,68 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Equal(8m, Assert.Single(updated.GetProperty("tiers").EnumerateArray()).GetProperty("price").GetDecimal());
     }
 
+    [Fact]
+    public async Task Should_TrackDraftStockAndNotifyOnEachCrossing_RespectingBusinessEmailPreference()
+    {
+        await ChooseAsync(Alice, "Wholesaler");
+        await ChooseAsync(Bob, "Retailer");
+        string name = new('X', 160);
+        using var created = await Alice.PostAsJsonAsync(Path, Draft("STOCK") with { Name = name });
+        created.EnsureSuccessStatusCode();
+        var id = (await ReadProductAsync()).GetProperty("id").GetGuid();
+        string url = $"{Path}/{id}/inventory";
+        var first = await Alice.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(10, first.GetProperty("lowStockThreshold").GetInt32());
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("stockUpdatedAtUtc").ValueKind);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.GetAsync(url)).StatusCode);
+        var input = new StockInput(first.GetProperty("version").GetString()!, 40, 20, true);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Bob.PutAsJsonAsync(url, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync(url, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Alice.PutAsJsonAsync(url, input)).StatusCode);
+
+        async Task SetAsync(int quantity)
+        {
+            var current = await Alice.GetFromJsonAsync<JsonElement>(url);
+            var change = input with { Version = current.GetProperty("version").GetString()!, Available = quantity };
+            using var result = await Alice.PutAsJsonAsync(url, change);
+            result.EnsureSuccessStatusCode();
+        }
+
+        Assert.Empty(await AlertsAsync(Alice));
+        await SetAsync(20);
+        Assert.Equal("Low stock", (await ReadProductAsync()).GetProperty("stockStatus").GetString());
+        await SetAsync(19);
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "LowStock");
+        await DispatchAsync();
+        var warning = Assert.Single(EmailSender.Sent);
+        Assert.Contains(name, warning.Body);
+        Assert.Contains("20 units left", warning.Body);
+        Assert.Contains($"/products/{id}/inventory", warning.Body);
+
+        using var optOut = await Alice.PutAsJsonAsync("/api/v1/alerts/email-preferences", new
+        {
+            requestsAndMessages = true, loansAndReturns = true, reviewsAndVouches = true,
+            reportsAndClaims = true, business = false
+        });
+        optOut.EnsureSuccessStatusCode();
+        await SetAsync(40);
+        await SetAsync(0);
+        await DispatchAsync();
+        Assert.Single(EmailSender.Sent);
+        Assert.Equal(2, (await AlertsAsync(Alice)).Count(a => Read(a).Item1 == "LowStock"));
+        var last = await Alice.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal("Out of stock", last.GetProperty("stockStatus").GetString());
+        Assert.True(last.GetProperty("autoHide").GetBoolean());
+        Assert.True(last.GetProperty("stockUpdatedAtUtc").GetDateTimeOffset() <= Clock.GetUtcNow());
+    }
+
+    private Task DispatchAsync() =>
+        WithAsync<CoopMarket.Api.Modules.Alerts.AlertEmailDispatcher, int>(async dispatcher =>
+        {
+            await dispatcher.SendWaitingAsync(CancellationToken.None);
+            return 0;
+        });
+
     private async Task<JsonElement> ReadProductAsync() =>
         Assert.Single((await Alice.GetFromJsonAsync<JsonElement>(Path)).GetProperty("products").EnumerateArray());
 

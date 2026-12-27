@@ -27,10 +27,10 @@ internal sealed class OutgoingAlert
 internal static class OutgoingAlertModel
 {
     /// <summary>Adds the table to the sending module's own schema.</summary>
-    public static void AddOutgoingAlerts(this ModelBuilder modelBuilder) =>
+    public static void AddOutgoingAlerts(this ModelBuilder modelBuilder, int titleLimit = 100) =>
         modelBuilder.Entity<OutgoingAlert>(alert =>
         {
             alert.ToTable("OutgoingAlerts");
-            alert.Property(x => x.Title).HasMaxLength(Alert.TitleMaxLength);
+            alert.Property(x => x.Title).HasMaxLength(titleLimit);
         });
 }

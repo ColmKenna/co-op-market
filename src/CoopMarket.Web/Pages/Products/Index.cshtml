@@ -30,7 +30,8 @@
         <a asp-page="/Products/Index">Back to my products</a>
         <section class="card">
             <h2>@selected.Name · @selected.State.ToUpperInvariant()</h2>
-            <p><a asp-page="/Products/Prices" asp-route-id="@selected.Id">Manage prices</a></p>
+            <p><a asp-page="/Products/Prices" asp-route-id="@selected.Id">Manage prices</a> ·
+                <a asp-page="/Products/Inventory" asp-route-id="@selected.Id">Inventory</a> · @selected.StockStatus (@selected.Sellable)</p>
             <div asp-validation-summary="All" role="alert"></div>
             <form method="post" asp-page-handler="Change" class="form-stack">
                 <input type="hidden" asp-for="Edit" id="state-id" />
@@ -109,6 +110,7 @@
                         }
                         <a asp-page="/Products/Index" asp-route-edit="@product.Id">@product.Name</a> <span class="badge">@product.State.ToUpperInvariant()</span>
                         <p>@product.Sku · @paths.GetValueOrDefault(product.CategoryId) · Minimum @product.MinimumOrderQuantity × @product.Unit</p>
+                        <p>@product.StockStatus · @product.Sellable sellable · <a asp-page="/Products/Inventory" asp-route-id="@product.Id">Inventory</a></p>
                         @if (product.PublishOnCompletion && !catalogue.Complete)
                         {
                             <p>Set to publish when your profile and product are ready.</p>

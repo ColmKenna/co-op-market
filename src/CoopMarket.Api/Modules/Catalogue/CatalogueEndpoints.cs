@@ -48,6 +48,7 @@ internal static class CatalogueEndpoints
         seller.MapPut("/products/{id:guid}", EditAsync);
         ProductChanges.Map(seller);
         PriceEndpoints.Map(seller);
+        InventoryEndpoints.Map(seller);
     }
 
     private static async Task<IResult> ListAsync(
@@ -67,7 +68,7 @@ internal static class CatalogueEndpoints
             .OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Sku)
             .Select(p => new
             {
-                p.Id, p.Name, p.Sku, p.Description, p.Version,
+                p.Id, p.Name, p.Sku, p.Description, p.Version, p.Sellable, p.StockStatus,
                 ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.CategoryId,
                 State = p.State.ToString(), p.PublishOnCompletion
             }).ToArrayAsync(token);
