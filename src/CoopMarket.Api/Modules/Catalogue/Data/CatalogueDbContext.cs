@@ -9,6 +9,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
 {
     public const string Schema = "catalogue";
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
+    public DbSet<DeliverySettings> DeliverySettings => Set<DeliverySettings>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
@@ -17,6 +18,19 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     {
         model.HasDefaultSchema(Schema);
         model.AddOutgoingAlerts(Alert.TitleMaxLength);
+        model.Entity<DeliverySettings>(settings =>
+        {
+            settings.HasKey(s => s.BusinessId);
+            settings.Property(s => s.Version).IsConcurrencyToken();
+            settings.HasMany(s => s.Fees).WithOne().HasForeignKey(f => f.BusinessId);
+        });
+        model.Entity<DeliveryFee>(fee =>
+        {
+            fee.ToTable("DeliveryFees");
+            fee.HasKey(f => new { f.BusinessId, f.County });
+            fee.Property(f => f.County).HasMaxLength(32);
+            fee.Property(f => f.Amount).HasPrecision(12, 2);
+        });
         model.Entity<PriceTier>(tier =>
         {
             tier.HasOne<Product>().WithMany(p => p.Tiers).HasForeignKey(t => t.ProductId);
@@ -117,4 +131,19 @@ internal sealed class PriceTier
     public CommerceRole? Role { get; init; }
     public int Quantity { get; init; }
     public decimal Price { get; set; }
+}
+
+internal sealed class DeliverySettings
+{
+    public Guid BusinessId { get; init; }
+    public Guid Version { get; set; }
+    public bool Collection { get; set; }
+    public List<DeliveryFee> Fees { get; } = [];
+}
+
+internal sealed class DeliveryFee
+{
+    public Guid BusinessId { get; init; }
+    public required string County { get; init; }
+    public decimal Amount { get; set; }
 }

@@ -1,0 +1,45 @@
+@page "/products/delivery"
+@model CoopMarket.Web.Pages.Products.DeliveryModel
+@{
+    ViewData["Title"] = "Delivery and collection";
+    ViewData["HasForm"] = true;
+}
+
+<a asp-page="/Products/Index">Back to my products</a>
+<h1>Delivery and collection</h1>
+@if (TempData["StatusMessage"] is string status)
+{
+    <div class="alert alert-success" role="status">@status</div>
+}
+@if (TempData["Warning"] is string warning)
+{
+    <div class="alert alert-error" role="alert">@warning</div>
+}
+@if (Model.Fees.Count == 0)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <form method="post" class="card form-stack">
+        <p>These settings apply to all products from your business. Buyers pay one delivery fee per order from you.</p>
+        <div asp-validation-summary="All" role="alert"></div>
+        <input asp-for="Version" type="hidden" />
+        <div class="field check">
+            <input asp-for="Collection" />
+            <label asp-for="Collection">Offer free collection</label>
+        </div>
+        <h2>Delivery fees by county</h2>
+        <p id="fees-help">Enter a fee in euro, or 0 for free delivery. Leave a county blank if you don’t deliver there.</p>
+        <div class="county-fees">
+            @foreach (var county in Model.Fees.Keys)
+            {
+                <div class="field">
+                    <label asp-for="Fees[county]">@county (€)</label>
+                    <input asp-for="Fees[county]" type="number" step="0.01" min="0" max="9999999999.99" aria-describedby="fees-help" />
+                </div>
+            }
+        </div>
+        <button class="btn btn-primary" type="submit">Save delivery settings</button>
+    </form>
+}

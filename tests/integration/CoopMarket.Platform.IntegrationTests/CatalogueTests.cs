@@ -15,6 +15,36 @@ public sealed class CatalogueTests(SqlServerFixture sqlServer) : LadderTests(sql
         new("Carrots", sku, "Fresh carrots", "box", 5, null, "Vegetables", false);
 
     [Fact]
+    public async Task Should_SeparateFreePaidAndUnavailableCountiesAndProtectSettings()
+    {
+        const string url = "/api/v1/catalogue/me/delivery";
+        await ChooseAsync(Alice, "Retailer", "Wholesaler");
+        await ChooseAsync(Bob, "Wholesaler");
+        await ChooseAsync(Carol, "Customer");
+        var first = await Alice.GetFromJsonAsync<DeliveryInput>(url);
+        Assert.Equal(32, first!.Fees!.Count);
+        Assert.All(first.Fees.Values, fee => Assert.Null(fee));
+        var input = new DeliveryInput(Guid.Empty, true, new() { ["Antrim"] = 0, ["Cork"] = 4.50m });
+        Assert.Equal(HttpStatusCode.Forbidden, (await Carol.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Carol.PutAsJsonAsync(url, input)).StatusCode);
+        foreach (var fees in new Dictionary<string, decimal?>[]
+                 { new() { ["Unknown"] = 1 }, new() { ["Cork"] = -1 }, new() { ["Down"] = 0.001m } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Alice.PutAsJsonAsync(url, input with { Fees = fees })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync(url, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Alice.PutAsJsonAsync(url, input)).StatusCode);
+        Alice.DefaultRequestHeaders.Add("X-Active-Role", "Wholesaler");
+        var saved = await Alice.GetFromJsonAsync<DeliveryInput>(url);
+        Assert.True(saved!.Collection);
+        Assert.Equal(0m, saved.Fees!["Antrim"]);
+        Assert.Equal(4.5m, saved.Fees["Cork"]);
+        Assert.Null(saved.Fees["Dublin"]);
+        Assert.Null((await Bob.GetFromJsonAsync<DeliveryInput>(url))!.Fees!["Cork"]);
+        saved.Fees["Cork"] = null;
+        Assert.Equal(HttpStatusCode.NoContent, (await Alice.PutAsJsonAsync(url, saved)).StatusCode);
+        Assert.Null((await Alice.GetFromJsonAsync<DeliveryInput>(url))!.Fees!["Cork"]);
+    }
+
+    [Fact]
     public async Task Should_PublishOnlyReadyOptedInDraftsAndRespectSellerVisibility()
     {
         await ChooseAsync(Alice, "Wholesaler");

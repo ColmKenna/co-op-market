@@ -6,6 +6,7 @@
 }
 
 <h1>My products</h1>
+<p><a asp-page="/Products/Delivery">Delivery and collection</a></p>
 @if (TempData["StatusMessage"] is string message)
 {
     <div class="alert alert-success" role="status">@message</div>

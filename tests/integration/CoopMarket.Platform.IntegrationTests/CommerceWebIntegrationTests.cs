@@ -599,6 +599,27 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderDeliveryFeesWithDistinctCountyFields()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/me/delivery"] = (HttpStatusCode.OK,
+                    """{"version":"00000000-0000-0000-0000-000000000000","collection":true,"fees":{"Antrim":0,"Cork":4.50,"Donegal":null}}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync("/products/delivery");
+        Assert.Contains("Fees[Antrim]", html);
+        Assert.Contains("Fees[Cork]", html);
+        Assert.Contains("Fees[Donegal]", html);
+        Assert.Contains("4.50", html);
+    }
+
+    [Fact]
     public async Task Should_ShowStockFloorAndStatusOnInventoryPage()
     {
         Guid id = Guid.NewGuid();

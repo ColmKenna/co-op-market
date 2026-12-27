@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227133603_Stock";
+    public override string LastMigrationId => "20261227145853_Delivery";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -85,6 +85,42 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Categories", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliveryFee", b =>
+            {
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("County")
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.HasKey("BusinessId", "County");
+
+                b.ToTable("DeliveryFees", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliverySettings", b =>
+            {
+                b.Property<Guid>("BusinessId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("Collection")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("BusinessId");
+
+                b.ToTable("DeliverySettings", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
@@ -257,6 +293,15 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliveryFee", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.DeliverySettings", null)
+                    .WithMany("Fees")
+                    .HasForeignKey("BusinessId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", null)
@@ -284,6 +329,11 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ProductId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliverySettings", b =>
+            {
+                b.Navigation("Fees");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>
