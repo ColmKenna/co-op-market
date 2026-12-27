@@ -25,10 +25,6 @@
                     <a asp-page="/Listings/Index" aria-current="@AriaCurrent("/Listings/Index")">Browse</a>
                 }
             </nav>
-            @if (signedIn)
-            {
-                <vc:header-search />
-            }
             <div class="auth-controls">
                 @if (signedIn)
                 {
@@ -41,6 +37,10 @@
                     <a class="btn btn-primary" asp-page="/Account/Login" asp-route-returnUrl="@(Context.Request.Path + Context.Request.QueryString)">Sign in</a>
                 }
             </div>
+            @if (signedIn)
+            {
+                <vc:header-search />
+            }
         </div>
     </header>
     <div class="container app-shell">
