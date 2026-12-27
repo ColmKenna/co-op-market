@@ -88,21 +88,22 @@ internal static class ClaimEndpoints
                 : Results.Forbid(),
             cancellationToken);
 
-    private static Task<IResult> GetAsync(
+    private static async Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, IOptions<SuspensionOptions> options,
-        CancellationToken cancellationToken) =>
-        AsPartyAsync(
-            id, user, claims, members, _ => null,
-            async (claim, member) =>
-            {
-                ListingRequest request = claim.Exchange.Request;
-                return Results.Ok(ClaimResponse.From(
-                    claim, request, member.Id,
-                    (await members.FindAsync(request.OtherMember(member.Id), cancellationToken))?.DisplayName,
-                    await claims.FindPhotoIdsAsync([claim], cancellationToken))
-                    with { ContactEmail = claim.Status == ClaimStatus.Decided ? options.Value.ContactEmail : null });
-            },
-            cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        if (await claims.FindAsync(id, cancellationToken) is not { } claim)
+            return Results.NotFound();
+        ListingRequest request = claim.Exchange.Request;
+        if (await members.FindAsync(user, cancellationToken) is not { } member || !request.IsParty(member.Id))
+            return Results.Forbid();
+
+        return Results.Ok(ClaimResponse.From(
+            claim, request, member.Id,
+            (await members.FindAsync(request.OtherMember(member.Id), cancellationToken))?.DisplayName,
+            await claims.FindPhotoIdsAsync([claim], cancellationToken))
+            with { ContactEmail = claim.Status == ClaimStatus.Decided ? options.Value.ContactEmail : null });
+    }
 
     private static Task<IResult> GetPhotoAsync(
         Guid id, Guid photoId, ClaimsPrincipal user, HttpContext context, Claims claims, IMemberDirectory members,
@@ -123,7 +124,7 @@ internal static class ClaimEndpoints
         Guid id, WantedRequest form, ClaimsPrincipal user, Claims claims, IMemberDirectory members,
         CancellationToken cancellationToken) =>
         AsPartyAsync(
-            id, user, claims, members, request => request.SharerId,
+            id, user, claims, members, claim => claim.SharerId,
             async (_, _) =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -139,7 +140,7 @@ internal static class ClaimEndpoints
         Guid id, AcceptanceRequest form, ClaimsPrincipal user, Claims claims, IMemberDirectory members,
         CancellationToken cancellationToken) =>
         AsPartyAsync(
-            id, user, claims, members, request => request.SeekerId,
+            id, user, claims, members, claim => claim.SeekerId,
             async (_, _) => Answer(await claims.AcceptAsync(id, form.WantedId, cancellationToken)), cancellationToken);
 
     /// <summary>Disagrees, and says why. Only the borrower may.</summary>
@@ -147,7 +148,7 @@ internal static class ClaimEndpoints
         Guid id, Guid statementId, [FromForm] string? text, IFormFileCollection photos, ClaimsPrincipal user, Claims claims,
         IMemberDirectory members, PhotoCleaner cleaner, TimeProvider clock, CancellationToken cancellationToken) =>
         AsPartyAsync(
-            id, user, claims, members, request => request.SeekerId,
+            id, user, claims, members, claim => claim.SeekerId,
             async (_, member) =>
             {
                 (string said, Dictionary<string, string[]> errors) = CheckStatement(text, photos);
@@ -176,11 +177,11 @@ internal static class ClaimEndpoints
         CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, claims, members, _ => null,
-            async (claim, member) =>
+            async (_, member) =>
             {
-                if (claim.Questions.Find(asked => asked.Id == questionId) is not { } question)
+                if (await claims.FindQuestionMemberIdAsync(id, questionId, cancellationToken) is not { } targetMemberId)
                     return Results.NotFound();
-                if (question.MemberId != member.Id)
+                if (targetMemberId != member.Id)
                     return Results.Forbid();
 
                 return form.Answer?.Trim() is { Length: > 0 and <= ClaimStatement.TextMaxLength } text
@@ -196,20 +197,19 @@ internal static class ClaimEndpoints
     private static Task<IResult> WithdrawAsync(
         Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, CancellationToken cancellationToken) =>
         AsPartyAsync(
-            id, user, claims, members, request => request.SharerId,
+            id, user, claims, members, claim => claim.SharerId,
             async (_, _) => Answer(await claims.WithdrawAsync(id, cancellationToken)), cancellationToken);
 
     /// <summary>Does something for one of the two members, and refuses anyone else.</summary>
     /// <param name="onlyFor">Which of the two may do it, or null for both.</param>
     private static async Task<IResult> AsPartyAsync(
-        Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, Func<ListingRequest, Guid?> onlyFor,
-        Func<Claim, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal user, Claims claims, IMemberDirectory members, Func<ClaimParties, Guid?> onlyFor,
+        Func<ClaimParties, MemberSummary, Task<IResult>> action, CancellationToken cancellationToken)
     {
-        if (await claims.FindAsync(id, cancellationToken) is not { } claim)
+        if (await claims.FindPartiesAsync(id, cancellationToken) is not { } claim)
             return Results.NotFound();
-        ListingRequest request = claim.Exchange.Request;
-        if (await members.FindAsync(user, cancellationToken) is not { } member || !request.IsParty(member.Id) ||
-            (onlyFor(request) ?? member.Id) != member.Id)
+        if (await members.FindAsync(user, cancellationToken) is not { } member || !claim.IsParty(member.Id) ||
+            (onlyFor(claim) ?? member.Id) != member.Id)
             return Results.Forbid();
 
         return await action(claim, member);

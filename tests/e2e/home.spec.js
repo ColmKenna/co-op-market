@@ -155,8 +155,11 @@ test('header dropdown menus dismiss on Tab, Escape, mutual exclusion, and outsid
   // Outside click closes an open menu without blocking the click.
   await accountSummary.click();
   await expect(account).toHaveAttribute('open', '');
-  await page.locator('main h1').click();
+  // The menu can cover the heading below it. The adjacent search stays visible.
+  const search = page.locator('#header-search-input');
+  await search.click();
   await expect(account).not.toHaveAttribute('open', '');
+  await expect(search).toBeFocused();
 
   // Native <details> remains operable via Enter/Space when JavaScript is disabled.
   const noJsContext = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, javaScriptEnabled: false });
