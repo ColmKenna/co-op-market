@@ -1,5 +1,6 @@
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Modules.Members.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -100,5 +101,23 @@ public sealed class QueryIndexSchemaTests
         IIndex remindOn = Assert.Contains("IX_Exchanges_RemindOn", exchangeIndexes);
         Assert.Equal(["RemindOn"], remindOn.Properties.Select(p => p.Name).ToArray());
         Assert.Equal("[Status] = 4 AND [RemindOn] IS NOT NULL", remindOn.GetFilter());
+    }
+
+    [Fact]
+    public void Should_DeclareCompositeVouchIndex_When_BuildingMembersModel()
+    {
+        var options = new DbContextOptionsBuilder<MembersDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new MembersDbContext(options);
+
+        IEntityType vouch = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Vouch))!;
+        Dictionary<string, IIndex> indexes = vouch.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        IIndex composite = Assert.Contains("IX_Vouches_SubjectId_CreatedAtUtc_AuthorId", indexes);
+        Assert.Equal(["SubjectId", "CreatedAtUtc", "AuthorId"], composite.Properties.Select(p => p.Name).ToArray());
+        Assert.Equal([false, true, false], composite.IsDescending);
+        Assert.False(composite.IsUnique);
+        Assert.Null(composite.GetFilter());
     }
 }

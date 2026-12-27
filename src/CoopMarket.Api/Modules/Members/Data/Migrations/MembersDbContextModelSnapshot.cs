@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226225749_AddAccountPause";
+    public override string LastMigrationId => "20261227192527_AddVouchesSubjectCreatedAtIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -360,6 +360,9 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("SubjectId", "AuthorId");
 
                 b.HasIndex("AuthorId");
+
+                b.HasIndex("SubjectId", "CreatedAtUtc", "AuthorId")
+                    .IsDescending(false, true, false);
 
                 b.ToTable("Vouches", "members", t =>
                     {

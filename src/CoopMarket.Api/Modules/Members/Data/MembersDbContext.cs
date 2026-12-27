@@ -68,6 +68,8 @@ internal sealed class MembersDbContext(DbContextOptions<MembersDbContext> option
         {
             vouch.ToTable(table => table.HasCheckConstraint("CK_Vouches_NotOneself", "[AuthorId] <> [SubjectId]"));
             vouch.HasKey(x => new { x.SubjectId, x.AuthorId });
+            vouch.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc, x.AuthorId })
+                .IsDescending(false, true, false);
             // SQL Server allows only one path that deletes by itself, so the code deletes them when a member leaves.
             vouch.HasOne<Member>().WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
             vouch.HasOne<Member>().WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
