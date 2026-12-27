@@ -53,8 +53,13 @@ public abstract class LadderTests : IAsyncLifetime
                 services.AddSingleton<ISignInAccounts>(SignInServer);
                 services.AddSingleton<IAccountDetails>(SignInServer);
                 services.AddSingleton<IApiEmailSender>(EmailSender);
+                ConfigureTestServices(services);
             });
         });
+    }
+
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     public virtual async Task InitializeAsync()
