@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
 /// <summary>Bob borrows Alice's ladder until 10 July, and something goes wrong with it.</summary>
-public abstract class BorrowedLadderTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+public abstract class BorrowedLadderTests(SqlServerFixture sqlServer, Action<IServiceCollection>? configureServices = null)
+    : LadderTests(sqlServer, configureServices)
 {
     protected Guid ClaimId { get; } = Guid.NewGuid();
 

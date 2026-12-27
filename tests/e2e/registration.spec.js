@@ -217,8 +217,13 @@ test('a visitor who wants to borrow joins, confirms on another device and return
 
   await lending.reload();
   await expect(lending.locator('.notifications-menu > summary')).toHaveText(/Notifications\s+\d+\s*new/);
-  await openActivity(lending);
+  await lending.locator('.notifications-menu > summary').click();
+  await expect(lending.locator('.notifications-list li').filter({ hasText: `Bríd asked for your listing: ${title}` })).toContainText('New. ');
+  await lending.getByRole('link', { name: 'See all' }).click();
   await expect(lending.locator('.notifications-menu > summary')).toHaveText(/^\s*Notifications\s*$/);
+  await lending.locator('.notifications-menu > summary').click();
+  await expect(lending.locator('.notifications-list li').filter({ hasText: `Bríd asked for your listing: ${title}` })).not.toContainText('New. ');
+  await lending.locator('.notifications-menu > summary').click();
   await lending.getByRole('link', { name: `Bríd asked for your listing: ${title}` }).click();
   await expect(lending.getByText('A weekend in Achill.')).toBeVisible();
   await expect(lending.getByText('Not yet verified.')).toBeVisible();

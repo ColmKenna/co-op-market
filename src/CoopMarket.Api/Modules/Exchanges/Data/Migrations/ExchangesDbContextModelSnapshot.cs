@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225175301_AddHandoverPlans";
+    public override string LastMigrationId => "20261227192303_AddClaimQueueIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -114,12 +114,16 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("ClosedAtUtc");
-
                 b.HasIndex("ExchangeId");
+
+                b.HasIndex(new[] { "ClosedAtUtc", "Id" }, "IX_Claims_ClosedAtUtc")
+                    .IsDescending(true, false);
 
                 b.HasIndex(new[] { "ExchangeId" }, "IX_Claims_Open")
                     .IsUnique()
+                    .HasFilter("[ClosedAtUtc] IS NULL");
+
+                b.HasIndex(new[] { "RaisedAtUtc", "Id" }, "IX_Claims_OpenQueue")
                     .HasFilter("[ClosedAtUtc] IS NULL");
 
                 b.ToTable("Claims", "exchanges");

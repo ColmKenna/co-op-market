@@ -150,6 +150,24 @@ public sealed class PhotoCleanerTests
     }
 
     [Fact]
+    public async Task Should_RejectStreamExceedingMaxUploadBytesWithoutReading_When_StreamIsSeekable()
+    {
+        int decodeCalls = 0;
+        var cleaner = new PhotoCleaner(2, data =>
+        {
+            Interlocked.Increment(ref decodeCalls);
+            return data.ToArray();
+        });
+
+        using var oversized = new OversizedAsyncStream(PhotoCleaner.MaxUploadBytes + 1, canSeek: true);
+        byte[]? result = await cleaner.CleanAsync(oversized, CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Equal(0, oversized.ReadCalls);
+        Assert.Equal(0, decodeCalls);
+    }
+
+    [Fact]
     public async Task Should_BoundPeakConcurrentSkiaSharpOperationsToMaxConcurrency()
     {
         const int maxConcurrency = 2;
@@ -251,6 +269,38 @@ public sealed class PhotoCleanerTests
         releaseFirst.SetResult();
         Assert.NotNull(await firstTask);
         Assert.Equal(1, Volatile.Read(ref decodeCalls));
+    }
+
+    [Fact]
+    public async Task Should_ReturnEmptyList_When_BatchIsEmpty()
+    {
+        List<byte[]>? cleaned = await _cleaner.CleanAsync([], CancellationToken.None);
+
+        Assert.NotNull(cleaned);
+        Assert.Empty(cleaned);
+    }
+
+    [Fact]
+    public async Task Should_CleanSinglePhotoBatch_When_PhotoIsValid()
+    {
+        IFormFile[] files = [new TestFormFile(() => new AsyncOnlyStream(Draw(160, 100, SKEncodedImageFormat.Jpeg)))];
+
+        List<byte[]>? cleaned = await _cleaner.CleanAsync(files, CancellationToken.None);
+
+        Assert.NotNull(cleaned);
+        byte[] photo = Assert.Single(cleaned);
+        using SKBitmap decoded = SKBitmap.Decode(photo);
+        Assert.Equal((160, 100), (decoded.Width, decoded.Height));
+    }
+
+    [Fact]
+    public async Task Should_ReturnNull_When_SinglePhotoInBatchIsInvalid()
+    {
+        IFormFile[] files = [new TestFormFile(() => new AsyncOnlyStream(Encoding.UTF8.GetBytes("not a valid photo")))];
+
+        List<byte[]>? cleaned = await _cleaner.CleanAsync(files, CancellationToken.None);
+
+        Assert.Null(cleaned);
     }
 
     [Fact]
@@ -424,6 +474,7 @@ public sealed class PhotoCleanerTests
     {
         private long _position;
 
+        public int ReadCalls { get; private set; }
         public override bool CanRead => true;
         public override bool CanSeek => canSeek;
         public override bool CanWrite => false;
@@ -435,6 +486,7 @@ public sealed class PhotoCleanerTests
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            ReadCalls++;
             await Task.Yield();
             cancellationToken.ThrowIfCancellationRequested();
             long remaining = totalBytes - _position;

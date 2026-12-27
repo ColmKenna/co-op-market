@@ -122,6 +122,7 @@ app.MapSuspensionEndpoints();
 app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
+app.MapLoanEndpoints();
 app.MapReviewEndpoints();
 app.MapClaimEndpoints();
 app.MapAlertsEndpoints();
