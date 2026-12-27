@@ -111,8 +111,15 @@ public sealed class AlertEmailIntegrationTests(SqlServerFixture sqlServer) : Lad
         // Exhaust remaining attempts until dropped at MaxAttempts (5).
         for (int attempt = 2; attempt <= AlertEmailDispatcher.MaxAttempts; attempt++)
         {
-            Clock.Advance(TimeSpan.FromMinutes(61));
+            // Run one dispatcher at the exact due time. Advance would also wake the minute job.
+            Clock.AdjustTime(queued.DueAtUtc);
             await RunDispatcherAsync();
+            if (attempt < AlertEmailDispatcher.MaxAttempts)
+            {
+                queued = await WithAsync<AlertsDbContext, QueuedAlertEmail>(db => db.EmailQueue.AsNoTracking().SingleAsync());
+                Assert.Equal(attempt, queued.Attempts);
+                Assert.True(queued.DueAtUtc > Clock.GetUtcNow());
+            }
         }
 
         Assert.Empty(EmailSender.Sent);

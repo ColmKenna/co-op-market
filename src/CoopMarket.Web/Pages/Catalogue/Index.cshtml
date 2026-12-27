@@ -1,0 +1,138 @@
+@page "/catalogue"
+@model CoopMarket.Web.Pages.Catalogue.IndexModel
+@{
+    ViewData["Title"] = "Product catalogue";
+}
+<h1>Product catalogue</h1>
+@if (Model.Invalid)
+{
+    <p class="alert alert-error" role="alert">Check your filters and price range. <a asp-page="/Catalogue/Index">Reset search</a></p>
+}
+else if (Model.Results is not { } results)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <form method="get" class="catalogue-search">
+        <div class="field">
+            <label for="q">Find products</label>
+            <input id="q" name="q" type="search" maxlength="160" value="@Model.Value("q")" placeholder="Product, brand, tag or category" />
+        </div>
+        <div class="field">
+            <label for="sort">Sort by</label>
+            <select id="sort" name="sort">
+                <option value="relevance">Relevance</option>
+                <option value="price" selected="@(Model.Value("sort") == "price")">Lowest price</option>
+                <option value="highest" selected="@(Model.Value("sort") == "highest")">Highest price</option>
+                <option value="rating" selected="@(Model.Value("sort") == "rating")">Seller rating</option>
+                <option value="newest" selected="@(Model.Value("sort") == "newest")">Newest listed</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Find products</button>
+        <details class="catalogue-filters">
+            <summary>Filters</summary>
+            <div class="field-grid">
+                <label class="field">Minimum price (€)<input type="number" name="min" min="0" step="0.01" value="@Model.Value("min")" /></label>
+                <label class="field">Maximum price (€)<input type="number" name="max" min="0" step="0.01" value="@Model.Value("max")" /></label>
+                <label class="field">Seller type
+                    <select name="seller">
+                        <option value="">All sellers</option>
+                        @foreach (var seller in new[] { "Wholesaler", "Retailer" })
+                        {
+                            <option selected="@(Model.Value("seller") == seller)">@seller</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Maximum MOQ<input type="number" name="moq" min="1" value="@Model.Value("moq")" /></label>
+                <label class="field">Minimum seller rating
+                    <select name="rating">
+                        <option value="">Any rating</option>
+                        @for (int stars = 1; stars <= 5; stars++)
+                        {
+                            <option value="@stars" selected="@(Model.Value("rating") == stars.ToString())">@stars+ stars</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Category
+                    <select name="category">
+                        <option value="">All categories</option>
+                        @foreach (var c in results.Categories)
+                        {
+                            <option value="@c.Id" selected="@(Model.Value("category") == c.Id.ToString())">@c.Path</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">Availability
+                    <select name="stock">
+                        <option value="">Any stock status</option>
+                        <option value="available" selected="@(Model.Value("stock") == "available")">In stock</option>
+                        <option value="out" selected="@(Model.Value("stock") == "out")">Out of stock</option>
+                    </select>
+                </label>
+                <label class="field">Delivery region
+                    <select name="county">
+                        <option value="">Any region</option>
+                        <option value="collection" selected="@(Model.Value("county") == "collection")">Collection</option>
+                        @foreach (var county in results.Counties)
+                        {
+                            <option selected="@(Model.Value("county") == county)">@county</option>
+                        }
+                    </select>
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Apply filters</button>
+        </details>
+    </form>
+
+    @if (Model.Filters.Any())
+    {
+        <nav class="actions" aria-label="Active filters">
+            @foreach (var (key, value) in Model.Filters)
+            {
+                var label = Model.Label(key, value);
+                <a class="btn btn-secondary" href="/catalogue@(Model.Query(key))" aria-label="Remove @label">@label ×</a>
+            }
+            <a href="/catalogue@(Model.Query(clear: true))">Clear all filters</a>
+        </nav>
+    }
+    <p role="status">@results.Total @(results.Total == 1 ? "product" : "products")</p>
+    @if (results.Products.Length == 0)
+    {
+        <section class="card">
+            <h2>No matching products</h2>
+            <p>Try a shorter search, choose another category in Filters or <a asp-page="/Catalogue/Index">browse all products</a>.</p>
+        </section>
+    }
+    <div class="product-grid">
+        @foreach (var product in results.Products)
+        {
+            <article class="card">
+                <img loading="lazy" src="@Url.Page("/Catalogue/Index", "Image", new { id = product.Id, imageId = product.ImageId })" alt="" />
+                <h2>@product.Name</h2>
+                <p>@product.Seller · @product.SellerRole · @(product.Rating is { } rating ? $"{rating:F1} stars" : "Not yet rated")</p>
+                <p><strong>€@product.UnitPrice.ToString("F2")</strong> per @product.Unit · @product.VatLabel</p>
+                <p>Minimum @product.MinimumOrderQuantity × @product.Unit</p>
+                <span class="badge">@product.StockStatus</span>
+                @if (product.Sale)
+                {
+                    <span class="badge">Sale</span>
+                }
+            </article>
+        }
+    </div>
+    @if (Model.Number > 1 || results.HasMore)
+    {
+        <nav class="actions" aria-label="Product pages">
+            @if (Model.Number > 1)
+            {
+                <a href="/catalogue@(Model.Query(number: Model.Number - 1))">Previous</a>
+            }
+            Page @Model.Number
+            @if (results.HasMore)
+            {
+                <a href="/catalogue@(Model.Query(number: Model.Number + 1))">Next</a>
+            }
+        </nav>
+    }
+}

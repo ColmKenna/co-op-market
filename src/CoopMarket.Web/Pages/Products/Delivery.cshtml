@@ -31,7 +31,7 @@ else
         </div>
         <h2>Delivery fees by county</h2>
         <p id="fees-help">Enter a fee in euro, or 0 for free delivery. Leave a county blank if you don’t deliver there.</p>
-        <div class="county-fees">
+        <div class="field-grid">
             @foreach (var county in Model.Fees.Keys)
             {
                 <div class="field">

@@ -599,6 +599,35 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_KeepQueryAndSortWhenClearingFilters()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/products"] = (HttpStatusCode.OK, """
+                    {"products":[{"id":"11111111-1111-1111-1111-111111111111","name":"Carrots","seller":"Glen Farm",
+                    "sellerRole":"Retailer","unitPrice":10.00,"vatLabel":"Excludes VAT","unit":"box","minimumOrderQuantity":5,
+                    "stockStatus":"Low stock","imageId":"22222222-2222-2222-2222-222222222222"}],
+                    "total":1,"hasMore":false,"counties":["Cork"],"categories":[]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = WebUtility.HtmlDecode(await client.GetStringAsync("/catalogue?q=carrots&sort=price&min=6&county=Cork"));
+        Assert.Contains("Glen Farm", html);
+        Assert.Contains("Not yet rated", html);
+        Assert.Contains("Minimum 5", html);
+        Assert.Contains("Low stock", html);
+        Assert.Contains("Remove Delivery to Cork", html);
+        Assert.Contains("/catalogue?q=carrots&sort=price&min=6", html);
+        Assert.Contains("/catalogue?q=carrots&sort=price\">Clear all filters", html);
+        Assert.DoesNotContain("<details class=\"catalogue-filters\" open", html);
+    }
+
+    [Fact]
     public async Task Should_RenderDeliveryFeesWithDistinctCountyFields()
     {
         using var api = new StubApi

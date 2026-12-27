@@ -1,7 +1,8 @@
-@model string
+@using CoopMarket.Web.Services
+@model CommerceRole?
 
-<form method="get" asp-page="/Listings/Index" role="search" class="header-search">
+<form method="get" asp-page="@(Model is null ? "/Listings/Index" : "/Catalogue/Index")" role="search" class="header-search">
     <label class="sr-only" for="header-search-input">Search</label>
-    <input id="header-search-input" type="search" name="place" placeholder="@Model" />
+    <input id="header-search-input" type="search" name="@(Model is null ? "place" : "q")" placeholder="@RoleNavigation.SearchPlaceholderFor(Model)" />
     <button type="submit" class="btn btn-secondary">Search</button>
 </form>

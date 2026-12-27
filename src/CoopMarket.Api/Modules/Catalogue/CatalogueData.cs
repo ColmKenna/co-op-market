@@ -51,7 +51,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .OrderBy(p => p.Sku)
             .Select(p => new
             {
-                p.Id, p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
+                p.Id, p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
                 p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
                 p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate,
                 Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
@@ -64,7 +64,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             }).ToArrayAsync(token);
         return [new ExportSection("products", "Your products", products.Select(p => new
         {
-            p.Name, p.Description, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
+            p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
             p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
             p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate, p.Tiers,
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,

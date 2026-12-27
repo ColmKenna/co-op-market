@@ -690,8 +690,29 @@ legend {
     }
 }
 
-.county-fees {
+.field-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     gap: 1rem;
 }
+
+.catalogue-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+}
+
+.catalogue-search > .field:first-child { flex: 1 1 16rem; }
+.catalogue-filters { flex-basis: 100%; }
+.catalogue-filters summary { cursor: pointer; font-weight: 700; }
+.catalogue-filters .field-grid { margin-block: 1rem; }
+.catalogue-filters select { max-width: 100%; }
+.product-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: 1rem;
+}
+
+.product-grid .card { min-width: 0; overflow-wrap: anywhere; margin: 0; }
+.product-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--bg); }

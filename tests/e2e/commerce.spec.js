@@ -89,6 +89,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByLabel('SKU', { exact: true }).fill('BOX-1');
   await page.getByLabel('New category', { exact: true }).fill('Vegetables');
   await page.getByLabel('Description', { exact: true }).fill('Fresh carrots');
+  await page.getByLabel('Brand', { exact: true }).fill('Shannon');
+  await page.getByLabel('Search tags (comma separated)').fill('seasonal, irish');
   await page.getByLabel('Unit of measure').fill('box');
   await page.getByLabel('Minimum order quantity').fill('5');
   await page.getByRole('button', { name: 'Save draft' }).click();
@@ -114,6 +116,22 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('link', { name: 'Back to product' }).click();
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · ACTIVE' })).toBeVisible();
+  const sellerPage = page.url();
+  await page.locator('#header-search-input').fill('Shannon seasonal');
+  await page.locator('#header-search-input').press('Enter');
+  await expect(page.getByRole('heading', { name: 'Product catalogue' })).toBeVisible();
+  await expect(page.locator('.product-grid')).toContainText('Out of stock');
+  await expect(page.getByLabel('Maximum price (€)')).toBeHidden();
+  await page.locator('.catalogue-filters summary').click();
+  await page.getByLabel('Maximum price (€)').fill('9');
+  await page.getByLabel('Delivery region').selectOption({ label: 'Cork' });
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page.getByRole('heading', { name: 'No matching products' })).toBeVisible();
+  await page.getByRole('link', { name: 'Remove Up to €9' }).click();
+  await expect(page.locator('.product-grid')).toContainText('Carrots');
+  await page.getByRole('link', { name: 'Clear all filters' }).click();
+  await expect(page.getByLabel('Find products')).toHaveValue('Shannon seasonal');
+  await page.goto(sellerPage);
   await page.getByRole('button', { name: 'Remove image 1' }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · DRAFT' })).toBeVisible();
 

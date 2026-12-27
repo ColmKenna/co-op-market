@@ -662,11 +662,13 @@ public sealed record ApiResult<T>(
 
 public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Products, CategoryDto[] Categories);
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
-    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus);
+    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus,
+    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null);
 public sealed record CategoryDto(Guid Id, string Path);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
-    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null);
+    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
+    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null);
 
 public sealed record PriceRowDto(CommerceRole? Role, int Quantity, decimal Price);
 public sealed record PriceChangeDto(string Version, decimal UnitPrice, decimal VatRate, decimal? SalePrice,
@@ -683,3 +685,7 @@ public sealed record InventoryDto(string Name, string Sku, string Unit, string V
 public sealed record StockInput(string Version, int Available, int LowStockThreshold, bool AutoHide);
 
 public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<string, decimal?> Fees);
+
+public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
+    decimal? Rating, decimal UnitPrice, string VatLabel, bool Sale, string Unit, int MinimumOrderQuantity, string StockStatus);
+public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories);

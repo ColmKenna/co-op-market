@@ -13,6 +13,6 @@ public sealed class HeaderSearchViewComponent(ActiveCommerceSession commerceSess
             return Content("");
 
         ActiveCommerceState? state = await commerceSession.GetAsync(HttpContext, HttpContext.RequestAborted);
-        return View(model: RoleNavigation.SearchPlaceholderFor(state?.ActiveRole));
+        return View(model: state?.ActiveRole);
     }
 }

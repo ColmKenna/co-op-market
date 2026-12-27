@@ -9,7 +9,8 @@ namespace CoopMarket.Api.Modules.Catalogue;
 
 internal sealed record DraftRequest(
     string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
-    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null)
+    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
+    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null)
 {
     public Dictionary<string, string[]> Validate()
     {
@@ -18,6 +19,14 @@ internal sealed record DraftRequest(
         Check(Sku, "sku", "a SKU", Product.SkuLimit);
         Check(Description, "description", "a description", Product.DescriptionLimit);
         Check(Unit, "unit", "a unit of measure", Product.UnitLimit);
+        if (Brand?.Trim().Length > Product.BrandLimit)
+            errors["brand"] = [$"Use up to {Product.BrandLimit} characters."];
+        if (Tags?.Trim().Length > Product.TagsLimit)
+            errors["tags"] = [$"Use up to {Product.TagsLimit} characters."];
+        if (Highlights?.Trim().Length > Product.HighlightsLimit)
+            errors["highlights"] = [$"Use up to {Product.HighlightsLimit} characters."];
+        if (Specifications?.Trim().Length > Product.SpecificationsLimit)
+            errors["specifications"] = [$"Use up to {Product.SpecificationsLimit} characters."];
         if (MinimumOrderQuantity < 1)
             errors["minimumOrderQuantity"] = ["Enter a minimum order quantity of at least 1."];
         if (CategoryId is null && string.IsNullOrWhiteSpace(NewCategory))
@@ -38,6 +47,7 @@ internal static class CatalogueEndpoints
 {
     public static void MapCatalogueEndpoints(this IEndpointRouteBuilder app)
     {
+        BuyerCatalogue.Map(app);
         RouteGroupBuilder seller = app.MapGroup("/api/v1/catalogue/me")
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)
@@ -69,7 +79,7 @@ internal static class CatalogueEndpoints
             .OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Sku)
             .Select(p => new
             {
-                p.Id, p.Name, p.Sku, p.Description, p.Version, p.Sellable, p.StockStatus,
+                p.Id, p.Name, p.Sku, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Version, p.Sellable, p.StockStatus,
                 ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.CategoryId,
                 State = p.State.ToString(), p.PublishOnCompletion
             }).ToArrayAsync(token);
@@ -170,6 +180,10 @@ internal static class CatalogueEndpoints
             product.Name = input.Name!.Trim();
             product.Description = input.Description!.Trim();
             product.Sku = sku;
+            product.Brand = input.Brand?.Trim();
+            product.Tags = input.Tags?.Trim();
+            product.Highlights = input.Highlights?.Trim();
+            product.Specifications = input.Specifications?.Trim();
             product.Unit = input.Unit!.Trim();
             product.MinimumOrderQuantity = input.MinimumOrderQuantity;
             product.CategoryId = categoryId!.Value;

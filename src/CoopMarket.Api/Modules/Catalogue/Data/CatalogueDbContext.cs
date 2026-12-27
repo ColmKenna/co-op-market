@@ -56,6 +56,10 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             product.Property(p => p.VatRate).HasPrecision(5, 2);
             product.Property(p => p.SalePrice).HasPrecision(12, 2);
             product.Property(p => p.Name).HasMaxLength(Product.NameLimit);
+            product.Property(p => p.Brand).HasMaxLength(Product.BrandLimit);
+            product.Property(p => p.Tags).HasMaxLength(Product.TagsLimit);
+            product.Property(p => p.Highlights).HasMaxLength(Product.HighlightsLimit);
+            product.Property(p => p.Specifications).HasMaxLength(Product.SpecificationsLimit);
             product.Property(p => p.Description).HasMaxLength(Product.DescriptionLimit);
             product.Property(p => p.Sku).HasMaxLength(Product.SkuLimit).UseCollation("Latin1_General_100_CI_AS");
             product.Property(p => p.Unit).HasMaxLength(Product.UnitLimit);
@@ -82,11 +86,16 @@ internal enum ProductState { Draft, Active, Paused }
 
 internal sealed class Product
 {
+    public const int BrandLimit = 100, TagsLimit = 250, HighlightsLimit = 500, SpecificationsLimit = 4000;
     public const int NameLimit = 160, DescriptionLimit = 2000, SkuLimit = 64, UnitLimit = 40;
     public Guid Id { get; init; }
     public Guid BusinessId { get; init; }
     public CommerceRole SellerRole { get; init; }
     public required string Name { get; set; }
+    public string? Brand { get; set; }
+    public string? Tags { get; set; }
+    public string? Highlights { get; set; }
+    public string? Specifications { get; set; }
     public required string Description { get; set; }
     public required string Sku { get; set; }
     public required string Unit { get; set; }

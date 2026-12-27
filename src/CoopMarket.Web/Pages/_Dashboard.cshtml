@@ -25,6 +25,7 @@ else if (role == CommerceRole.Customer && Model.Member?.Area is null)
 }
 
 <h2>@RoleNavigation.RoleLabel(role) dashboard</h2>
+<p><a asp-page="/Catalogue/Index">Browse all products</a></p>
 @if (showChecklist)
 {
     string[] fields = needsName ? ["fullName"] : BusinessModel.DefaultMissingFields();
