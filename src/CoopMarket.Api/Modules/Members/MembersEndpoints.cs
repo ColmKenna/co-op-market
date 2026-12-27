@@ -117,38 +117,10 @@ internal static class MembersEndpoints
             await profiles.TakeAreaPromptAsync(accountId, cancellationToken)));
 
     private static async Task<IResult> GetProfileAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles, Verifications verifications,
-        Vouches vouches, Blocks blocks, CancellationToken cancellationToken)
-    {
-        if (await profiles.FindAsync(id, cancellationToken) is not { } member ||
-            await directory.FindVisibleAsync(id, user, cancellationToken) is not { } summary)
-            return Results.NotFound();
-
-        MemberSummary? viewer = await directory.FindAsync(user, cancellationToken);
-        bool isBlockedByYou = viewer is not null && await blocks.ExistsAsync(viewer.Id, id, cancellationToken);
-        return Results.Ok(MemberResponse.From(member, user) with
-        {
-            DistanceKm = viewer?.DistanceKmFrom(summary),
-            Verification = (await verifications.FindAsync([id], cancellationToken)).GetValueOrDefault(id),
-            IsVerificationPending = await verifications.FindPendingAsync(id, cancellationToken) is not null,
-            IsSuspended = summary.IsSuspended,
-            CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id,
-            Vouches = new VouchesResponse(
-                await vouches.CountAsync(id, viewer?.Id, cancellationToken), await vouches.FindAsync(id, viewer?.Id, cancellationToken),
-                isBlockedByYou ? VouchState.None : await FindVouchStateAsync(viewer, id, vouches, cancellationToken)),
-            IsBlockedByYou = isBlockedByYou
-        });
-    }
-
-    private static async Task<VouchState> FindVouchStateAsync(
-        MemberSummary? viewer, Guid id, Vouches vouches, CancellationToken cancellationToken)
-    {
-        if (viewer is null or { IsSuspended: true } || viewer.Id == id)
-            return VouchState.None;
-        if (await vouches.ExistsAsync(viewer.Id, id, cancellationToken))
-            return VouchState.Given;
-        return await vouches.MayVouchAsync(viewer.Id, cancellationToken) ? VouchState.Possible : VouchState.NeedsVerification;
-    }
+        Guid id, ClaimsPrincipal user, MemberProfileReader profiles, CancellationToken cancellationToken) =>
+        await profiles.FindAsync(id, user, cancellationToken) is { } profile
+            ? Results.Ok(profile)
+            : Results.NotFound();
 
     /// <summary>The answer is 409 when whoever asks isn't verified.</summary>
     private static async Task<IResult> VouchAsync(
