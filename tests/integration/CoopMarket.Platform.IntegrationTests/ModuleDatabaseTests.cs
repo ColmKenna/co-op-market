@@ -125,6 +125,10 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
     [Fact]
     public async Task Should_ApplyAndRollBackIndexMigrationsCleanly_When_MigratingOnSqlServer()
     {
+        await VerifyMigrationRoundTripAsync<MembersDbContext>(
+            MembersDbContext.Schema,
+            options => new MembersDbContext(options),
+            previousMigration: "20261226225749_AddAccountPause");
         await VerifyMigrationRoundTripAsync<AlertsDbContext>(
             AlertsDbContext.Schema,
             options => new AlertsDbContext(options),
