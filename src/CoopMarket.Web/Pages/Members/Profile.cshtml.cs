@@ -1,4 +1,3 @@
-using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -83,8 +82,7 @@ public sealed class ProfileModel(
             return;
         }
 
-        ApiFailed = result.Status != HttpStatusCode.NotFound;
-        Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+        ApiFailed = this.SetMissingStatus(result.Status);
     }
 
     public async Task<IActionResult> OnPostVouchAsync(Guid id, CancellationToken cancellationToken) =>
@@ -99,17 +97,19 @@ public sealed class ProfileModel(
     public async Task<IActionResult> OnPostUnblockAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.UnblockAsync(id, cancellationToken), cancellationToken);
 
-    private async Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken)
-    {
-        if (result.Value is not null)
-            return RedirectToPage(new { id });
-        // The API has recorded the refusal.
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        await OnGetAsync(id, cancellationToken);
-        CannotVouch = result.Status == HttpStatusCode.Conflict;
-        ChangeFailed = Member is not null && !CannotVouch;
-        return Page();
-    }
+    private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
+        this.FinishMutationAsync(
+            result,
+            () => RedirectToPage(new { id }),
+            async () =>
+            {
+                await OnGetAsync(id, cancellationToken);
+                return Page();
+            },
+            (isConflict, _) =>
+            {
+                CannotVouch = isConflict;
+                ChangeFailed = Member is not null && !CannotVouch;
+            },
+            addValidationErrors: false);
 }

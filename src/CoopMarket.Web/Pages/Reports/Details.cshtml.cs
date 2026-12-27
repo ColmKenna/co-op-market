@@ -31,10 +31,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
 
         Case = result.Value;
         if (Case is null)
-        {
-            ApiFailed = result.Status != HttpStatusCode.NotFound;
-            Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
-        }
+            ApiFailed = this.SetMissingStatus(result.Status);
 
         return Page();
     }

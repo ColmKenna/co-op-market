@@ -84,8 +84,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
             return;
         }
 
-        ApiFailed = result.Status != HttpStatusCode.NotFound;
-        Response.StatusCode = ApiFailed ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status404NotFound;
+        ApiFailed = this.SetMissingStatus(result.Status);
     }
 
     public async Task<IActionResult> OnPostAvailabilityAsync(Guid id, bool isAvailable, CancellationToken cancellationToken) =>
@@ -97,19 +96,17 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         await FinishAsync(
             id, await apiClient.DeleteListingAsync(id, cancellationToken), RedirectToPage("/Index"), cancellationToken);
 
-    private async Task<IActionResult> FinishAsync(
-        Guid id, ApiResult<Done> result, IActionResult next, CancellationToken cancellationToken)
-    {
-        if (result.Value is not null)
-            return next;
-
-        // The API has recorded the refusal.
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        await OnGetAsync(id, cancellationToken);
-        // After a conflict, the page shows that the listing is promised to someone or on loan.
-        ApiFailed |= result.Status is not (HttpStatusCode.NotFound or HttpStatusCode.Conflict);
-        return Page();
-    }
+    private Task<IActionResult> FinishAsync(
+        Guid id, ApiResult<Done> result, IActionResult next, CancellationToken cancellationToken) =>
+        this.FinishMutationAsync(
+            result,
+            () => next,
+            async () =>
+            {
+                await OnGetAsync(id, cancellationToken);
+                return Page();
+            },
+            // After a conflict, the page shows that the listing is promised to someone or on loan.
+            (_, apiFailed) => ApiFailed |= apiFailed,
+            addValidationErrors: false);
 }

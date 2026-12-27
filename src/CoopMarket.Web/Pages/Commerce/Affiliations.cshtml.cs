@@ -1,4 +1,3 @@
-using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -49,28 +48,15 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
         return await MapMutationResultAsync(result, successMessage, cancellationToken);
     }
 
-    private async Task<IActionResult> MapMutationResultAsync(
-        ApiResult<Done> result, string successMessage, CancellationToken cancellationToken)
-    {
-        if (result.Value is not null)
-        {
-            TempData["StatusMessage"] = successMessage;
-            return RedirectToPage();
-        }
-
-        if (result.Status == HttpStatusCode.Forbidden)
-            return RedirectToPage("/Account/AccessDenied");
-
-        if (result.Status is HttpStatusCode.NotFound or HttpStatusCode.Conflict)
-        {
-            TempData["ErrorMessage"] = "That affiliation has already changed.";
-            return RedirectToPage();
-        }
-
-        ApiFailed = true;
-        await LoadPageAsync(cancellationToken);
-        return Page();
-    }
+    private Task<IActionResult> MapMutationResultAsync(
+        ApiResult<Done> result, string successMessage, CancellationToken cancellationToken) =>
+        this.FinishMutationAsync(
+            result,
+            successMessage,
+            () => LoadPageAsync(cancellationToken),
+            failed => ApiFailed = failed,
+            conflictMessage: "That affiliation has already changed.",
+            notFoundMessage: "That affiliation has already changed.");
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)
     {
