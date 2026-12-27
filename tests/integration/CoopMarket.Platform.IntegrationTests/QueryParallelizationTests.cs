@@ -196,6 +196,121 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
             "GET /api/v1/members/{id}/reviews",
             async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/members/{_aliceId}/reviews")).StatusCode),
             delay);
+
+        // 7. GET /api/v1/listings?memberId={id}: Members (viewer) -> (Sharing || Members block pair check)
+        await AssertConcurrentAsync(
+            "GET /api/v1/listings?memberId={id}",
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings?memberId={_aliceId}")).StatusCode),
+            delay);
+    }
+
+    [Fact]
+    public async Task Should_UseUnionAllEquijoinsWithoutOrPredicate_When_FindingBlocks()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        MembersDbContext db = scope.ServiceProvider.GetRequiredService<MembersDbContext>();
+        IBlocks blocks = scope.ServiceProvider.GetRequiredService<IBlocks>();
+        Guid bobId = await db.Members.Where(member => member.AccountId == "bob").Select(member => member.Id).SingleAsync();
+        Guid charlieId = await db.Members.Where(member => member.AccountId == "charlie").Select(member => member.Id).SingleAsync();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PutAsync($"/api/v1/members/{bobId}/block", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _charlie.PutAsync($"/api/v1/members/{_aliceId}/block", null)).StatusCode);
+
+        _probe.Reset();
+        HashSet<Guid> byAccount = await blocks.FindForAccountAsync("alice", CancellationToken.None);
+        Assert.Equal([bobId, charlieId], byAccount);
+        string accountSql = Assert.Single(_probe.Commands);
+        Assert.Contains("UNION ALL", accountSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("INNER JOIN [members].[Blocks]", accountSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" OR ", accountSql, StringComparison.OrdinalIgnoreCase);
+
+        _probe.Reset();
+        HashSet<Guid> byMember = await blocks.FindForAsync(_aliceId, CancellationToken.None);
+        Assert.Equal([bobId, charlieId], byMember);
+        string memberSql = Assert.Single(_probe.Commands);
+        Assert.Contains("UNION ALL", memberSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" OR ", memberSql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_UseIndexedExistsCheck_When_CheckingSingleBlockPair()
+    {
+        using IServiceScope scope = _factory.Services.CreateScope();
+        MembersDbContext db = scope.ServiceProvider.GetRequiredService<MembersDbContext>();
+        IBlocks blocks = scope.ServiceProvider.GetRequiredService<IBlocks>();
+        Guid bobId = await db.Members.Where(member => member.AccountId == "bob").Select(member => member.Id).SingleAsync();
+
+        _probe.Reset();
+        Assert.False(await blocks.AreBlockedAsync(_aliceId, _aliceId, CancellationToken.None));
+        Assert.Empty(_probe.Commands);
+
+        _probe.Reset();
+        Assert.False(await blocks.AreBlockedAsync(_aliceId, bobId, CancellationToken.None));
+        string unblockedSql = Assert.Single(_probe.Commands);
+        Assert.Contains("EXISTS", unblockedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("[members].[Blocks]", unblockedSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("UNION ALL", unblockedSql, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PutAsync($"/api/v1/members/{bobId}/block", null)).StatusCode);
+
+        _probe.Reset();
+        Assert.True(await blocks.AreBlockedAsync(_aliceId, bobId, CancellationToken.None));
+        Assert.Contains("EXISTS", Assert.Single(_probe.Commands), StringComparison.OrdinalIgnoreCase);
+
+        _probe.Reset();
+        Assert.True(await blocks.AreBlockedAsync(bobId, _aliceId, CancellationToken.None));
+        Assert.Contains("EXISTS", Assert.Single(_probe.Commands), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_UsePairChecksAndSkipSelfOrVisitor_When_CallingBlockAwareEndpoints()
+    {
+        static bool IsDirectBlockQuery(string sql) =>
+            sql.Contains("[members].[Blocks]", StringComparison.OrdinalIgnoreCase) &&
+            !sql.Contains("[members].[Vouches]", StringComparison.OrdinalIgnoreCase);
+
+        using HttpClient visitor = _factory.CreateClient();
+
+        // GET /api/v1/listings/{id} skips block query for anonymous visitor and owner, uses EXISTS for other member.
+        _probe.Reset();
+        Assert.Equal(HttpStatusCode.OK, (await visitor.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode);
+        Assert.DoesNotContain(_probe.Commands, IsDirectBlockQuery);
+
+        _probe.Reset();
+        Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode);
+        Assert.DoesNotContain(_probe.Commands, IsDirectBlockQuery);
+
+        _probe.Reset();
+        Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode);
+        string getBlockSql = Assert.Single(_probe.Commands, IsDirectBlockQuery);
+        Assert.Contains("EXISTS", getBlockSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("UNION ALL", getBlockSql, StringComparison.OrdinalIgnoreCase);
+
+        // GET /api/v1/listings?memberId=... skips block query for owner, uses single EXISTS check for other member.
+        _probe.Reset();
+        Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/listings?memberId={_aliceId}")).StatusCode);
+        Assert.DoesNotContain(_probe.Commands, IsDirectBlockQuery);
+        Assert.Equal(2, _probe.Commands.Count);
+
+        _probe.Reset();
+        Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings?memberId={_aliceId}")).StatusCode);
+        string byMemberBlockSql = Assert.Single(_probe.Commands, IsDirectBlockQuery);
+        Assert.Contains("EXISTS", byMemberBlockSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[members].[Members]", byMemberBlockSql, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(3, _probe.Commands.Count);
+
+        // PUT /api/v1/requests/{id} (SendAsync) uses EXISTS pair check instead of loading full block set.
+        _probe.Reset();
+        using HttpResponseMessage sendResponse = await _charlie.PutAsJsonAsync($"/api/v1/requests/{Guid.NewGuid()}", new
+        {
+            listingId = _listingId,
+            purpose = "Painting the hallway",
+            timing = "This weekend"
+        });
+        Assert.Equal(HttpStatusCode.NoContent, sendResponse.StatusCode);
+        string sendBlockSql = Assert.Single(_probe.Commands, IsDirectBlockQuery);
+        Assert.Contains("EXISTS", sendBlockSql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("UNION ALL", sendBlockSql, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
