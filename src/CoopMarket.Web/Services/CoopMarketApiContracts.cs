@@ -661,8 +661,8 @@ public sealed record ApiResult<T>(
 
 public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Products, CategoryDto[] Categories);
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
-    Guid CategoryId, string State, bool PublishOnCompletion);
+    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds);
 public sealed record CategoryDto(Guid Id, string Path);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
-    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion);
+    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null);

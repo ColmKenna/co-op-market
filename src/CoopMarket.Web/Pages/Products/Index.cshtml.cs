@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Products;
 
 [Authorize]
+[RequestSizeLimit(101 * 1024 * 1024)]
 [NotWhileSuspended]
 [RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)]
 public sealed class IndexModel(CoopMarketApiClient api) : PageModel
@@ -23,32 +24,106 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     public SellerCatalogueDto? Catalogue { get; private set; }
     public bool SaveFailed { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken token)
+    [BindProperty(SupportsGet = true)] public Guid? Edit { get; set; }
+    [BindProperty] public string? Version { get; set; }
+    public SellerProductDto? Selected { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken token) => await LoadAsync(true, token);
+
+    public async Task<IActionResult> OnGetImageAsync(Guid id, Guid imageId, CancellationToken token)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        var image = await api.ProductImageAsync(id, imageId, token);
+        if (image.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        return image.Value is { } bytes ? File(bytes, "image/jpeg") : NotFound();
+    }
+
+    private async Task<IActionResult> LoadAsync(bool populate, CancellationToken token)
     {
         ApiResult<SellerCatalogueDto> result = await api.GetProductsAsync(token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Catalogue = result.Value;
+        if (Catalogue is null || Edit is null)
+            return Page();
+        Selected = Catalogue.Products.SingleOrDefault(p => p.Id == Edit);
+        if (Selected is null)
+            return Forbid();
+        if (populate)
+        {
+            Name = Selected.Name;
+            Description = Selected.Description;
+            Sku = Selected.Sku;
+            Unit = Selected.Unit;
+            MinimumOrderQuantity = Selected.MinimumOrderQuantity;
+            CategoryId = Selected.CategoryId;
+            PublishOnCompletion = Selected.PublishOnCompletion;
+            Version = Selected.Version;
+        }
         return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken token)
     {
         if (!ModelState.IsValid)
-            return await OnGetAsync(token);
-
+            return await LoadAsync(false, token);
         var input = new DraftInput(Name, Sku, Description, Unit, MinimumOrderQuantity,
-            CategoryId, NewCategory, PublishOnCompletion);
-        ApiResult<ProductCreatedDto> result = await api.CreateDraftAsync(input, token);
+            CategoryId, NewCategory, PublishOnCompletion, Version);
+        var result = Edit is { } id
+            ? await api.EditProductAsync(id, input, token)
+            : await api.CreateDraftAsync(input, token);
         if (result.Value is not null)
         {
-            TempData["StatusMessage"] = "Product saved as a draft.";
-            return RedirectToPage();
+            TempData["StatusMessage"] = Edit is null ? "Product saved as a draft." : "Product updated.";
+            return RedirectToPage(new { edit = Edit });
         }
-
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
+        if (result.Status == HttpStatusCode.Conflict)
+            return Stale();
         SaveFailed = !ModelState.AddErrors(result);
-        return await OnGetAsync(token);
+        return await LoadAsync(false, token);
+    }
+
+    public async Task<IActionResult> OnPostChangeAsync(string action, Guid? imageId, bool confirm, CancellationToken token)
+    {
+        if (Edit is not { } id || string.IsNullOrEmpty(Version) || string.IsNullOrEmpty(action))
+            return BadRequest();
+        var result = await api.ChangeProductAsync(id, Version, action, imageId, confirm, token);
+        return await FinishAsync(result, action == "delete", token);
+    }
+
+    public async Task<IActionResult> OnPostUploadAsync(List<IFormFile> photos, CancellationToken token)
+    {
+        if (Edit is not { } id || string.IsNullOrEmpty(Version))
+            return BadRequest();
+        if (photos.Count is 0 or > 10 || photos.Any(p => p.Length > 10 * 1024 * 1024))
+        {
+            ModelState.AddModelError("Product", "Choose up to 10 images of 10 MB or smaller each.");
+            return await LoadAsync(true, token);
+        }
+        return await FinishAsync(await api.UploadProductImagesAsync(id, Version, photos, token), false, token);
+    }
+
+    private async Task<IActionResult> FinishAsync(ApiResult<Done> result, bool deleted, CancellationToken token)
+    {
+        if (result.Value is not null)
+        {
+            TempData["StatusMessage"] = deleted ? "Product deleted." : "Product updated.";
+            return RedirectToPage(new { edit = deleted ? null : Edit });
+        }
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Status == HttpStatusCode.Conflict)
+            return Stale();
+        SaveFailed = !ModelState.AddErrors(result);
+        return await LoadAsync(true, token);
+    }
+
+    private IActionResult Stale()
+    {
+        TempData["ProductWarning"] = "The product changed elsewhere. Review the latest details and try again.";
+        return RedirectToPage(new { edit = Edit });
     }
 }

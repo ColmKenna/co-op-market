@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227005703_InitialCreate";
+    public override string LastMigrationId => "20261227081306_ProductImages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -82,6 +82,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("PublishOnCompletion")
                     .HasColumnType("bit");
 
+                b.Property<DateTimeOffset?>("PublishedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<int>("SellerRole")
                     .HasColumnType("int");
 
@@ -120,6 +123,29 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductImage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<int>("Position")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProductId", "Position");
+
+                b.ToTable("ProductImages", "catalogue");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Category", null)
@@ -137,6 +163,20 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Category");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductImage", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", null)
+                    .WithMany("Images")
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>
+            {
+                b.Navigation("Images");
             });
 #pragma warning restore 612, 618
     }
