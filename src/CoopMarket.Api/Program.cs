@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Catalogue;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -68,6 +69,7 @@ builder.AddExchangesModule();
 builder.AddAlertsModule();
 builder.AddModerationModule();
 builder.AddCommerceModule();
+builder.AddCatalogueModule();
 builder.AddRefusalLog();
 
 WebApplication app = builder.Build();
@@ -89,7 +91,7 @@ app.MapGet("/api/v1/info", (TimeProvider timeProvider) => Results.Ok(new
     {
         service = "CoopMarket.Api",
         architecture = "modular-monolith",
-        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name, ModerationModule.Name, CommerceModule.Name },
+        modules = new[] { MembersModule.Name, SharingModule.Name, ExchangesModule.Name, AlertsModule.Name, ModerationModule.Name, CommerceModule.Name, CatalogueModule.Name },
         serverTimeUtc = timeProvider.GetUtcNow()
     }))
     .AllowAnonymous()
@@ -125,6 +127,7 @@ app.MapReportEndpoints();
 app.MapModerationEndpoints();
 app.MapClaimCaseEndpoints();
 app.MapCommerceEndpoints();
+app.MapCatalogueEndpoints();
 
 app.MapDefaultEndpoints();
 

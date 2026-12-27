@@ -8,7 +8,7 @@ public static class RoleNavigation
 {
     private static readonly RoleNavItem[] WholesalerEntries =
     [
-        new("Products", null),
+        new("Products", "/Products/Index"),
         new("Orders", null),
         new("Customers", null),
         new("Affiliations", "/Commerce/Affiliations")
@@ -19,7 +19,7 @@ public static class RoleNavigation
         new("Browse", null),
         new("My orders", null),
         new("Meetings", null),
-        new("My catalogue", null)
+        new("My catalogue", "/Products/Index")
     ];
 
     private static readonly RoleNavItem[] CustomerEntries =

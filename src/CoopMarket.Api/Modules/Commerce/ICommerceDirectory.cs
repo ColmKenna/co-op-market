@@ -8,6 +8,9 @@ internal interface ICommerceDirectory
     /// <summary>Returns the marketplace roles a member holds and their default starting role.</summary>
     Task<HeldRoles> GetHeldRolesAsync(Guid memberId, CancellationToken cancellationToken);
 
+    Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token);
+    Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token);
+
     /// <summary>Hides or restores a member's business profile when they are suspended, reinstated or leaving.</summary>
     Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken);
 
@@ -16,3 +19,5 @@ internal interface ICommerceDirectory
 }
 
 internal sealed record HeldRoles(IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole);
+
+internal sealed record SellerBusiness(Guid Id, bool IsComplete, bool IsHidden);

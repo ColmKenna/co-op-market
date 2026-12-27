@@ -1,0 +1,64 @@
+using CoopMarket.Api.Modules.Commerce.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Catalogue.Data;
+
+internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> options) : DbContext(options)
+{
+    public const string Schema = "catalogue";
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Category> Categories => Set<Category>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema(Schema);
+        model.Entity<Category>(category =>
+        {
+            category.HasOne<Category>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
+            category.Property(c => c.Name).HasMaxLength(Category.NameLimit).UseCollation("Latin1_General_100_CI_AS");
+            // Include roots (ParentId IS NULL) in sibling uniqueness.
+            category.HasIndex(c => new { c.ParentId, c.Name }).IsUnique().HasFilter(null);
+        });
+        model.Entity<Product>(product =>
+        {
+            product.HasOne(p => p.Category).WithMany().HasForeignKey(p => p.CategoryId);
+            product.Property(p => p.Name).HasMaxLength(Product.NameLimit);
+            product.Property(p => p.Description).HasMaxLength(Product.DescriptionLimit);
+            product.Property(p => p.Sku).HasMaxLength(Product.SkuLimit).UseCollation("Latin1_General_100_CI_AS");
+            product.Property(p => p.Unit).HasMaxLength(Product.UnitLimit);
+            product.HasIndex(p => new { p.BusinessId, p.Sku }).IsUnique();
+            product.HasIndex(p => new { p.BusinessId, p.SellerRole, p.CreatedAtUtc });
+            product.Property(p => p.Version).IsRowVersion();
+            product.ToTable(table => table.HasCheckConstraint("CK_Products_Minimum", "[MinimumOrderQuantity] >= 1"));
+        });
+    }
+}
+
+internal sealed class Category
+{
+    public const int NameLimit = 80;
+    public Guid Id { get; init; }
+    public Guid? ParentId { get; init; }
+    public required string Name { get; init; }
+}
+
+internal enum ProductState { Draft, Active, Paused }
+
+internal sealed class Product
+{
+    public const int NameLimit = 160, DescriptionLimit = 2000, SkuLimit = 64, UnitLimit = 40;
+    public Guid Id { get; init; }
+    public Guid BusinessId { get; init; }
+    public CommerceRole SellerRole { get; init; }
+    public required string Name { get; set; }
+    public required string Description { get; set; }
+    public required string Sku { get; set; }
+    public required string Unit { get; set; }
+    public int MinimumOrderQuantity { get; set; }
+    public Guid CategoryId { get; set; }
+    public Category Category { get; set; } = null!;
+    public ProductState State { get; set; } = ProductState.Draft;
+    public bool PublishOnCompletion { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public byte[] Version { get; init; } = [];
+}

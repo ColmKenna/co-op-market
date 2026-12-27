@@ -1,0 +1,106 @@
+@page "/products"
+@model CoopMarket.Web.Pages.Products.IndexModel
+@{
+    ViewData["Title"] = "My products";
+    ViewData["HasForm"] = true;
+}
+
+<h1>My products</h1>
+@if (TempData["StatusMessage"] is string message)
+{
+    <div class="alert alert-success" role="status">@message</div>
+}
+@if (Model.SaveFailed || Model.Catalogue is null)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Catalogue is { } catalogue)
+{
+    var paths = catalogue.Categories.ToDictionary(c => c.Id, c => c.Path);
+    @if (!catalogue.Complete)
+    {
+        <p class="alert" role="note">You can prepare drafts now. <a asp-page="/Commerce/Business">Complete your business profile</a> before selling.</p>
+    }
+    <section class="card">
+        <h2>Catalogue (@catalogue.Products.Length)</h2>
+        @if (catalogue.Products.Length == 0)
+        {
+            <p>Your catalogue is empty. Add your first product below.</p>
+        }
+        else
+        {
+            <a href="#add-product">Add another product</a>
+            <ul>
+                @foreach (var product in catalogue.Products)
+                {
+                    <li>
+                        <strong>@product.Name</strong> <span class="badge">@product.State.ToUpperInvariant()</span>
+                        <p>@product.Sku · @paths.GetValueOrDefault(product.CategoryId) · Minimum @product.MinimumOrderQuantity × @product.Unit</p>
+                        @if (product.PublishOnCompletion && !catalogue.Complete)
+                        {
+                            <p>Set to publish when your profile and product are ready.</p>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+    <section class="card" id="add-product">
+        <h2>Add a product</h2>
+        <p>Only you can see your drafts.</p>
+        <partial name="_ValidationAlert" />
+        <form method="post" class="form-stack">
+            <div class="field">
+                <label asp-for="Name">Product name</label>
+                <input asp-for="Name" required maxlength="160" aria-describedby="name-error" />
+                <span id="name-error" asp-validation-for="Name"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Sku">SKU</label>
+                <input asp-for="Sku" required maxlength="64" aria-describedby="sku-help sku-error" />
+                <span class="hint" id="sku-help">Use a unique code for each product in your business.</span>
+                <span id="sku-error" asp-validation-for="Sku"></span>
+            </div>
+            <div class="field">
+                <label asp-for="CategoryId">Category</label>
+                <select asp-for="CategoryId" aria-describedby="category-error">
+                    <option value="">Create a top-level category below</option>
+                    @foreach (var category in catalogue.Categories)
+                    {
+                        <option value="@category.Id">@category.Path</option>
+                    }
+                </select>
+                <span id="category-error" asp-validation-for="CategoryId"></span>
+            </div>
+            <div class="field">
+                <label asp-for="NewCategory">New category</label>
+                <input asp-for="NewCategory" maxlength="80" aria-describedby="category-help new-error" />
+                <span class="hint" id="category-help">Leave blank to use the selected category, or name a new category under it. Category names are shared with other sellers.</span>
+                <span id="new-error" asp-validation-for="NewCategory"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Description">Description</label>
+                <textarea asp-for="Description" required maxlength="2000" rows="4" aria-describedby="description-error"></textarea>
+                <span id="description-error" asp-validation-for="Description"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Unit">Unit of measure</label>
+                <input asp-for="Unit" required maxlength="40" placeholder="e.g. 5 kg box" aria-describedby="unit-error" />
+                <span id="unit-error" asp-validation-for="Unit"></span>
+            </div>
+            <div class="field">
+                <label asp-for="MinimumOrderQuantity">Minimum order quantity</label>
+                <input asp-for="MinimumOrderQuantity" type="number" min="1" required aria-describedby="minimum-error" />
+                <span id="minimum-error" asp-validation-for="MinimumOrderQuantity"></span>
+            </div>
+            @if (!catalogue.Complete)
+            {
+                <div class="field check">
+                    <input asp-for="PublishOnCompletion" />
+                    <label asp-for="PublishOnCompletion">Publish automatically when I complete my business profile if this product is ready</label>
+                </div>
+            }
+            <button type="submit" class="btn btn-primary">Save draft</button>
+        </form>
+    </section>
+}

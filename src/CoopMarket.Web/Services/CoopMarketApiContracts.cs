@@ -658,3 +658,11 @@ public sealed record Done
 /// <param name="Errors">What to correct, by field, when the status is 400.</param>
 public sealed record ApiResult<T>(
     HttpStatusCode? Status, T? Value, IReadOnlyDictionary<string, string[]>? Errors = null) where T : class;
+
+public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Products, CategoryDto[] Categories);
+public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
+    Guid CategoryId, string State, bool PublishOnCompletion);
+public sealed record CategoryDto(Guid Id, string Path);
+public sealed record ProductCreatedDto(Guid Id);
+public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
+    Guid? CategoryId, string? NewCategory, bool PublishOnCompletion);
