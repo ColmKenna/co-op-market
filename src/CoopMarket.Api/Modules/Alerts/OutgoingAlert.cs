@@ -9,6 +9,8 @@ namespace CoopMarket.Api.Modules.Alerts;
 /// </summary>
 internal sealed class OutgoingAlert
 {
+    public const int DefaultTitleLimit = 100;
+
     /// <summary>Numbered by the database, which keeps the order.</summary>
     public long Id { get; init; }
 
@@ -27,7 +29,7 @@ internal sealed class OutgoingAlert
 internal static class OutgoingAlertModel
 {
     /// <summary>Adds the table to the sending module's own schema.</summary>
-    public static void AddOutgoingAlerts(this ModelBuilder modelBuilder, int titleLimit = 100) =>
+    public static void AddOutgoingAlerts(this ModelBuilder modelBuilder, int titleLimit = OutgoingAlert.DefaultTitleLimit) =>
         modelBuilder.Entity<OutgoingAlert>(alert =>
         {
             alert.ToTable("OutgoingAlerts");

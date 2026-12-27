@@ -343,7 +343,7 @@ internal sealed class Affiliations(
     }
 
     private static string TruncateAlertTitle(string name) =>
-        name.Length <= Alert.TitleMaxLength ? name : name[..Alert.TitleMaxLength];
+        name.Length <= OutgoingAlert.DefaultTitleLimit ? name : name[..OutgoingAlert.DefaultTitleLimit];
 
     private static string EscapeLike(string value) =>
         value
