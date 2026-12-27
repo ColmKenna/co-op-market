@@ -27,6 +27,9 @@ internal sealed class DeleteModel(
     /// <summary>What they still have to finish with other members.</summary>
     public IReadOnlyList<RequestSummaryDto> Unfinished { get; private set; } = [];
 
+    /// <summary>Orders, bought or sold, that are still open or not paid for.</summary>
+    public IReadOnlyList<OrderSummaryDto> UnfinishedOrders { get; private set; } = [];
+
     public PauseNoticeDto? Paused { get; private set; }
     public bool IsStaff { get; private set; }
     public bool IsFresh { get; private set; }
@@ -52,14 +55,17 @@ internal sealed class DeleteModel(
         Task<ApiResult<RequestSummaryDto[]>> requestsTask = apiClient.GetRequestsAsync(listingId: null, cancellationToken);
         Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
         Task<PauseNoticeDto?> pausedTask = standing.FindPauseAsync(HttpContext);
-        await Task.WhenAll(requestsTask, accountTask, pausedTask);
+        Task<ApiResult<OrderSummaryDto[]>> ordersTask = apiClient.GetUnfinishedOrdersAsync(cancellationToken);
+        await Task.WhenAll(requestsTask, accountTask, pausedTask, ordersTask);
 
         RequestSummaryDto[]? requests = (await requestsTask).Value;
         AccountDto? account = (await accountTask).Value;
         Paused = await pausedTask;
         Unfinished = [.. (requests ?? []).Where(request => request.Status == RequestStatus.Accepted)];
+        OrderSummaryDto[]? orders = (await ordersTask).Value;
+        UnfinishedOrders = orders ?? [];
         IsStaff = account is { CanModerate: true };
-        ApiFailed = requests is null || account is null;
+        ApiFailed = requests is null || account is null || orders is null;
         IsFresh = FreshSignIn.IsFresh(User, clock);
         return Page();
     }

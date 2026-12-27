@@ -8,6 +8,11 @@
     <address>
         @string.Join(", ", new[] { seller.AddressLine1, seller.AddressLine2, seller.Place, seller.Postcode }.Where(s => !string.IsNullOrWhiteSpace(s)))
         <br />@seller.ContactEmail
+        @if (seller.Phone is { } phone)
+        {
+            <br />
+            <a href="tel:@phone.Replace(" ", "")">@phone</a>
+        }
     </address>
     <p>@(seller.IsNotVatRegistered ? "Not registered for VAT" : $"VAT number {seller.VatNumber}")</p>
     <h2>Delivery and collection</h2>

@@ -109,6 +109,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
             AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
+            AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
             AlertKind.AffiliationRequested => $"{who} asked to represent {alert.Title}",
             AlertKind.AffiliationAccepted => $"{alert.Title} accepted your affiliation request",
             AlertKind.AffiliationDeclined => $"{alert.Title} declined your affiliation request",
@@ -145,6 +146,7 @@ public sealed class ActivityModel(CoopMarketApiClient apiClient, UnseenAlerts un
         {
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
+            AlertKind.OrderReceived => "/Orders/Details",
             AlertKind.ListingChanged => "/Listings/Details",
             AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
                 "/Reports/Details",

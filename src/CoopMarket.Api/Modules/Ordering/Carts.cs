@@ -37,6 +37,10 @@ internal sealed record CartSellerView(
 
 internal sealed record CartView(CartSellerView[] Sellers, decimal Total);
 
+/// <param name="Known">The sellers that trade with this buyer.</param>
+internal sealed record CartContents(
+    CartSellerView[] Sellers, Dictionary<Guid, VisibleSeller> Known, Dictionary<Guid, TradeTerms> Terms);
+
 internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, BuyerAccounts accounts,
     TimeProvider clock)
 {
@@ -57,6 +61,14 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
 
         Dictionary<Guid, ProductOffer> offers = await catalogue.FindOffersAsync(
             lines.ToDictionary(line => line.ProductId, line => line.Quantity), memberId, role, token);
+        CartSellerView[] groups = (await DescribeAsync(lines, offers, memberId, role, token)).Sellers;
+        return new CartView(groups, groups.Sum(group => group.Subtotal));
+    }
+
+    /// <summary>Describes the lines by seller, in the order that they were added.</summary>
+    public async Task<CartContents> DescribeAsync(
+        CartLine[] lines, Dictionary<Guid, ProductOffer> offers, Guid memberId, CommerceRole role, CancellationToken token)
+    {
         Dictionary<Guid, VisibleSeller> sellers = offers.Values.Select(offer => offer.Seller)
             .DistinctBy(seller => seller.Id).ToDictionary(seller => seller.Id);
         Guid[] others = [.. lines.Select(line => line.BusinessId).Distinct().Where(id => !sellers.ContainsKey(id))];
@@ -79,8 +91,34 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
                     agreed?.Status == BuyerStatus.OnHold, views, views.Sum(view => view.Total ?? 0));
             })
         ];
-        return new CartView(groups, groups.Sum(group => group.Subtotal));
+        return new CartContents(groups, sellers, terms);
     }
+
+    /// <summary>
+    ///     Takes out what can't be bought, and changes quantities to what can. The buyer looks at the cart again before they
+    ///     order.
+    /// </summary>
+    public Task RepairAsync(Guid memberId, CommerceRole role, CancellationToken token) =>
+        ChangeAsync(async () =>
+        {
+            Cart? cart = await FindAsync(memberId, role, token);
+            if (cart is null)
+                return null;
+
+            Dictionary<Guid, ProductOffer> offers = await catalogue.FindOffersAsync(
+                cart.Lines.ToDictionary(line => line.ProductId, line => line.Quantity), memberId, role, token);
+            foreach (CartLine line in cart.Lines.ToArray())
+            {
+                if (!offers.TryGetValue(line.ProductId, out ProductOffer? offer) || offer.Sellable < offer.MinimumOrderQuantity)
+                    db.CartLines.Remove(line);
+                else
+                    line.Quantity = Math.Clamp(line.Quantity, offer.MinimumOrderQuantity, offer.Sellable);
+            }
+
+            cart.ChangedAtUtc = clock.GetUtcNow();
+            await db.SaveChangesAsync(token);
+            return null;
+        });
 
     /// <summary>Puts a product in the cart. If it is there already, the quantity is added to what is there.</summary>
     /// <returns>What to correct, or null when it was done.</returns>
@@ -96,6 +134,8 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
                 return error;
             if (await commerce.FindBusinessAsync(memberId, token) is { } business && business.Id == offer.Seller.Id)
                 return "This is your own product, so you can't buy it.";
+            if (role == CommerceRole.Customer && offer.Seller.Phone is null)
+                return "This seller doesn't take orders from private customers yet.";
 
             if (cart is null)
             {

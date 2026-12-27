@@ -1,0 +1,207 @@
+@page "/checkout"
+@model CoopMarket.Web.Pages.Checkout.IndexModel
+@using CoopMarket.Web.Pages.Orders
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Checkout";
+    ViewData["HasForm"] = true;
+}
+<p><a asp-page="/Cart">Back to your cart</a></p>
+<h1>Checkout</h1>
+@if (Model.Review is not { } review)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    bool hasLineProblems = review.Sellers.Any(seller => seller.Problem == CheckoutProblem.Lines);
+    bool canPlace = review.Fingerprint is not null;
+    @if (Model.IsUncertain)
+    {
+        <p class="alert alert-error" role="alert">We don't know whether your order arrived. Please press the button again. You won't order twice.</p>
+    }
+    @if (Model.HasChanged)
+    {
+        <p class="alert alert-error" role="alert">
+            Nothing was ordered, because something changed since you last looked.
+            @(canPlace ? "Check the cost below, and then order again." : "See below what to correct.")
+        </p>
+    }
+    <partial name="_ValidationAlert" />
+    @if (review.NeedsBusinessProfile)
+    {
+        <p class="alert alert-error" role="note">Your invoices need the name and address of your business. <a asp-page="/Commerce/Business">Complete your business profile</a> before you order.</p>
+    }
+    <form method="post" novalidate>
+        <input type="hidden" name="CheckoutId" value="@Model.CheckoutId" />
+        <input type="hidden" name="Fingerprint" value="@review.Fingerprint" />
+        <section class="card form-stack" aria-labelledby="contact-heading">
+            <h2 id="contact-heading">Who and where</h2>
+            <p class="hint">The sellers see this. You need an address only for what is delivered.</p>
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="Name">Name</label>
+                    <input asp-for="Name" maxlength="120" autocomplete="name" aria-describedby="name-error" />
+                    <span id="name-error" asp-validation-for="Name"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Phone">Phone number</label>
+                    <input asp-for="Phone" type="tel" maxlength="30" autocomplete="tel" aria-describedby="phone-error" />
+                    <span id="phone-error" asp-validation-for="Phone"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Line1">Address line 1</label>
+                    <input asp-for="Line1" maxlength="120" autocomplete="address-line1" aria-describedby="line1-error" />
+                    <span id="line1-error" asp-validation-for="Line1"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Line2">Address line 2 <span class="hint">(optional)</span></label>
+                    <input asp-for="Line2" maxlength="120" autocomplete="address-line2" aria-describedby="line2-error" />
+                    <span id="line2-error" asp-validation-for="Line2"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Town">Town or village</label>
+                    <input asp-for="Town" maxlength="120" autocomplete="address-level2" aria-describedby="town-error" />
+                    <span id="town-error" asp-validation-for="Town"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="County">County</label>
+                    <select asp-for="County" autocomplete="address-level1" aria-describedby="county-error">
+                        <option value="">Choose a county</option>
+                        @foreach (string county in Model.Counties)
+                        {
+                            <option value="@county">@county</option>
+                        }
+                    </select>
+                    <span id="county-error" asp-validation-for="County"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Postcode">Eircode or postcode <span class="hint">(optional)</span></label>
+                    <input asp-for="Postcode" maxlength="16" autocomplete="postal-code" aria-describedby="postcode-error" />
+                    <span id="postcode-error" asp-validation-for="Postcode"></span>
+                </div>
+            </div>
+            <div class="field check">
+                <input asp-for="SaveContact" />
+                <label asp-for="SaveContact">Remember this for my next order</label>
+            </div>
+            <div class="actions">
+                <button type="submit" class="btn @(review.Total is null && !hasLineProblems ? "btn-primary" : "btn-secondary")" asp-page-handler="Cost">Show the cost for this address</button>
+            </div>
+        </section>
+        @foreach (var seller in review.Sellers)
+        {
+            <section class="card" id="seller-@seller.Cart.BusinessId" aria-labelledby="name-@seller.Cart.BusinessId">
+                <h2 id="name-@seller.Cart.BusinessId">@(seller.Cart.Name ?? "Seller not available")</h2>
+                <ul class="review-lines">
+                    @foreach (var line in seller.Cart.Lines)
+                    {
+                        <li>
+                            <span>
+                                @line.Name
+                                <span class="hint">
+                                    @line.Quantity × @line.Unit@(line.UnitPrice is { } price ? $" at €{price:F2}" : "")
+                                </span>
+                                @if (line.PriceSeen is { } before)
+                                {
+                                    <span class="line-marker">The price changed from €@before.ToString("F2") to €@line.UnitPrice?.ToString("F2").</span>
+                                }
+                                @if (line.Problem is { } problem)
+                                {
+                                    <span class="line-marker">
+                                        @(problem switch
+                                        {
+                                            CartProblem.Withdrawn => "This product isn't for sale any more.",
+                                            CartProblem.SoldOut => "Out of stock.",
+                                            CartProblem.ShortStock => $"You want {line.Quantity}, but only {line.Left} left.",
+                                            _ => $"The minimum order is now {line.MinimumOrderQuantity}."
+                                        })
+                                    </span>
+                                }
+                            </span>
+                            @if (line.Total is { } total)
+                            {
+                                <span>€@total.ToString("F2")</span>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (seller.CanCollect)
+                {
+                    <div class="field check">
+                        <input type="checkbox" id="collect-@seller.Cart.BusinessId" name="CollectFrom" value="@seller.Cart.BusinessId" checked="@seller.Collects" />
+                        <label for="collect-@seller.Cart.BusinessId">I'll collect this myself, for free</label>
+                    </div>
+                }
+                @switch (seller.Problem)
+                {
+                    case CheckoutProblem.OnHold:
+                        <p class="line-marker">This seller put your account on hold, so you can't order from them now. Contact them at <a href="mailto:@seller.Cart.ContactEmail">@seller.Cart.ContactEmail</a>, or take their products out of your cart.</p>
+                        break;
+                    case CheckoutProblem.NotForPrivateCustomers:
+                        <p class="line-marker">This seller doesn't take orders from private customers yet. Take their products out of your cart to order the rest.</p>
+                        break;
+                    case CheckoutProblem.CountyNeeded:
+                        <p class="hint">Fill in the address above to see what delivery costs.</p>
+                        break;
+                    case CheckoutProblem.NoDelivery:
+                        <p class="line-marker">
+                            @(seller.Counties.Length == 0
+                                ? "This seller doesn't deliver."
+                                : $"This seller doesn't deliver to {Model.County}. They deliver to: {string.Join(", ", seller.Counties)}.")
+                            @(seller.CanCollect ? "You can collect it instead." : "Take their products out of your cart to order the rest.")
+                        </p>
+                        break;
+                    case CheckoutProblem.OverCreditLimit:
+                        <p class="line-marker">This is more than @seller.Cart.Name lets you owe at the same time. You have €@seller.CreditLeft?.ToString("F2") left. Pay an open invoice, order less, or contact them at <a href="mailto:@seller.Cart.ContactEmail">@seller.Cart.ContactEmail</a>.</p>
+                        break;
+                }
+                @if (seller.Totals is { } totals)
+                {
+                    <partial name="_OrderTotals" model="new TotalsView(totals, review.PricesIncludeVat, seller.Collects)" />
+                    <p class="totals-note">Pay @seller.Cart.Name by <strong>@IrishTime.Describe(seller.DueOn!.Value)</strong> (@PaymentTerms.Describe(seller.Cart.Term!.Value).ToLowerInvariant()).</p>
+                }
+            </section>
+        }
+        @if (hasLineProblems)
+        {
+            <section class="card">
+                <h2>Your cart needs a change</h2>
+                <p>We can take out what you can't buy, and change quantities to what is left. Then you check your cart again.</p>
+                <button type="submit" class="btn btn-primary" asp-page-handler="Repair">Fix my cart</button>
+            </section>
+        }
+        <section class="card form-stack" aria-labelledby="order-heading">
+            <h2 id="order-heading">Your order</h2>
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="Reference">Your reference <span class="hint">(optional)</span></label>
+                    <input asp-for="Reference" maxlength="60" aria-describedby="reference-hint reference-error" />
+                    <span id="reference-hint" class="hint">Such as your own order number. It goes on the invoice.</span>
+                    <span id="reference-error" asp-validation-for="Reference"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="WishedOn">Day you would like it <span class="hint">(optional)</span></label>
+                    <input asp-for="WishedOn" type="date" aria-describedby="wished-hint wished-error" />
+                    <span id="wished-hint" class="hint">The seller tries, but doesn't promise it.</span>
+                    <span id="wished-error" asp-validation-for="WishedOn"></span>
+                </div>
+            </div>
+            @if (review.Total is { } sum)
+            {
+                <p class="cart-sum">Total to pay, with VAT and delivery <strong>€@sum.ToString("F2")</strong></p>
+            }
+            @if (review.Sellers.Length > 1)
+            {
+                <p>You order from @review.Sellers.Length sellers, and pay each of them. All orders are placed together, or none.</p>
+            }
+            <div class="actions cart-actions">
+                <button type="submit" class="btn btn-primary" disabled="@(!canPlace)" aria-describedby="@(canPlace ? null : "cannot-place")">Place order with obligation to pay</button>
+            </div>
+            @if (!canPlace)
+            {
+                <p id="cannot-place" class="hint cart-sum">You can order once everything above is complete.</p>
+            }
+        </section>
+    </form>
+}

@@ -12,6 +12,7 @@ internal sealed class BusinessChange
     public string ChangedFields { get; init; } = "";
     public string Name { get; init; } = "";
     public string ContactEmail { get; init; } = "";
+    public string? Phone { get; init; }
     public bool IsNotVatRegistered { get; init; }
     public string? VatNumber { get; init; }
     public string AddressLine1 { get; init; } = "";

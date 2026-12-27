@@ -1,0 +1,182 @@
+using System.Text.Json.Serialization;
+using CoopMarket.Api.Modules.Commerce.Data;
+
+namespace CoopMarket.Api.Modules.Ordering.Data;
+
+/// <summary>Stored by number, so never reuse a value.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
+internal enum OrderStatus
+{
+    /// <summary>The seller has yet to send it, or to hand it over.</summary>
+    Placed = 0
+}
+
+/// <summary>Stored by number, so never reuse a value.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
+internal enum InvoiceStatus
+{
+    Unpaid = 0
+}
+
+/// <summary>
+///     What a buyer ordered from one seller. Names, addresses, prices and VAT are copies from that moment, because an
+///     invoice must not change when a profile or a product does.
+/// </summary>
+internal sealed class Order
+{
+    public const int ReferenceLimit = 60;
+
+    public Guid Id { get; init; }
+
+    /// <summary>What people call it. Numbered by the database, with gaps.</summary>
+    public long Number { get; init; }
+
+    /// <summary>Chosen by the checkout page. Orders to several sellers share it, and sending the page twice orders once.</summary>
+    public Guid CheckoutId { get; init; }
+
+    public Guid BusinessId { get; init; }
+    public CommerceRole SellerRole { get; init; }
+    public Guid BuyerId { get; init; }
+    public CommerceRole BuyerRole { get; init; }
+    public OrderStatus Status { get; set; }
+    public DateTimeOffset PlacedAtUtc { get; init; }
+
+    public required Party Seller { get; init; }
+    public required Party Buyer { get; init; }
+
+    /// <summary>Null when the buyer collects it.</summary>
+    public DeliveryAddress? DeliverTo { get; init; }
+
+    /// <summary>The buyer's own words for this order, such as a purchase order number.</summary>
+    public string? Reference { get; init; }
+
+    /// <summary>The day the buyer would like to have it. The seller didn't promise it.</summary>
+    public DateOnly? WishedOn { get; init; }
+
+    public PaymentTerm Term { get; init; }
+
+    /// <summary>Whether the prices on the lines include VAT, which they do for private customers.</summary>
+    public bool PricesIncludeVat { get; init; }
+
+    /// <summary>All lines together, with or without VAT like the prices.</summary>
+    public decimal Goods { get; init; }
+
+    /// <summary>What the buyer pays for delivery, always with VAT.</summary>
+    public decimal DeliveryFee { get; init; }
+
+    /// <summary>Goods and delivery without VAT.</summary>
+    public decimal Net { get; init; }
+
+    public decimal Vat { get; init; }
+    public decimal Total { get; init; }
+    public List<OrderLine> Lines { get; init; } = [];
+
+    /// <summary>One for each VAT rate. None when the seller isn't registered for VAT.</summary>
+    public List<OrderVat> Vats { get; init; } = [];
+
+    public Invoice Invoice { get; init; } = null!;
+
+    /// <summary>When the buyer deleted their account. The order stays for the seller's records.</summary>
+    public DateTimeOffset? BuyerLeftAtUtc { get; init; }
+
+    /// <summary>When the seller deleted their account. The order stays for the buyer's records.</summary>
+    public DateTimeOffset? SellerLeftAtUtc { get; init; }
+
+    public byte[] Version { get; init; } = [];
+}
+
+/// <summary>A buyer or seller, as the invoice names them.</summary>
+internal sealed class Party
+{
+    public required string Name { get; init; }
+    public string? AddressLine1 { get; init; }
+    public string? AddressLine2 { get; init; }
+    public string? Town { get; init; }
+    public string? Postcode { get; init; }
+    public string? VatNumber { get; init; }
+    public string? Email { get; init; }
+    public string? Phone { get; init; }
+}
+
+internal sealed class DeliveryAddress
+{
+    public const int NameLimit = 120;
+    public const int LineLimit = 120;
+    public const int CountyLimit = 32;
+
+    public required string Name { get; init; }
+    public required string Phone { get; init; }
+    public required string Line1 { get; init; }
+    public string? Line2 { get; init; }
+    public required string Town { get; init; }
+    public required string County { get; init; }
+    public string? Postcode { get; init; }
+}
+
+internal sealed class OrderLine
+{
+    public Guid OrderId { get; init; }
+    public int Position { get; init; }
+
+    /// <summary>The product may be gone by now.</summary>
+    public Guid ProductId { get; init; }
+
+    public required string Name { get; init; }
+    public required string Sku { get; init; }
+    public required string Unit { get; init; }
+    public int Quantity { get; init; }
+    public decimal UnitPrice { get; init; }
+
+    /// <summary>In percent. Null when the seller isn't registered for VAT.</summary>
+    public decimal? VatRate { get; init; }
+
+    public decimal Total { get; init; }
+}
+
+internal sealed class OrderVat
+{
+    public Guid OrderId { get; init; }
+    public decimal Rate { get; init; }
+    public decimal Net { get; init; }
+    public decimal Amount { get; init; }
+}
+
+/// <summary>Asks the buyer to pay for one order. What it says is on the order.</summary>
+internal sealed class Invoice
+{
+    public Guid OrderId { get; init; }
+    public Guid BusinessId { get; init; }
+    public Guid BuyerId { get; init; }
+
+    /// <summary>Counts from 1 for each seller, without gaps, as the law asks.</summary>
+    public int Number { get; init; }
+
+    public DateOnly IssuedOn { get; init; }
+    public DateOnly DueOn { get; init; }
+    public decimal Total { get; init; }
+    public InvoiceStatus Status { get; set; }
+}
+
+/// <summary>
+///     The last invoice number that a seller used. Lock it before placing an order: that keeps the numbers without gaps,
+///     and stops two orders at once from passing a credit limit.
+/// </summary>
+internal sealed class SellerLedger
+{
+    public Guid BusinessId { get; init; }
+    public int LastInvoice { get; set; }
+}
+
+/// <summary>What a member filled in at checkout and wants to find there next time. Every role has its own.</summary>
+internal sealed class SavedAddress
+{
+    public Guid MemberId { get; init; }
+    public CommerceRole Role { get; init; }
+    public required string Name { get; set; }
+    public required string Phone { get; set; }
+    public string? Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public string? Town { get; set; }
+    public string? County { get; set; }
+    public string? Postcode { get; set; }
+}

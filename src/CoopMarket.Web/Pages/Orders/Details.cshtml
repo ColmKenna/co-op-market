@@ -1,0 +1,94 @@
+@page "/orders/{id:guid}"
+@model CoopMarket.Web.Pages.Orders.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = Model.Order is { } titled ? $"Order {titled.Number}" : "Order";
+}
+@if (Model.Order is not { } order)
+{
+    <h1>Order</h1>
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <h1>Order @order.Number</h1>
+    <section class="card">
+        <p>
+            <strong>@OrderWords.Describe(order.Status)</strong> on @IrishTime.Describe(order.PlacedAtUtc).
+            @(order.IsYours ? $"{order.Seller.Name} has your order." : $"{order.Buyer.Name} ordered this from you.")
+        </p>
+        <dl class="facts">
+            @if (order.Reference is { } reference)
+            {
+                <div><dt>@(order.IsYours ? "Your reference" : "The buyer's reference")</dt><dd>@reference</dd></div>
+            }
+            @if (order.WishedOn is { } day)
+            {
+                <div><dt>Wished for</dt><dd>@IrishTime.Describe(day)</dd></div>
+            }
+            <div>
+                <dt>@(order.DeliverTo is null ? "Collection" : "Deliver to")</dt>
+                <dd>
+                    @if (order.DeliverTo is { } to)
+                    {
+                        @string.Join(", ", new[] { to.Name, to.Line1, to.Line2, to.Town, $"Co. {to.County}", to.Postcode }.Where(part => !string.IsNullOrWhiteSpace(part)))
+                        <br />
+                        @to.Phone
+                    }
+                    else
+                    {
+                        @:@(order.IsYours ? "You collect it from the seller." : "The buyer collects it from you.")
+                    }
+                </dd>
+            </div>
+        </dl>
+    </section>
+    <section class="card">
+        <h2>Invoice @OrderWords.InvoiceNumber(order.Invoice.Number)</h2>
+        <dl class="facts">
+            <div><dt>Status</dt><dd>@OrderWords.Describe(order.Invoice.Status)</dd></div>
+            <div><dt>Date</dt><dd>@IrishTime.Describe(order.Invoice.IssuedOn)</dd></div>
+            <div><dt>Due</dt><dd>@IrishTime.Describe(order.Invoice.DueOn) (@PaymentTerms.Describe(order.Term).ToLowerInvariant())</dd></div>
+        </dl>
+        <div class="parties">
+            <div>
+                <h3>Seller</h3>
+                <partial name="_Party" model="order.Seller" />
+            </div>
+            <div>
+                <h3>Buyer</h3>
+                <partial name="_Party" model="order.Buyer" />
+                @if (order.BuyerId is { } buyer)
+                {
+                    <p><a asp-page="/Credit/Buyer" asp-route-id="@buyer">Payment terms for this buyer</a></p>
+                }
+            </div>
+        </div>
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Product</th>
+                        <th scope="col">Quantity</th>
+                        <th scope="col">Price @(order.PricesIncludeVat ? "with VAT" : "without VAT")</th>
+                        <th scope="col">VAT</th>
+                        <th scope="col">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in order.Lines)
+                    {
+                        <tr>
+                            <td>@line.Name<br /><span class="hint">@line.Sku</span></td>
+                            <td>@line.Quantity × @line.Unit</td>
+                            <td>€@line.UnitPrice.ToString("F2")</td>
+                            <td>@(line.VatRate is { } rate ? $"{rate:0.##}%" : "None")</td>
+                            <td>€@line.Total.ToString("F2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_OrderTotals" model="new TotalsView(order)" />
+    </section>
+}

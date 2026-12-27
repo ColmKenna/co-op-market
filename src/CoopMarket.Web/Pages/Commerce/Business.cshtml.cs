@@ -20,6 +20,7 @@ public sealed class BusinessModel(CoopMarketApiClient apiClient, ActiveCommerceS
     [BindProperty] public string? AddressLine2 { get; set; }
     [BindProperty] public string? Place { get; set; }
     [BindProperty] public string? Postcode { get; set; }
+    [BindProperty] public string? Phone { get; set; }
 
     public bool IsComplete { get; private set; }
     public IReadOnlyList<string> MissingFields { get; private set; } = [];
@@ -54,7 +55,7 @@ public sealed class BusinessModel(CoopMarketApiClient apiClient, ActiveCommerceS
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         var input = new BusinessProfileInput(
-            Name, ContactEmail, IsNotVatRegistered, VatNumber, AddressLine1, AddressLine2, Place, Postcode);
+            Name, ContactEmail, IsNotVatRegistered, VatNumber, AddressLine1, AddressLine2, Place, Postcode, Phone);
         ApiResult<BusinessProfileDto> result = await apiClient.SaveBusinessProfileAsync(input, cancellationToken);
         if (result.Value is { } saved)
         {
@@ -115,6 +116,7 @@ public sealed class BusinessModel(CoopMarketApiClient apiClient, ActiveCommerceS
         AddressLine2 = business.AddressLine2;
         Place = business.Place;
         Postcode = business.Postcode;
+        Phone = business.Phone;
         IsComplete = business.IsComplete;
         MissingFields = business.MissingFields;
     }

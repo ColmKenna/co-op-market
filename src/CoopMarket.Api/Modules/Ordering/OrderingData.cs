@@ -8,15 +8,27 @@ namespace CoopMarket.Api.Modules.Ordering;
 
 internal interface IOrderingDirectory
 {
-    /// <summary>Call this before the member's business is erased. It is safe to repeat.</summary>
+    /// <returns>Whether the member has orders, bought or sold, that are still open or not paid for.</returns>
+    Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token);
+
+    /// <summary>Orders and invoices stay, because tax law asks for them. Call this before the member's business is erased. It is safe to repeat.</summary>
     Task EraseAsync(Guid memberId, CancellationToken token);
 }
 
-internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory commerce, IMemberDirectory members)
+internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory commerce, IMemberDirectory members, Orders orders,
+    TimeProvider clock)
     : IMemberDataSource, IOrderingDirectory
 {
+    public async Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token) =>
+        (await orders.FindUnfinishedAsync(memberId, token)).Length > 0;
+
     public async Task EraseAsync(Guid memberId, CancellationToken token)
     {
+        DateTimeOffset now = clock.GetUtcNow();
+        await db.OutgoingAlerts.Where(alert => alert.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.SavedAddresses.Where(address => address.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.Orders.Where(order => order.BuyerId == memberId && order.BuyerLeftAtUtc == null)
+            .ExecuteUpdateAsync(update => update.SetProperty(order => order.BuyerLeftAtUtc, now), token);
         await db.Carts.Where(cart => cart.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.BuyerAccounts.Where(account => account.BuyerId == memberId).ExecuteDeleteAsync(token);
         // Their products are about to go for good, and the names are theirs.
@@ -25,6 +37,9 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             await db.CartLines.Where(line => line.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.BuyerAccounts.Where(account => account.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.CreditSettings.Where(settings => settings.BusinessId == business.Id).ExecuteDeleteAsync(token);
+            await db.SellerLedgers.Where(ledger => ledger.BusinessId == business.Id).ExecuteDeleteAsync(token);
+            await db.Orders.Where(order => order.BusinessId == business.Id && order.SellerLeftAtUtc == null)
+                .ExecuteUpdateAsync(update => update.SetProperty(order => order.SellerLeftAtUtc, now), token);
         }
     }
 
@@ -38,13 +53,41 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 Products = cart.Lines.OrderBy(line => line.AddedAtUtc)
                     .Select(line => new { line.Name, line.Unit, line.Quantity, line.PriceSeen, line.AddedAtUtc }).ToArray()
             }).ToArrayAsync(token);
+        Guid? businessId = (await commerce.FindBusinessAsync(member.Id, token))?.Id;
         return
         [
             new ExportSection("carts", "Your carts", carts),
+            new ExportSection("savedAddresses", "Your saved addresses for orders", await db.SavedAddresses.AsNoTracking()
+                .Where(address => address.MemberId == member.Id).OrderBy(address => address.Role)
+                .Select(address => new
+                {
+                    address.Role, address.Name, address.Phone, address.Line1, address.Line2, address.Town, address.County,
+                    address.Postcode
+                }).ToArrayAsync(token)),
+            new ExportSection("ordersPlaced", "Orders you placed", await CollectOrdersAsync(
+                db.Orders.Where(order => order.BuyerId == member.Id), token)),
+            new ExportSection("ordersReceived", "Orders you received", await CollectOrdersAsync(
+                db.Orders.Where(order => order.BusinessId == businessId), token)),
             new ExportSection("creditSettings", "Your payment terms and buyers", await CollectCreditSettingsAsync(member.Id, token)),
             new ExportSection("sellerTerms", "What sellers set for you", await CollectSellerTermsAsync(member.Id, token))
         ];
     }
+
+    private static async Task<object[]> CollectOrdersAsync(IQueryable<Order> orders, CancellationToken token) =>
+    [
+        .. (await orders.AsNoTracking().Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
+                .AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
+            .Select(order => new
+            {
+                order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
+                order.WishedOn, order.Term, order.PricesIncludeVat, order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
+                Lines = order.Lines.OrderBy(line => line.Position)
+                    .Select(line => new { line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total })
+                    .ToArray(),
+                VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),
+                Invoice = new { order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status }
+            })
+    ];
 
     private async Task<object[]> CollectCreditSettingsAsync(Guid memberId, CancellationToken token)
     {

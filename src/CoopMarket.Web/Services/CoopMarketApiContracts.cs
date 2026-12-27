@@ -414,7 +414,8 @@ public enum AlertKind
     AffiliationEndedByWholesaler,
     AffiliationEndedBySalesperson,
     LowStock,
-    BackInStock
+    BackInStock,
+    OrderReceived
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,
@@ -597,7 +598,8 @@ public enum CommerceRole
 public sealed record BusinessProfileDto(
     Guid Id, string Name, string ContactEmail, bool IsNotVatRegistered, string? VatNumber,
     string AddressLine1, string? AddressLine2, string Place, string? Postcode,
-    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc);
+    bool IsComplete, IReadOnlyList<string> MissingFields, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc,
+    string? Phone = null);
 
 public sealed record BusinessChangeDto(
     Guid Id, DateTimeOffset ChangedAtUtc, string ChangedFields, string Name, string ContactEmail,
@@ -610,7 +612,7 @@ public sealed record CommerceProfileDto(
 
 public sealed record BusinessProfileInput(
     string? Name, string? ContactEmail, bool IsNotVatRegistered, string? VatNumber,
-    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode);
+    string? AddressLine1, string? AddressLine2, string? Place, string? Postcode, string? Phone);
 
 /// <summary>How a salesperson's request to represent a wholesaler stands.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AffiliationStatus>))]
@@ -692,7 +694,8 @@ public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Se
 public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories);
 
 public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
-    string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc);
+    string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc,
+    string? Phone = null);
 public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
@@ -753,9 +756,87 @@ public enum LimitChoice
 }
 
 /// <param name="Name">Null when the buyer left coop-market.</param>
+/// <param name="OldestUnpaidOn">When the oldest unpaid invoice was sent.</param>
 /// <param name="Term">Null for what the seller set for everyone.</param>
 public sealed record BuyerDto(
-    Guid Id, string? Name, PaymentTerm? Term, LimitChoice LimitChoice, decimal? CreditLimit, BuyerStatus Status);
+    Guid Id, string? Name, PaymentTerm? Term, LimitChoice LimitChoice, decimal? CreditLimit, BuyerStatus Status,
+    decimal Owed = 0, int UnpaidInvoices = 0, DateOnly? OldestUnpaidOn = null);
 
 public sealed record CreditDto(
     PaymentTerm BusinessTerm, PaymentTerm PrivateTerm, decimal? CreditLimit, BuyerDto[] Buyers, bool HasMore);
+
+/// <summary>What stands in the way of ordering from one seller.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CheckoutProblem>))]
+public enum CheckoutProblem
+{
+    Lines,
+    OnHold,
+    NotForPrivateCustomers,
+    CountyNeeded,
+    NoDelivery,
+    OverCreditLimit
+}
+
+public sealed record VatShareDto(decimal Rate, decimal Net, decimal Amount);
+
+/// <param name="Goods">All lines together, with or without VAT like the prices.</param>
+/// <param name="DeliveryFee">What the buyer pays for delivery, with VAT.</param>
+/// <param name="Net">Goods and delivery without VAT.</param>
+/// <param name="Vats">One for each rate. Empty when the seller isn't registered for VAT.</param>
+public sealed record OrderTotalsDto(
+    decimal Goods, decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, VatShareDto[] Vats);
+
+/// <param name="Counties">Where the seller delivers to.</param>
+/// <param name="Totals">Null while something on the lines or about the delivery is still wrong.</param>
+/// <param name="CreditLeft">How much more the buyer may owe this seller, when that is too little.</param>
+public sealed record SellerReviewDto(
+    CartSellerDto Cart, string? Phone, bool CanCollect, bool Collects, string[] Counties, OrderTotalsDto? Totals, DateOnly? DueOn,
+    CheckoutProblem? Problem, decimal? CreditLeft);
+
+/// <param name="Fingerprint">Stands for everything the buyer agrees to. Null when it can't be ordered like this.</param>
+public sealed record CheckoutReviewDto(
+    SellerReviewDto[] Sellers, decimal? Total, bool PricesIncludeVat, bool NeedsBusinessProfile, string? Fingerprint);
+
+public sealed record ContactDto(
+    string? Name, string? Phone, string? Line1, string? Line2, string? Town, string? County, string? Postcode);
+
+public sealed record CheckoutContactDto(ContactDto Contact, string[] Counties);
+
+public sealed record PlaceOrderInput(
+    Guid CheckoutId, string? Fingerprint, ContactDto Contact, Guid[] CollectFrom, string? Reference, DateOnly? WishedOn,
+    bool SaveContact);
+
+[JsonConverter(typeof(JsonStringEnumConverter<OrderStatus>))]
+public enum OrderStatus
+{
+    Placed
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
+public enum InvoiceStatus
+{
+    Unpaid
+}
+
+/// <param name="IsYours">Whether the member bought it. Otherwise they sold it.</param>
+/// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
+public sealed record OrderSummaryDto(
+    Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
+    InvoiceStatus InvoiceStatus, DateOnly DueOn);
+
+/// <summary>A buyer or seller as they were when the order was placed.</summary>
+public sealed record PartyDto(
+    string Name, string? AddressLine1, string? AddressLine2, string? Town, string? Postcode, string? VatNumber, string? Email,
+    string? Phone);
+
+public sealed record OrderLineDto(
+    string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
+
+public sealed record InvoiceDto(int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status);
+
+/// <param name="BuyerId">Only for the seller.</param>
+/// <param name="DeliverTo">Null when the buyer collects it.</param>
+public sealed record OrderDto(
+    Guid Id, long Number, bool IsYours, OrderStatus Status, DateTimeOffset PlacedAtUtc, Guid? BuyerId, PartyDto Seller, PartyDto Buyer,
+    ContactDto? DeliverTo, string? Reference, DateOnly? WishedOn, PaymentTerm Term, bool PricesIncludeVat, decimal Goods,
+    decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice);

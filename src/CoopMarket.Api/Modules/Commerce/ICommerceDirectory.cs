@@ -10,6 +10,9 @@ internal interface ICommerceDirectory
 
     Task<List<VisibleSeller>> VisibleSellersAsync(Guid[] businessIds, CancellationToken token);
 
+    /// <returns>The member who owns each of these businesses. Never show their ID to anyone else.</returns>
+    Task<Dictionary<Guid, Guid>> FindOwnersAsync(Guid[] businessIds, CancellationToken token);
+
     Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token);
     Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token);
 
@@ -26,4 +29,4 @@ internal sealed record SellerBusiness(Guid Id, bool IsComplete, bool IsHidden, b
 
 internal sealed record VisibleSeller(Guid Id, CommerceRole Role, string Name, string ContactEmail,
     bool IsNotVatRegistered, string? VatNumber, string AddressLine1, string? AddressLine2, string Place,
-    string? Postcode, DateTimeOffset JoinedAtUtc);
+    string? Postcode, DateTimeOffset JoinedAtUtc, string? Phone);

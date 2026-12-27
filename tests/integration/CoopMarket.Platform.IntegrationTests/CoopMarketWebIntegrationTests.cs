@@ -2745,6 +2745,7 @@ public sealed class CoopMarketWebIntegrationTests
         public Dictionary<string, string> Others { get; init; } = new()
         {
             ["/api/v1/loans"] = "[]",
+            ["/api/v1/orders/unfinished"] = "[]",
             ["/api/v1/commerce/me"] = """{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}""",
             [SuspensionAddress] = """{"current":null}"""
         };

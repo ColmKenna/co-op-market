@@ -30,7 +30,7 @@ internal static class CreditEndpoints
 
     private static async Task<IResult> ShowAsync(
         int? number, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db,
-        CancellationToken token)
+        BuyerAccounts accounts, CancellationToken token)
     {
         if (number is < 1 or > 1_000_000)
             return Results.BadRequest();
@@ -42,6 +42,7 @@ internal static class CreditEndpoints
 
         CreditSettings settings = new();
         BuyerAccount[] page = [];
+        Dictionary<Guid, BuyerDebt> debts = [];
         if (business is not null)
         {
             settings = await db.CreditSettings.AsNoTracking()
@@ -49,13 +50,14 @@ internal static class CreditEndpoints
             page = await db.BuyerAccounts.AsNoTracking().Where(account => account.BusinessId == business.Id)
                 .OrderByDescending(account => account.CreatedAtUtc).ThenBy(account => account.BuyerId)
                 .Skip(((number ?? 1) - 1) * PageSize).Take(PageSize + 1).ToArrayAsync(token);
+            debts = await accounts.FindDebtsAsync(business.Id, [.. page.Select(account => account.BuyerId)], token);
         }
 
         Dictionary<Guid, string> names = await members.FindNamesAsync([.. page.Select(account => account.BuyerId)], token);
         return Results.Ok(new
         {
             settings.BusinessTerm, settings.PrivateTerm, settings.CreditLimit,
-            Buyers = page.Take(PageSize).Select(account => Describe(account, names)),
+            Buyers = page.Take(PageSize).Select(account => Describe(account, names, debts.GetValueOrDefault(account.BuyerId))),
             HasMore = page.Length > PageSize
         });
     }
@@ -99,12 +101,13 @@ internal static class CreditEndpoints
 
     private static async Task<IResult> ShowBuyerAsync(
         Guid id, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db,
-        CancellationToken token)
+        BuyerAccounts accounts, CancellationToken token)
     {
         (BuyerAccount? account, IResult? refusal) = await FindBuyerAsync(id, context, members, commerce, db, token);
         if (account is null)
             return refusal!;
-        return Results.Ok(Describe(account, await members.FindNamesAsync([id], token)));
+        Dictionary<Guid, BuyerDebt> debts = await accounts.FindDebtsAsync(account.BusinessId, [id], token);
+        return Results.Ok(Describe(account, await members.FindNamesAsync([id], token), debts.GetValueOrDefault(id)));
     }
 
     private static async Task<IResult> SaveBuyerAsync(
@@ -145,10 +148,10 @@ internal static class CreditEndpoints
         return (account, account is null ? Results.NotFound() : null);
     }
 
-    private static object Describe(BuyerAccount account, Dictionary<Guid, string> names) => new
+    private static object Describe(BuyerAccount account, Dictionary<Guid, string> names, BuyerDebt? debt) => new
     {
         Id = account.BuyerId, Name = names.GetValueOrDefault(account.BuyerId), account.Term, account.LimitChoice,
-        account.CreditLimit, account.Status
+        account.CreditLimit, account.Status, Owed = debt?.Owed ?? 0, UnpaidInvoices = debt?.Invoices ?? 0, OldestUnpaidOn = debt?.OldestOn
     };
 
     private static IResult? LimitError(decimal? limit) =>

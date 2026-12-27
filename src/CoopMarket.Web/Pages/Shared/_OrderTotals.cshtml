@@ -1,0 +1,25 @@
+@model CoopMarket.Web.Pages.Orders.TotalsView
+@{
+    var totals = Model.Totals;
+    decimal delivery = Model.PricesIncludeVat ? totals.DeliveryFee : totals.Net - totals.Goods;
+}
+<dl class="totals">
+    <div><dt>Goods</dt><dd>€@totals.Goods.ToString("F2")</dd></div>
+    <div><dt>@(Model.Collects ? "Collection" : "Delivery")</dt><dd>@(delivery == 0 ? "Free" : $"€{delivery:F2}")</dd></div>
+    @if (!Model.PricesIncludeVat)
+    {
+        @foreach (var vat in totals.Vats)
+        {
+            <div><dt>VAT at @vat.Rate.ToString("0.##")% on €@vat.Net.ToString("F2")</dt><dd>€@vat.Amount.ToString("F2")</dd></div>
+        }
+    }
+    <div class="totals-sum"><dt>Total</dt><dd>€@totals.Total.ToString("F2")</dd></div>
+</dl>
+@if (totals.Vats.Length == 0)
+{
+    <p class="hint totals-note">No VAT, because the seller isn't registered for it.</p>
+}
+else if (Model.PricesIncludeVat)
+{
+    <p class="hint totals-note">Includes €@totals.Vat.ToString("F2") VAT.</p>
+}

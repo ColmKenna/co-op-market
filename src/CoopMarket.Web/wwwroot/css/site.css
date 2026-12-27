@@ -506,7 +506,7 @@ legend {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    flex: 1 1 16rem;
+    flex: 1 1 12rem;
     max-width: 28rem;
 }
 
@@ -776,3 +776,26 @@ legend {
 .table-scroll { overflow-x: auto; }
 .table-scroll table { width: 100%; border-collapse: collapse; }
 .table-scroll th, .table-scroll td { text-align: left; padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--border); }
+
+.cart-actions { justify-content: flex-end; }
+.review-lines { list-style: none; margin: 0 0 1rem; padding: 0; }
+.review-lines li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: .6rem;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+.review-lines .hint, .review-lines .line-marker { display: block; }
+.totals { margin: 1rem 0 .5rem auto; max-width: 26rem; }
+.totals > div { display: flex; justify-content: space-between; gap: 1rem; padding-block: .25rem; }
+.totals dd { margin: 0; }
+.totals-sum { border-top: 1px solid var(--border); font-weight: 700; }
+.totals-note { text-align: right; margin-block: 0 .5rem; }
+.facts > div { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-block: .25rem; }
+.facts dt { flex: 0 0 9rem; color: var(--muted); }
+.facts dd { flex: 1 1 14rem; margin: 0; }
+.parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-block: 1rem; }
+.parties address { font-style: normal; overflow-wrap: anywhere; }
+.table-scroll .hint { display: block; }

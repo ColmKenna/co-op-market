@@ -1,5 +1,4 @@
 using CoopMarket.Api.Modules.Alerts;
-using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Members;
 
@@ -70,13 +69,7 @@ internal static class InventoryEndpoints
         bool wasEmpty = product.Sellable == 0;
         bool crossed = input.Apply(product, now);
         if (crossed)
-        {
-            db.OutgoingAlerts.Add(new OutgoingAlert
-            {
-                MemberId = member.Id, Kind = AlertKind.LowStock, SubjectId = product.Id,
-                Title = $"{product.Name} · {product.Sellable} units left", CreatedAtUtc = now
-            });
-        }
+            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, member.Id, now));
         try
         {
             await db.SaveChangesAsync(token);

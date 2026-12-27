@@ -1,3 +1,6 @@
+using System.Data.Common;
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
@@ -19,13 +22,35 @@ internal interface ICatalogueDirectory
     /// <param name="quantities">How many of each product.</param>
     Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
         IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token);
+
+    /// <summary>
+    ///     The same as <see cref="FindOffersAsync" />, but nobody can change these products until the caller's transaction
+    ///     ends.
+    /// </summary>
+    Task<Dictionary<Guid, ProductOffer>> LockOffersAsync(
+        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token);
+
+    /// <summary>
+    ///     Sets these quantities aside, as part of the caller's transaction. Lock the offers first, and check that there is
+    ///     enough. Call <see cref="DeliverAlertsAsync" /> once it is committed.
+    /// </summary>
+    Task ReserveAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, CancellationToken token);
+
+    Task DeliverAlertsAsync(CancellationToken token);
+
+    /// <returns>How these sellers deliver. Leaves out those who never said.</returns>
+    Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token);
 }
 
-internal sealed record ProductOffer(string Name, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
-    VisibleSeller Seller, BuyerPrice Price);
+/// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
+internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string, decimal> Fees);
+
+/// <param name="VatRate">In percent. Null when the seller isn't registered for VAT.</param>
+internal sealed record ProductOffer(string Name, string Sku, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
+    VisibleSeller Seller, BuyerPrice Price, decimal? VatRate);
 
 internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
-    TimeProvider clock)
+    AlertSender<CatalogueDbContext> alerts, TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
     public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
@@ -45,11 +70,70 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     public Task<List<VisibleSeller>> FindSellersAsync(Guid[] businessIds, Guid buyerId, CancellationToken token) =>
         sellersFor.FindAsync(businessIds, buyerId, token);
 
-    public async Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
+    public Task<Dictionary<Guid, ProductOffer>> FindOffersAsync(
+        IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token) =>
+        QuoteAsync(db, quantities, buyerId, role, token);
+
+    public async Task<Dictionary<Guid, ProductOffer>> LockOffersAsync(
+        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token)
+    {
+        await using CatalogueDbContext shared = await JoinAsync(transaction, token);
+        // One at a time and in the same order for everyone, so that two orders can't each wait for the other.
+        foreach (Guid id in quantities.Keys.Order())
+            await shared.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM [catalogue].[Products] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", token);
+        return await QuoteAsync(shared, quantities, buyerId, role, token);
+    }
+
+    public async Task ReserveAsync(
+        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, CancellationToken token)
+    {
+        await using CatalogueDbContext shared = await JoinAsync(transaction, token);
+        Guid[] ids = [.. quantities.Keys];
+        Product[] products = await shared.Products.Where(product => ids.Contains(product.Id)).ToArrayAsync(token);
+        Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync(
+            [.. products.Select(product => product.BusinessId).Distinct()], token);
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (Product product in products)
+        {
+            bool wasEnough = product.Sellable > product.LowStockThreshold;
+            product.Reserved += quantities[product.Id];
+            if (wasEnough && product.Sellable <= product.LowStockThreshold &&
+                owners.TryGetValue(product.BusinessId, out Guid owner))
+                shared.OutgoingAlerts.Add(LowStock(product, owner, now));
+        }
+
+        await shared.SaveChangesAsync(token);
+    }
+
+    public Task DeliverAlertsAsync(CancellationToken token) => alerts.DeliverAsync(token);
+
+    public Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token) =>
+        db.DeliverySettings.AsNoTracking().Include(settings => settings.Fees)
+            .Where(settings => businessIds.Contains(settings.BusinessId))
+            .ToDictionaryAsync(settings => settings.BusinessId, settings => new DeliveryOffer(
+                settings.Collection, settings.Fees.ToDictionary(fee => fee.County, fee => fee.Amount)), token);
+
+    internal static OutgoingAlert LowStock(Product product, Guid ownerId, DateTimeOffset now) => new()
+    {
+        MemberId = ownerId, Kind = AlertKind.LowStock, SubjectId = product.Id,
+        Title = $"{product.Name} · {product.Sellable} units left", CreatedAtUtc = now
+    };
+
+    /// <summary>Works on another module's connection, so that its changes and this module's are saved together or not at all.</summary>
+    private static async Task<CatalogueDbContext> JoinAsync(DbTransaction transaction, CancellationToken token)
+    {
+        var shared = new CatalogueDbContext(
+            new DbContextOptionsBuilder<CatalogueDbContext>().UseSqlServer(transaction.Connection!).Options);
+        await shared.Database.UseTransactionAsync(transaction, token);
+        return shared;
+    }
+
+    private async Task<Dictionary<Guid, ProductOffer>> QuoteAsync(CatalogueDbContext source,
         IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token)
     {
         Guid[] ids = [.. quantities.Keys];
-        var products = await BuyerCatalogue.Published(db).Where(p => ids.Contains(p.Id))
+        var products = await BuyerCatalogue.Published(source).Where(p => ids.Contains(p.Id))
             .Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
             .Select(p => new
             {
@@ -65,9 +149,10 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         foreach (var (product, imageId) in products.Select(p => (p.Product, p.ImageId)))
         {
             if (sellers.TryGetValue((product.BusinessId, product.SellerRole), out var seller))
-                offers[product.Id] = new ProductOffer(product.Name, product.Unit, product.MinimumOrderQuantity,
+                offers[product.Id] = new ProductOffer(product.Name, product.Sku, product.Unit, product.MinimumOrderQuantity,
                     product.Sellable, imageId, seller,
-                    ProductPricing.Quote(product, role, quantities[product.Id], seller.IsNotVatRegistered, today));
+                    ProductPricing.Quote(product, role, quantities[product.Id], seller.IsNotVatRegistered, today),
+                    seller.IsNotVatRegistered ? null : product.VatRate);
         }
         return offers;
     }

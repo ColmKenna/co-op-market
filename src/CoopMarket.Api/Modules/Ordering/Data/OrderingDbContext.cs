@@ -1,16 +1,30 @@
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CoopMarket.Api.Modules.Ordering.Data;
 
 internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> options) : DbContext(options)
 {
     public const string Schema = "ordering";
+    private const string OrderNumbers = "OrderNumbers";
+
+    /// <summary>Enough for the highest price times the highest quantity.</summary>
+    private const int AmountDigits = 28;
+
+    /// <summary>A town with its county.</summary>
+    private const int TownLimit = 160;
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartLine> CartLines => Set<CartLine>();
     public DbSet<CreditSettings> CreditSettings => Set<CreditSettings>();
     public DbSet<BuyerAccount> BuyerAccounts => Set<BuyerAccount>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<SellerLedger> SellerLedgers => Set<SellerLedger>();
+    public DbSet<SavedAddress> SavedAddresses => Set<SavedAddress>();
+    public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -44,6 +58,99 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             line.Property(l => l.PriceSeen).HasPrecision(12, 2);
             line.ToTable(table => table.HasCheckConstraint("CK_CartLines_Quantity", "[Quantity] >= 1"));
         });
+        model.AddOutgoingAlerts();
+        ConfigureOrders(model);
+        model.Entity<SellerLedger>(ledger =>
+        {
+            ledger.HasKey(l => l.BusinessId);
+            ledger.Property(l => l.BusinessId).ValueGeneratedNever();
+        });
+        model.Entity<SavedAddress>(address =>
+        {
+            address.HasKey(a => new { a.MemberId, a.Role });
+            address.Property(a => a.Name).HasMaxLength(DeliveryAddress.NameLimit);
+            address.Property(a => a.Phone).HasMaxLength(Business.PhoneMaxLength);
+            address.Property(a => a.Line1).HasMaxLength(DeliveryAddress.LineLimit);
+            address.Property(a => a.Line2).HasMaxLength(DeliveryAddress.LineLimit);
+            address.Property(a => a.Town).HasMaxLength(DeliveryAddress.LineLimit);
+            address.Property(a => a.County).HasMaxLength(DeliveryAddress.CountyLimit);
+            address.Property(a => a.Postcode).HasMaxLength(Business.PostcodeMaxLength);
+        });
+    }
+
+    private static void ConfigureOrders(ModelBuilder model)
+    {
+        model.HasSequence<long>(OrderNumbers).StartsAt(10001);
+        model.Entity<Order>(order =>
+        {
+            order.Property(o => o.Number).HasDefaultValueSql($"NEXT VALUE FOR [{Schema}].[{OrderNumbers}]");
+            order.HasIndex(o => o.Number).IsUnique();
+            order.HasIndex(o => new { o.BuyerId, o.CheckoutId, o.BusinessId }).IsUnique();
+            order.HasIndex(o => new { o.BuyerId, o.PlacedAtUtc });
+            order.HasIndex(o => new { o.BusinessId, o.PlacedAtUtc });
+            order.HasIndex(o => o.BuyerLeftAtUtc).HasFilter("[BuyerLeftAtUtc] IS NOT NULL");
+            order.HasIndex(o => o.SellerLeftAtUtc).HasFilter("[SellerLeftAtUtc] IS NOT NULL");
+            order.Property(o => o.Reference).HasMaxLength(Order.ReferenceLimit);
+            order.Property(o => o.Goods).HasPrecision(AmountDigits, 2);
+            order.Property(o => o.DeliveryFee).HasPrecision(12, 2);
+            order.Property(o => o.Net).HasPrecision(AmountDigits, 2);
+            order.Property(o => o.Vat).HasPrecision(AmountDigits, 2);
+            order.Property(o => o.Total).HasPrecision(AmountDigits, 2);
+            order.Property(o => o.Version).IsRowVersion();
+            order.ComplexProperty(o => o.Seller, ConfigureParty);
+            order.ComplexProperty(o => o.Buyer, ConfigureParty);
+            order.ComplexProperty(o => o.DeliverTo, address =>
+            {
+                address.Property(a => a.Name).HasMaxLength(DeliveryAddress.NameLimit);
+                address.Property(a => a.Phone).HasMaxLength(Business.PhoneMaxLength);
+                address.Property(a => a.Line1).HasMaxLength(DeliveryAddress.LineLimit);
+                address.Property(a => a.Line2).HasMaxLength(DeliveryAddress.LineLimit);
+                address.Property(a => a.Town).HasMaxLength(DeliveryAddress.LineLimit);
+                address.Property(a => a.County).HasMaxLength(DeliveryAddress.CountyLimit);
+                address.Property(a => a.Postcode).HasMaxLength(Business.PostcodeMaxLength);
+            });
+            order.HasMany(o => o.Lines).WithOne().HasForeignKey(l => l.OrderId);
+            order.HasMany(o => o.Vats).WithOne().HasForeignKey(v => v.OrderId);
+            order.HasOne(o => o.Invoice).WithOne().HasForeignKey<Invoice>(i => i.OrderId);
+        });
+        model.Entity<OrderLine>(line =>
+        {
+            line.ToTable("OrderLines");
+            line.HasKey(l => new { l.OrderId, l.Position });
+            line.Property(l => l.Name).HasMaxLength(Product.NameLimit);
+            line.Property(l => l.Sku).HasMaxLength(Product.SkuLimit);
+            line.Property(l => l.Unit).HasMaxLength(Product.UnitLimit);
+            line.Property(l => l.UnitPrice).HasPrecision(12, 2);
+            line.Property(l => l.VatRate).HasPrecision(5, 2);
+            line.Property(l => l.Total).HasPrecision(AmountDigits, 2);
+        });
+        model.Entity<OrderVat>(vat =>
+        {
+            vat.ToTable("OrderVats");
+            vat.HasKey(v => new { v.OrderId, v.Rate });
+            vat.Property(v => v.Rate).HasPrecision(5, 2);
+            vat.Property(v => v.Net).HasPrecision(AmountDigits, 2);
+            vat.Property(v => v.Amount).HasPrecision(AmountDigits, 2);
+        });
+        model.Entity<Invoice>(invoice =>
+        {
+            invoice.HasKey(i => i.OrderId);
+            invoice.HasIndex(i => new { i.BusinessId, i.Number }).IsUnique();
+            invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
+            invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
+        });
+    }
+
+    private static void ConfigureParty(ComplexPropertyBuilder<Party> party)
+    {
+        party.Property(p => p.Name).HasMaxLength(Business.NameMaxLength);
+        party.Property(p => p.AddressLine1).HasMaxLength(Business.AddressLineMaxLength);
+        party.Property(p => p.AddressLine2).HasMaxLength(Business.AddressLineMaxLength);
+        party.Property(p => p.Town).HasMaxLength(TownLimit);
+        party.Property(p => p.Postcode).HasMaxLength(Business.PostcodeMaxLength);
+        party.Property(p => p.VatNumber).HasMaxLength(Business.VatNumberMaxLength);
+        party.Property(p => p.Email).HasMaxLength(Business.ContactEmailMaxLength);
+        party.Property(p => p.Phone).HasMaxLength(Business.PhoneMaxLength);
     }
 }
 
