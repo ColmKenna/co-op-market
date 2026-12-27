@@ -51,6 +51,17 @@ public sealed class CoopMarketWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderHeaderDropdownHooksAndDeferredSiteScript_When_SignedIn()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile);
+        string html = await GetHomePageAsync(api, Alice);
+
+        Assert.Contains("<details class=\"notifications-menu\" data-header-dropdown>", html);
+        Assert.Contains("<details class=\"account-menu\" data-header-dropdown>", html);
+        Assert.Matches("<script src=\"/js/site\\.js\\?v=[^\"]+\" defer></script>", html);
+    }
+
+    [Fact]
     public async Task Should_GreetWithoutCreatingAProfile_When_AccountHasNoPublicName()
     {
         using var api = new StubApi(HttpStatusCode.OK, Profile);
