@@ -15,10 +15,10 @@ internal sealed class ModerationOptions
 
 /// <summary>What a report is about, looked up by whoever receives it.</summary>
 /// <param name="Type">What kind of thing.</param>
-/// <param name="Id">The listing, the member's profile or the exchange.</param>
+/// <param name="Id">The listing, the member's profile, the exchange or the rating.</param>
 /// <param name="MemberId">The member whose listing or behaviour it is.</param>
-/// <param name="Title">The listing's title, or empty for a member.</param>
-/// <param name="Description">The listing's description, or null.</param>
+/// <param name="Title">The listing's title, which rating it is, or empty for a member.</param>
+/// <param name="Description">The listing's description, what the rating says, or null.</param>
 internal sealed record ReportedSubject(ReportSubject Type, Guid Id, Guid MemberId, string Title, string? Description = null);
 
 /// <summary>Reports, and what moderators decide about them.</summary>
@@ -214,7 +214,7 @@ internal sealed class Cases(
         if (!closed || !isSeen)
             return false;
 
-        await housekeeping.RemoveListingsAsync(cancellationToken);
+        await housekeeping.RemoveReportedAsync(cancellationToken);
         await alerts.DeliverAsync(cancellationToken);
         return true;
     }
@@ -248,11 +248,18 @@ internal sealed class Cases(
     private void QueueCloseAlerts(ModerationCase moderated, CaseOutcome outcome, IReadOnlyList<Guid> reporters)
     {
         foreach (Guid reporter in reporters)
-            Alert(moderated, reporter, outcome == CaseOutcome.Dismissed ? AlertKind.ReportDismissed : AlertKind.ReportUpheld, moderated.MemberId);
+            Alert(moderated, reporter, outcome == CaseOutcome.Dismissed ? AlertKind.ReportDismissed : AlertKind.ReportUpheld,
+                // Ratings don't say who wrote them.
+                moderated.SubjectType == ReportSubject.Rating ? null : moderated.MemberId);
         if (moderated.IsKnownToMember)
             Alert(
                 moderated, moderated.MemberId,
-                outcome == CaseOutcome.ListingRemoved ? AlertKind.OwnListingTakenDown : AlertKind.WarningReceived, actorId: null);
+                outcome switch
+                {
+                    CaseOutcome.ListingRemoved => AlertKind.OwnListingTakenDown,
+                    CaseOutcome.RatingRemoved => AlertKind.OwnRatingTakenDown,
+                    _ => AlertKind.WarningReceived
+                }, actorId: null);
     }
 
     /// <summary>Changes a case that is still open.</summary>

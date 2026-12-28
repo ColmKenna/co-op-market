@@ -24,6 +24,10 @@ else
             <strong>@OrderWords.Describe(order.Status, collects)</strong>.
             @(order.IsYours ? $"You ordered this from {order.Seller.Name}." : $"{order.Buyer.Name} ordered this from you.")
         </p>
+        @if (!order.IsYours)
+        {
+            <p>Rated by sellers: @OrderWords.Describe(order.BuyerRating)</p>
+        }
         @if (order.Status == OrderStatus.Cancelled && order.Withdrawals is { Length: > 0 } && order.Lines.All(line => line.IsWithdrawn))
         {
             <p>@(order.IsYours ? "You changed your mind about all of it, so you don't have to pay for it." : "The buyer changed their mind about all of it before you sent it, so they don't have to pay for it.")</p>
@@ -88,6 +92,7 @@ else
         <partial name="_Fulfil" model="Model" />
     }
     <partial name="_Aftercare" model="Model" />
+    <partial name="_Rate" model="Model" />
     <section class="card">
         <h2>Invoice @OrderWords.InvoiceNumber(order.Invoice.Number)</h2>
         <dl class="facts">

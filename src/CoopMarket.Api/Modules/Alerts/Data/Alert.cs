@@ -190,7 +190,13 @@ public enum AlertKind
     DisputeClosed = 69,
 
     /// <summary>For a seller. A private customer changed their mind.</summary>
-    PurchaseWithdrawn = 70
+    PurchaseWithdrawn = 70,
+
+    /// <summary>For both sides of an order that completed.</summary>
+    RatingAsked = 71,
+
+    /// <summary>A moderator removed a rating that the member wrote. It is about the case, and the title says which rating.</summary>
+    OwnRatingTakenDown = 72
 }
 
 /// <summary>Something a member should know about.</summary>

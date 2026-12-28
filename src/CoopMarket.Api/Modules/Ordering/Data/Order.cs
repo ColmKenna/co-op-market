@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Places;
 
 namespace CoopMarket.Api.Modules.Ordering.Data;
 
@@ -128,6 +129,12 @@ internal sealed class Order
     public bool CanWithdraw(DateOnly today) =>
         BuyerRole == CommerceRole.Customer && Status != OrderStatus.Cancelled &&
         (DeliveredOn is not { } day || today <= day.AddDays(DaysAfterDelivery)) && Lines.Any(line => line.CanWithdraw);
+
+    /// <summary>Needs the steps. Null until then.</summary>
+    public DateTimeOffset? CompletedAtUtc => Steps.SingleOrDefault(step => step.Status == OrderStatus.Completed)?.AtUtc;
+
+    /// <summary>The last day on which both sides can rate each other. Needs the steps. Null until the order is complete.</summary>
+    public DateOnly? RateUntil => CompletedAtUtc is { } completed ? Ireland.Day(completed).AddDays(Rating.DaysToRate) : null;
 
     public bool CanConfirm => Status is OrderStatus.Dispatched or OrderStatus.Delivered && Dispute is not { IsOpen: true };
 

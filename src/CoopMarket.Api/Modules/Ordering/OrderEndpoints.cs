@@ -106,7 +106,8 @@ internal static class OrderEndpoints
     }
 
     private static async Task<IResult> ShowAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, TimeProvider clock, CancellationToken token)
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, Ratings ratings, TimeProvider clock,
+        CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
@@ -115,6 +116,9 @@ internal static class OrderEndpoints
 
         bool isYours = order.BuyerId == member.Id;
         DateOnly today = Ireland.Today(clock);
+        Rating? rating = await ratings.FindOwnAsync(order.Id, isByBuyer: isYours, token);
+        RatingSummary? buyerRating = isYours ? null : await ratings.SummarizeBuyerAsync(order.BuyerId, token);
+        bool hasOtherLeft = (isYours ? order.SellerLeftAtUtc : order.BuyerLeftAtUtc) is not null;
         DateTimeOffset undoableSince = clock.GetUtcNow() - Payments.TimeToUndo;
         return Results.Ok(new
         {
@@ -129,6 +133,8 @@ internal static class OrderEndpoints
                 }),
             CanConfirm = isYours && order.CanConfirm, CanDispute = isYours && order.CanDispute,
             CanWithdraw = isYours && order.CanWithdraw(today),
+            order.RateUntil, CanRate = rating is null && !hasOtherLeft && order.RateUntil >= today, BuyerRating = buyerRating,
+            Rating = rating is null ? null : new { rating.Stars, rating.Text, rating.Topics, IsRemoved = rating.RemovedAtUtc is not null },
             order.DeliveredOn, AnswerUntil = order.DeliveredOn?.AddDays(Order.DaysAfterDelivery),
             Withdrawals = order.Withdrawals.OrderBy(withdrawal => withdrawal.AtUtc).Select(withdrawal => new
             {

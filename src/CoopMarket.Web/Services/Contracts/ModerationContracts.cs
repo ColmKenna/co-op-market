@@ -40,7 +40,8 @@ public enum ReportSubject
 {
     Listing,
     Member,
-    Conversation
+    Conversation,
+    Rating
 }
 
 /// <summary>Why a member reports something.</summary>
@@ -61,7 +62,8 @@ public enum ReportProgress
     Dismissed,
     Upheld,
     ListingRemoved,
-    Warned
+    Warned,
+    RatingRemoved
 }
 
 public sealed record ReportReceivedDto(Guid CaseId);
@@ -69,7 +71,7 @@ public sealed record ReportReceivedDto(Guid CaseId);
 public sealed record OwnReportDto(ReportReason Reason, string Details, DateTimeOffset ReportedAtUtc);
 
 /// <param name="Title">The listing's title, or empty for a member.</param>
-/// <param name="MemberName">Who it is about, or null when that is the member who asks or they left.</param>
+/// <param name="MemberName">Who it is about, or null when that is the member who asks, when they left, and for a rating.</param>
 /// <param name="IsAboutYou">Whether it is about the member who asks. Otherwise they reported it.</param>
 /// <param name="Note">What a moderator wrote to the member it is about, or null.</param>
 public sealed record OwnCaseDto(
@@ -92,7 +94,8 @@ public enum CaseOutcome
     Dismissed,
     ListingRemoved,
     Warned,
-    Escalated
+    Escalated,
+    RatingRemoved
 }
 
 /// <summary>What an administrator decided about a report that a moderator passed on.</summary>

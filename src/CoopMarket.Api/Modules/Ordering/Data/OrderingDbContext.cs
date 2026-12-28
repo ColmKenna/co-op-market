@@ -23,6 +23,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<DocumentEmail> DocumentEmails => Set<DocumentEmail>();
+    public DbSet<Rating> Ratings => Set<Rating>();
     public DbSet<SellerLedger> SellerLedgers => Set<SellerLedger>();
     public DbSet<SavedAddress> SavedAddresses => Set<SavedAddress>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
@@ -179,6 +180,19 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             withdrawal.ToTable("Withdrawals");
             withdrawal.HasKey(w => new { w.OrderId, w.Id });
             withdrawal.Property(w => w.Id).ValueGeneratedNever();
+        });
+        model.Entity<Rating>(rating =>
+        {
+            rating.ToTable(table => table.HasCheckConstraint("CK_Ratings_Stars", $"[Stars] BETWEEN 1 AND {Rating.Best}"));
+            rating.Property(r => r.Id).ValueGeneratedNever();
+            rating.HasIndex(r => new { r.OrderId, r.IsByBuyer }).IsUnique();
+            rating.HasIndex(r => new { r.BusinessId, r.SellerRole, r.Month })
+                .HasFilter("[IsByBuyer] = 1 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
+            rating.HasIndex(r => new { r.BuyerId, r.Month })
+                .HasFilter("[IsByBuyer] = 0 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
+            rating.HasIndex(r => r.AuthorId);
+            rating.Property(r => r.Text).HasMaxLength(Rating.TextLimit);
+            rating.HasOne<Order>().WithMany().HasForeignKey(r => r.OrderId);
         });
     }
 

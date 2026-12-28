@@ -83,6 +83,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["ordering.Withdrawals"] = "Stay with the order",
         ["ordering.DocumentEmails"] = "Sent within a day, or given up",
         ["ordering.OutgoingAlerts"] = "Deleted for the recipient",
+        ["ordering.Ratings"] = "About them deleted. What they wrote stays with the order, without a name",
         ["ordering.SavedAddresses"] = "Deleted",
         ["ordering.SellerLedgers"] = "Deleted. Holds only the last numbers",
         ["security.RefusedRequests"] = "Stay. Hold only IDs",

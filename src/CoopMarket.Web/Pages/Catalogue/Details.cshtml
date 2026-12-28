@@ -1,5 +1,6 @@
 @page "/catalogue/{id:guid}"
 @model CoopMarket.Web.Pages.Catalogue.DetailsModel
+@using CoopMarket.Web.Pages.Orders
 @{
     ViewData["Title"] = Model.Product?.Name ?? "Product";
 }
@@ -102,7 +103,7 @@ else
         <p>Sold by <button type="button" class="btn btn-secondary" popovertarget="seller">@business.Name</button></p>
         <div popover id="seller" class="seller-popover">
             <h2>@business.Name</h2>
-            <p>@business.Role · Not yet rated</p>
+            <p>@business.Role · @OrderWords.Describe(item.Seller.Rating)</p>
             <p>Joined @IrishTime.DescribeDay(business.JoinedAtUtc)</p>
             <p><a asp-page="/Catalogue/Seller" asp-route-id="@business.Id" asp-route-role="@business.Role">Full seller profile</a></p>
             <button class="btn btn-secondary" type="button" popovertarget="seller" popovertargetaction="hide">Close</button>

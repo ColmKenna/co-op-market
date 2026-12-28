@@ -1,0 +1,63 @@
+@model CoopMarket.Web.Pages.Orders.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    var order = Model.Order!;
+    string other = order.IsYours ? order.Seller.Name : order.Buyer.Name;
+    RatingTopic[] topics = [order.IsYours ? RatingTopic.Goods : RatingTopic.Payment, RatingTopic.Delivery, RatingTopic.Communication];
+}
+@if (order.Rating is { } rating)
+{
+    <section class="card" id="rating">
+        <h2>Your rating of @other</h2>
+        <p>
+            <strong>@rating.Stars out of 5</strong>
+            @if (rating.Topics.Length > 0)
+            {
+                <span>· @string.Join(", ", rating.Topics.Select(OrderWords.Describe))</span>
+            }
+        </p>
+        @if (rating.Text is { } text)
+        {
+            <p class="multiline">@text</p>
+        }
+        <p class="hint">@(rating.IsRemoved ? "A moderator removed it, so nobody else sees it." : "Others see it without your name.")</p>
+    </section>
+}
+else if (order.CanRate && order.RateUntil is { } until)
+{
+    <section class="card" id="rating">
+        <h2>How was it with @other?</h2>
+        <p>You can rate them once for this order, until @IrishTime.Describe(until). You can't change it later.</p>
+        <form method="post" asp-page="/Orders/Details" asp-page-handler="Rate" asp-route-id="@order.Id" class="form-stack">
+            <input type="hidden" asp-for="RatingId" />
+            <div class="field">
+                <label asp-for="Stars">Your rating</label>
+                <select asp-for="Stars" asp-items="OrderWords.Stars" required aria-describedby="stars-error">
+                    <option value="">Choose a rating</option>
+                </select>
+                <span id="stars-error" asp-validation-for="Stars"></span>
+            </div>
+            <fieldset class="field">
+                <legend>What is it about? (optional)</legend>
+                @foreach (RatingTopic topic in topics)
+                {
+                    <label class="choice"><input type="checkbox" name="Topics" value="@topic" checked="@Model.Topics.Contains(topic)" /> @OrderWords.Describe(topic)</label>
+                }
+            </fieldset>
+            <div class="field">
+                <label asp-for="Text">What should others know? (optional)</label>
+                <textarea asp-for="Text" rows="3" maxlength="500" aria-describedby="text-hint text-error"></textarea>
+                <span id="text-hint" class="hint">Others see your role and the month, such as "A retailer, June 2026", and never your name. So don't write anything that says who you are.</span>
+                <span id="text-error" asp-validation-for="Text"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Publish rating</button>
+        </form>
+    </section>
+}
+else if (order.RateUntil is { } ended)
+{
+    <section class="card" id="rating">
+        <h2>Rating</h2>
+        <p>This order could be rated until @IrishTime.Describe(ended).</p>
+    </section>
+}

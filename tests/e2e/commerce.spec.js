@@ -373,6 +373,17 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByText('It is settled').click();
   await buyer.getByRole('button', { name: 'Close the dispute' }).click();
   await expect(buyer.getByText('The dispute is closed, and the order is complete.')).toBeVisible();
+  // Both rate each other, and nobody sees who wrote it.
+  await buyer.getByLabel('Your rating').selectOption({ label: '4, good' });
+  await buyer.getByLabel('Quality of the products').check();
+  await buyer.getByLabel('What should others know? (optional)').fill('Tasty, but some were frozen.');
+  await buyer.getByRole('button', { name: 'Publish rating' }).click();
+  await expect(buyer.getByRole('heading', { name: 'Your rating of Shannon Valley Foods' })).toBeVisible();
+  await page.goto(order);
+  await expect(page.getByText('Rated by sellers: Not yet rated')).toBeVisible();
+  await page.getByLabel('Your rating').selectOption({ label: '5, excellent' });
+  await page.getByRole('button', { name: 'Publish rating' }).click();
+  await expect(page.getByText('Rated by sellers: 5.0 out of 5 (1 rating)')).toBeVisible();
   await buyer.getByRole('link', { name: 'Withdraw from contract here' }).click();
   await buyer.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(buyer.getByText('Choose at least one product.')).toBeVisible();
@@ -395,6 +406,11 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByRole('button', { name: 'Copy into my cart' }).click();
   await expect(buyer.getByText('Quantities changed to what you can buy: Carrots (6 instead of 7).')).toBeVisible();
   await expect(buyer.getByLabel('Quantity of Carrots')).toHaveValue('6');
+  await buyer.getByRole('link', { name: 'Shannon Valley Foods' }).click();
+  await expect(buyer.getByText('Tasty, but some were frozen.')).toBeVisible();
+  await expect(buyer.getByText(/^A customer, /)).toBeVisible();
+  await buyer.getByRole('link', { name: 'Report this rating' }).click();
+  await expect(buyer.getByRole('heading', { name: 'Report this rating' })).toBeVisible();
   await context.close();
   await page.goto('/buyers');
   await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
