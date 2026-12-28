@@ -54,7 +54,6 @@ internal static class ProductDetails
             .OrderBy(i => i.Position).Select(i => i.Id).ToArrayAsync(token);
         if (images.Length == 0)
             return Results.NotFound();
-
         bool subscribed = await services.Db.RestockRequests.AnyAsync(
             r => r.ProductId == product.Id && r.MemberId == memberId, token);
         bool isYours = (await services.Commerce.FindBusinessAsync(memberId, token))?.Id == product.BusinessId;
@@ -67,7 +66,7 @@ internal static class ProductDetails
         bool subscribed, bool isYours, BuyerPrice price, Dictionary<Guid, Category> categories) => new
     {
         product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
-        product.Brand, product.Highlights, product.Specifications, product.StockStatus,
+        product.IsFinalSale, product.Brand, product.Highlights, product.Specifications, product.StockStatus,
         Images = images, Seller = seller, Quantity = units,
         Subscribed = subscribed, IsYours = isYours, Price = price,
         Breadcrumbs = BuyerCatalogue.Ancestors(categories[product.CategoryId], categories)

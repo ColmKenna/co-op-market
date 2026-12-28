@@ -22,6 +22,8 @@ internal static class CartEndpoints
         group.MapPut("/products/{id:guid}", SetQuantityAsync);
         group.MapDelete("/products/{id:guid}", RemoveAsync);
         group.MapPost("/repair", RepairAsync);
+        group.MapPost("/reopening", ReopenAsync);
+        group.MapPost("/orders/{id:guid}", CopyOrderAsync);
     }
 
     private static Task<IResult> ShowAsync(
@@ -55,10 +57,17 @@ internal static class CartEndpoints
     private static Task<IResult> RepairAsync(
         HttpContext context, IMemberDirectory members, Carts carts, CancellationToken token) =>
         AsBuyerAsync(context, members, async (member, role) =>
-        {
-            await carts.RepairAsync(member, role, token);
-            return Results.NoContent();
-        }, token);
+            Results.Ok(await carts.RepairAsync(member, role, token)), token);
+
+    private static Task<IResult> ReopenAsync(
+        HttpContext context, IMemberDirectory members, Carts carts, CancellationToken token) =>
+        AsBuyerAsync(context, members, async (member, role) =>
+            ApiResults.NoContentOrConflict(await carts.ReopenAsync(member, role, token)), token);
+
+    private static Task<IResult> CopyOrderAsync(
+        Guid id, HttpContext context, IMemberDirectory members, Carts carts, CancellationToken token) =>
+        AsBuyerAsync(context, members, async (member, role) =>
+            await carts.CopyOrderAsync(member, role, id, token) is { } copy ? Results.Ok(copy) : Results.NotFound(), token);
 
     internal static async Task<IResult> AsBuyerAsync(
         HttpContext context, IMemberDirectory members, Func<Guid, CommerceRole, Task<IResult>> answer, CancellationToken token) =>

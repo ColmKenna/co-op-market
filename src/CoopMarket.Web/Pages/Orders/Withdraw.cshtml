@@ -1,0 +1,76 @@
+@page "/orders/{id:guid}/withdraw"
+@model CoopMarket.Web.Pages.Orders.WithdrawModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Withdraw from contract";
+}
+@if (Model.Order is not { } order)
+{
+    <h1>Withdraw from contract</h1>
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <p><a asp-page="/Orders/Details" asp-route-id="@order.Id">Order @order.Number</a></p>
+    <h1>Withdraw from contract</h1>
+    @if (!ViewData.ModelState.IsValid)
+    {
+        <div asp-validation-summary="All" class="alert alert-error" role="alert"></div>
+    }
+    @if (!order.CanWithdraw)
+    {
+        <section class="card">
+            <p>You can't withdraw from anything in this order any more. If something is wrong with it, contact @order.Seller.Name@(order.Seller.Email is null ? "" : $" at {order.Seller.Email}").</p>
+        </section>
+    }
+    else
+    {
+        <section class="card">
+            <p>You changed your mind? Choose what you don't want to keep. You don't have to give a reason.</p>
+            <form method="post" asp-page="/Orders/Withdraw" asp-route-id="@order.Id" class="form-stack">
+                <input type="hidden" asp-for="WithdrawalId" />
+                <fieldset>
+                    <legend>What you don't want</legend>
+                    @foreach (var line in order.Lines)
+                    {
+                        <div class="field check">
+                            <input type="checkbox" id="line-@line.Position" name="Positions" value="@line.Position" checked="@Model.Positions.Contains(line.Position)" disabled="@(!line.CanWithdraw)" />
+                            <label for="line-@line.Position">
+                                @line.Name, @line.Quantity × @line.Unit, €@line.Total.ToString("F2")
+                                @if (line.IsWithdrawn)
+                                {
+                                    <span class="hint">You withdrew from this already.</span>
+                                }
+                                else if (line.IsFinalSale)
+                                {
+                                    <span class="hint">The seller said before you ordered that you can't change your mind about this.</span>
+                                }
+                            </label>
+                        </div>
+                    }
+                </fieldset>
+                <h2>Who withdraws</h2>
+                <dl class="facts">
+                    <div><dt>Name</dt><dd>@order.Buyer.Name</dd></div>
+                    <div><dt>Contract</dt><dd>Order @order.Number from @order.Seller.Name, @IrishTime.Describe(order.PlacedAtUtc)</dd></div>
+                    <div><dt>We confirm it to</dt><dd>The email address that you sign in with</dd></div>
+                </dl>
+                <h2>What happens then</h2>
+                <ul>
+                    @if (order.Status is OrderStatus.Placed or OrderStatus.Processing)
+                    {
+                        <li>The seller hasn't sent it, so they don't send what you choose.</li>
+                    }
+                    else
+                    {
+                        <li>You send the products back within 14 days, and pay for sending them.</li>
+                        <li>You may have to pay for lost value if you did more with them than you needed to look at them.</li>
+                    }
+                    <li>You get a credit note. What you paid comes back within 14 days, but the seller may wait until the products are back or you show that you sent them.</li>
+                    <li>If you keep nothing of the order, you get the delivery fee back too.</li>
+                </ul>
+                <button type="submit" class="btn btn-primary">Confirm withdrawal</button>
+            </form>
+        </section>
+    }
+}

@@ -91,16 +91,27 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         IQueryable<Order> orders, bool isSeller, CancellationToken token) =>
     [
         .. (await orders.AsNoTracking().Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-                .Include(order => order.Steps).Include(order => order.Payments).Include(order => order.CreditNotes)
+                .Include(order => order.Steps).Include(order => order.Withdrawals).Include(order => order.Dispute)
+                .ThenInclude(dispute => dispute!.Messages).Include(order => order.Payments).Include(order => order.CreditNotes)
                 .ThenInclude(note => note.Vats).AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
             .Select(order => new
             {
                 order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
                 order.WishedOn, order.Term, order.PricesIncludeVat, order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
                 Lines = order.Lines.OrderBy(line => line.Position)
-                    .Select(line => new { line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total })
+                    .Select(line => new
+                    {
+                        line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total, line.IsFinalSale,
+                        WithdrawnAtUtc = order.Withdrawals.SingleOrDefault(withdrawal => withdrawal.Id == line.WithdrawalId)?.AtUtc
+                    })
                     .ToArray(),
-                order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
+                Dispute = order.Dispute is not { } dispute ? null : new
+                {
+                    dispute.OpenedAtUtc, dispute.ClosedAtUtc, dispute.IsClosedByBuyer,
+                    Messages = dispute.Messages.OrderBy(message => message.SentAtUtc)
+                        .Select(message => new { From = message.IsFromBuyer ? "Buyer" : "Seller", message.Text, message.SentAtUtc }).ToArray()
+                },
+                order.DeliveredOn, order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
                 Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status)
                     .Select(step => new { step.Status, step.AtUtc }).ToArray(),
                 VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),

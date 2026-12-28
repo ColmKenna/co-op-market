@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Ordering;
 
-/// <summary>Emails invoices, payment confirmations and credit notes to buyers. An invoice also confirms the order.</summary>
+/// <summary>Emails invoices, payment confirmations, credit notes and confirmations of a withdrawal to buyers. An invoice also confirms the order.</summary>
 internal sealed class DocumentMailer(
     OrderingDbContext db, IMemberDirectory members, IAccountDetails accounts, IApiEmailSender sender,
     IOptions<ApiEmailOptions> options, TimeProvider clock, ILogger<DocumentMailer> logger)
@@ -75,12 +75,13 @@ internal sealed class DocumentMailer(
             return;
         await sender.SendAsync(
             new ApiEmailMessage(
-                email, written.Subject, written.Body, new ApiEmailAttachment(written.FileName, InvoiceDocument.ContentType, written.Pdf)),
+                email, written.Subject, written.Body,
+                written.Pdf is null ? null : new ApiEmailAttachment(written.FileName, InvoiceDocument.ContentType, written.Pdf)),
             token);
     }
 
     /// <returns>Null when there is nothing to confirm any more.</returns>
-    private static (string Subject, string Body, string FileName, byte[] Pdf)? Write(Order order, DocumentEmail item, string websiteUrl)
+    private static (string Subject, string Body, string FileName, byte[]? Pdf)? Write(Order order, DocumentEmail item, string websiteUrl)
     {
         switch (item.Kind)
         {
@@ -99,6 +100,13 @@ internal sealed class DocumentMailer(
                 return (
                     $"Credit note from {order.Seller.Name} for order {order.Number}", CreditNoteBody(order, note, websiteUrl),
                     CreditNoteDocument.FileName(note), CreditNoteDocument.Create(order, note));
+            case DocumentKind.Withdrawal:
+                Withdrawal withdrawal = order.Withdrawals.Single(withdrawal => withdrawal.Id == item.WithdrawalId);
+                return (
+                    $"You withdrew from your purchase from {order.Seller.Name}, order {order.Number}",
+                    Close(
+                        new StringBuilder(WithdrawalWords.Confirm(order, withdrawal)).AppendLine().AppendLine("Your order:"), order,
+                        websiteUrl), "", null);
             default:
                 throw new InvalidOperationException($"No document for {item.Kind}.");
         }
@@ -143,6 +151,8 @@ internal sealed class DocumentMailer(
             $"Pay the seller by {InvoiceDocument.Date(order.Invoice.DueOn)}, and mention {InvoiceDocument.Number(order.Invoice)}. " +
             "coop-market doesn't take payments.");
         body.AppendLine().AppendLine("How to pay:").AppendLine(InvoiceDocument.PaymentInstructions(order));
+        if (WithdrawalWords.AboutTheRight(order, websiteUrl) is { Length: > 0 } right)
+            body.AppendLine().Append(right);
         return Close(
             body.AppendLine().AppendLine("The invoice is attached. You can also find it with your order:"), order, websiteUrl);
     }

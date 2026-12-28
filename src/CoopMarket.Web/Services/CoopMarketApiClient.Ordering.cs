@@ -20,8 +20,16 @@ public sealed partial class CoopMarketApiClient
         SendAsync(ct => httpClient.DeleteAsync($"/api/v1/cart/products/{productId}", ct), Nothing, token);
 
     /// <summary>Takes out what can't be bought, and changes quantities to what can.</summary>
-    public Task<ApiResult<Done>> RepairCartAsync(CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), Nothing, token);
+    public Task<ApiResult<CartCopyDto>> RepairCartAsync(CancellationToken token) =>
+        SendAsync<CartCopyDto>(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), token);
+
+    /// <summary>Makes an expired cart active again. The answer is a conflict when it expired too long ago.</summary>
+    public Task<ApiResult<Done>> ReopenCartAsync(CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync("/api/v1/cart/reopening", null, ct), Nothing, token);
+
+    /// <summary>Adds what the member ordered before to their cart, as far as it can be bought now.</summary>
+    public Task<ApiResult<CartCopyDto>> CopyOrderToCartAsync(Guid orderId, CancellationToken token) =>
+        SendAsync<CartCopyDto>(ct => httpClient.PostAsync($"/api/v1/cart/orders/{orderId}", null, ct), token);
 
     public Task<ApiResult<CheckoutContactDto>> GetCheckoutContactAsync(CancellationToken token) =>
         SendAsync<CheckoutContactDto>(ct => httpClient.GetAsync("/api/v1/checkout/contact", ct), token);
@@ -73,6 +81,25 @@ public sealed partial class CoopMarketApiClient
         Guid orderId, Guid noteId, decimal? amount, string? reason, CancellationToken token) =>
         SendAsync(
             ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/credit-notes/{noteId}", new { amount, reason }, ct), Nothing,
+            token);
+
+    public Task<ApiResult<Done>> ConfirmReceiptAsync(Guid orderId, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"/api/v1/orders/{orderId}/receipt", null, ct), Nothing, token);
+
+    /// <summary>Writes to the other side of a dispute. The buyer's first message opens it.</summary>
+    /// <param name="messageId">Chosen by the page, so that sending it twice writes it once.</param>
+    public Task<ApiResult<Done>> WriteAboutDisputeAsync(Guid orderId, Guid messageId, string? text, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/dispute/messages/{messageId}", new { text }, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> CloseDisputeAsync(Guid orderId, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"/api/v1/orders/{orderId}/dispute/closing", null, ct), Nothing, token);
+
+    /// <param name="withdrawalId">Chosen by the page, so that sending it twice counts once.</param>
+    /// <param name="positions">The lines that the buyer doesn't want any more.</param>
+    public Task<ApiResult<Done>> WithdrawAsync(Guid orderId, Guid withdrawalId, int[] positions, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/withdrawals/{withdrawalId}", new { positions }, ct), Nothing,
             token);
 
     public Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token) =>

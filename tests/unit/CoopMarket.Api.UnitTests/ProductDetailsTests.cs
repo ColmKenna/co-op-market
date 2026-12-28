@@ -95,6 +95,7 @@ public sealed class ProductDetailsTests
             Highlights = "Hand picked",
             Specifications = "Box of twelve",
             MinimumOrderQuantity = 5,
+            IsFinalSale = true,
             CategoryId = child.Id,
             Category = child,
             Available = 25,
@@ -112,6 +113,7 @@ public sealed class ProductDetailsTests
 
         Assert.Equal(product.Id, GetProperty<Guid>(payload, "Id"));
         Assert.Equal("Carrots", GetProperty<string>(payload, "Name"));
+        Assert.True(GetProperty<bool>(payload, "IsFinalSale"));
         Assert.Equal(5, GetProperty<int>(payload, "Quantity"));
         Assert.True(GetProperty<bool>(payload, "Subscribed"));
         Assert.False(GetProperty<bool>(payload, "IsYours"));

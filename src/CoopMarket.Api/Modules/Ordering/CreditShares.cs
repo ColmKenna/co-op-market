@@ -37,12 +37,30 @@ internal static class CreditShares
         return [.. left.Zip(gross, Share).Where(share => Gross(share) > 0)];
     }
 
+    /// <summary>Takes back these lines, with the VAT rate of each.</summary>
+    /// <param name="order">With prices that include VAT, and with its VAT and credit notes.</param>
+    /// <returns>No more than what is left of each rate, because the seller may have taken back a part of it before.</returns>
+    public static VatShare[] ForLines(Order order, IEnumerable<OrderLine> lines)
+    {
+        VatShare[] credited = Of(order.CreditNotes.SelectMany(note => note.Vats));
+        return
+        [
+            .. lines.Where(line => line.VatRate is not null).GroupBy(line => line.VatRate).SelectMany(group =>
+            {
+                VatShare[] invoiced = Of(order.Vats.Where(vat => vat.Rate == group.Key));
+                VatShare[] before = [.. credited.Where(share => share.Rate == group.Key)];
+                decimal amount = Math.Min(group.Sum(line => line.Total), invoiced.Sum(Gross) - before.Sum(Gross));
+                return amount > 0 ? Divide(invoiced, before, amount) : [];
+            })
+        ];
+    }
+
     public static VatShare[] Of(IEnumerable<OrderVat> vats) => [.. vats.Select(vat => new VatShare(vat.Rate, vat.Net, vat.Amount))];
 
     public static VatShare[] Of(IEnumerable<CreditNoteVat> vats) =>
         [.. vats.Select(vat => new VatShare(vat.Rate, vat.Net, vat.Amount))];
 
-    private static decimal Gross(VatShare vat) => vat.Net + vat.Amount;
+    public static decimal Gross(VatShare vat) => vat.Net + vat.Amount;
 
     private static VatShare Share(VatShare left, decimal gross)
     {

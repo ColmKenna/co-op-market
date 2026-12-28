@@ -195,6 +195,11 @@
                 <input asp-for="MinimumOrderQuantity" type="number" min="1" required aria-describedby="minimum-error" />
                 <span id="minimum-error" asp-validation-for="MinimumOrderQuantity"></span>
             </div>
+            <div class="field check">
+                <input asp-for="IsFinalSale" aria-describedby="final-help" />
+                <label asp-for="IsFinalSale">Private customers can't change their mind about this product</label>
+                <span class="hint" id="final-help">The law gives them 14 days for most products. Tick this only where it makes an exception, such as for what is made to order or spoils quickly. Buyers see it before they order.</span>
+            </div>
             @if (!catalogue.Complete && Model.Selected?.State is null or "Draft")
             {
                 <div class="field check">

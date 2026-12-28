@@ -150,7 +150,8 @@ public sealed class ActivityModel(
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered
                 or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
-                or AlertKind.PaymentOverdue or AlertKind.HoldSuggested => "/Orders/Details",
+                or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
+                or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => "/Orders/Details",
             AlertKind.ListingChanged => "/Listings/Details",
             AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
                 "/Reports/Details",

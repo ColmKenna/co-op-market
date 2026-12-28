@@ -13,6 +13,7 @@ public static class OrderWords
         OrderStatus.Dispatched => "Sent",
         OrderStatus.Delivered => "Delivered",
         OrderStatus.Cancelled => "Cancelled",
+        OrderStatus.Completed => "Completed",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null)
     };
 
@@ -54,6 +55,8 @@ public static class OrderWords
     {
         if (order.InvoiceStatus is InvoiceStatus.Paid or InvoiceStatus.Void)
             return null;
+        if (order.IsDisputed)
+            return "paused while there is a dispute";
         int days = order.DueOn.DayNumber - today.DayNumber;
         return days switch
         {
