@@ -31,10 +31,12 @@ else
                 <input type="hidden" asp-for="WithdrawalId" />
                 <fieldset>
                     <legend>What you don't want</legend>
+                    <span id="Positions-error" asp-validation-for="Positions"></span>
                     @foreach (var line in order.Lines)
                     {
                         <div class="field check">
-                            <input type="checkbox" id="line-@line.Position" name="Positions" value="@line.Position" checked="@Model.Positions.Contains(line.Position)" disabled="@(!line.CanWithdraw)" />
+                            <input type="checkbox" id="line-@line.Position" name="Positions" value="@line.Position"
+                                   asp-validation-error-id="Positions-error" checked="@Model.Positions.Contains(line.Position)" disabled="@(!line.CanWithdraw)" />
                             <label for="line-@line.Position">
                                 @line.Name, @line.Quantity × @line.Unit, €@line.Total.ToString("F2")
                                 @if (line.IsWithdrawn)

@@ -31,6 +31,7 @@
                     <span class="hint">Requests, replies, listing changes, messages, proposed terms and handover plans.</span>
                 </span>
             </label>
+            <span asp-validation-for="RequestsAndMessages"></span>
 
             <label class="choice">
                 <input asp-for="LoansAndReturns" />
@@ -39,6 +40,7 @@
                     <span class="hint">Handovers, reminders before due dates, overdue notices, extensions and returns.</span>
                 </span>
             </label>
+            <span asp-validation-for="LoansAndReturns"></span>
 
             <label class="choice">
                 <input asp-for="ReviewsAndVouches" />
@@ -47,6 +49,7 @@
                     <span class="hint">When another member leaves a review or vouches for you.</span>
                 </span>
             </label>
+            <span asp-validation-for="ReviewsAndVouches"></span>
 
             <label class="choice">
                 <input asp-for="ReportsAndClaims" />
@@ -55,6 +58,7 @@
                     <span class="hint">Updates on reports you made and claims on loans.</span>
                 </span>
             </label>
+            <span asp-validation-for="ReportsAndClaims"></span>
 
             <label class="choice">
                 <input asp-for="Business" />
@@ -63,6 +67,7 @@
                     <span class="hint">Salesperson affiliation requests, decisions, endings, low-stock alerts and requested restock notifications.</span>
                 </span>
             </label>
+            <span asp-validation-for="Business"></span>
         </fieldset>
 
         <div class="actions">

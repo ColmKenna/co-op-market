@@ -84,11 +84,13 @@ else
             <div class="field check">
                 <input asp-for="SaveContact" />
                 <label asp-for="SaveContact">Remember this for my next order</label>
+                <span asp-validation-for="SaveContact"></span>
             </div>
             <div class="actions">
                 <button type="submit" class="btn @(review.Total is null && !hasLineProblems ? "btn-primary" : "btn-secondary")" asp-page-handler="Cost">Show the cost for this address</button>
             </div>
         </section>
+        <span asp-validation-for="CollectFrom"></span>
         @foreach (var seller in review.Sellers)
         {
             <section class="card" id="seller-@seller.Cart.BusinessId" aria-labelledby="name-@seller.Cart.BusinessId">
@@ -133,7 +135,8 @@ else
                 @if (seller.CanCollect)
                 {
                     <div class="field check">
-                        <input type="checkbox" id="collect-@seller.Cart.BusinessId" name="CollectFrom" value="@seller.Cart.BusinessId" checked="@seller.Collects" />
+                        <input type="checkbox" id="collect-@seller.Cart.BusinessId" name="CollectFrom" value="@seller.Cart.BusinessId"
+                               asp-validation-error-id="CollectFrom-error" checked="@seller.Collects" />
                         <label for="collect-@seller.Cart.BusinessId">I'll collect this myself, for free</label>
                     </div>
                 }

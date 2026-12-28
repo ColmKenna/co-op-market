@@ -39,6 +39,7 @@ else if (order.CanRate && order.RateUntil is { } until)
             </div>
             <fieldset class="field">
                 <legend>What is it about? (optional)</legend>
+                <span asp-validation-for="Topics"></span>
                 @foreach (RatingTopic topic in topics)
                 {
                     <label class="choice"><input type="checkbox" name="Topics" value="@topic" checked="@Model.Topics.Contains(topic)" /> @OrderWords.Describe(topic)</label>

@@ -128,7 +128,7 @@ public sealed class ValidationAriaTagHelperTests
     {
         var attrs = new TagHelperAttributeList
         {
-            { "id", "Input_Title" },
+            { "id", "custom-control" },
             { "class", "input-validation-error" }
         };
         (ValidationAriaTagHelper helper, TagHelperContext context, TagHelperOutput output) =
@@ -203,6 +203,27 @@ public sealed class ValidationAriaTagHelperTests
         Assert.Equal("true", output.Attributes["aria-invalid"].Value);
         Assert.Equal("input-validation-error", output.Attributes["class"].Value);
         Assert.Equal("Input_Title-error", output.Attributes["aria-describedby"].Value);
+    }
+
+    [Theory]
+    [InlineData(true, "Choose one.", "hint Positions-error")]
+    [InlineData(false, "Choose one.", "hint")]
+    [InlineData(true, null, "hint")]
+    public void Process_GroupErrorIsLinkedOnlyForInvalidParticipatingControls(bool enabled, string? error, string expected)
+    {
+        var attributes = new TagHelperAttributeList
+        {
+            { "id", "line-0" }, { "name", "Positions" }, { "aria-describedby", "hint" }
+        };
+        var (helper, context, output) = CreateNameHelper("input", attributes, "Positions", error);
+        helper.ApplyValidationAria = enabled;
+        helper.ErrorId = "Positions-error";
+
+        helper.Process(context, output);
+
+        Assert.Equal(expected, output.Attributes["aria-describedby"].Value);
+        Assert.Equal(enabled && error is not null, output.Attributes.ContainsName("aria-invalid"));
+        Assert.Equal(enabled && error is not null, output.Attributes.ContainsName("class"));
     }
 
     private static (ValidationAriaTagHelper Helper, TagHelperContext Context, TagHelperOutput Output) CreateNameHelper(

@@ -39,13 +39,21 @@ public sealed class ValidationAriaTagHelper : TagHelper
     [HtmlAttributeName("asp-for")]
     public ModelExpression? For { get; set; }
 
+    /// <summary>Use a shared message for controls such as a group of checkboxes.</summary>
+    [HtmlAttributeName("asp-validation-error-id")]
+    public string? ErrorId { get; set; }
+
+    /// <summary>Repeated forms can handle errors for the submitted row themselves.</summary>
+    [HtmlAttributeName("asp-validation-aria")]
+    public bool ApplyValidationAria { get; set; } = true;
+
     [HtmlAttributeNotBound]
     [ViewContext]
     public ViewContext? ViewContext { get; set; }
 
     public override void Process(TagHelperContext context, TagHelperOutput output)
     {
-        if (ViewContext is null)
+        if (!ApplyValidationAria || ViewContext is null)
             return;
 
         string? inputType = GetTrimmedAttributeString(output.Attributes, "type")
@@ -107,22 +115,26 @@ public sealed class ValidationAriaTagHelper : TagHelper
         output.Attributes.SetAttribute("class", string.Join(" ", classes));
     }
 
-    private static void MergeErrorDescribedBy(TagHelperOutput output, string fieldKey)
+    private void MergeErrorDescribedBy(TagHelperOutput output, string fieldKey)
     {
         string existingDescribedBy = GetAttributeString(output.Attributes, "aria-describedby");
         List<string> tokens = existingDescribedBy
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .ToList();
 
-        if (tokens.Any(IsErrorToken))
+        if (string.IsNullOrWhiteSpace(ErrorId) && tokens.Any(IsErrorToken))
             return;
 
-        string? elementId = GetTrimmedAttributeString(output.Attributes, "id");
-        string? errorId = !string.IsNullOrEmpty(elementId)
-            ? $"{elementId}{ErrorSuffix}"
-            : CreateSanitizedErrorId(fieldKey);
+        string? errorId = ErrorId?.Trim();
+        if (string.IsNullOrEmpty(errorId))
+        {
+            string? elementId = GetTrimmedAttributeString(output.Attributes, "id");
+            errorId = For is null && !string.IsNullOrEmpty(elementId)
+                ? $"{elementId}{ErrorSuffix}"
+                : CreateSanitizedErrorId(fieldKey);
+        }
 
-        if (string.IsNullOrWhiteSpace(errorId))
+        if (string.IsNullOrEmpty(errorId) || tokens.Contains(errorId, StringComparer.Ordinal))
             return;
 
         tokens.Add(errorId);

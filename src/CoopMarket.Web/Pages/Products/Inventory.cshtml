@@ -56,6 +56,7 @@ else
             <div class="field check">
                 <input asp-for="AutoHide" />
                 <label asp-for="AutoHide">Hide this product from search when sellable stock reaches zero</label>
+                <span asp-validation-for="AutoHide"></span>
             </div>
             <button type="submit" class="btn btn-primary">Save inventory</button>
         </form>

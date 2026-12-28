@@ -41,6 +41,7 @@
                         else if (payment.CanUndo)
                         {
                             bool isRefused = Model.WasRefused && Model.UndoId == payment.Id;
+                            bool invalidReason = isRefused && ViewData.ModelState[nameof(Model.UndoReason)]?.Errors.Count > 0;
                             string field = $"undo-{payment.Id}";
                             <details class="prompt" open="@isRefused">
                                 <summary class="btn btn-secondary" aria-label="Undo the payment of €@payment.Amount.ToString("F2")">Undo this payment</summary>
@@ -50,8 +51,13 @@
                                         <input type="hidden" name="UndoId" value="@payment.Id" />
                                         <div class="field">
                                             <label for="@field">Why do you undo it?</label>
-                                            <textarea id="@field" name="UndoReason" rows="2" maxlength="500" required aria-describedby="@field-error">@(isRefused ? Model.UndoReason : "")</textarea>
-                                            <span id="@field-error">@if (isRefused) { @Html.ValidationMessage("UndoReason") }</span>
+                                            <textarea id="@field" name="UndoReason" rows="2" maxlength="500" required asp-validation-aria="false"
+                                                      aria-invalid="@(invalidReason ? "true" : null)"
+                                                      aria-describedby="@(invalidReason ? $"{field}-error" : null)">@(isRefused ? Model.UndoReason : "")</textarea>
+                                            @if (invalidReason)
+                                            {
+                                                <span id="@field-error" asp-validation-for="UndoReason"></span>
+                                            }
                                         </div>
                                         <button type="submit" class="btn btn-secondary">Undo it</button>
                                     </form>
@@ -82,6 +88,7 @@
                     <div class="field">
                         <label asp-for="Method">Paid by</label>
                         <select asp-for="Method" asp-items="OrderWords.PaymentMethods"></select>
+                        <span asp-validation-for="Method"></span>
                     </div>
                     <div class="field">
                         <label asp-for="Reference">Reference (optional)</label>

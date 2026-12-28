@@ -876,6 +876,17 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Sale price", html);
         Assert.Equal(wholesale, html.Contains("From quantity"));
         Assert.Equal(wholesale, html.Contains("Buyer role"));
+        if (wholesale)
+        {
+            using var invalid = await SendFormAsync(client, cookies, path, new()
+            {
+                ["__RequestVerificationToken"] = ExtractToken(html),
+                ["UnitPrice"] = "invalid", ["Rows[0].Quantity"] = "invalid"
+            });
+            string errors = await invalid.Content.ReadAsStringAsync();
+            AssertFieldError(errors, "UnitPrice", "UnitPrice-error");
+            AssertFieldError(errors, "Rows[0].Quantity", "Rows_0__Quantity-error");
+        }
         api.Responses[$"/api/v1/catalogue/me/products/{id}/prices"] = (HttpStatusCode.NoContent, "");
         using var result = await SendFormAsync(client, cookies, path, new()
         {
@@ -956,11 +967,18 @@ public sealed class CommerceWebIntegrationTests
         };
         await using var factory = CreateFactory(api);
         using var client = CreateClient(factory, Alice);
-        string html = await client.GetStringAsync("/products/delivery");
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/products/delivery");
         Assert.Contains("Fees[Antrim]", html);
         Assert.Contains("Fees[Cork]", html);
         Assert.Contains("Fees[Donegal]", html);
         Assert.Contains("4.50", html);
+
+        using var invalid = await SendFormAsync(client, cookies, "/products/delivery", new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["Fees[Cork]"] = "bad", ["Fees[Antrim]"] = "0"
+        });
+        AssertFieldError(await invalid.Content.ReadAsStringAsync(), "Fees[Cork]", "Fees_Cork_-error");
     }
 
     [Fact]
@@ -1109,6 +1127,12 @@ public sealed class CommerceWebIntegrationTests
         html = await refused.Content.ReadAsStringAsync();
         Assert.Contains("Only 9 left. Enter a smaller quantity.", html);
         Assert.Contains("value=\"50\"", html);
+
+        using var invalid = await SendFormAsync(client, cookies, "/cart?handler=Quantity",
+            new() { ["__RequestVerificationToken"] = token, ["id"] = ProductId, ["quantity"] = "bad" });
+        html = await invalid.Content.ReadAsStringAsync();
+        AssertFieldError(html, "quantity", $"error-{ProductId}");
+        Assert.Single(Regex.Matches(html, "aria-invalid=\"true\""));
 
         api.Responses[$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.NoContent, "");
         foreach (string handler in new[] { "Quantity", "Remove" })
@@ -1650,6 +1674,9 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains(">Confirm withdrawal</button>", html);
         Assert.Matches("<input[^>]*id=\"line-1\"[^>]*disabled", html);
         Assert.DoesNotMatch("<input[^>]*id=\"line-0\"[^>]*disabled", html);
+        api.Responses[withdrawal] = (HttpStatusCode.BadRequest, """{"errors":{"positions":["Choose a product."]}}""");
+        html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
+        AssertFieldError(html, "Positions", "Positions-error", 2);
         form["Positions"] = "0";
         api.Responses[withdrawal] = (HttpStatusCode.ServiceUnavailable, "");
         html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
@@ -1758,15 +1785,22 @@ public sealed class CommerceWebIntegrationTests
         html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/buyers/{ProductId}");
         Assert.Matches("<input[^>]*value=\"OnHold\"[^>]*checked=\"checked\"", html);
         Assert.Matches("<input[^>]*value=\"Own\"[^>]*checked=\"checked\"", html);
+        var radios = Regex.Matches(html, "<input[^>]*type=\"radio\"[^>]*>");
+        Assert.Equal(6, radios.Count);
+        Assert.Equal(6, radios.Select(r => Regex.Match(r.Value, " id=\"([^\"]+)\"").Groups[1].Value).Distinct().Count());
         Assert.Contains("value=\"250.5", html);
         Dictionary<string, string> form = new()
         {
             ["__RequestVerificationToken"] = token, ["Term"] = "", ["LimitChoice"] = "Own", ["CreditLimit"] = "",
             ["Status"] = "Blocked"
         };
+        api.Respond = request => request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == buyer
+            ? (HttpStatusCode.OK, BuyerJson)
+            : null;
         api.Responses[buyer] = (HttpStatusCode.BadRequest, """{"errors":{"CreditLimit":["Enter the credit limit for this buyer."]}}""");
         using var incomplete = await SendFormAsync(client, cookies, $"/buyers/{ProductId}", form);
         Assert.Equal(HttpStatusCode.OK, incomplete.StatusCode);
+        AssertFieldError(await incomplete.Content.ReadAsStringAsync(), "CreditLimit", "CreditLimit-error");
         api.Responses[buyer] = (HttpStatusCode.NoContent, "");
         using var changed = await SendFormAsync(client, cookies, $"/buyers/{ProductId}", form);
         Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
@@ -1829,7 +1863,9 @@ public sealed class CommerceWebIntegrationTests
             "pricesIncludeVat":false,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],"lines":[],
             "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-31","status":"PartlyPaid","paid":10,"credited":5,"balance":30},
             "payments":[{"id":"{{{MemberId}}}","amount":10,"paidOn":"2026-07-02","method":"BankTransfer","reference":"T-1",
-            "notes":null,"recordedAtUtc":"2026-07-02T12:00:00+00:00","undoneAtUtc":null,"undoReason":null,"canUndo":true}],
+            "notes":null,"recordedAtUtc":"2026-07-02T12:00:00+00:00","undoneAtUtc":null,"undoReason":null,"canUndo":true},
+            {"id":"{{{ProductId}}}","amount":5,"paidOn":"2026-07-02","method":"BankTransfer",
+            "recordedAtUtc":"2026-07-02T12:01:00+00:00","canUndo":true}],
             "creditNotes":[]}
             """);
         string sellerHtml = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}"));
@@ -1856,6 +1892,9 @@ public sealed class CommerceWebIntegrationTests
         api.Responses[$"{paymentPath}/undoing"] = (HttpStatusCode.BadRequest, """{"errors":{"undoReason":["Say why you undo this payment."]}}""");
         string undoHtml = await PostOrderAsync("Undo", new() { ["UndoId"] = MemberId, ["UndoReason"] = "" });
         Assert.Contains(defaultAlert, undoHtml);
+        AssertFieldError(undoHtml, "UndoReason", $"undo-{MemberId}-error");
+        Assert.Single(Regex.Matches(undoHtml, "aria-invalid=\"true\""));
+        Assert.DoesNotContain($"undo-{ProductId}-error", undoHtml);
         AssertDisclosureOpen(undoHtml, "Undo this payment", expectedOpen: true);
 
         // Unparseable CreditAmount with empty CreditReason keeps both bound properties null.
@@ -1996,6 +2035,16 @@ public sealed class CommerceWebIntegrationTests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         }
+    }
+
+    private static void AssertFieldError(string html, string field, string errorId, int count = 1)
+    {
+        var controls = Regex.Matches(html, $"<(?:input|select|textarea) [^>]*name=\"{Regex.Escape(field)}\"[^>]*>")
+            .Where(m => m.Value.Contains("aria-invalid=\"true\"")).ToArray();
+        Assert.Equal(count, controls.Length);
+        Assert.All(controls, control => Assert.Contains(errorId,
+            Regex.Match(control.Value, "aria-describedby=\"([^\"]+)\"").Groups[1].Value.Split(' ')));
+        Assert.Single(Regex.Matches(html, $" id=\"{Regex.Escape(errorId)}\""));
     }
 
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>

@@ -24,10 +24,12 @@ else
             <div class="field">
                 <label asp-for="BusinessTerm">Businesses pay</label>
                 <select asp-for="BusinessTerm" asp-items="PaymentTerms.Options"></select>
+                <span asp-validation-for="BusinessTerm"></span>
             </div>
             <div class="field">
                 <label asp-for="PrivateTerm">Private customers pay</label>
                 <select asp-for="PrivateTerm" asp-items="PaymentTerms.Options"></select>
+                <span asp-validation-for="PrivateTerm"></span>
             </div>
             <div class="field">
                 <label asp-for="CreditLimit">Credit limit (€)</label>

@@ -92,6 +92,7 @@ public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession com
     private Task<IActionResult> RefuseAsync(Guid id, string message, CancellationToken token)
     {
         Refused = (id, Request.Form["quantity"], message);
+        ModelState.Remove("quantity");
         return OnGetAsync(token);
     }
 }

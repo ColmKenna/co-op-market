@@ -90,6 +90,40 @@ public sealed class ValidationMessageIdTagHelperTests
     }
 
     [Fact]
+    public void WebFormControls_HaveMatchingMessagesAndDistinctRadioIds()
+    {
+        string pages = Path.Combine(FindRepositoryRoot(), "src", "CoopMarket.Web", "Pages");
+        foreach (string file in Directory.EnumerateFiles(pages, "*.cshtml", SearchOption.AllDirectories))
+        {
+            string markup = File.ReadAllText(file);
+            var radioIds = new HashSet<string>();
+            foreach (Match match in Regex.Matches(markup, @"<(?:input|select|textarea)\b[^>]*>"))
+            {
+                string tag = match.Value;
+                if (tag.Contains("type=\"hidden\""))
+                    continue;
+
+                string field = Regex.Match(tag, @"\basp-for=""([^""]+)""").Groups[1].Value;
+                if (field.Length > 0)
+                {
+                    Assert.True(markup.Contains($"asp-validation-for=\"{field}\""), $"{file} lacks a message for {field}");
+                    if (tag.Contains("type=\"radio\""))
+                    {
+                        string id = Regex.Match(tag, @"\sid=""([^""]+)""").Groups[1].Value;
+                        Assert.True(id.Length > 0 && radioIds.Add(id), $"{file} has a missing or duplicate radio id in {tag}");
+                    }
+                }
+                else if (Regex.IsMatch(tag, @"\sid=""[^""]*@[^""]*""") && Regex.IsMatch(tag, @"\sname=""[a-zA-Z]"))
+                {
+                    // Repeated rows have dynamic IDs but post the same field name.
+                    Assert.True(tag.Contains("asp-validation-aria=\"false\"") || tag.Contains("asp-validation-error-id="),
+                        $"{file} needs a row or group error target for {tag}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void AllWebRazorPageValidationSpans_ResolveToDeterministicErrorIds()
     {
         string pagesDirectory = Path.Combine(FindRepositoryRoot(), "src", "CoopMarket.Web", "Pages");

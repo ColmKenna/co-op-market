@@ -24,12 +24,14 @@ else
             <select asp-for="Term" asp-items="PaymentTerms.Options">
                 <option value="">Same as everyone</option>
             </select>
+            <span asp-validation-for="Term"></span>
         </div>
         <fieldset class="field">
             <legend>Credit limit</legend>
-            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Standard" /> Same as everyone</label>
-            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Unlimited" /> No limit</label>
-            <label class="choice"><input type="radio" asp-for="LimitChoice" value="Own" /> The amount below</label>
+            <label class="choice"><input type="radio" id="LimitChoice-Standard" asp-for="LimitChoice" value="Standard" /> Same as everyone</label>
+            <label class="choice"><input type="radio" id="LimitChoice-Unlimited" asp-for="LimitChoice" value="Unlimited" /> No limit</label>
+            <label class="choice"><input type="radio" id="LimitChoice-Own" asp-for="LimitChoice" value="Own" /> The amount below</label>
+            <span asp-validation-for="LimitChoice"></span>
         </fieldset>
         <div class="field">
             <label asp-for="CreditLimit">Amount for this buyer (€)</label>
@@ -38,9 +40,10 @@ else
         </div>
         <fieldset class="field">
             <legend>Account</legend>
-            <label class="choice"><input type="radio" asp-for="Status" value="Active" /> Active</label>
-            <label class="choice"><input type="radio" asp-for="Status" value="OnHold" /> On hold. They can't place new orders, and are asked to contact you.</label>
-            <label class="choice"><input type="radio" asp-for="Status" value="Blocked" /> Blocked. They no longer see your products, and aren't told why.</label>
+            <label class="choice"><input type="radio" id="Status-Active" asp-for="Status" value="Active" /> Active</label>
+            <label class="choice"><input type="radio" id="Status-OnHold" asp-for="Status" value="OnHold" /> On hold. They can't place new orders, and are asked to contact you.</label>
+            <label class="choice"><input type="radio" id="Status-Blocked" asp-for="Status" value="Blocked" /> Blocked. They no longer see your products, and aren't told why.</label>
+            <span asp-validation-for="Status"></span>
         </fieldset>
         <button class="btn btn-primary" type="submit">Save buyer</button>
     </form>
