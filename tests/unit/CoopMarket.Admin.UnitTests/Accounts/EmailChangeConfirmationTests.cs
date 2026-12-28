@@ -1,19 +1,12 @@
 using System.Text;
+using CoopMarket.Accounts;
 using CoopMarket.Configuration;
 using CoopMarket.Data;
 using CoopMarket.Email;
 using CoopMarket.Pages.Account;
 using CoopMarket.Services.Users;
-using Duende.IdentityServer.Stores;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.AspNetCore.Mvc.Routing;
-using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -40,12 +33,12 @@ public sealed class EmailChangeConfirmationTests
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, 250, TimeSpan.Zero));
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, OldEmail);
 
-        ConfirmEmailChangeModel model = harness.CreateModel(UserId, OldEmail.ToUpperInvariant(), ValidToken);
-        await model.OnGetAsync();
-        Assert.Equal(ConfirmationStep.AlreadyConfirmed, model.Step);
+        ConfirmationStep initialStep = await harness.Service.GetInitialStepAsync(UserId, OldEmail.ToUpperInvariant());
+        Assert.Equal(ConfirmationStep.AlreadyConfirmed, initialStep);
 
-        await model.OnPostAsync(CancellationToken.None);
-        Assert.Equal(ConfirmationStep.AlreadyConfirmed, model.Step);
+        ConfirmationStep confirmedStep = await harness.Service.ConfirmAsync(
+            UserId, OldEmail.ToUpperInvariant(), EncodeToken(ValidToken), CancellationToken.None);
+        Assert.Equal(ConfirmationStep.AlreadyConfirmed, confirmedStep);
         harness.UserDetails.Verify(
             s => s.RevokeUserAccessAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -62,10 +55,10 @@ public sealed class EmailChangeConfirmationTests
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, 250, TimeSpan.Zero));
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, OldEmail);
 
-        ConfirmEmailChangeModel model = harness.CreateModel(userId, email, ValidToken);
-        await model.OnPostAsync(CancellationToken.None);
+        ConfirmationStep step = await harness.Service.ConfirmAsync(
+            userId, email, EncodeToken(ValidToken), CancellationToken.None);
 
-        Assert.Equal(ConfirmationStep.LinkRejected, model.Step);
+        Assert.Equal(ConfirmationStep.LinkRejected, step);
         harness.UserDetails.Verify(
             s => s.RevokeUserAccessAsync(It.IsAny<UserActionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -81,10 +74,10 @@ public sealed class EmailChangeConfirmationTests
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, OldEmail);
         await harness.SeedUserAsync(OtherUserId, otherEmail, otherUserName);
 
-        ConfirmEmailChangeModel model = harness.CreateModel(UserId, NewEmail, ValidToken);
-        await model.OnPostAsync(CancellationToken.None);
+        ConfirmationStep step = await harness.Service.ConfirmAsync(
+            UserId, NewEmail, EncodeToken(ValidToken), CancellationToken.None);
 
-        Assert.Equal(ConfirmationStep.LinkRejected, model.Step);
+        Assert.Equal(ConfirmationStep.LinkRejected, step);
         ApplicationUser unchanged = (await harness.FindUserFromDatabaseAsync(UserId))!;
         Assert.Equal(OldEmail, unchanged.Email);
         Assert.Equal(OldEmail, unchanged.UserName);
@@ -103,21 +96,21 @@ public sealed class EmailChangeConfirmationTests
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, startMillisecond, TimeSpan.Zero));
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, OldEmail);
 
-        ConfirmEmailChangeModel model = harness.CreateModel(UserId, $"  {NewEmail}  ", ValidToken);
-        Task postTask = model.OnPostAsync(CancellationToken.None);
+        Task<ConfirmationStep> confirmTask = harness.Service.ConfirmAsync(
+            UserId, $"  {NewEmail}  ", EncodeToken(ValidToken), CancellationToken.None);
 
-        Assert.False(postTask.IsCompleted);
+        Assert.False(confirmTask.IsCompleted);
 
         if (expectedDelayMs > 1)
         {
             fakeTime.Advance(TimeSpan.FromMilliseconds(expectedDelayMs - 1));
-            Assert.False(postTask.IsCompleted);
+            Assert.False(confirmTask.IsCompleted);
         }
 
         fakeTime.Advance(TimeSpan.FromMilliseconds(1));
-        await postTask;
+        ConfirmationStep step = await confirmTask;
 
-        Assert.Equal(ConfirmationStep.Confirmed, model.Step);
+        Assert.Equal(ConfirmationStep.Confirmed, step);
         ApplicationUser updated = (await harness.FindUserFromDatabaseAsync(UserId))!;
         Assert.Equal(NewEmail, updated.Email);
         Assert.Equal(NewEmail, updated.UserName);
@@ -135,14 +128,14 @@ public sealed class EmailChangeConfirmationTests
         var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, 999, TimeSpan.Zero));
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, customUserName);
 
-        ConfirmEmailChangeModel model = harness.CreateModel(UserId, NewEmail, ValidToken);
-        Task postTask = model.OnPostAsync(CancellationToken.None);
+        Task<ConfirmationStep> confirmTask = harness.Service.ConfirmAsync(
+            UserId, NewEmail, EncodeToken(ValidToken), CancellationToken.None);
 
-        Assert.False(postTask.IsCompleted);
+        Assert.False(confirmTask.IsCompleted);
         fakeTime.Advance(TimeSpan.FromMilliseconds(1));
-        await postTask;
+        ConfirmationStep step = await confirmTask;
 
-        Assert.Equal(ConfirmationStep.Confirmed, model.Step);
+        Assert.Equal(ConfirmationStep.Confirmed, step);
         ApplicationUser updated = (await harness.FindUserFromDatabaseAsync(UserId))!;
         Assert.Equal(NewEmail, updated.Email);
         Assert.Equal(customUserName, updated.UserName);
@@ -155,15 +148,18 @@ public sealed class EmailChangeConfirmationTests
         using TestHarness harness = await CreateHarnessAsync(fakeTime, OldEmail, OldEmail);
         using var cts = new CancellationTokenSource();
 
-        ConfirmEmailChangeModel model = harness.CreateModel(UserId, NewEmail, ValidToken);
-        Task postTask = model.OnPostAsync(cts.Token);
+        Task<ConfirmationStep> confirmTask = harness.Service.ConfirmAsync(
+            UserId, NewEmail, EncodeToken(ValidToken), cts.Token);
 
-        Assert.False(postTask.IsCompleted);
+        Assert.False(confirmTask.IsCompleted);
 
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => postTask);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => confirmTask);
     }
+
+    private static string EncodeToken(string rawToken) =>
+        WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(rawToken));
 
     private static async Task<TestHarness> CreateHarnessAsync(
         FakeTimeProvider fakeTime, string email, string userName)
@@ -202,7 +198,15 @@ public sealed class EmailChangeConfirmationTests
         var emails = new AccountEmailSender(
             delivery, cache, Options.Create(new AccountOptions { ApplicationName = "CoopMarket" }));
 
-        var harness = new TestHarness(connection, db, userManager, userDetails, delivery, cache, emails, fakeTime);
+        var service = new EmailChangeConfirmation(
+            userManager,
+            db,
+            userDetails.Object,
+            emails,
+            Options.Create(new EmailOptions()),
+            fakeTime);
+
+        var harness = new TestHarness(connection, db, userManager, userDetails, delivery, cache, service);
         await harness.SeedUserAsync(UserId, email, userName);
         return harness;
     }
@@ -214,10 +218,10 @@ public sealed class EmailChangeConfirmationTests
         Mock<IUserDetailsService> userDetails,
         EmailDeliveryService delivery,
         MemoryCache cache,
-        AccountEmailSender emails,
-        FakeTimeProvider fakeTime) : IDisposable
+        EmailChangeConfirmation service) : IDisposable
     {
         public Mock<IUserDetailsService> UserDetails { get; } = userDetails;
+        public EmailChangeConfirmation Service { get; } = service;
 
         public async Task SeedUserAsync(string id, string email, string userName)
         {
@@ -234,39 +238,6 @@ public sealed class EmailChangeConfirmationTests
 
         public Task<ApplicationUser?> FindUserFromDatabaseAsync(string id) =>
             db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id);
-
-        public ConfirmEmailChangeModel CreateModel(string? userId, string? email, string? rawToken)
-        {
-            var httpContext = new DefaultHttpContext();
-            var routeData = new RouteData();
-            routeData.Values["page"] = "/Account/ConfirmEmailChange";
-            var modelState = new ModelStateDictionary();
-            var pageContext =
-                new PageContext(new ActionContext(httpContext, routeData, new PageActionDescriptor(), modelState))
-                {
-                    ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), modelState)
-                };
-
-            var urlHelper = new Mock<IUrlHelper>();
-            urlHelper.SetupGet(u => u.ActionContext).Returns(pageContext);
-            urlHelper.Setup(u => u.RouteUrl(It.IsAny<UrlRouteContext>())).Returns("/Account/Login");
-
-            return new ConfirmEmailChangeModel(
-                userManager,
-                db,
-                UserDetails.Object,
-                Mock.Of<IClientStore>(),
-                emails,
-                Options.Create(new EmailOptions()),
-                fakeTime)
-            {
-                PageContext = pageContext,
-                Url = urlHelper.Object,
-                UserId = userId,
-                Email = email,
-                Code = rawToken is null ? null : WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(rawToken))
-            };
-        }
 
         public void Dispose()
         {

@@ -38,13 +38,13 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
     public string? ClientName { get; private set; }
 
     public async Task OnGetAsync() =>
-        await ShowAsync(await FindUserAsync() is { EmailConfirmed: true }
+        await ShowAsync(await userManager.FindUserByIdAsync(UserId) is { EmailConfirmed: true }
             ? ConfirmationStep.AlreadyConfirmed
             : ConfirmationStep.Ask);
 
     public async Task OnPostAsync()
     {
-        ApplicationUser? user = await FindUserAsync();
+        ApplicationUser? user = await userManager.FindUserByIdAsync(UserId);
         if (user is { EmailConfirmed: true })
             await ShowAsync(ConfirmationStep.AlreadyConfirmed);
         else if (user is not null &&
@@ -53,9 +53,6 @@ public sealed class ConfirmEmailModel(UserManager<ApplicationUser> userManager, 
         else
             await ShowAsync(ConfirmationStep.LinkRejected);
     }
-
-    private async Task<ApplicationUser?> FindUserAsync() =>
-        string.IsNullOrEmpty(UserId) ? null : await userManager.FindByIdAsync(UserId);
 
     private async Task ShowAsync(ConfirmationStep step)
     {
