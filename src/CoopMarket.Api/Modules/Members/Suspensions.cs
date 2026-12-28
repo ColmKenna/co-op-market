@@ -1,12 +1,9 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
-using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
-using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Pagination;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -25,14 +22,11 @@ internal sealed record RunningSuspension(Guid MemberId, string MemberName, DateT
 
 /// <summary>Who may not take part, and why.</summary>
 internal sealed class Suspensions(
-    MembersDbContext db, IListingDirectory listings, IMemberExchanges exchanges, ICommerceDirectory commerce,
+    MembersDbContext db, MemberVisibility visibility, IMemberExchanges exchanges,
     IEscalations escalations, AlertSender<MembersDbContext> alerts, IOptions<SuspensionOptions> options,
     TimeProvider clock, ILogger<Suspensions> logger)
 {
     public const int PageSize = 20;
-
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
 
     /// <summary>
     ///     How long the effects are repeated after a change. Something that the member or somebody else sent at the same
@@ -70,7 +64,7 @@ internal sealed class Suspensions(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
         {
             db.ChangeTracker.Clear();
             return await db.Suspensions.AnyAsync(
@@ -128,16 +122,12 @@ internal sealed class Suspensions(
             {
                 if (suspension.EndedAtUtc is null)
                 {
-                    await listings.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
-                    await commerce.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
+                    await visibility.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
                     await exchanges.SuspendAsync(suspension.MemberId, suspension.Id, cancellationToken);
                     await escalations.SettleForSuspendedAsync(suspension.MemberId, suspension.StartedBy, cancellationToken);
                 }
                 else if (await FindRunningAsync(suspension.MemberId, cancellationToken) is null)
-                {
-                    await listings.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
-                    await commerce.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
-                }
+                    await visibility.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
 
                 if (clock.GetUtcNow() >= (suspension.EndedAtUtc ?? suspension.StartedAtUtc) + SettlesAfter)
                     await db.Suspensions.Where(done => done.Id == suspension.Id && done.EndedAtUtc == suspension.EndedAtUtc)

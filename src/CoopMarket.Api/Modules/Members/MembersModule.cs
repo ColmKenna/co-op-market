@@ -37,6 +37,9 @@ internal static class MembersModule
                 "Suspension:ContactEmail must be the email address where a suspended member can object.")
             .Validate(options => options.HistoryYears is >= 1 and <= 100, "Suspension:HistoryYears must be from 1 to 100.")
             .ValidateOnStart();
+        builder.Services.AddScoped<MemberVisibility>();
+        builder.Services.AddScoped<DepartureWarningSender>();
+        builder.Services.AddScoped<MemberEraser>();
         builder.Services.AddScoped<Suspensions>();
         builder.Services.AddScoped<Departures>();
         builder.Services.AddSingleton<ExportTurns>();
