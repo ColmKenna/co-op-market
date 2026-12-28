@@ -37,6 +37,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.PriceTier"] = "Deleted with the product",
         ["catalogue.OutgoingAlerts"] = "Removed before the business is erased",
+        ["catalogue.ProductChanges"] = "Deleted with the product. Those they made for others stay without who made them",
         ["catalogue.Products"] = "Deleted before the business",
         ["commerce.Affiliations"] = "Deleted, as wholesaler or salesperson",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",

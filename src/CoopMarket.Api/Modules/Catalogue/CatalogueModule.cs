@@ -11,6 +11,7 @@ internal static class CatalogueModule
 
     public static void AddCatalogueModule(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddScoped<SellerCatalogues>();
         builder.Services.AddScoped<ProductChanges>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
         builder.Services.AddScoped<BuyerSellers>();
