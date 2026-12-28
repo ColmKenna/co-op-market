@@ -436,6 +436,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByRole('link', { name: 'Withdraw from contract here' }).click();
   await buyer.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(buyer.getByText('Choose at least one product.')).toBeVisible();
+  await expect(buyer.getByLabel(/Carrots, 7 × box/)).toHaveAccessibleDescription('Choose at least one product.');
   await buyer.getByLabel(/Carrots, 7 × box/).check();
   await buyer.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(buyer.getByText('This invoice is void, so nothing has to be paid.')).toBeVisible();

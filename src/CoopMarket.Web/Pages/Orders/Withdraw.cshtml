@@ -13,10 +13,7 @@ else
 {
     <p><a asp-page="/Orders/Details" asp-route-id="@order.Id">Order @order.Number</a></p>
     <h1>Withdraw from contract</h1>
-    @if (!ViewData.ModelState.IsValid)
-    {
-        <div asp-validation-summary="All" class="alert alert-error" role="alert"></div>
-    }
+    <partial name="_ValidationAlert" />
     @if (!order.CanWithdraw)
     {
         <section class="card">

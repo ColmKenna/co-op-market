@@ -1791,6 +1791,8 @@ public sealed class CommerceWebIntegrationTests
         api.Responses[withdrawal] = (HttpStatusCode.BadRequest, """{"errors":{"positions":["Choose a product."]}}""");
         html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
         AssertFieldError(html, "Positions", "Positions-error", 2);
+        Assert.Single(Regex.Matches(html, "Choose a product\\."));
+        Assert.Contains("Correct the fields below and try again.", html);
         form["Positions"] = "0";
         api.Responses[withdrawal] = (HttpStatusCode.ServiceUnavailable, "");
         html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
