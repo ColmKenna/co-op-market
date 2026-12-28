@@ -1,0 +1,10 @@
+@model IReadOnlyList<CoopMarket.Web.Services.SalespersonAffiliationDto>
+<section class="card">
+    <h3>Manage products</h3>
+    <ul>
+        @foreach (var item in Model)
+        {
+            <li><a asp-page="/Products/Index" asp-route-business="@item.BusinessId">@item.BusinessName</a></li>
+        }
+    </ul>
+</section>

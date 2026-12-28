@@ -14,16 +14,30 @@ public enum CartProblem
 
 /// <param name="PriceSeen">The price that the buyer last saw, if it is different now.</param>
 /// <param name="Left">How many are left, if that is fewer than the buyer wants.</param>
+/// <param name="IsFinalSale">Whether private customers can't change their mind about it.</param>
 public sealed record CartLineDto(
     Guid ProductId, string Name, string Unit, Guid? ImageId, int Quantity, int? MinimumOrderQuantity,
-    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left);
+    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left,
+    bool IsFinalSale = false);
 
 /// <param name="Name">Null when the seller doesn't trade any more, or not with this buyer.</param>
 /// <param name="IsOnHold">Whether the seller stopped this buyer from placing new orders.</param>
 public sealed record CartSellerDto(
     Guid BusinessId, string? Name, CommerceRole? Role, string? ContactEmail, PaymentTerm? Term, bool IsOnHold, CartLineDto[] Lines, decimal Subtotal);
 
-public sealed record CartDto(CartSellerDto[] Sellers, decimal Total);
+/// <param name="IsExpired">Whether the buyer has to reopen or copy it before they can order.</param>
+/// <param name="CanReopen">Whether an expired cart can be reopened. Otherwise it can only be copied.</param>
+public sealed record CartDto(
+    CartSellerDto[] Sellers, decimal Total, DateTimeOffset? ChangedAtUtc = null, bool IsExpired = false, bool CanReopen = false);
+
+/// <param name="Wanted">How many there were.</param>
+/// <param name="Quantity">How many are in the cart now.</param>
+public sealed record ChangedCopyDto(string Name, int Wanted, int Quantity);
+
+/// <summary>What came of copying products into the cart.</summary>
+/// <param name="Count">How many products were copied.</param>
+/// <param name="LeftOut">The products that can't be bought now.</param>
+public sealed record CartCopyDto(int Count, string[] LeftOut, ChangedCopyDto[] Changed);
 
 public sealed record CartCountDto(int Count);
 
@@ -115,7 +129,8 @@ public enum OrderStatus
     Processing,
     Dispatched,
     Delivered,
-    Cancelled
+    Cancelled,
+    Completed
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<InvoiceStatus>))]
@@ -155,7 +170,7 @@ public sealed record PaymentInput(decimal? Amount, string? PaidOn, PaymentMethod
 /// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
 public sealed record OrderSummaryDto(
     Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
-    InvoiceStatus InvoiceStatus, DateOnly DueOn);
+    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed = false);
 
 /// <summary>A buyer or seller as they were when the order was placed.</summary>
 public sealed record PartyDto(
@@ -163,13 +178,14 @@ public sealed record PartyDto(
     string? Phone);
 
 public sealed record OrderLineDto(
-    string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total);
+    string Name, string Sku, string Unit, int Quantity, decimal UnitPrice, decimal? VatRate, decimal Total, int Position = 0,
+    bool IsFinalSale = false, bool IsWithdrawn = false, bool CanWithdraw = false);
 
 /// <param name="PaymentInstructions">Null when the seller gave none.</param>
 /// <param name="Balance">What is left to pay. Below zero when the seller has to pay something back.</param>
 public sealed record InvoiceDto(
     int Number, DateOnly IssuedOn, DateOnly DueOn, InvoiceStatus Status, string? PaymentInstructions = null,
-    decimal Paid = 0, decimal Credited = 0, decimal Balance = 0)
+    decimal Paid = 0, decimal Credited = 0, decimal Balance = 0, bool IsDisputed = false)
 {
     /// <summary>Whether something is left to pay.</summary>
     [JsonIgnore]
@@ -193,6 +209,48 @@ public sealed record OrderStepDto(OrderStatus Status, DateTimeOffset AtUtc);
 public sealed record OrderProgressInput(
     OrderStatus Status, string? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? Reason = null);
 
+public sealed record DisputeMessageDto(bool IsYours, string Text, DateTimeOffset SentAtUtc);
+
+/// <param name="IsClosedByBuyer">Otherwise it closed because nobody wrote for a while.</param>
+/// <param name="ClosesOn">The first day on which it can close because nobody writes.</param>
+/// <param name="Messages">The first one says what is wrong.</param>
+public sealed record DisputeDto(
+    DateTimeOffset OpenedAtUtc, DateTimeOffset? ClosedAtUtc, bool IsClosedByBuyer, DateOnly ClosesOn, DisputeMessageDto[] Messages);
+
+/// <summary>The buyer changed their mind about some or all of an order.</summary>
+/// <param name="SettleBy">By when the buyer sends the goods back, and the seller pays the money back.</param>
+public sealed record WithdrawalDto(DateTimeOffset AtUtc, DateOnly SettleBy);
+
+/// <summary>What a rating from an order is about.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RatingTopic>))]
+public enum RatingTopic
+{
+    Goods,
+    Delivery,
+    Communication,
+    Payment
+}
+
+/// <param name="Average">Out of 5, to one decimal.</param>
+public sealed record RatingSummaryDto(int Count, decimal Average);
+
+/// <summary>A rating from an order. It doesn't say who wrote it.</summary>
+/// <param name="By">The role in which the author bought or sold.</param>
+/// <param name="Month">The first day of the month in which the order completed.</param>
+public sealed record RatingDto(Guid Id, int Stars, string? Text, RatingTopic[] Topics, CommerceRole By, DateOnly Month);
+
+/// <param name="Summary">Of every rating, or null when there are none.</param>
+public sealed record RatingPageDto(RatingSummaryDto? Summary, RatingDto[] Ratings, bool HasMore);
+
+/// <summary>What the member thinks of the other side of an order.</summary>
+/// <param name="IsRemoved">Whether a moderator removed it.</param>
+public sealed record OwnRatingDto(int Stars, string? Text, RatingTopic[] Topics, bool IsRemoved = false);
+
+/// <param name="RateUntil">Until when both sides can rate each other, once the order is complete.</param>
+/// <param name="CanRate">Whether the member still can.</param>
+/// <param name="Rating">What the member thinks of the other side, if they said so.</param>
+/// <param name="BuyerRating">What sellers think of the buyer. Only for the seller.</param>
+/// <param name="AnswerUntil">Until when the buyer can say that something is wrong, once it was delivered.</param>
 /// <param name="BuyerId">Only for the seller.</param>
 /// <param name="Steps">Every status after it was placed.</param>
 /// <param name="ExpectedOn">When it arrives, or from when the buyer can collect it.</param>
@@ -202,4 +260,36 @@ public sealed record OrderDto(
     ContactDto? DeliverTo, string? Reference, DateOnly? WishedOn, PaymentTerm Term, bool PricesIncludeVat, decimal Goods,
     decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice,
     OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null,
-    PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null);
+    PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null, bool CanConfirm = false, bool CanDispute = false,
+    bool CanWithdraw = false, DateOnly? AnswerUntil = null, WithdrawalDto[]? Withdrawals = null, DisputeDto? Dispute = null,
+    DateOnly? RateUntil = null, bool CanRate = false, OwnRatingDto? Rating = null, RatingSummaryDto? BuyerRating = null);
+
+/// <param name="WaitingCount">How many orders the seller has yet to start on.</param>
+/// <param name="Waiting">The oldest of them.</param>
+/// <param name="Revenue">Of this month so far, without VAT.</param>
+/// <param name="RevenueBefore">Of last month up to the same day, without VAT.</param>
+public sealed record SalesDto(
+    int WaitingCount, OrderSummaryDto[] Waiting, decimal Revenue, decimal RevenueBefore, BestSellerDto[] BestSellers);
+
+public sealed record BestSellerDto(string Name, int Quantity);
+
+/// <summary>What an order needs from a member.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OrderTask>))]
+public enum OrderTask
+{
+    Pay,
+    Answer,
+    Send,
+    Confirm
+}
+
+public sealed record PendingOrderDto(OrderTask Task, OrderSummaryDto Order);
+
+/// <param name="Pending">The most urgent orders that need something from the member, the most urgent first.</param>
+/// <param name="OnItsWay">The order that was sent to them last.</param>
+public sealed record PurchasesDto(int PendingCount, PendingOrderDto[] Pending, OrderSummaryDto? OnItsWay);
+
+/// <param name="County">Where these wholesalers deliver. Null when nobody knows where the member is.</param>
+public sealed record SuggestedWholesalersDto(string? County, SuggestedWholesalerDto[] Wholesalers);
+
+public sealed record SuggestedWholesalerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);

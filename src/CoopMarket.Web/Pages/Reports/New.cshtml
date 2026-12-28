@@ -16,7 +16,8 @@
 }
 <section class="card">
     <h1>@ViewData["Title"]</h1>
-    <p>A moderator looks at every report. The member you report isn't told who did it. <a asp-page="@Model.SubjectPage" asp-route-id="@Model.About">Go back without reporting</a></p>
+    <p>A moderator looks at every report. @(Model.Type == ReportSubject.Rating ? "Whoever wrote this isn't told who reported it, and we can't tell you who wrote it." : "The member you report isn't told who did it.") @if (Model.SubjectPage is { } subjectPage)
+        {<a asp-page="@subjectPage" asp-route-id="@Model.About">Go back without reporting</a>}</p>
     @if (Model.Type == ReportSubject.Conversation)
     {
         <p>The moderator can then read this conversation. Each time they do, it is recorded.</p>

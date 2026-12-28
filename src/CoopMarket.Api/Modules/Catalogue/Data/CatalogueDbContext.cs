@@ -14,6 +14,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
+    public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -24,6 +25,12 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             request.HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
             request.HasIndex(r => new { r.ProductId, r.MemberId }).IsUnique();
             request.HasIndex(r => r.MemberId);
+        });
+        model.Entity<ProductChange>(change =>
+        {
+            change.HasOne(c => c.Product).WithMany().HasForeignKey(c => c.ProductId);
+            change.HasIndex(c => new { c.ProductId, c.AtUtc });
+            change.HasIndex(c => c.MemberId);
         });
         model.Entity<DeliverySettings>(settings =>
         {
@@ -107,6 +114,10 @@ internal sealed class Product
     public required string Sku { get; set; }
     public required string Unit { get; set; }
     public int MinimumOrderQuantity { get; set; }
+
+    /// <summary>Private customers can't change their mind about it, because the law exempts it. It may be made to order, for example.</summary>
+    public bool IsFinalSale { get; set; }
+
     public Guid CategoryId { get; set; }
     public Category Category { get; set; } = null!;
     public ProductState State { get; set; } = ProductState.Draft;

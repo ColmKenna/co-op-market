@@ -134,7 +134,7 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Theory]
-    [InlineData("Wholesaler", "Review representation requests")]
+    [InlineData("Wholesaler", "View all salespeople")]
     [InlineData("Customer", "Add your town or village")]
     [InlineData("Retailer", "You can browse now")]
     [InlineData("Salesperson", "Find businesses to represent")]
@@ -150,6 +150,144 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains(action, home);
         Assert.DoesNotContain("View your checklist", home);
     }
+
+    [Fact]
+    public async Task Should_ShowQueuesAndSales_OnTheWholesalerDashboard()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders/sales"] = (HttpStatusCode.OK, $$"""{"waitingCount":7,"waiting":[{{OrderJson("Bobby", "Placed")}}],"revenue":1250,"revenueBefore":1000,"bestSellers":[{"name":"Carrots","quantity":42}]}"""),
+                ["/api/v1/catalogue/me/low-stock"] = (HttpStatusCode.OK, """{"count":6,"products":[{"id":"99999999-9999-9999-9999-999999999999","name":"Parsnips","sellable":3,"lowStockThreshold":10}]}"""),
+                ["/api/v1/commerce/me/affiliations"] = (HttpStatusCode.OK, $$"""{"businessId":null,"businessName":null,"isBusinessComplete":true,"pending":[{{string.Join(",", Enumerable.Range(1, 6).Select(RequestJson))}}],"active":[]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+
+        Assert.Equal(["7", "6", "6"], Regex.Matches(home, "<h3>.*?class=\"count\">(\\d+)<").Select(match => match.Groups[1].Value));
+        Assert.True(home.IndexOf("Pending orders", StringComparison.Ordinal) < home.IndexOf("Low stock alerts", StringComparison.Ordinal));
+        Assert.True(home.IndexOf("Low stock alerts", StringComparison.Ordinal) < home.IndexOf("Affiliation requests", StringComparison.Ordinal));
+        foreach (string shown in new[]
+                 {
+                     "Order 1002", "Bobby", "€1,234.50", "/orders/received?status=Placed", "3 left", "alert at 10",
+                     "/products/99999999-9999-9999-9999-999999999999/inventory", "/products?low=true", "Rep 5", "€1,250.00",
+                     "25% more than by this day last month.", "Carrots", "42 sold", "/commerce/affiliations?handler=Accept"
+                 })
+            Assert.Contains(shown, home, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Rep 6", home);
+
+        static string RequestJson(int number) =>
+            $$"""{"id":"{{Guid.NewGuid()}}","salespersonMemberId":"{{Guid.NewGuid()}}","salespersonName":"Rep {{number}}","status":"Pending","note":null,"requestedAtUtc":"2026-12-26T12:00:00+00:00","decidedAtUtc":null}""";
+    }
+
+    [Fact]
+    public async Task Should_KeepThreePanels_When_NothingWaitsForAWholesaler()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders/sales"] = (HttpStatusCode.OK, """{"waitingCount":0,"waiting":[],"revenue":0,"revenueBefore":0,"bestSellers":[]}"""),
+                ["/api/v1/catalogue/me/low-stock"] = (HttpStatusCode.OK, """{"count":0,"products":[]}"""),
+                ["/api/v1/commerce/me/affiliations"] = (HttpStatusCode.OK, """{"businessId":null,"businessName":null,"isBusinessComplete":true,"pending":[],"active":[]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Equal(["0", "0", "0"], Regex.Matches(home, "<h3>.*?class=\"count\">(\\d+)<").Select(match => match.Groups[1].Value));
+        foreach (string calm in new[] { "No orders are waiting for you.", "Nothing you sell is running out.", "No salespeople are waiting", "No sales yet this month." })
+            Assert.Contains(calm, home);
+    }
+
+    [Theory]
+    [InlineData("Pay", "Pay Market farm for order 1002", "+2 more pending")]
+    [InlineData("OnItsWay", "Follow this order", null)]
+    [InlineData("Nothing", "Nothing needs you right now.", null)]
+    public async Task Should_AdaptTheRetailerDashboard(string state, string expected, string? more)
+    {
+        string order = OrderJson("Market farm", "Dispatched");
+        string pending = state == "Pay"
+            ? string.Join(",", new[] { "Pay", "Send", "Confirm" }.Select(task => $$"""{"task":"{{task}}","order":{{order}}}"""))
+            : "";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Retailer", StringComparison.Ordinal)),
+                ["/api/v1/orders/purchases"] = (HttpStatusCode.OK, $$"""{"pendingCount":{{(pending == "" ? 0 : 3)}},"pending":[{{pending}}],"onItsWay":{{(state == "Nothing" ? "null" : order)}}}"""),
+                ["/api/v1/orders/suggested-wholesalers"] = (HttpStatusCode.OK, """{"county":"Cork","wholesalers":[{"id":"88888888-8888-8888-8888-888888888888","name":"Shannon Foods","place":"Limerick","products":3,"rating":{"count":2,"average":4.5}}]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Contains(expected, home);
+        if (more is null)
+            Assert.DoesNotContain("more pending", home);
+        else
+            Assert.Contains(more, home);
+        Assert.Equal(state != "OnItsWay", !home.Contains("Follow this order", StringComparison.Ordinal));
+        Assert.Contains("/catalogue/sellers/88888888-8888-8888-8888-888888888888/Wholesaler", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("They deliver to Co. Cork", home);
+        Assert.Contains("4.5 out of 5 (2 ratings)", home);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_LetASalespersonManageProducts_OnlyForWholesalersTheyRepresent(bool represents)
+    {
+        const string farm = "88888888-8888-8888-8888-888888888888", carrots = "99999999-9999-9999-9999-999999999999";
+        string active = represents
+            ? $$"""{"id":"{{Guid.NewGuid()}}","businessId":"{{farm}}","businessName":"Shannon Foods","place":"Limerick","status":"Accepted","note":null,"requestedAtUtc":"2026-12-25T12:00:00+00:00","decidedAtUtc":"2026-12-26T10:00:00+00:00"}"""
+            : "";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/commerce/me/wholesalers"] = (HttpStatusCode.OK, $$"""{"active":[{{active}}],"pending":[]}"""),
+                ["/api/v1/commerce/wholesalers"] = (HttpStatusCode.OK, """{"wholesalers":[],"hasMore":false}"""),
+                ["/api/v1/catalogue/me/products"] = represents
+                    ? (HttpStatusCode.OK, $$"""{"complete":true,"represents":"Shannon Foods","categories":[],"products":[{"id":"{{carrots}}","name":"Carrots","sku":"C1","unit":"box","minimumOrderQuantity":1,"categoryId":"{{farm}}","state":"Draft","publishOnCompletion":false,"description":"Fresh","version":"AA==","imageIds":[],"sellable":3,"stockStatus":"Low stock"}]}""")
+                    : (HttpStatusCode.Forbidden, "{}"),
+                [$"/api/v1/catalogue/me/products/{carrots}/changes"] = (HttpStatusCode.OK, """[{"kind":"Created","by":"Sam","atUtc":"2026-12-26T12:00:00+00:00"},{"kind":"Published","by":null,"atUtc":"2026-12-26T12:00:00+00:00"}]""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string link = $"/products?business={farm}";
+        string home = await client.GetStringAsync("/"), wholesalers = await client.GetStringAsync("/commerce/wholesalers");
+        Assert.Equal(represents, home.Contains(link, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(represents, wholesalers.Contains(link, StringComparison.OrdinalIgnoreCase));
+        using (HttpResponseMessage unchosen = await client.GetAsync("/products"))
+            Assert.Equal("/commerce/wholesalers", unchosen.Headers.Location?.OriginalString, ignoreCase: true);
+        using HttpResponseMessage response = await client.GetAsync($"/products?business={farm}&edit={carrots}");
+        if (!represents)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            return;
+        }
+
+        string page = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Products of Shannon Foods", page);
+        Assert.Contains("Created by Sam", page);
+        Assert.Contains("Published by a former member", page);
+        Assert.DoesNotContain("Delete product", page);
+        Assert.DoesNotContain("Delivery and collection", page);
+        Assert.All(
+            Regex.Matches(page, "<form method=\"post\"[^>]*action=\"(/products[^\"]*)\"", RegexOptions.IgnoreCase),
+            form => Assert.Contains($"business={farm}", form.Groups[1].Value));
+    }
+
+    private static string OrderJson(string other, string status) =>
+        $$"""{"id":"{{Guid.NewGuid()}}","number":1002,"isYours":true,"otherName":"{{other}}","total":1234.5,"placedAtUtc":"2026-12-20T10:00:00+00:00","status":"{{status}}","invoiceStatus":"Overdue","dueOn":"2026-12-21","isDisputed":false}""";
 
     [Theory]
     [InlineData(EmptyCommerceJson, "Search local sharing by town or village")]
@@ -1060,6 +1198,95 @@ public sealed class CommerceWebIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task Should_ReopenOrCopyAnExpiredCart()
+    {
+        const string expired = "\"changedAtUtc\":\"2026-07-01T12:00:00+00:00\",\"isExpired\":true";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show($"{expired},\"canReopen\":true,");
+        string html = await GetAsync("/cart");
+        foreach (string text in new[] { "Your cart expired", "1 July", "Carrots, 5 × box", ">Reopen my cart</button>" })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("Go to checkout", html);
+        Dictionary<string, string> form = new() { ["__RequestVerificationToken"] = ExtractToken(html) };
+
+        // It became too old in the meantime, so the page offers a copy.
+        api.Responses["/api/v1/cart/reopening"] = (HttpStatusCode.Conflict, "");
+        Show($"{expired},");
+        using (var late = await SendFormAsync(client, cookies, "/cart?handler=Reopen", form))
+            Assert.Contains(">Copy into a new cart</button>", await late.Content.ReadAsStringAsync());
+        api.Responses["/api/v1/cart/repair"] =
+            (HttpStatusCode.OK, """{"count":1,"leftOut":["Old jam"],"changed":[{"name":"Bread","wanted":9,"quantity":3}]}""");
+        Show("");
+        Assert.Equal("/cart", await LocationAsync("/cart?handler=Copy"));
+        html = await GetAsync("/cart");
+        Assert.Contains("You can't buy now: Old jam.", html);
+        Assert.Contains("Bread (3 instead of 9)", html);
+
+        api.Responses["/api/v1/cart/reopening"] = (HttpStatusCode.NoContent, "");
+        Assert.Equal("/cart/changes", await LocationAsync("/cart?handler=Reopen"));
+        html = await GetAsync("/cart/changes");
+        foreach (string text in new[]
+                 {
+                     "Old jam: not for sale any more", "Bread: you want 9, but only 3 left", "Carrots: €8.00 per box, was €7.50", "Go to my cart"
+                 })
+            Assert.Contains(text, html);
+        api.Responses["/api/v1/cart"] = (HttpStatusCode.OK, """{"total":0,"sellers":[]}""");
+        using var unchanged = await client.GetAsync("/cart/changes");
+        Assert.Equal("/cart", unchanged.Headers.Location!.ToString());
+
+        void Show(string state) => api.Responses["/api/v1/cart"] = (HttpStatusCode.OK, CartJson.Replace("{\"total\"", $"{{{state}\"total\""));
+
+        async Task<string> GetAsync(string url) =>
+            WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, url));
+
+        async Task<string> LocationAsync(string url)
+        {
+            using var response = await SendFormAsync(client, cookies, url, form);
+            return response.Headers.Location!.ToString();
+        }
+    }
+
+    [Fact]
+    public async Task Should_AskBeforeItCopiesAnOrderIntoTheCart()
+    {
+        string copy = $"/api/v1/cart/orders/{OrderId}";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show(isYours: false);
+        using (var theirs = await client.GetAsync($"/orders/{OrderId}/again"))
+            Assert.Equal(HttpStatusCode.NotFound, theirs.StatusCode);
+        Show(isYours: true);
+        Assert.Contains($"/orders/{OrderId}/again", await client.GetStringAsync($"/orders/{OrderId}"));
+        string html = WebUtility.HtmlDecode(
+            await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}/again"));
+        Assert.Contains("Carrots, 2 × box", html);
+        Assert.Contains("No, back to my orders", html);
+        Dictionary<string, string> form = new() { ["__RequestVerificationToken"] = ExtractToken(html) };
+        api.Responses[copy] = (HttpStatusCode.ServiceUnavailable, "");
+        using (var failed = await SendFormAsync(client, cookies, $"/orders/{OrderId}/again", form))
+            Assert.Contains("Nothing is added twice.", await failed.Content.ReadAsStringAsync());
+        api.Responses[copy] = (HttpStatusCode.OK, """{"count":0,"leftOut":["Carrots"],"changed":[]}""");
+        using (var done = await SendFormAsync(client, cookies, $"/orders/{OrderId}/again", form))
+            Assert.Equal("/cart", done.Headers.Location!.ToString());
+        api.Responses["/api/v1/cart"] = (HttpStatusCode.OK, """{"total":0,"sellers":[]}""");
+        html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart"));
+        Assert.Contains("Nothing was copied. You can't buy now: Carrots.", html);
+        Assert.DoesNotContain("The products are in your cart", html);
+
+        void Show(bool isYours) => api.Responses[$"/api/v1/orders/{OrderId}"] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Completed","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"Net30","vats":[],
+            "lines":[{"name":"Carrots","sku":"C","unit":"box","quantity":2}],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-31","status":"Paid"}}
+            """);
+    }
+
     [Theory]
     [InlineData("\"ShortStock\"", "\"Lines\"", "You want 5, but only 3 left.")]
     [InlineData("null", "\"OnHold\"", "This seller put your account on hold")]
@@ -1071,7 +1298,7 @@ public sealed class CommerceWebIntegrationTests
     {
         using var api = CheckoutApi();
         api.Responses["/api/v1/checkout/review"] = (HttpStatusCode.OK, ReviewJson(lineProblem, problem, null));
-        api.Responses["/api/v1/cart/repair"] = (HttpStatusCode.NoContent, "");
+        api.Responses["/api/v1/cart/repair"] = (HttpStatusCode.OK, """{"count":1,"leftOut":[],"changed":[{"name":"Bread","wanted":5,"quantity":3}]}""");
         await using var factory = CreateFactory(api);
         using var client = CreateClient(factory, Alice);
         var cookies = new CookieContainer();
@@ -1265,6 +1492,173 @@ public sealed class CommerceWebIntegrationTests
         {
             using var response = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler={handler}", form);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Should_LetBothSidesRateAnOrder_And_ShowRatingsWithoutAName()
+    {
+        string path = $"/api/v1/orders/{OrderId}", rating = $"{path}/ratings/{MemberId}";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show(isYours: true, "\"rateUntil\":\"2026-07-31\",\"canRate\":true");
+        string html = await GetAsync();
+        Assert.Contains("How was it with Farm?", html);
+        Assert.Contains("until 31 July 2026", html);
+        Assert.Contains("value=\"Goods\"", html);
+        Assert.DoesNotContain("value=\"Payment\"", html);
+        Assert.DoesNotContain("Rated by sellers", html);
+
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["RatingId"] = MemberId, ["Stars"] = "2", ["Text"] = "Soft", ["Topics"] = "Goods"
+        };
+        api.Responses[rating] = (HttpStatusCode.BadRequest, """{"errors":{"text":["Write less."]}}""");
+        html = await PostAsync(HttpStatusCode.OK);
+        Assert.Contains("Write less.", html);
+        Assert.Contains("Soft</textarea>", html);
+        Assert.Matches("<input[^>]*value=\"Goods\"[^>]*checked", html);
+        Assert.Matches("<option[^>]*selected=\"selected\"[^>]*value=\"2\"|<option[^>]*value=\"2\"[^>]*selected|<option selected=\"selected\" value=\"2\"", html);
+        api.Responses[rating] = (HttpStatusCode.NoContent, "");
+        await PostAsync(HttpStatusCode.Redirect);
+
+        Show(isYours: false, """
+            "rateUntil":"2026-07-31","rating":{"stars":4,"text":"Kind","topics":["Payment"],"isRemoved":true},"buyerRating":{"count":1,"average":4}
+            """);
+        html = await GetAsync();
+        foreach (string text in new[] { "Your rating of Shop", "4 out of 5</strong>", "· Payment", "Kind", "A moderator removed it", "Rated by sellers: 4.0 out of 5 (1 rating)" })
+            Assert.Contains(text, html);
+        Show(isYours: true, "\"rateUntil\":\"2026-07-31\"");
+        Assert.Contains("This order could be rated until 31 July 2026.", await GetAsync());
+
+        string seller = $"/api/v1/catalogue/sellers/{MemberId}/Retailer", ratings = $$$"""
+            {"summary":{"count":12,"average":4.5},"hasMore":true,
+            "ratings":[{"id":"{{{OrderId}}}","stars":5,"text":"Fresh <b>","topics":["Goods","Delivery"],"by":"Customer","month":"2026-07-01"}]}
+            """;
+        api.Responses[seller] = (HttpStatusCode.OK, $$$"""
+            {"business":{"id":"{{{MemberId}}}","role":"Retailer","name":"Shop","contactEmail":"a@example.ie","addressLine1":"Main Street",
+            "place":"Cork","joinedAtUtc":"2026-06-01T12:00:00+00:00"},"collection":true,"fees":{},"rating":{"count":12,"average":4.5}}
+            """);
+        api.Responses[$"{seller}/ratings"] = (HttpStatusCode.OK, ratings);
+        html = await client.GetStringAsync($"/catalogue/sellers/{MemberId}/Retailer");
+        foreach (string text in new[]
+                 {
+                     "4.5 out of 5 (12 ratings)", "5 out of 5</strong>", "Quality of the products, Delivery or collection", "Fresh &lt;b&gt;",
+                     "A customer, July 2026", $"/reports/new?type=Rating&amp;about={OrderId}", "pageNumber=2#ratings"
+                 })
+            Assert.Contains(text, html);
+        html = await client.GetStringAsync($"/reports/new?type=Rating&about={OrderId}");
+        Assert.Contains("we can't tell you who wrote it", WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain("Go back without reporting", html);
+
+        Task<string> GetAsync() => SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}");
+
+        async Task<string> PostAsync(HttpStatusCode expected)
+        {
+            using HttpResponseMessage response = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler=Rate", form);
+            Assert.Equal(expected, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+
+        void Show(bool isYours, string more) => api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Completed","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"DueOnReceipt",
+            "pricesIncludeVat":true,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],"lines":[],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-01","status":"Paid","balance":0},{{{more}}}}
+            """);
+    }
+
+    [Fact]
+    public async Task Should_LetTheBuyerDisputeAnOrder_And_ChangeTheirMind()
+    {
+        string path = $"/api/v1/orders/{OrderId}", message = $"{path}/dispute/messages/{MemberId}",
+            withdrawal = $"{path}/withdrawals/{MemberId}";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show(isYours: true, "\"canConfirm\":true,\"canDispute\":true,\"canWithdraw\":true,\"answerUntil\":\"2026-07-15\"");
+        string html = await GetAsync($"/orders/{OrderId}");
+        foreach (string text in new[]
+                 {
+                     "You can answer until 15 July 2026", "Yes, it arrived and is fine", ">Tell the seller</button>",
+                     "Withdraw from contract here", "You can do it until 15 July 2026"
+                 })
+            Assert.Contains(text, html);
+
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["MessageId"] = MemberId, ["Message"] = "Frozen", ["WithdrawalId"] = MemberId
+        };
+        api.Responses[message] = (HttpStatusCode.BadRequest, """{"errors":{"message":["Write less."]}}""");
+        html = await PostAsync($"/orders/{OrderId}?handler=Write", HttpStatusCode.OK);
+        Assert.Contains("Write less.", html);
+        Assert.Contains("Frozen</textarea>", html);
+        Assert.Contains($"value=\"{MemberId}\"", Regex.Match(html, "<input[^>]*name=\"MessageId\"[^>]*>").Value);
+        foreach ((string handler, string endpoint) in new[]
+                 {
+                     ("Write", message), ("Received", $"{path}/receipt"), ("Settled", $"{path}/dispute/closing")
+                 })
+        {
+            api.Responses[endpoint] = (HttpStatusCode.NoContent, "");
+            await PostAsync($"/orders/{OrderId}?handler={handler}", HttpStatusCode.Redirect);
+        }
+
+        const string dispute = """
+            "dispute":{"openedAtUtc":"2026-07-02T12:00:00+00:00","closedAtUtc":null,"isClosedByBuyer":false,"closesOn":"2026-08-01",
+            "messages":[{"isYours":false,"text":"Two are missing","sentAtUtc":"2026-07-02T12:00:00+00:00"}]},
+            "withdrawals":[{"atUtc":"2026-07-03T12:00:00+00:00","settleBy":"2026-07-17"}]
+            """;
+        Show(isYours: false, dispute);
+        html = await GetAsync($"/orders/{OrderId}");
+        foreach (string text in new[]
+                 {
+                     "The buyer said that something is wrong", "Shop</strong>", "Two are missing", "closes by itself on 1 August 2026",
+                     "Write to Shop", "You can give a credit note", "pay it back by 17 July 2026", "Paused while there is a dispute"
+                 })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("Close the dispute", html);
+        Assert.DoesNotContain("Withdraw from contract here", html);
+        using (var refused = await client.GetAsync($"/orders/{OrderId}/withdraw"))
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+
+        Show(isYours: true, "\"canWithdraw\":true");
+        html = await GetAsync($"/orders/{OrderId}/withdraw");
+        Assert.Contains(">Confirm withdrawal</button>", html);
+        Assert.Matches("<input[^>]*id=\"line-1\"[^>]*disabled", html);
+        Assert.DoesNotMatch("<input[^>]*id=\"line-0\"[^>]*disabled", html);
+        form["Positions"] = "0";
+        api.Responses[withdrawal] = (HttpStatusCode.ServiceUnavailable, "");
+        html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
+        Assert.Contains("It counts only once.", html);
+        Assert.Matches("<input[^>]*id=\"line-0\"[^>]*checked", html);
+        Assert.Contains(MemberId, html);
+        api.Responses[withdrawal] = (HttpStatusCode.Conflict, "");
+        html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
+        Assert.Contains("The order changed in the meantime.", html);
+        Assert.DoesNotContain(MemberId, Regex.Match(html, "<input[^>]*name=\"WithdrawalId\"[^>]*>").Value);
+        api.Responses[withdrawal] = (HttpStatusCode.NoContent, "");
+        await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.Redirect);
+
+        void Show(bool isYours, string more) => api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Delivered","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"DueOnReceipt",
+            "pricesIncludeVat":true,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],
+            "lines":[{"position":0,"name":"Carrots","sku":"C","unit":"box","quantity":1,"unitPrice":20,"total":20,"canWithdraw":true},
+            {"position":1,"name":"Cake","sku":"K","unit":"box","quantity":1,"unitPrice":25,"total":25,"isFinalSale":true}],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-01","status":"Unpaid","balance":45,"isDisputed":true},{{{more}}}}
+            """);
+
+        async Task<string> GetAsync(string url) =>
+            WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, url));
+
+        async Task<string> PostAsync(string url, HttpStatusCode expected)
+        {
+            using var response = await SendFormAsync(client, cookies, url, form);
+            Assert.Equal(expected, response.StatusCode);
             return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
         }
     }

@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227162419_RestockRequests";
+    public override string LastMigrationId => "20261228030244_AddProductChanges";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -187,6 +187,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Incoming")
                     .HasColumnType("int");
 
+                b.Property<bool>("IsFinalSale")
+                    .HasColumnType("bit");
+
                 b.Property<int>("LowStockThreshold")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("int")
@@ -278,6 +281,33 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductChange", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<Guid?>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MemberId");
+
+                b.HasIndex("ProductId", "AtUtc");
+
+                b.ToTable("ProductChanges", "catalogue");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductImage", b =>
             {
                 b.Property<Guid>("Id")
@@ -361,6 +391,17 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Category");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductChange", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", "Product")
+                    .WithMany()
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Product");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.ProductImage", b =>

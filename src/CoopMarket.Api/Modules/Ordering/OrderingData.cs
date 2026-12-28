@@ -10,7 +10,7 @@ internal interface IOrderingDirectory
     /// <returns>Whether the member has orders, bought or sold, that are still open or not paid for.</returns>
     Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token);
 
-    /// <summary>Orders and invoices stay, because tax law asks for them. Call this before the member's business is erased. It is safe to repeat.</summary>
+    /// <summary>Orders and invoices stay, because tax law asks for them, and so does what the member wrote about others. Call this before the member's business is erased. It is safe to repeat.</summary>
     Task EraseAsync(Guid memberId, CancellationToken token);
 }
 
@@ -30,11 +30,13 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             .ExecuteUpdateAsync(update => update.SetProperty(order => order.BuyerLeftAtUtc, now), token);
         await db.Carts.Where(cart => cart.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.BuyerAccounts.Where(account => account.BuyerId == memberId).ExecuteDeleteAsync(token);
+        await db.Ratings.Where(rating => !rating.IsByBuyer && rating.BuyerId == memberId).ExecuteDeleteAsync(token);
         // Their products are about to go for good, and the names are theirs.
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
             await db.CartLines.Where(line => line.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.BuyerAccounts.Where(account => account.BusinessId == business.Id).ExecuteDeleteAsync(token);
+            await db.Ratings.Where(rating => rating.IsByBuyer && rating.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.CreditSettings.Where(settings => settings.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.SellerLedgers.Where(ledger => ledger.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.Orders.Where(order => order.BusinessId == business.Id && order.SellerLeftAtUtc == null)
@@ -58,8 +60,10 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         CreditSettings? settings = null;
         BuyerAccount[] buyers = [];
         object[] received = [];
+        Guid? businessId = null;
         if (await directory.FindBusinessAsync(member.Id, token) is { } business)
         {
+            businessId = business.Id;
             settings = await db.CreditSettings.AsNoTracking()
                 .SingleOrDefaultAsync(set => set.BusinessId == business.Id, token);
             buyers = await db.BuyerAccounts.AsNoTracking().Where(account => account.BusinessId == business.Id)
@@ -75,6 +79,18 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 address.Postcode
             }).ToArrayAsync(token);
         object[] placed = await CollectOrdersAsync(db.Orders.Where(order => order.BuyerId == member.Id), isSeller: false, token);
+        var given = await db.Ratings.AsNoTracking().Where(rating => rating.AuthorId == member.Id)
+            .OrderBy(rating => rating.CreatedAtUtc)
+            .Join(db.Orders, rating => rating.OrderId, order => order.Id, (rating, order) => new
+            {
+                Order = order.Number, rating.Stars, rating.Text, rating.Topics, rating.CreatedAtUtc, rating.RemovedAtUtc
+            }).ToArrayAsync(token);
+        // Never says who wrote them, or about which order. Their order here is random too.
+        var ratings = (await db.Ratings.AsNoTracking()
+                .Where(rating => rating.RemovedAtUtc == null &&
+                                 (rating.IsByBuyer ? rating.BusinessId == businessId : rating.BuyerId == member.Id))
+                .OrderBy(rating => rating.Month).ThenBy(rating => rating.Id).ToArrayAsync(token))
+            .Select(rating => new { By = rating.AuthorRole, rating.Month, rating.Stars, rating.Text, rating.Topics }).ToArray();
         object[] terms = await CollectSellerTermsAsync(member.Id, directory, token);
         return new PendingExportSections([.. buyers.Select(account => account.BuyerId)], names =>
         [
@@ -82,6 +98,8 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             new ExportSection("savedAddresses", "Your saved addresses for orders", addresses),
             new ExportSection("ordersPlaced", "Orders you placed", placed),
             new ExportSection("ordersReceived", "Orders you received", received),
+            new ExportSection("ratingsGiven", "Ratings you gave after orders", given),
+            new ExportSection("ratingsReceived", "Ratings about you after orders", ratings),
             new ExportSection("creditSettings", "Your payment terms and buyers", CreditDetails(settings, buyers, names)),
             new ExportSection("sellerTerms", "What sellers set for you", terms)
         ]);
@@ -91,16 +109,27 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
         IQueryable<Order> orders, bool isSeller, CancellationToken token) =>
     [
         .. (await orders.AsNoTracking().Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-                .Include(order => order.Steps).Include(order => order.Payments).Include(order => order.CreditNotes)
+                .Include(order => order.Steps).Include(order => order.Withdrawals).Include(order => order.Dispute)
+                .ThenInclude(dispute => dispute!.Messages).Include(order => order.Payments).Include(order => order.CreditNotes)
                 .ThenInclude(note => note.Vats).AsSplitQuery().OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number).ToArrayAsync(token))
             .Select(order => new
             {
                 order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
                 order.WishedOn, order.Term, order.PricesIncludeVat, order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
                 Lines = order.Lines.OrderBy(line => line.Position)
-                    .Select(line => new { line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total })
+                    .Select(line => new
+                    {
+                        line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total, line.IsFinalSale,
+                        WithdrawnAtUtc = order.Withdrawals.SingleOrDefault(withdrawal => withdrawal.Id == line.WithdrawalId)?.AtUtc
+                    })
                     .ToArray(),
-                order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
+                Dispute = order.Dispute is not { } dispute ? null : new
+                {
+                    dispute.OpenedAtUtc, dispute.ClosedAtUtc, dispute.IsClosedByBuyer,
+                    Messages = dispute.Messages.OrderBy(message => message.SentAtUtc)
+                        .Select(message => new { From = message.IsFromBuyer ? "Buyer" : "Seller", message.Text, message.SentAtUtc }).ToArray()
+                },
+                order.DeliveredOn, order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
                 Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status)
                     .Select(step => new { step.Status, step.AtUtc }).ToArray(),
                 VatRates = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }).ToArray(),

@@ -23,6 +23,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<DocumentEmail> DocumentEmails => Set<DocumentEmail>();
+    public DbSet<Rating> Ratings => Set<Rating>();
     public DbSet<SellerLedger> SellerLedgers => Set<SellerLedger>();
     public DbSet<SavedAddress> SavedAddresses => Set<SavedAddress>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
@@ -116,6 +117,9 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             order.Property(o => o.Tracking).HasMaxLength(Order.TrackingLimit);
             order.Property(o => o.CancelReason).HasMaxLength(Order.ReasonLimit);
             order.HasMany(o => o.Steps).WithOne().HasForeignKey(s => s.OrderId);
+            order.HasIndex(o => new { o.Status, o.DeliveredOn });
+            order.HasOne(o => o.Dispute).WithOne().HasForeignKey<Dispute>(d => d.OrderId);
+            order.HasMany(o => o.Withdrawals).WithOne().HasForeignKey(w => w.OrderId);
             order.HasMany(o => o.Vats).WithOne().HasForeignKey(v => v.OrderId);
             order.HasMany(o => o.Payments).WithOne().HasForeignKey(p => p.OrderId);
             order.HasMany(o => o.CreditNotes).WithOne().HasForeignKey(n => n.OrderId);
@@ -150,13 +154,46 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             invoice.HasKey(i => i.OrderId);
             invoice.HasIndex(i => new { i.BusinessId, i.Number }).IsUnique();
             invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
-            invoice.HasIndex(i => new { i.Status, i.DueOn });
+            invoice.HasIndex(i => new { i.Status, i.LateAfter });
             invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.Paid).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.Credited).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.PaymentInstructions).HasMaxLength(Invoice.InstructionsLimit);
         });
         ConfigureSettlement(model);
+        model.Entity<Dispute>(dispute =>
+        {
+            dispute.ToTable("Disputes");
+            dispute.HasKey(d => d.OrderId);
+            dispute.HasIndex(d => d.LastMessageAtUtc).HasFilter("[ClosedAtUtc] IS NULL");
+            dispute.HasMany(d => d.Messages).WithOne().HasForeignKey(m => m.OrderId);
+        });
+        model.Entity<DisputeMessage>(message =>
+        {
+            message.ToTable("DisputeMessages");
+            message.HasKey(m => new { m.OrderId, m.Id });
+            message.Property(m => m.Id).ValueGeneratedNever();
+            message.Property(m => m.Text).HasMaxLength(DisputeMessage.TextLimit);
+        });
+        model.Entity<Withdrawal>(withdrawal =>
+        {
+            withdrawal.ToTable("Withdrawals");
+            withdrawal.HasKey(w => new { w.OrderId, w.Id });
+            withdrawal.Property(w => w.Id).ValueGeneratedNever();
+        });
+        model.Entity<Rating>(rating =>
+        {
+            rating.ToTable(table => table.HasCheckConstraint("CK_Ratings_Stars", $"[Stars] BETWEEN 1 AND {Rating.Best}"));
+            rating.Property(r => r.Id).ValueGeneratedNever();
+            rating.HasIndex(r => new { r.OrderId, r.IsByBuyer }).IsUnique();
+            rating.HasIndex(r => new { r.BusinessId, r.SellerRole, r.Month })
+                .HasFilter("[IsByBuyer] = 1 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
+            rating.HasIndex(r => new { r.BuyerId, r.Month })
+                .HasFilter("[IsByBuyer] = 0 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
+            rating.HasIndex(r => r.AuthorId);
+            rating.Property(r => r.Text).HasMaxLength(Rating.TextLimit);
+            rating.HasOne<Order>().WithMany().HasForeignKey(r => r.OrderId);
+        });
     }
 
     private static void ConfigureSettlement(ModelBuilder model)
@@ -216,10 +253,18 @@ internal sealed class Cart
     /// <summary>Keeps the work of showing a cart, and later of ordering it, within bounds.</summary>
     public const int LineLimit = 100;
 
+    /// <summary>How long after the last change a cart expires. The buyer can then reopen it, and nothing is lost.</summary>
+    public const int DaysToExpire = 30;
+
+    /// <summary>How long after it expired it can be reopened. After that, only what can still be bought is copied.</summary>
+    public const int DaysToReopen = 60;
+
     public Guid Id { get; init; }
     public Guid MemberId { get; init; }
     public CommerceRole Role { get; init; }
+    /// <summary>Any change makes an expired cart active again.</summary>
     public DateTimeOffset ChangedAtUtc { get; set; }
+
     public byte[] Version { get; init; } = [];
     public List<CartLine> Lines { get; } = [];
 }

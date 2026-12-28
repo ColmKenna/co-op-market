@@ -287,6 +287,23 @@ body {
     gap: 1rem;
 }
 
+.dashboard-queues {
+    display: grid;
+    gap: 0 1rem;
+}
+
+@media (min-width: 900px) {
+    .dashboard-queues {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.figure {
+    margin: 0;
+    font-size: 1.6rem;
+    font-weight: 700;
+}
+
 .photos img {
     display: block;
     width: 100%;
@@ -865,6 +882,7 @@ legend {
 .payments li { border-bottom: 1px solid var(--border); padding-bottom: .75rem; overflow-wrap: anywhere; }
 .payments p { margin: 0 0 .4rem; }
 .payments .hint { display: block; }
+.aftercare > * + form, .aftercare > * + details, .aftercare > .payments { margin-top: 1rem; }
 .at-risk { display: block; }
 .order-tabs { margin-bottom: 1rem; }
 .order-tabs a[aria-current="page"] { font-weight: 600; text-decoration: none; }

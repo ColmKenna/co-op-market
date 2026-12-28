@@ -77,6 +77,31 @@ internal static class AccountPageExtensions
     private static bool IsPath(this PageModel page, string? returnPage) =>
         returnPage is { Length: <= MaxReturnPageLength } && returnPage.StartsWith('/') && page.Url.IsLocalUrl(returnPage);
 
+    /// <summary>Finds a user when an ID was supplied, or returns null when it was omitted.</summary>
+    public static async Task<ApplicationUser?> FindUserByIdAsync(
+        this UserManager<ApplicationUser> userManager, string? userId) =>
+        string.IsNullOrEmpty(userId) ? null : await userManager.FindByIdAsync(userId);
+
+    /// <summary>
+    ///     Ends every session and token issued for the user, then waits until the next whole second so
+    ///     new tokens issued immediately afterwards do not look earlier than the change.
+    /// </summary>
+    public static async Task RevokeAccessAndWaitForTokenBoundaryAsync(
+        this IUserDetailsService userDetails,
+        string userId,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        await userDetails.RevokeUserAccessAsync(
+            new UserActionContext(UserId.Create(userId), null), cancellationToken);
+
+        // Tokens count time in whole seconds. Signing in within this one would look earlier than the change.
+        await Task.Delay(
+            TimeSpan.FromMilliseconds(1000 - timeProvider.GetUtcNow().Millisecond),
+            timeProvider,
+            cancellationToken);
+    }
+
     /// <summary>
     ///     Administrators are never remembered, because the same sign-in opens the admin console.
     /// </summary>

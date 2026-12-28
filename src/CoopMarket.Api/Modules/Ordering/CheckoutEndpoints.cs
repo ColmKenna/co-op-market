@@ -81,7 +81,7 @@ internal static class CheckoutEndpoints
         }, token);
 
     /// <summary>Takes a place like "Cobh, Co. Cork" apart. Places in Northern Ireland don't name their county.</summary>
-    private static (string Town, string? County) Split(string place)
+    internal static (string Town, string? County) Split(string place)
     {
         int at = place.LastIndexOf(", ", StringComparison.Ordinal);
         string? county = at < 0 ? null : place[(at + 2)..].Replace("Co. ", "", StringComparison.Ordinal);

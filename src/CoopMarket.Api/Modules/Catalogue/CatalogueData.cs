@@ -44,6 +44,10 @@ internal interface ICatalogueDirectory
 
     /// <returns>How these sellers deliver. Leaves out those who never said.</returns>
     Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token);
+
+    /// <returns>How many products each wholesaler has in stock. It doesn't check who may see them.</returns>
+    /// <param name="county">Leaves out wholesalers that don't deliver there. Null for all of them.</param>
+    Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token);
 }
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
@@ -51,7 +55,7 @@ internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string
 
 /// <param name="VatRate">In percent. Null when the seller isn't registered for VAT.</param>
 internal sealed record ProductOffer(string Name, string Sku, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
-    VisibleSeller Seller, BuyerPrice Price, decimal? VatRate);
+    VisibleSeller Seller, BuyerPrice Price, decimal? VatRate, bool IsFinalSale);
 
 internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
     AlertSender<CatalogueDbContext> alerts, IServiceScopeFactory scopeFactory, TimeProvider clock)
@@ -132,6 +136,14 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .ToDictionaryAsync(settings => settings.BusinessId, settings => new DeliveryOffer(
                 settings.Collection, settings.Fees.ToDictionary(fee => fee.County, fee => fee.Amount)), token);
 
+    public Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token) =>
+        BuyerCatalogue.Published(db)
+            .Where(product => product.SellerRole == CommerceRole.Wholesaler && product.Available > product.Reserved)
+            .Where(product => county == null || db.DeliverySettings.Any(
+                settings => settings.BusinessId == product.BusinessId && settings.Fees.Any(fee => fee.County == county)))
+            .GroupBy(product => product.BusinessId).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+
     internal static OutgoingAlert LowStock(Product product, Guid ownerId, DateTimeOffset now) => new()
     {
         MemberId = ownerId, Kind = AlertKind.LowStock, SubjectId = product.Id,
@@ -170,7 +182,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 offers[product.Id] = new ProductOffer(product.Name, product.Sku, product.Unit, product.MinimumOrderQuantity,
                     product.Sellable, imageId, seller,
                     ProductPricing.Quote(product, role, quantities[product.Id], seller.IsNotVatRegistered, today),
-                    seller.IsNotVatRegistered ? null : product.VatRate);
+                    seller.IsNotVatRegistered ? null : product.VatRate, product.IsFinalSale);
         }
         return offers;
     }
@@ -179,6 +191,8 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     {
         await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.ProductChanges.Where(c => c.MemberId == memberId)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.MemberId, (Guid?)null), token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
             await db.DeliverySettings.Where(s => s.BusinessId == business.Id).ExecuteDeleteAsync(token);
@@ -192,15 +206,18 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         Task<SellerBusiness?> businessTask = FindBusinessInScopeAsync(member.Id, token);
         var requests = await db.RestockRequests.Where(r => r.MemberId == member.Id)
             .OrderBy(r => r.RequestedAtUtc).Select(r => new { r.ProductId, r.RequestedAtUtc }).ToArrayAsync(token);
+        var changes = await db.ProductChanges.Where(c => c.MemberId == member.Id).OrderBy(c => c.AtUtc)
+            .Select(c => new { Product = c.Product.Name, Kind = c.Kind.ToString(), c.AtUtc }).ToArrayAsync(token);
+        var changed = new ExportSection("productChanges", "Changes you made to products", changes);
         var restock = new ExportSection("restockRequests", "Your restock requests", requests);
         if (await businessTask is not { } business)
-            return PendingExportSections.Ready([restock]);
+            return PendingExportSections.Ready([changed, restock]);
 
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
             .Select(p => new
             {
-                p.Id, p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
+                p.Id, p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, Category = p.Category.Name,
                 p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
                 p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate,
                 Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
@@ -219,13 +236,13 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             }).ToArrayAsync(token);
         return PendingExportSections.Ready([new ExportSection("products", "Your products", products.Select(p => new
         {
-            p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
+            p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.Category,
             p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
             p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate, p.Tiers,
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), restock]);
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), changed, restock]);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

@@ -6,7 +6,10 @@ internal static class Ireland
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
     public static DateOnly Today(TimeProvider clock) =>
-        DateOnly.FromDateTime(At(clock.GetUtcNow()).DateTime);
+        Day(clock.GetUtcNow());
+
+    /// <returns>The date in Ireland at this moment.</returns>
+    public static DateOnly Day(DateTimeOffset time) => DateOnly.FromDateTime(At(time).DateTime);
 
     /// <returns>Midnight in Ireland at the start of this day.</returns>
     public static DateTimeOffset StartOf(DateOnly day)

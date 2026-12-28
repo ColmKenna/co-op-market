@@ -68,7 +68,7 @@ internal sealed class Fulfilment(
             db.ChangeTracker.Clear();
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
             // The lock also makes sure that the stock changes once.
-            if (await db.LockOrderAsync(orderId, business.Id, token) is not { } order)
+            if (await db.LockOrderAsync(orderId, sold => sold.BusinessId == business.Id, token) is not { } order)
                 return ProgressResult.NotFound;
 
             bool isRepeated = order.Status == input.Status;
@@ -101,6 +101,8 @@ internal sealed class Fulfilment(
         DateTimeOffset now = clock.GetUtcNow();
         order.Status = input.Status;
         order.Steps.Add(new OrderStep { OrderId = order.Id, Status = input.Status, AtUtc = now });
+        if (input.Status == OrderStatus.Delivered)
+            order.DeliveredOn = Ireland.Today(clock);
         if (input.Status == OrderStatus.Cancelled)
         {
             order.CancelReason = input.Reason!.Trim().ReplaceLineEndings("\n");
@@ -109,7 +111,8 @@ internal sealed class Fulfilment(
 
         if (input.Status is OrderStatus.Dispatched or OrderStatus.Cancelled)
             await catalogue.ReleaseAsync(
-                transaction.GetDbTransaction(), order.Lines.ToDictionary(line => line.ProductId, line => line.Quantity),
+                transaction.GetDbTransaction(), order.Lines.Where(line => line.WithdrawalId is null)
+                    .ToDictionary(line => line.ProductId, line => line.Quantity),
                 hasLeft: input.Status == OrderStatus.Dispatched, token);
         db.OutgoingAlerts.Add(new OutgoingAlert
         {

@@ -13,7 +13,7 @@
     <h1>@Model.Heading</h1>
     @if (Model.Case is { IsAboutYou: true } decision)
     {
-        <p>@(decision.Progress == ReportProgress.ListingRemoved ? "A moderator looked at it after a report and removed it." : $"A moderator looked into a report about {(decision.Title.Length > 0 ? decision.Title : "you")}.")</p>
+        <p>@(decision.Progress is ReportProgress.ListingRemoved or ReportProgress.RatingRemoved ? "A moderator looked at it after a report and removed it." : $"A moderator looked into a report about {(decision.Title.Length > 0 ? decision.Title : "you")}.")</p>
         <p>The reason given: <span class="multiline">@decision.Note</span></p>
         @if (decision.ClosedAtUtc is { } decided)
         {
@@ -28,6 +28,7 @@
                         ReportProgress.Waiting => "We received your report. A moderator will look at it, and you'll see the outcome in your activity.",
                         ReportProgress.Dismissed => "A moderator looked into this and found no reason to act.",
                         ReportProgress.ListingRemoved => "A moderator agreed with you and removed the listing.",
+                        ReportProgress.RatingRemoved => "A moderator agreed with you and removed the rating.",
                         _ => "A moderator agreed with you and acted on it."
                     })</strong>
         </p>

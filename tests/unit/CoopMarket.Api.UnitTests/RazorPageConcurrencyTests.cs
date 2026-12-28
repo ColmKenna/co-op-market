@@ -51,6 +51,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         """{"status":"Arranging","agreed":null,"agreedAtUtc":null,"proposed":{"id":"55555555-5555-5555-5555-555555555555","isYours":false,"inReturn":"Jam","returnBy":"2026-06-01"},"closedByYou":null,"closedAtUtc":null,"closeReason":null,"messages":[]}""";
 
     private static readonly string ReviewsJson = """{"summary":null,"reviews":[],"hasMore":false}""";
+    private static readonly string RatingsJson = """{"summary":null,"ratings":[],"hasMore":false}""";
     private static readonly string AreaPromptTrueJson = """{"show":true}""";
     private static readonly string OwnVerificationJson = """{"summary":null,"area":"Cork","latest":null}""";
     private static readonly string NoSuspensionJson = """{"current":null}""";
@@ -69,6 +70,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
+            var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(RatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
@@ -98,6 +100,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
+            var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(RatingsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
             "/api/v1/commerce/me" => JsonResponse("""{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
@@ -121,6 +124,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
@@ -130,6 +134,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.True(partialModel.ListingsFailed);
         Assert.Empty(partialModel.Listings);
         Assert.Null(partialModel.Reviews);
+        Assert.Null(partialModel.BuyerRatings);
         Assert.True(partialModel.AskForLocation);
 
         using var notFoundHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.NotFound));

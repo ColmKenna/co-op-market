@@ -10,7 +10,8 @@ namespace CoopMarket.Api.Modules.Catalogue;
 internal sealed record DraftRequest(
     string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
     Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
-    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null)
+    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null,
+    bool IsFinalSale = false)
 {
     public Dictionary<string, string[]> Validate()
     {
@@ -53,34 +54,36 @@ internal static class CatalogueEndpoints
             .RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)
             .WithTags(CatalogueModule.Name);
 
-        seller.MapGet("/products", ListAsync);
-        seller.MapPost("/products", CreateAsync);
-        seller.MapPut("/products/{id:guid}", EditAsync);
-        ProductChanges.Map(seller);
-        PriceEndpoints.Map(seller);
-        InventoryEndpoints.Map(seller);
+        // Salespeople can work on the products of a wholesaler they represent, but not on how it delivers.
+        RouteGroupBuilder manager = app.MapGroup("/api/v1/catalogue/me")
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer, CommerceRole.Salesperson)
+            .WithTags(CatalogueModule.Name);
+        manager.MapGet("/products", ListAsync);
+        manager.MapPost("/products", CreateAsync);
+        manager.MapPut("/products/{id:guid}", EditAsync);
+        ProductChanges.Map(manager);
+        PriceEndpoints.Map(manager);
+        InventoryEndpoints.Map(manager);
+        seller.MapGet("/low-stock", InventoryEndpoints.FindLowStockAsync);
         DeliveryEndpoints.Map(seller);
     }
 
     private static async Task<IResult> ListAsync(
-        HttpContext context, IMemberDirectory members, ICommerceDirectory commerce,
-        CatalogueDbContext db, CancellationToken token)
+        Guid? business, HttpContext context, SellerCatalogues catalogues, CatalogueDbContext db, CancellationToken token)
     {
-        if (await members.FindAsync(context.User, token) is not { } member)
-            return Results.Forbid();
-        SellerBusiness? business = await commerce.FindBusinessAsync(member.Id, token);
-        if (business is { IsHidden: true })
+        if (await catalogues.FindAsync(context, business, token) is not { } catalogue)
             return Results.Forbid();
 
-        CommerceRole? role = context.GetActiveCommerceRole();
-        Guid? businessId = business?.Id;
+        CommerceRole role = catalogue.SellerRole;
+        Guid? businessId = catalogue.Business?.Id;
         var products = await db.Products.AsNoTracking()
             .Where(p => p.BusinessId == businessId && p.SellerRole == role)
             .OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Sku)
             .Select(p => new
             {
                 p.Id, p.Name, p.Sku, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Version, p.Sellable, p.StockStatus,
-                ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.CategoryId,
+                ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.CategoryId,
                 State = p.State.ToString(), p.PublishOnCompletion
             }).ToArrayAsync(token);
 
@@ -99,29 +102,32 @@ internal static class CatalogueEndpoints
 
         return Results.Ok(new
         {
-            complete = business?.IsComplete ?? false,
+            complete = catalogue.Business?.IsComplete ?? false,
+            represents = catalogue.IsOwner ? null : catalogue.Business?.Name,
             products,
             categories = categories.Values.Select(c => new { c.Id, Path = PathFor(c) }).OrderBy(c => c.Path)
         });
     }
 
     private static Task<IResult> CreateAsync(
-        DraftRequest input, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce,
-        CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
-        SaveAsync(null, input, context, members, commerce, db, clock, token);
+        Guid? business, DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
+        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
+        SaveAsync(null, business, input, context, catalogues, changes, commerce, db, clock, token);
 
-    private static Task<IResult> EditAsync(
-        Guid id, DraftRequest input, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce,
-        CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
-        SaveAsync(id, input, context, members, commerce, db, clock, token);
+    private static async Task<IResult> EditAsync(
+        Guid id, DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
+        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
+        await db.Products.Where(p => p.Id == id).Select(p => (Guid?)p.BusinessId).SingleOrDefaultAsync(token) is { } business
+            ? await SaveAsync(id, business, input, context, catalogues, changes, commerce, db, clock, token)
+            : Results.Forbid();
 
-    private static async Task<IResult> SaveAsync(Guid? productId,
-        DraftRequest input, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce,
-        CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    private static async Task<IResult> SaveAsync(Guid? productId, Guid? businessId,
+        DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
+        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
     {
-        if (await members.FindAsync(context.User, token) is not { } member ||
-            context.GetActiveCommerceRole() is not { } role)
+        if (await catalogues.FindAsync(context, businessId, token) is not { } catalogue)
             return Results.Forbid();
+        CommerceRole role = catalogue.SellerRole;
 
         Dictionary<string, string[]> errors = input.Validate();
         if (input.CategoryId is { } id && !await db.Categories.AnyAsync(c => c.Id == id, token))
@@ -129,69 +135,30 @@ internal static class CatalogueEndpoints
         if (errors.Count != 0)
             return Results.ValidationProblem(errors);
 
-        SellerBusiness? business = productId is null
-            ? await commerce.EnsureBusinessAsync(member.Id, token)
-            : await commerce.FindBusinessAsync(member.Id, token);
-        if (business is not { IsHidden: false })
-            return Results.Forbid();
+        SellerBusiness business = catalogue.Business ?? await commerce.EnsureBusinessAsync(catalogue.MemberId, token);
 
         string sku = input.Sku!.Trim();
-        string? name = input.NewCategory?.Trim();
+        string? newCategoryName = input.NewCategory?.Trim();
         for (int attempt = 0; ; attempt++)
         {
-            Product product;
-            if (productId is { } existingId)
-            {
-                if (await db.Products.SingleOrDefaultAsync(p => p.Id == existingId &&
-                        p.BusinessId == business.Id && p.SellerRole == role, token) is not { } found)
-                    return Results.Forbid();
-                if (Convert.ToBase64String(found.Version) != input.Version)
-                    return Results.Conflict();
-                product = found;
-            }
-            else
-            {
-                product = new Product
-                {
-                    Id = Guid.NewGuid(), BusinessId = business.Id, SellerRole = role, CreatedAtUtc = clock.GetUtcNow(),
-                    Name = input.Name!.Trim(), Description = input.Description!.Trim(), Sku = sku, Unit = input.Unit!.Trim()
-                };
-                db.Products.Add(product);
-            }
-            if (await db.Products.AnyAsync(p => p.BusinessId == business.Id && p.Sku == sku && p.Id != product.Id, token))
+            (Product? product, IResult? resolutionError) = await ResolveProductAsync(
+                productId, input, sku, business.Id, role, db, clock, token);
+            if (resolutionError is not null)
+                return resolutionError;
+
+            if (await db.Products.AnyAsync(p => p.BusinessId == business.Id && p.Sku == sku && p.Id != product!.Id, token))
             {
                 errors["sku"] = ["This SKU is already in your business catalogue."];
                 return Results.ValidationProblem(errors);
             }
 
-            Guid? categoryId = input.CategoryId;
-            if (!string.IsNullOrEmpty(name))
-            {
-                Category? category = await db.Categories.SingleOrDefaultAsync(
-                    c => c.ParentId == input.CategoryId && c.Name == name, token);
-                if (category is null)
-                {
-                    category = new Category { Id = Guid.NewGuid(), Name = name, ParentId = input.CategoryId };
-                    db.Categories.Add(category);
-                }
-                categoryId = category.Id;
-            }
-
-            product.Name = input.Name!.Trim();
-            product.Description = input.Description!.Trim();
-            product.Sku = sku;
-            product.Brand = input.Brand?.Trim();
-            product.Tags = input.Tags?.Trim();
-            product.Highlights = input.Highlights?.Trim();
-            product.Specifications = input.Specifications?.Trim();
-            product.Unit = input.Unit!.Trim();
-            product.MinimumOrderQuantity = input.MinimumOrderQuantity;
-            product.CategoryId = categoryId!.Value;
-            product.PublishOnCompletion = product.State == ProductState.Draft && !business.IsComplete && input.PublishOnCompletion;
+            Guid categoryId = await ResolveCategoryIdAsync(input.CategoryId, newCategoryName, db, token);
+            ApplyProductFields(product!, input, sku, categoryId, business.IsComplete);
+            changes.Record(product!, catalogue.MemberId, productId is null ? ProductChangeKind.Created : ProductChangeKind.DetailsChanged);
             try
             {
                 await db.SaveChangesAsync(token);
-                return Results.Ok(new { product.Id });
+                return Results.Ok(new { product!.Id });
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -203,5 +170,61 @@ internal static class CatalogueEndpoints
                 db.ChangeTracker.Clear();
             }
         }
+    }
+
+    private static async Task<(Product? Product, IResult? Error)> ResolveProductAsync(
+        Guid? productId, DraftRequest input, string sku, Guid businessId, CommerceRole role,
+        CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (productId is { } existingId)
+        {
+            if (await db.Products.SingleOrDefaultAsync(p => p.Id == existingId &&
+                    p.BusinessId == businessId && p.SellerRole == role, token) is not { } found)
+                return (null, Results.Forbid());
+            if (!ProductChanges.MatchesVersion(found, input.Version))
+                return (null, Results.Conflict());
+            return (found, null);
+        }
+
+        Product created = new()
+        {
+            Id = Guid.NewGuid(), BusinessId = businessId, SellerRole = role, CreatedAtUtc = clock.GetUtcNow(),
+            Name = input.Name!.Trim(), Description = input.Description!.Trim(), Sku = sku, Unit = input.Unit!.Trim()
+        };
+        db.Products.Add(created);
+        return (created, null);
+    }
+
+    private static async Task<Guid> ResolveCategoryIdAsync(
+        Guid? parentCategoryId, string? newCategoryName, CatalogueDbContext db, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(newCategoryName))
+            return parentCategoryId!.Value;
+
+        Category? category = await db.Categories.SingleOrDefaultAsync(
+            c => c.ParentId == parentCategoryId && c.Name == newCategoryName, token);
+        if (category is null)
+        {
+            category = new Category { Id = Guid.NewGuid(), Name = newCategoryName, ParentId = parentCategoryId };
+            db.Categories.Add(category);
+        }
+        return category.Id;
+    }
+
+    private static void ApplyProductFields(
+        Product product, DraftRequest input, string sku, Guid categoryId, bool businessIsComplete)
+    {
+        product.Name = input.Name!.Trim();
+        product.Description = input.Description!.Trim();
+        product.Sku = sku;
+        product.Brand = input.Brand?.Trim();
+        product.Tags = input.Tags?.Trim();
+        product.Highlights = input.Highlights?.Trim();
+        product.Specifications = input.Specifications?.Trim();
+        product.Unit = input.Unit!.Trim();
+        product.MinimumOrderQuantity = input.MinimumOrderQuantity;
+        product.IsFinalSale = input.IsFinalSale;
+        product.CategoryId = categoryId;
+        product.PublishOnCompletion = product.State == ProductState.Draft && !businessIsComplete && input.PublishOnCompletion;
     }
 }

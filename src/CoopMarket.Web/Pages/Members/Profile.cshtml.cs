@@ -22,6 +22,9 @@ public sealed class ProfileModel(
     /// <summary>What other members wrote about this one, or null when that couldn't be read.</summary>
     public ReviewsDto? Reviews { get; private set; }
 
+    /// <summary>What sellers think of them as a buyer, or null when that couldn't be read.</summary>
+    public RatingPageDto? BuyerRatings { get; private set; }
+
     /// <summary>What became of the evidence they sent, on their own profile. Null when that couldn't be read.</summary>
     public OwnVerificationDto? OwnVerification { get; private set; }
 
@@ -39,6 +42,7 @@ public sealed class ProfileModel(
 
     [BindProperty(SupportsGet = true)] public int ListingsPage { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int RatingsPage { get; set; } = 1;
 
     public async Task OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -57,9 +61,11 @@ public sealed class ProfileModel(
     {
         ListingsPage = PageNumberClamp.Clamp(ListingsPage);
         PageNumber = PageNumberClamp.Clamp(PageNumber);
+        RatingsPage = PageNumberClamp.Clamp(RatingsPage);
 
         Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
         Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
+        Task<ApiResult<RatingPageDto>> ratingsTask = apiClient.GetBuyerRatingsAsync(id, RatingsPage, cancellationToken);
         Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = null;
         Task<ActiveCommerceState?>? commerceTask = null;
         Task<bool> askForLocationTask;
@@ -79,6 +85,7 @@ public sealed class ProfileModel(
         await Task.WhenAll(
             listingsTask,
             reviewsTask,
+            ratingsTask,
             ownVerificationTask ?? Task.CompletedTask,
             commerceTask ?? Task.CompletedTask,
             askForLocationTask);
@@ -88,6 +95,7 @@ public sealed class ProfileModel(
         Listings = listings?.Listings ?? [];
         HasMoreListings = listings?.HasMore == true;
         Reviews = (await reviewsTask).Value;
+        BuyerRatings = (await ratingsTask).Value;
         if (ownVerificationTask is not null)
             OwnVerification = (await ownVerificationTask).Value;
         if (commerceTask is not null)

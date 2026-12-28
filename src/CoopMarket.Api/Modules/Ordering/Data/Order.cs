@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Places;
 
 namespace CoopMarket.Api.Modules.Ordering.Data;
 
@@ -20,8 +21,11 @@ internal enum OrderStatus
     /// <summary>Delivered or collected, as the seller says.</summary>
     Delivered = 3,
 
-    /// <summary>The seller cancelled it before it was sent.</summary>
-    Cancelled = 4
+    /// <summary>The seller cancelled it before it was sent, or the buyer changed their mind about all of it by then.</summary>
+    Cancelled = 4,
+
+    /// <summary>The buyer has it and had time to say that something is wrong.</summary>
+    Completed = 5
 }
 
 /// <summary>Stored by number, so never reuse a value.</summary>
@@ -52,6 +56,9 @@ internal sealed class Order
     public const int CourierLimit = 60;
     public const int TrackingLimit = 60;
     public const int ReasonLimit = 500;
+
+    /// <summary>How long after the delivery a buyer can say that something is wrong, or change their mind.</summary>
+    public const int DaysAfterDelivery = 14;
 
     public Guid Id { get; init; }
 
@@ -110,6 +117,38 @@ internal sealed class Order
 
     /// <summary>When it arrives, or from when the buyer can collect it. Set when it is sent.</summary>
     public DateOnly? ExpectedOn { get; set; }
+
+    /// <summary>The day in Ireland on which it arrived.</summary>
+    public DateOnly? DeliveredOn { get; set; }
+
+    public Dispute? Dispute { get; set; }
+    public List<Withdrawal> Withdrawals { get; init; } = [];
+
+    /// <summary>Only private customers can change their mind.</summary>
+    /// <param name="today">Today in Ireland.</param>
+    public bool CanWithdraw(DateOnly today) =>
+        BuyerRole == CommerceRole.Customer && Status != OrderStatus.Cancelled &&
+        (DeliveredOn is not { } day || today <= day.AddDays(DaysAfterDelivery)) && Lines.Any(line => line.CanWithdraw);
+
+    /// <summary>Needs the steps. Null until then.</summary>
+    public DateTimeOffset? CompletedAtUtc => Steps.SingleOrDefault(step => step.Status == OrderStatus.Completed)?.AtUtc;
+
+    /// <summary>The last day on which both sides can rate each other. Needs the steps. Null until the order is complete.</summary>
+    public DateOnly? RateUntil => CompletedAtUtc is { } completed ? Ireland.Day(completed).AddDays(Rating.DaysToRate) : null;
+
+    public bool CanConfirm => Status is OrderStatus.Dispatched or OrderStatus.Delivered && Dispute is not { IsOpen: true };
+
+    /// <summary>Also while it is on its way, because it may never arrive. There is one dispute for each order.</summary>
+    public bool CanDispute => Status is OrderStatus.Dispatched or OrderStatus.Delivered && Dispute is null;
+
+    /// <summary>Finishes the order. A buyer who does this has it, even when the seller never said so.</summary>
+    /// <param name="today">Today in Ireland.</param>
+    public void Complete(DateTimeOffset now, DateOnly today)
+    {
+        DeliveredOn ??= today;
+        Status = OrderStatus.Completed;
+        Steps.Add(new OrderStep { OrderId = Id, Status = OrderStatus.Completed, AtUtc = now });
+    }
 
     public string? Courier { get; set; }
     public string? Tracking { get; set; }
@@ -179,6 +218,14 @@ internal sealed class OrderLine
     public decimal? VatRate { get; init; }
 
     public decimal Total { get; init; }
+
+    /// <summary>The seller said before the sale that private customers can't change their mind about it.</summary>
+    public bool IsFinalSale { get; init; }
+
+    /// <summary>Set when the buyer changed their mind about it.</summary>
+    public Guid? WithdrawalId { get; set; }
+
+    public bool CanWithdraw => !IsFinalSale && WithdrawalId is null;
 }
 
 internal sealed class OrderVat
@@ -209,6 +256,13 @@ internal sealed class Invoice
 
     public DateOnly IssuedOn { get; init; }
     public DateOnly DueOn { get; init; }
+
+    /// <summary>The due date, moved by the days that a dispute was open after it.</summary>
+    public DateOnly LateAfter { get; set; }
+
+    /// <summary>It doesn't become overdue while a dispute about the order is open.</summary>
+    public bool IsDisputed { get; set; }
+
     public decimal Total { get; init; }
 
     /// <summary>All payments that weren't undone.</summary>
@@ -233,6 +287,18 @@ internal sealed class Invoice
     /// <summary>The seller's words, such as a bank account. Null when the seller gave none.</summary>
     public string? PaymentInstructions { get; init; }
 
+    /// <summary>The days that the dispute was open after the due date don't count as late.</summary>
+    /// <param name="openedOn">The day in Ireland on which the dispute was opened.</param>
+    /// <param name="today">Today in Ireland.</param>
+    public void EndDispute(DateOnly openedOn, DateOnly today)
+    {
+        IsDisputed = false;
+        DateOnly from = openedOn > LateAfter ? openedOn : LateAfter;
+        if (today > from)
+            LateAfter = LateAfter.AddDays(today.DayNumber - from.DayNumber);
+        Settle(today);
+    }
+
     /// <summary>Sets the status that fits what was paid and credited. An invoice that is void stays void.</summary>
     /// <param name="today">Today in Ireland.</param>
     public void Settle(DateOnly today)
@@ -241,7 +307,7 @@ internal sealed class Invoice
             return;
         Status = Balance <= 0
             ? Paid == 0 && Credited > 0 ? InvoiceStatus.Void : InvoiceStatus.Paid
-            : DueOn < today ? InvoiceStatus.Overdue
+            : LateAfter < today && !IsDisputed ? InvoiceStatus.Overdue
             : Paid > 0 ? InvoiceStatus.PartlyPaid
             : InvoiceStatus.Unpaid;
     }

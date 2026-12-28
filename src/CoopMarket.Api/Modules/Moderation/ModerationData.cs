@@ -24,7 +24,7 @@ internal sealed class ModerationData(ModerationDbContext db) : IMemberDataSource
         [
             new ExportSection("reportsSent", "Reports you sent", sent.Select(found => new
             {
-                What = found.SubjectType, About = found.Title, Member = names[found.MemberId], found.Report.Reason, found.Report.Details,
+                What = found.SubjectType, About = found.Title, Member = found.SubjectType == ReportSubject.Rating ? null : names[found.MemberId], found.Report.Reason, found.Report.Details,
                 SentAt = found.Report.ReportedAtUtc, Result = ReportEndpoints.MapProgress(found.Outcome, isAboutYou: false),
                 DecidedAt = found.ClosedAtUtc
             }).ToArray()),

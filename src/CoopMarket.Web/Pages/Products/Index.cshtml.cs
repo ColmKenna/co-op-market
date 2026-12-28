@@ -9,8 +9,8 @@ namespace CoopMarket.Web.Pages.Products;
 [Authorize]
 [RequestSizeLimit(101 * 1024 * 1024)]
 [NotWhileSuspended]
-[RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)]
-public sealed class IndexModel(CoopMarketApiClient api) : PageModel
+[RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer, CommerceRole.Salesperson)]
+public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession commerceSession) : PageModel
 {
     [BindProperty] public string? Name { get; set; }
     [BindProperty] public string? Sku { get; set; }
@@ -21,6 +21,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public string? Description { get; set; }
     [BindProperty] public string? Unit { get; set; }
     [BindProperty] public int MinimumOrderQuantity { get; set; } = 1;
+    [BindProperty] public bool IsFinalSale { get; set; }
     [BindProperty] public Guid? CategoryId { get; set; }
     [BindProperty] public string? NewCategory { get; set; }
     [BindProperty] public bool PublishOnCompletion { get; set; }
@@ -30,9 +31,41 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     [BindProperty(SupportsGet = true)] public Guid? Edit { get; set; }
     [BindProperty] public string? Version { get; set; }
+
+    /// <summary>Whether to list only what is for sale and running out.</summary>
+    [BindProperty(SupportsGet = true)] public bool Low { get; set; }
+
+    public IEnumerable<SellerProductDto> Listed =>
+        Catalogue!.Products.Where(product => !Low || (product.State == "Active" && product.StockStatus != "In stock"));
+
     public SellerProductDto? Selected { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken token) => await LoadAsync(true, token);
+    /// <summary>Whose products a salesperson manages. Null for sellers.</summary>
+    [BindProperty(SupportsGet = true)] public Guid? Business { get; set; }
+
+    /// <summary>Who changed the selected product. Null when that can't be shown.</summary>
+    public ProductChangeDto[]? Changes { get; private set; }
+
+    public static string Describe(ProductChangeKind kind) => kind switch
+    {
+        ProductChangeKind.Created => "Created",
+        ProductChangeKind.DetailsChanged => "Details changed",
+        ProductChangeKind.PricesChanged => "Prices changed",
+        ProductChangeKind.StockChanged => "Stock changed",
+        ProductChangeKind.ImagesChanged => "Images changed",
+        ProductChangeKind.Published => "Published",
+        ProductChangeKind.Paused => "Paused",
+        ProductChangeKind.ReturnedToDraft => "Returned to draft",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
+    };
+
+    public async Task<IActionResult> OnGetAsync(CancellationToken token)
+    {
+        // A salesperson chooses a wholesaler first. Sellers only have their own products.
+        if (Business is null && (await commerceSession.GetAsync(HttpContext, token))?.ActiveRole == CommerceRole.Salesperson)
+            return RedirectToPage("/Commerce/Wholesalers");
+        return await LoadAsync(true, token);
+    }
 
     public async Task<IActionResult> OnGetImageAsync(Guid id, Guid imageId, CancellationToken token)
     {
@@ -45,7 +78,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     private async Task<IActionResult> LoadAsync(bool populate, CancellationToken token)
     {
-        ApiResult<SellerCatalogueDto> result = await api.GetProductsAsync(token);
+        ApiResult<SellerCatalogueDto> result = await api.GetProductsAsync(Business, token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Catalogue = result.Value;
@@ -54,6 +87,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         Selected = Catalogue.Products.SingleOrDefault(p => p.Id == Edit);
         if (Selected is null)
             return Forbid();
+        Changes = (await api.GetProductChangesAsync(Selected.Id, token)).Value;
         if (populate)
         {
             Name = Selected.Name;
@@ -65,6 +99,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
             Sku = Selected.Sku;
             Unit = Selected.Unit;
             MinimumOrderQuantity = Selected.MinimumOrderQuantity;
+            IsFinalSale = Selected.IsFinalSale;
             CategoryId = Selected.CategoryId;
             PublishOnCompletion = Selected.PublishOnCompletion;
             Version = Selected.Version;
@@ -77,14 +112,14 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         if (!ModelState.IsValid)
             return await LoadAsync(false, token);
         var input = new DraftInput(Name, Sku, Description, Unit, MinimumOrderQuantity,
-            CategoryId, NewCategory, PublishOnCompletion, Version, Brand, Tags, Highlights, Specifications);
+            CategoryId, NewCategory, PublishOnCompletion, Version, Brand, Tags, Highlights, Specifications, IsFinalSale);
         var result = Edit is { } id
             ? await api.EditProductAsync(id, input, token)
-            : await api.CreateDraftAsync(input, token);
+            : await api.CreateDraftAsync(Business, input, token);
         if (result.Value is not null)
         {
             TempData["StatusMessage"] = Edit is null ? "Product saved as a draft." : "Product updated.";
-            return RedirectToPage(new { edit = Edit });
+            return RedirectToPage(new { edit = Edit, business = Business });
         }
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
@@ -119,7 +154,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         if (result.Value is not null)
         {
             TempData["StatusMessage"] = deleted ? "Product deleted." : "Product updated.";
-            return RedirectToPage(new { edit = deleted ? null : Edit });
+            return RedirectToPage(new { edit = deleted ? null : Edit, business = Business });
         }
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
@@ -132,6 +167,6 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     private IActionResult Stale()
     {
         TempData["ProductWarning"] = "The product changed elsewhere. Review the latest details and try again.";
-        return RedirectToPage(new { edit = Edit });
+        return RedirectToPage(new { edit = Edit, business = Business });
     }
 }

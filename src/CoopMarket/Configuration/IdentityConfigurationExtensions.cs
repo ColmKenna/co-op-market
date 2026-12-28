@@ -38,6 +38,7 @@ internal static class IdentityConfigurationExtensions
             .AddTokenProvider<EmailConfirmationTokenProvider>(EmailConfirmationTokenProvider.ProviderName);
 
         services.AddScoped<AccountRegistration>();
+        services.AddScoped<EmailChangeConfirmation>();
         services.AddScoped<SignInPauseNotifier>();
 
         // How long the links in password reset emails work. EmailConfirmationTokenOptions covers the others.

@@ -98,6 +98,10 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/orders/{id:guid}/payments/{paymentId:guid}",
             "POST /api/v1/orders/{id:guid}/payments/{paymentId:guid}/undoing",
             "PUT /api/v1/orders/{id:guid}/credit-notes/{noteId:guid}",
+            "POST /api/v1/orders/{id:guid}/receipt",
+            "PUT /api/v1/orders/{id:guid}/dispute/messages/{messageId:guid}",
+            "POST /api/v1/orders/{id:guid}/dispute/closing",
+            "PUT /api/v1/orders/{id:guid}/withdrawals/{withdrawalId:guid}",
             "PUT /api/v1/members/{id:guid}/block",
             "PUT /api/v1/reports/{id:guid}"
         ];
@@ -106,6 +110,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "DELETE /api/v1/exchanges/{id:guid}/handover",
             "DELETE /api/v1/cart/products/{id:guid}",
             "POST /api/v1/cart/products/{id:guid}",
+            "POST /api/v1/cart/orders/{id:guid}",
+            "POST /api/v1/cart/reopening",
             "POST /api/v1/cart/repair",
             "POST /api/v1/checkout",
             "POST /api/v1/checkout/review",
@@ -142,6 +148,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/exchanges/{id:guid}/handover-plans/{planId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/proposals/{messageId:guid}",
             "PUT /api/v1/exchanges/{id:guid}/review",
+            "PUT /api/v1/orders/{id:guid}/ratings/{ratingId:guid}",
             "PUT /api/v1/listings/{id:guid}",
             "PUT /api/v1/listings/{id:guid}/availability",
             "PUT /api/v1/listings/{id:guid}/details",

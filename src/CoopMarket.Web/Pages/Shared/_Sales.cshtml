@@ -1,0 +1,37 @@
+@using CoopMarket.Web.Pages.Orders
+@model CoopMarket.Web.Services.SalesDto
+<div class="dashboard-panels">
+    <section class="card">
+        <h3>Revenue this month</h3>
+        @if (Model is null)
+        {
+            <p class="hint">This can't be shown right now.</p>
+        }
+        else
+        {
+            <p class="figure">€@Model.Revenue.ToString("N2")</p>
+            <p>@OrderWords.DescribeChange(Model.Revenue, Model.RevenueBefore)</p>
+            <p class="hint">Without VAT, and less what you credited.</p>
+        }
+    </section>
+    <section class="card">
+        <h3>Top-selling products this month</h3>
+        @if (Model is null)
+        {
+            <p class="hint">This can't be shown right now.</p>
+        }
+        else if (Model.BestSellers.Length == 0)
+        {
+            <p>Your best sellers will appear after your first sale of the month.</p>
+        }
+        else
+        {
+            <ol>
+                @foreach (var product in Model.BestSellers)
+                {
+                    <li>@product.Name · @product.Quantity sold</li>
+                }
+            </ol>
+        }
+    </section>
+</div>

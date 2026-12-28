@@ -18,6 +18,10 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<SellerProfileDto>> BrowseSellerAsync(Guid id, CommerceRole role, CancellationToken token) =>
         SendAsync<SellerProfileDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}", ct), token);
 
+    /// <summary>What buyers think of a seller.</summary>
+    public Task<ApiResult<RatingPageDto>> GetSellerRatingsAsync(Guid id, CommerceRole role, int page, CancellationToken token) =>
+        SendAsync<RatingPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}/ratings?page={page}", ct), token);
+
     public Task<ApiResult<SearchPageDto>> SearchProductsAsync(QueryString query, CancellationToken token) =>
         SendAsync<SearchPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/products{query}", ct), token);
 
@@ -31,6 +35,10 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> SaveDeliveryAsync(DeliveryDto input, CancellationToken token) =>
         SendAsync(ct => httpClient.PutAsJsonAsync("/api/v1/catalogue/me/delivery", input, ct), Nothing, token);
 
+    /// <summary>What the seller has for sale and is running out of.</summary>
+    public Task<ApiResult<LowStockDto>> GetLowStockAsync(CancellationToken token) =>
+        SendAsync<LowStockDto>(ct => httpClient.GetAsync("/api/v1/catalogue/me/low-stock", ct), token);
+
     public Task<ApiResult<InventoryDto>> GetInventoryAsync(Guid id, CancellationToken token) =>
         SendAsync<InventoryDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/inventory", ct), token);
 
@@ -43,9 +51,14 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> SavePricesAsync(Guid id, PriceChangeDto input, CancellationToken token) =>
         SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}/prices", input, ct), Nothing, token);
 
-    public Task<ApiResult<SellerCatalogueDto>> GetProductsAsync(CancellationToken cancellationToken) =>
+    /// <param name="business">The wholesaler that a salesperson works for. Null for sellers.</param>
+    public Task<ApiResult<SellerCatalogueDto>> GetProductsAsync(Guid? business, CancellationToken cancellationToken) =>
         SendAsync<SellerCatalogueDto>(
-            token => httpClient.GetAsync("/api/v1/catalogue/me/products", token), cancellationToken);
+            token => httpClient.GetAsync($"/api/v1/catalogue/me/products{For(business)}", token), cancellationToken);
+
+    /// <summary>Who changed a product, the latest first.</summary>
+    public Task<ApiResult<ProductChangeDto[]>> GetProductChangesAsync(Guid id, CancellationToken token) =>
+        SendAsync<ProductChangeDto[]>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/changes", ct), token);
 
     public Task<ApiResult<ProductCreatedDto>> EditProductAsync(Guid id, DraftInput input, CancellationToken token) =>
         SendAsync<ProductCreatedDto>(ct => httpClient.PutAsJsonAsync($"/api/v1/catalogue/me/products/{id}", input, ct), token);
@@ -69,7 +82,10 @@ public sealed partial class CoopMarketApiClient
             return await httpClient.PostAsync($"/api/v1/catalogue/me/products/{id}/images", form, ct);
         }, Nothing, token);
 
-    public Task<ApiResult<ProductCreatedDto>> CreateDraftAsync(DraftInput input, CancellationToken cancellationToken) =>
+    /// <param name="business">The wholesaler that a salesperson works for. Null for sellers.</param>
+    public Task<ApiResult<ProductCreatedDto>> CreateDraftAsync(Guid? business, DraftInput input, CancellationToken cancellationToken) =>
         SendAsync<ProductCreatedDto>(
-            token => httpClient.PostAsJsonAsync("/api/v1/catalogue/me/products", input, token), cancellationToken);
+            token => httpClient.PostAsJsonAsync($"/api/v1/catalogue/me/products{For(business)}", input, token), cancellationToken);
+
+    private static string For(Guid? business) => business is null ? "" : $"?business={business}";
 }

@@ -34,7 +34,12 @@ public sealed class CaseModel(CoopMarketApiClient apiClient) : PageModel
     /// <summary>What the moderator can do about the case.</summary>
     public IEnumerable<(CaseOutcome Outcome, string Name)> Outcomes =>
     [
-        .. Current?.Case.SubjectType == ReportSubject.Listing ? [(CaseOutcome.ListingRemoved, "Remove the listing for good")] : Array.Empty<(CaseOutcome, string)>(),
+        .. Current?.Case.SubjectType switch
+        {
+            ReportSubject.Listing => [(CaseOutcome.ListingRemoved, "Remove the listing for good")],
+            ReportSubject.Rating => [(CaseOutcome.RatingRemoved, "Remove the rating for good")],
+            _ => Array.Empty<(CaseOutcome, string)>()
+        },
         (CaseOutcome.Warned, "Warn the member"),
         (CaseOutcome.Escalated, "Ask an administrator to suspend the member"),
         (CaseOutcome.Dismissed, "Dismiss, because nothing is wrong or it was reported before")
