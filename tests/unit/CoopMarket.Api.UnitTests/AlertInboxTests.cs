@@ -114,6 +114,75 @@ public sealed class AlertInboxTests
     }
 
     [Fact]
+    public async Task Should_DelegateToSingleAlertPath_When_ReceiveAsyncGivenSingleMessageBatch()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        Guid departedMemberId = Guid.NewGuid();
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(departedMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime)
+        ];
+
+        await inbox.ReceiveAsync(messages, CancellationToken.None);
+
+        Assert.Empty(members.FindNamesCalls);
+        Guid lookedUp = Assert.Single(members.FindCalls);
+        Assert.Equal(departedMemberId, lookedUp);
+        Assert.Equal(0, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
+    public async Task Should_UseBatchPathForFullChunkAndSinglePathForTrailingItem_When_ReceiveAsyncGiven201Messages()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        Guid trailingMemberId = Guid.NewGuid();
+        OutgoingAlert[] messages =
+        [
+            .. Enumerable.Range(0, 200).Select(index =>
+                CreateOutgoing(Guid.NewGuid(), AlertKind.MessageReceived, Guid.NewGuid(), BaseTime.AddSeconds(index))),
+            CreateOutgoing(trailingMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime.AddSeconds(200))
+        ];
+
+        await inbox.ReceiveAsync(messages, CancellationToken.None);
+
+        Guid[] batchLookup = Assert.Single(members.FindNamesCalls);
+        Assert.Equal(200, batchLookup.Length);
+        Guid singleLookup = Assert.Single(members.FindCalls);
+        Assert.Equal(trailingMemberId, singleLookup);
+        Assert.Equal(0, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
+    public async Task Should_QueryDatabase_When_ReceiveAsyncGivenMultiItemBatchWithPresentMember()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        Guid presentMemberId = Guid.NewGuid();
+        members.Add(presentMemberId, "Alice");
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(presentMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime),
+            CreateOutgoing(presentMemberId, AlertKind.ListingChanged, Guid.NewGuid(), BaseTime.AddMinutes(1))
+        ];
+
+        await Assert.ThrowsAsync<DatabaseAccessInterceptedException>(() =>
+            inbox.ReceiveAsync(messages, CancellationToken.None));
+
+        Guid[] lookup = Assert.Single(members.FindNamesCalls);
+        Assert.Equal([presentMemberId], lookup);
+        Assert.Empty(members.FindCalls);
+        Assert.Equal(1, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
     public async Task Should_NotQueryDatabase_When_ReceiveOneAsyncGivenDepartedMemberAndNonSettlingKind()
     {
         var dbInterceptor = new RecordingDatabaseInterceptor();
@@ -524,6 +593,9 @@ public sealed class AlertInboxTests
 
         public List<Guid[]> FindNamesCalls { get; } = [];
         public List<Guid> FindCalls { get; } = [];
+
+        public void Add(Guid id, string displayName) =>
+            _members[id] = new MemberSummary(id, displayName, Area: null);
 
         public Task<MemberSummary?> FindAsync(Guid id, CancellationToken cancellationToken)
         {
