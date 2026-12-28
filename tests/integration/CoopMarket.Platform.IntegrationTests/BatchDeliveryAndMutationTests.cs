@@ -902,7 +902,14 @@ internal sealed class SqlCommandCounter : IObserver<DiagnosticListener>, IObserv
     public ConcurrentQueue<string> Commands { get; } = [];
     public ConcurrentQueue<CapturedSqlCommand> CapturedCommands { get; } = [];
 
-    public SqlCommandCounter() => _allSubscription = DiagnosticListener.AllListeners.Subscribe(this);
+    private readonly AsyncLocal<bool>? _flow;
+
+    public SqlCommandCounter(bool currentFlowOnly = false)
+    {
+        if (currentFlowOnly)
+            _flow = new AsyncLocal<bool> { Value = true };
+        _allSubscription = DiagnosticListener.AllListeners.Subscribe(this);
+    }
 
     public void OnNext(DiagnosticListener value)
     {
@@ -912,6 +919,8 @@ internal sealed class SqlCommandCounter : IObserver<DiagnosticListener>, IObserv
 
     public void OnNext(KeyValuePair<string, object?> value)
     {
+        if (_flow is { Value: false })
+            return;
         if (value.Key == RelationalEventId.CommandExecuting.Name && value.Value is CommandEventData data)
         {
             Commands.Enqueue(data.Command.CommandText);
@@ -930,6 +939,8 @@ internal sealed class SqlCommandCounter : IObserver<DiagnosticListener>, IObserv
 
     public void Dispose()
     {
+        if (_flow is not null)
+            _flow.Value = false;
         _allSubscription.Dispose();
         foreach (IDisposable subscription in _listenerSubscriptions)
             subscription.Dispose();

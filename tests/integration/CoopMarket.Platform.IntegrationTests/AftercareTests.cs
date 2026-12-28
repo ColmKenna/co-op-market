@@ -42,7 +42,7 @@ public sealed class AftercareTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         await GoToAsync(new DateTimeOffset(2026, 7, 15, 22, 59, 0, TimeSpan.Zero));
         Assert.Equal("Delivered", await StatusAsync(id));
         Clock.Advance(new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero) - Clock.GetUtcNow());
-        using (var sql = new SqlCommandCounter())
+        using (var sql = new SqlCommandCounter(currentFlowOnly: true))
         {
             await Task.WhenAll(CheckAsync(), CheckAsync());
             Assert.Contains(sql.Commands, cmd => cmd.Contains("UPDLOCK"));
