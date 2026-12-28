@@ -61,6 +61,9 @@ internal sealed class UnseenAlertsPrefetchFilter : IAsyncPageFilter, IOrderedFil
 
         ActiveCommerceSession commerceSession = httpContext.RequestServices.GetRequiredService<ActiveCommerceSession>();
         commerceSession.Prefetch(httpContext);
+        if (!string.Equals(path, "/Cart", StringComparison.OrdinalIgnoreCase) &&
+            httpContext.RequestServices.GetService<CartCount>() is { } count)
+            count.Prefetch(httpContext.RequestServices.GetRequiredService<CoopMarketApiClient>());
         return commerceSession;
     }
 

@@ -4,6 +4,19 @@ namespace CoopMarket.Web.Services;
 
 public sealed partial class CoopMarketApiClient
 {
+    private async Task<ApiResult<T>> MutateCartAsync<T>(Task<ApiResult<T>> mutation) where T : class
+    {
+        try
+        {
+            return await mutation;
+        }
+        finally
+        {
+            // A timed-out request may have committed on the server.
+            cartCount?.Invalidate();
+        }
+    }
+
     public Task<ApiResult<CartDto>> GetCartAsync(CancellationToken token) =>
         SendAsync<CartDto>(ct => httpClient.GetAsync("/api/v1/cart", ct), token);
 
@@ -11,25 +24,25 @@ public sealed partial class CoopMarketApiClient
         SendAsync<CartCountDto>(ct => httpClient.GetAsync("/api/v1/cart/count", ct), token);
 
     public Task<ApiResult<Done>> AddToCartAsync(Guid productId, int quantity, CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsJsonAsync($"/api/v1/cart/products/{productId}", new { quantity }, ct), Nothing, token);
+        MutateCartAsync(SendAsync(ct => httpClient.PostAsJsonAsync($"/api/v1/cart/products/{productId}", new { quantity }, ct), Nothing, token));
 
     public Task<ApiResult<Done>> SetCartQuantityAsync(Guid productId, int quantity, CancellationToken token) =>
-        SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/cart/products/{productId}", new { quantity }, ct), Nothing, token);
+        MutateCartAsync(SendAsync(ct => httpClient.PutAsJsonAsync($"/api/v1/cart/products/{productId}", new { quantity }, ct), Nothing, token));
 
     public Task<ApiResult<Done>> RemoveFromCartAsync(Guid productId, CancellationToken token) =>
-        SendAsync(ct => httpClient.DeleteAsync($"/api/v1/cart/products/{productId}", ct), Nothing, token);
+        MutateCartAsync(SendAsync(ct => httpClient.DeleteAsync($"/api/v1/cart/products/{productId}", ct), Nothing, token));
 
     /// <summary>Takes out what can't be bought, and changes quantities to what can.</summary>
     public Task<ApiResult<CartCopyDto>> RepairCartAsync(CancellationToken token) =>
-        SendAsync<CartCopyDto>(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), token);
+        MutateCartAsync(SendAsync<CartCopyDto>(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), token));
 
     /// <summary>Makes an expired cart active again. The answer is a conflict when it expired too long ago.</summary>
     public Task<ApiResult<Done>> ReopenCartAsync(CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsync("/api/v1/cart/reopening", null, ct), Nothing, token);
+        MutateCartAsync(SendAsync(ct => httpClient.PostAsync("/api/v1/cart/reopening", null, ct), Nothing, token));
 
     /// <summary>Adds what the member ordered before to their cart, as far as it can be bought now.</summary>
     public Task<ApiResult<CartCopyDto>> CopyOrderToCartAsync(Guid orderId, CancellationToken token) =>
-        SendAsync<CartCopyDto>(ct => httpClient.PostAsync($"/api/v1/cart/orders/{orderId}", null, ct), token);
+        MutateCartAsync(SendAsync<CartCopyDto>(ct => httpClient.PostAsync($"/api/v1/cart/orders/{orderId}", null, ct), token));
 
     public Task<ApiResult<CheckoutContactDto>> GetCheckoutContactAsync(CancellationToken token) =>
         SendAsync<CheckoutContactDto>(ct => httpClient.GetAsync("/api/v1/checkout/contact", ct), token);
@@ -40,7 +53,7 @@ public sealed partial class CoopMarketApiClient
 
     /// <summary>Orders everything in the cart, or nothing. The answer is a conflict when something changed since the review.</summary>
     public Task<ApiResult<Done>> PlaceOrdersAsync(PlaceOrderInput input, CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsJsonAsync("/api/v1/checkout", input, ct), Nothing, token);
+        MutateCartAsync(SendAsync(ct => httpClient.PostAsJsonAsync("/api/v1/checkout", input, ct), Nothing, token));
 
     public Task<ApiResult<OrderSummaryDto[]>> GetPlacedOrdersAsync(Guid checkoutId, CancellationToken token) =>
         SendAsync<OrderSummaryDto[]>(ct => httpClient.GetAsync($"/api/v1/orders/checkouts/{checkoutId}", ct), token);

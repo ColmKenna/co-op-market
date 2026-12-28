@@ -1281,6 +1281,45 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_ShareCommerceProfileAndCartCount_AndRefreshCountAfterRemoval()
+    {
+        int profiles = 0, counts = 0;
+        using var api = new StubApi
+        {
+            Respond = request =>
+            {
+                if (request.RequestUri!.AbsolutePath == "/api/v1/commerce/me")
+                    Interlocked.Increment(ref profiles);
+                if (request.RequestUri.AbsolutePath == "/api/v1/cart/count")
+                    Interlocked.Increment(ref counts);
+                return null;
+            },
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/cart"] = (HttpStatusCode.OK, CartJson),
+                ["/api/v1/cart/count"] = (HttpStatusCode.OK, """{"count":2}"""),
+                [$"/api/v1/cart/products/{ProductId}"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string cart = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/cart");
+        Assert.Contains("3<span class=\"sr-only\"> products", cart);
+        await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/commerce/business");
+        Assert.Equal(0, counts);
+        using var removed = await SendFormAsync(client, cookies, "/cart?handler=Remove",
+            new() { ["__RequestVerificationToken"] = ExtractToken(cart), ["id"] = ProductId });
+        Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
+        for (int i = 0; i < 2; i++)
+            Assert.Contains("2<span class=\"sr-only\"> products",
+                await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/commerce/business"));
+        Assert.Equal(1, counts);
+        Assert.Equal(1, profiles);
+    }
+
+    [Fact]
     public async Task Should_ShowTheCartBySeller_With_MarkersOnTheLinesThatChanged()
     {
         using var api = new StubApi

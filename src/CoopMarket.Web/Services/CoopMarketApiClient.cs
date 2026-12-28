@@ -10,7 +10,8 @@ public sealed partial class CoopMarketApiClient(
     HttpClient httpClient,
     PlacesCache? placesCache = null,
     OwnProfileCache? ownProfileCache = null,
-    CommerceProfileCache? commerceProfileCache = null)
+    CommerceProfileCache? commerceProfileCache = null,
+    CartCount? cartCount = null)
 {
     private async Task<StreamedResponse> StreamAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

@@ -21,6 +21,7 @@ builder.Services.AddSingleton<OwnProfileCache>();
 builder.Services.AddSingleton<CommerceProfileCache>();
 builder.Services.AddSingleton<RoleSessionCookie>();
 builder.Services.AddScoped<ActiveCommerceSession>();
+builder.Services.AddScoped<CartCount>();
 builder.Services.AddTransient<ActiveRoleHeaderHandler>();
 builder.Services.AddHttpClient<CoopMarketApiClient>(client =>
 {

@@ -9,7 +9,7 @@ namespace CoopMarket.Web.Pages;
 [Authorize]
 [NotWhileSuspended]
 [RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer, CommerceRole.Customer, CommerceRole.Salesperson)]
-public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession commerceSession) : PageModel
+public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession commerceSession, CartCount? cartCount = null) : PageModel
 {
     public CartDto? Cart { get; private set; }
 
@@ -24,11 +24,15 @@ public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession com
 
     public async Task<IActionResult> OnGetAsync(CancellationToken token)
     {
+        long generation = cartCount?.CaptureGeneration() ?? 0;
         var result = await api.GetCartAsync(token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Cart = result.Value;
-        ShowsPricesWithVat = (await commerceSession.GetAsync(HttpContext, token))?.ActiveRole == CommerceRole.Customer;
+        var activeRole = (await commerceSession.GetAsync(HttpContext, token))?.ActiveRole;
+        ShowsPricesWithVat = activeRole == CommerceRole.Customer;
+        if (activeRole is { } role)
+            cartCount?.Seed(role, Cart, generation);
         return Page();
     }
 
