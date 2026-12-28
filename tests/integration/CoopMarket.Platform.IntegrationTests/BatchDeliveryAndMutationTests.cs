@@ -698,7 +698,9 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
 
         Assert.DoesNotContain(ops, op => op.PhysicalOp == "Clustered Index Scan" && op.Index == "[PK_Alerts]");
         Assert.Contains(ops, op => op.PhysicalOp == "Index Seek" && op.Index == "[IX_Alerts_Urgent]");
-        Assert.Contains(ops, op => op.PhysicalOp == "Index Seek" && op.Index == "[IX_Alerts_Unseen]");
+        // SQL Server may use either member-leading seek. The recent index also covers IsSeen and SubjectId.
+        Assert.Contains(ops, op => op.PhysicalOp == "Index Seek" &&
+            op.Index is "[IX_Alerts_Unseen]" or "[IX_Alerts_Recent]");
         Assert.Contains(ops, op => op.PhysicalOp == "Clustered Index Seek" && op.Index == "[PK_Alerts]");
     }
 
