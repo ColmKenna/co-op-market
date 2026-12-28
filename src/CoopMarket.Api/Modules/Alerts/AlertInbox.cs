@@ -134,14 +134,24 @@ internal sealed class AlertInbox(
             .OrderByDescending(alert => alert.CreatedAtUtc).ThenBy(alert => alert.Id)
             .ToOffsetPageAsync(page, PageSize, cancellationToken);
 
-    public Task<int> CountUnseenAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.Alerts.CountAsync(alert => alert.MemberId == memberId && !alert.IsSeen, cancellationToken);
-
-    /// <summary>The member's newest alerts for the header notifications dropdown.</summary>
-    public Task<List<Alert>> FindRecentAsync(Guid memberId, int count, CancellationToken cancellationToken) =>
-        db.Alerts.AsNoTracking().Where(alert => alert.MemberId == memberId)
-            .OrderByDescending(alert => alert.CreatedAtUtc).ThenBy(alert => alert.Id)
-            .Take(count).ToListAsync(cancellationToken);
+    /// <summary>The header needs the five newest alerts and a count across the whole inbox.</summary>
+    public async Task<(int Count, Alert[] Recent)> GetUnseenSummaryAsync(
+        Guid memberId, int limit, CancellationToken token)
+    {
+        var rows = await db.Alerts.AsNoTracking().Where(a => a.MemberId == memberId)
+            .OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.Id)
+            .Take(limit)
+            .Select(a => new
+            {
+                Unseen = db.Alerts.Count(other => other.MemberId == memberId && !other.IsSeen),
+                a.Id, a.Kind, a.SubjectId, a.Title, a.ActorId, a.CreatedAtUtc, a.IsSeen
+            }).ToArrayAsync(token);
+        return (rows.FirstOrDefault()?.Unseen ?? 0, [.. rows.Select(a => new Alert
+        {
+            MemberId = memberId, Id = a.Id, Kind = a.Kind, SubjectId = a.SubjectId,
+            Title = a.Title, ActorId = a.ActorId, CreatedAtUtc = a.CreatedAtUtc, IsSeen = a.IsSeen
+        })]);
+    }
 
     /// <summary>Marks the member's own alerts as seen. IDs of anyone else's are ignored.</summary>
     public Task MarkSeenAsync(Guid memberId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>

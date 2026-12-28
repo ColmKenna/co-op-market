@@ -50,10 +50,9 @@ internal static class AlertsEndpoints
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Ok(new UnseenResponse(0, []));
 
-        int count = await inbox.CountUnseenAsync(member.Id, cancellationToken);
-        List<Alert> recent = await inbox.FindRecentAsync(member.Id, RecentAlertsCount, cancellationToken);
-        Dictionary<Guid, string> names = await members.FindNamesAsync(
-            [.. recent.Select(alert => alert.ActorId).OfType<Guid>().Distinct()], cancellationToken);
+        var (count, recent) = await inbox.GetUnseenSummaryAsync(member.Id, RecentAlertsCount, cancellationToken);
+        Guid[] actorIds = [.. recent.Select(alert => alert.ActorId).OfType<Guid>().Distinct()];
+        Dictionary<Guid, string> names = actorIds.Length == 0 ? [] : await members.FindNamesAsync(actorIds, cancellationToken);
         return Results.Ok(new UnseenResponse(
             count,
             [.. recent.Select(alert => new AlertResponse(

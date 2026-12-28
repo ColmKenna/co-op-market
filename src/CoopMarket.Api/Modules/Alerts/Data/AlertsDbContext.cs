@@ -24,6 +24,9 @@ internal sealed class AlertsDbContext(DbContextOptions<AlertsDbContext> options)
                 .IsDescending(false, true, false)
                 .HasFilter("[IsUrgent] = 1")
                 .IncludeProperties(x => x.SubjectId);
+            alert.HasIndex(x => new { x.MemberId, x.CreatedAtUtc, x.Id }, "IX_Alerts_Recent")
+                .IsDescending(false, true, false)
+                .IncludeProperties(x => new { x.Kind, x.SubjectId, x.Title, x.ActorId, x.IsSeen });
             // Every page counts these.
             alert.HasIndex(x => x.MemberId, "IX_Alerts_Unseen").HasFilter("[IsSeen] = 0");
         });

@@ -542,6 +542,46 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
     }
 
     [Fact]
+    public async Task Should_CountAllUnseenAndGetFiveRecentAlerts_InOneOrderedSeek()
+    {
+        Guid memberId = await MemberIdAsync("alice");
+        var now = Clock.GetUtcNow();
+        var empty = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
+            inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
+        Assert.Equal(0, empty.Count);
+        Assert.Empty(empty.Recent);
+        string connection = await WithAsync<AlertsDbContext, string>(async db =>
+        {
+            for (int i = 0; i < 1000; i++)
+                db.Alerts.Add(new Alert
+                {
+                    Id = Guid.Parse($"00000000-0000-0000-0000-{i:D12}"), MemberId = memberId,
+                    SubjectId = Guid.NewGuid(), Title = $"Item {i}", CreatedAtUtc = now.AddSeconds(-(i / 2)),
+                    Kind = AlertKind.ListingChanged, IsSeen = i % 2 == 0
+                });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS alerts.Alerts WITH FULLSCAN");
+            return db.Database.GetConnectionString()!;
+        });
+
+        using var counter = new SqlCommandCounter();
+        var summary = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
+            inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
+        Assert.Equal(500, summary.Count);
+        Assert.Equal(Enumerable.Range(0, 5).Select(i => $"Item {i}"), summary.Recent.Select(a => a.Title));
+        Assert.All(summary.Recent, a => Assert.Null(a.ActorId));
+        var query = Assert.Single(counter.CapturedCommands, c => c.CommandText.Contains("[alerts].[Alerts]"));
+        var plan = await SqlReadPlan.CaptureAsync(connection, query);
+        Assert.True(plan.Seeks("IX_Alerts_Recent"));
+        Assert.False(plan.Sorts);
+        await WithAsync<AlertsDbContext, int>(db => db.Alerts.ExecuteUpdateAsync(u => u.SetProperty(a => a.IsSeen, true)));
+        var seen = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
+            inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
+        Assert.Equal(0, seen.Count);
+        Assert.Equal(5, seen.Recent.Length);
+    }
+
+    [Fact]
     public async Task Should_UseIndexSeeksOnAlertsIndexes_When_QueryingPopulatedAlertsTable()
     {
         Guid aliceId = await MemberIdAsync("alice");
