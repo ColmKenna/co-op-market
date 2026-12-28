@@ -166,6 +166,12 @@ public sealed class PaymentTests(SqlServerFixture sqlServer) : OrderTests(sqlSer
         Assert.False((await BuyerAsync()).GetProperty("isAtRisk").GetBoolean());
         Assert.Empty(await UnfinishedInvoicesAsync());
 
+        var buyer = await Bob.GetFromJsonAsync<JsonElement>($"{OrdersPath}?invoice=Overdue");
+        Assert.Equal(2, buyer.GetProperty("invoiceCounts").EnumerateArray().Sum(i => i.GetProperty("count").GetInt32()));
+        Assert.True(await WithAsync<OrderingDbContext, bool>(db => db.Database.SqlQueryRaw<int>(
+            "SELECT 1 AS [Value] FROM sys.indexes WHERE object_id = OBJECT_ID('ordering.Invoices') AND name = 'IX_Invoices_BuyerId_Status'")
+            .AnyAsync()));
+
         JsonElement counts = (await Alice.GetFromJsonAsync<JsonElement>($"{OrdersPath}?received=true&invoice=Overdue"))
             .GetProperty("invoiceCounts");
         Assert.Equal(

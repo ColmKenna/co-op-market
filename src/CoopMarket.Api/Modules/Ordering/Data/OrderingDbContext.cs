@@ -154,6 +154,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             invoice.HasKey(i => i.OrderId);
             invoice.HasIndex(i => new { i.BusinessId, i.Number }).IsUnique();
             invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
+            invoice.HasIndex(i => new { i.BuyerId, i.Status });
             invoice.HasIndex(i => new { i.Status, i.LateAfter });
             invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.Paid).HasPrecision(AmountDigits, 2);

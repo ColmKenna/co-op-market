@@ -52,9 +52,8 @@ internal static class OrderEndpoints
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
 
-        (IReadOnlyList<OrderSummary> found, bool hasMore) = await orders.ListAsync(
+        var (found, hasMore, counts) = await orders.ListAsync(
             member.Id, new OrderFilter(received == true, ContactRules.Clean(search), status, invoice, first, last), page ?? 1, token);
-        Dictionary<InvoiceStatus, int> counts = await orders.CountInvoicesAsync(member.Id, received == true, token);
         return Results.Ok(new
         {
             Orders = found, HasMore = hasMore,

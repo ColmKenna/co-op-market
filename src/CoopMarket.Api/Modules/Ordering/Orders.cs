@@ -65,19 +65,22 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
     }
 
     /// <summary>The orders that this member placed or received, the newest first.</summary>
-    public async Task<(IReadOnlyList<OrderSummary> Orders, bool HasMore)> ListAsync(
+    public async Task<(IReadOnlyList<OrderSummary> Orders, bool HasMore, Dictionary<InvoiceStatus, int> Counts)> ListAsync(
         Guid memberId, OrderFilter filter, int page, CancellationToken token)
     {
         IQueryable<Order> orders;
+        IQueryable<Invoice> invoices;
         if (filter.IsReceived)
         {
             if (await commerce.FindBusinessAsync(memberId, token) is not { } business)
-                return ([], false);
+                return ([], false, []);
             orders = db.Orders.Where(order => order.BusinessId == business.Id);
+            invoices = db.Invoices.Where(invoice => invoice.BusinessId == business.Id);
         }
         else
         {
             orders = db.Orders.Where(order => order.BuyerId == memberId);
+            invoices = db.Invoices.Where(invoice => invoice.BuyerId == memberId);
         }
 
         if (filter.Search is { } search)
@@ -104,22 +107,13 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             orders = orders.Where(order => order.PlacedAtUtc < end);
         }
 
-        return await orders.OrderByDescending(order => order.PlacedAtUtc).ThenByDescending(order => order.Number)
+        var (items, hasMore) = await orders.OrderByDescending(order => order.PlacedAtUtc).ThenByDescending(order => order.Number)
             .Select(Summarize(memberId)).ToOffsetPageAsync(page, PageSize, token);
-    }
 
-    /// <returns>How many invoices this member sent or got, for each status that there is one with.</returns>
-    public async Task<Dictionary<InvoiceStatus, int>> CountInvoicesAsync(Guid memberId, bool isReceived, CancellationToken token)
-    {
-        IQueryable<Invoice> invoices = db.Invoices.Where(invoice => invoice.BuyerId == memberId);
-        if (isReceived)
-        {
-            Guid? businessId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
-            invoices = db.Invoices.Where(invoice => invoice.BusinessId == businessId);
-        }
-
-        return await invoices.GroupBy(invoice => invoice.Status).Select(group => new { group.Key, Count = group.Count() })
+        // Status tabs count all invoices, independently of the current order filters.
+        var counts = await invoices.GroupBy(invoice => invoice.Status).Select(group => new { group.Key, Count = group.Count() })
             .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+        return (items, hasMore, counts);
     }
 
     /// <returns>

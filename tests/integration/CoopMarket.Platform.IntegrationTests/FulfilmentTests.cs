@@ -112,9 +112,17 @@ public sealed class FulfilmentTests(SqlServerFixture sqlServer) : OrderTests(sql
         await MoveAsync(Alice, carrots, new { status = "Cancelled", reason = "Frost" });
 
         Assert.Equal([bread, carrots], await ListAsync(Bob, ""));
-        Assert.Equal([carrots], await ListAsync(Alice, "?received=true"));
+        using (var counter = new SqlCommandCounter())
+        {
+            Assert.Equal([carrots], await ListAsync(Alice, "?received=true"));
+            Assert.Single(counter.Commands, sql => sql.Contains("FROM [commerce].[Businesses]"));
+        }
         Assert.Empty(await ListAsync(Alice, ""));
-        Assert.Empty(await ListAsync(Bob, "?received=true"));
+        var empty = await Bob.GetFromJsonAsync<JsonElement>($"{OrdersPath}?received=true");
+        Assert.Empty(empty.GetProperty("orders").EnumerateArray());
+        Assert.False(empty.GetProperty("hasMore").GetBoolean());
+        Assert.All(empty.GetProperty("invoiceCounts").EnumerateArray(), item =>
+            Assert.Equal(0, item.GetProperty("count").GetInt32()));
         Assert.Equal([carrots], await ListAsync(Bob, "?search=farm"));
         Assert.Empty(await ListAsync(Bob, "?search=%25"));
         Assert.Equal([carrots], await ListAsync(Alice, "?received=true&search=byrne"));
