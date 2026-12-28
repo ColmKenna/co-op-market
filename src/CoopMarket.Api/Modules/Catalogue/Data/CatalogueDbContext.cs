@@ -42,6 +42,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
         {
             fee.ToTable("DeliveryFees");
             fee.HasKey(f => new { f.BusinessId, f.County });
+            fee.HasIndex(f => new { f.County, f.BusinessId });
             fee.Property(f => f.County).HasMaxLength(32);
             fee.Property(f => f.Amount).HasPrecision(12, 2);
         });
@@ -79,6 +80,13 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             product.Property(p => p.Unit).HasMaxLength(Product.UnitLimit);
             product.HasIndex(p => new { p.BusinessId, p.Sku }).IsUnique();
             product.HasIndex(p => new { p.BusinessId, p.SellerRole, p.CreatedAtUtc });
+            product.HasIndex(p => new { p.BusinessId, p.SellerRole, p.CategoryId, p.Name, p.Id })
+                .HasFilter($"[State] = {(int)ProductState.Active} AND [UnitPrice] IS NOT NULL")
+                .IncludeProperties(p => new
+                {
+                    p.Available, p.Reserved, p.AutoHide, p.LowStockThreshold, p.Unit, p.MinimumOrderQuantity,
+                    p.PublishedAtUtc, p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate
+                });
             product.Property(p => p.LowStockThreshold).HasDefaultValue(10);
             product.ToTable(table => table.HasCheckConstraint("CK_Products_Stock",
                 "[Available] >= [Reserved] AND [Reserved] >= 0 AND [Incoming] >= 0 AND [LowStockThreshold] > 0"));

@@ -201,6 +201,49 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
     }
 
     [Fact]
+    public async Task Should_PageNarrowCardsInSql_AndLoadOnlyTheReturnedPriceTiers()
+    {
+        await PrepareAsync();
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            Guid category = await db.Products.Where(p => p.Id == _item).Select(p => p.CategoryId).SingleAsync();
+            for (int i = 0; i < 53; i++)
+            {
+                var product = new Product
+                {
+                    Id = Guid.NewGuid(), BusinessId = _business, SellerRole = CommerceRole.Wholesaler, CategoryId = category,
+                    Name = $"Box {i:D2}", Sku = $"pack-{i}", Description = new string('x', 1600), Unit = "each",
+                    MinimumOrderQuantity = 1, Available = 20, UnitPrice = 10, State = ProductState.Active,
+                    CreatedAtUtc = Clock.GetUtcNow()
+                };
+                product.Images.Add(new ProductImage { Id = Guid.NewGuid(), Content = [1] });
+                product.Tiers.Add(new PriceTier { Quantity = 1, Role = CommerceRole.Retailer, Price = 3 });
+                db.Products.Add(product);
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        using var counter = new SqlCommandCounter();
+        using var response = await Bob.GetAsync($"{Path}?number=2&county=Cork");
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(55, result.GetProperty("total").GetInt32());
+        Assert.True(result.GetProperty("hasMore").GetBoolean());
+        var page = result.GetProperty("products").EnumerateArray().ToArray();
+        Assert.Equal(24, page.Length);
+        Assert.Equal("Box 24", page[0].GetProperty("name").GetString());
+        Assert.All(page, card => Assert.Equal(3m, card.GetProperty("unitPrice").GetDecimal()));
+        var pageQuery = Assert.Single(counter.Commands, sql => sql.Contains("[catalogue].[Products]") && sql.Contains("OFFSET"));
+        Assert.Contains("FETCH NEXT", pageQuery);
+        Assert.Contains("OPENJSON", pageQuery);
+        foreach (var column in new[] { "Description", "Sku", "Brand", "Specifications", "Highlights", "Tags", "Version" })
+            Assert.DoesNotContain($"[{column}]", pageQuery);
+        Assert.Contains(counter.Commands, sql => sql.Contains("[catalogue].[Products]") && sql.Contains("COUNT(*)")
+            && !sql.Contains("GROUP BY"));
+        Assert.Single(counter.Commands, sql => sql.Contains("[catalogue].[PriceTier]") && sql.Contains("[ProductId] IN"));
+    }
+
+    [Fact]
     public async Task Should_FilterDiscoverableProductsByRolePriceTextHierarchyAndDelivery()
     {
         using var noRole = await SignInAsync("dan", "Dan");

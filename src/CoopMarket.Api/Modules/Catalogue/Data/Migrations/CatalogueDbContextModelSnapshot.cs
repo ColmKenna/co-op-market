@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228030244_AddProductChanges";
+    public override string LastMigrationId => "20261228235248_IndexPublishedProductsAndDeliveryCounties";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -101,6 +101,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("decimal(12,2)");
 
                 b.HasKey("BusinessId", "County");
+
+                b.HasIndex("County", "BusinessId");
 
                 b.ToTable("DeliveryFees", "catalogue");
             });
@@ -272,6 +274,11 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.HasIndex("BusinessId", "SellerRole", "CreatedAtUtc");
+
+                var index = b.HasIndex("BusinessId", "SellerRole", "CategoryId", "Name", "Id")
+                    .HasFilter("[State] = 1 AND [UnitPrice] IS NOT NULL");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "Available", "Reserved", "AutoHide", "LowStockThreshold", "Unit", "MinimumOrderQuantity", "PublishedAtUtc", "UnitPrice", "SalePrice", "SaleFrom", "SaleUntil", "VatRate" });
 
                 b.ToTable("Products", "catalogue", t =>
                     {

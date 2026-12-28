@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
@@ -54,6 +55,9 @@ internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Sel
 
 internal static class BuyerCatalogue
 {
+    private const int PageSize = 24;
+    private sealed record SellerKey(Guid BusinessId, int SellerRole, decimal? Rating);
+
     internal sealed record CategoryPath(Guid Id, Category[] Chain);
     internal sealed record ProductGroup(Guid BusinessId, CommerceRole SellerRole, Guid CategoryId, int Count);
     internal sealed record ProductCandidate(Product Product, Guid ImageId);
@@ -108,15 +112,71 @@ internal static class BuyerCatalogue
 
         string query = input.Q?.Trim() ?? "";
         var filtered = ApplyFilters(products, input, query, paths, db);
-        // Restrict candidates in SQL. Use the same price calculation as detail and previews
-        // before sorting and paging, so a change of role can change both order and page count.
-        var candidates = await filtered.Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
-            .Select(p => new ProductCandidate(p, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()))
-            .ToArrayAsync(token);
         var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
+        var eligible = sellers.Keys.Select(key => new SellerKey(key.Id, (int)key.Role, ratingOf.GetValueOrDefault(key)?.Average))
+            .Where(s => input.Rating is null || s.Rating >= input.Rating).ToArray();
+        int number = input.Number ?? 1;
+        if (eligible.Length == 0)
+            return Results.Ok(SearchPage([], 0, number, paths, counts));
+
+        // Keep role and business together. Separate IN lists could expose a product in a hidden seller role.
+        string json = JsonSerializer.Serialize(eligible);
+        var keys = db.Database.SqlQuery<SellerKey>($"""
+            SELECT BusinessId, SellerRole, Rating FROM OPENJSON({json})
+            WITH (BusinessId uniqueidentifier, SellerRole int, Rating decimal(9,4))
+            """);
+        var visibleProducts = from p in filtered
+                              join s in keys on new { p.BusinessId, SellerRole = (int)p.SellerRole } equals new { s.BusinessId, s.SellerRole }
+                              select new { Product = p, s.Rating };
+
+        bool needsPrices = input.Min.HasValue || input.Max.HasValue || input.Sort is "price" or "highest";
+        int total = 0;
+        if (!needsPrices)
+        {
+            total = await visibleProducts.CountAsync(token);
+            var ordered = input.Sort switch
+            {
+                "newest" => visibleProducts.OrderByDescending(row => row.Product.PublishedAtUtc),
+                "rating" => visibleProducts.OrderByDescending(row => row.Rating),
+                _ => visibleProducts.OrderByDescending(row => row.Product.Name == query)
+                    .ThenByDescending(row => row.Product.Name.Contains(query))
+            };
+            // SQL Server orders uniqueidentifier differently from Guid.CompareTo.
+            visibleProducts = ordered.ThenBy(row => row.Product.Name).ThenBy(row => row.Product.Id.ToString())
+                .Skip((number - 1) * PageSize).Take(PageSize);
+        }
+
+        var candidates = await ReadCandidatesAsync(visibleProducts.Select(row => row.Product), db, role, token);
         var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, Ireland.Today(clock));
-        var sorted = SortCards(matches, input.Sort, query);
-        return Results.Ok(BuildSearchResponse(sorted, matches.Count, input.Number ?? 1, paths, counts));
+        if (!needsPrices)
+            return Results.Ok(SearchPage([.. matches], total, number, paths, counts));
+
+        // Price breaks, VAT and sales use the exact same calculation as product details and checkout.
+        return Results.Ok(BuildSearchResponse(SortCards(matches, input.Sort, query), matches.Count, number, paths, counts));
+    }
+
+    private static async Task<ProductCandidate[]> ReadCandidatesAsync(
+        IQueryable<Product> query, CatalogueDbContext db, CommerceRole role, CancellationToken token)
+    {
+        var candidates = await query.Select(p => new ProductCandidate(new Product
+        {
+            Id = p.Id, BusinessId = p.BusinessId, SellerRole = p.SellerRole, Name = p.Name, Unit = p.Unit,
+            MinimumOrderQuantity = p.MinimumOrderQuantity, Available = p.Available, Reserved = p.Reserved,
+            LowStockThreshold = p.LowStockThreshold, PublishedAtUtc = p.PublishedAtUtc,
+            UnitPrice = p.UnitPrice, SaleFrom = p.SaleFrom, SaleUntil = p.SaleUntil, SalePrice = p.SalePrice,
+            VatRate = p.VatRate, Description = "", Sku = ""
+        }, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First())).ToArrayAsync(token);
+
+        var byId = candidates.ToDictionary(c => c.Product.Id, c => c.Product);
+        foreach (var ids in byId.Keys.Chunk(1000))
+        {
+            var tiers = await db.Set<PriceTier>().AsNoTracking()
+                .Where(t => ids.Contains(t.ProductId) && (t.Role == null || t.Role == role))
+                .ToArrayAsync(token);
+            foreach (var tier in tiers)
+                byId[tier.ProductId].Tiers.Add(tier);
+        }
+        return candidates;
     }
 
     private static IQueryable<Product> VisibleForRole(CatalogueDbContext db, CommerceRole role) =>
@@ -218,12 +278,17 @@ internal static class BuyerCatalogue
         IOrderedEnumerable<SearchCard> sorted, int total, int number,
         CategoryPath[] paths, Dictionary<Guid, int> counts)
     {
-        const int size = 24;
+        var page = sorted.ThenBy(p => p.Name).ThenBy(p => p.Id).Skip((number - 1) * PageSize).Take(PageSize).ToArray();
+        return SearchPage(page, total, number, paths, counts);
+    }
+
+    private static object SearchPage(SearchCard[] page, int total, int number, CategoryPath[] paths, Dictionary<Guid, int> counts)
+    {
         return new
         {
-            Products = sorted.ThenBy(p => p.Name).ThenBy(p => p.Id).Skip((number - 1) * size).Take(size).ToArray(),
+            Products = page,
             Total = total,
-            HasMore = number * size < total,
+            HasMore = number * PageSize < total,
             Counties = DeliveryEndpoints.Counties,
             Categories = paths.Select(path => new
             {
