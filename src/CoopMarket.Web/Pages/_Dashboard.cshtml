@@ -70,6 +70,7 @@ else
         @if (role == CommerceRole.Salesperson)
         {
             <section class="card"><h3>Representation</h3><a asp-page="/Commerce/Wholesalers">Find businesses to represent</a></section>
+            <vc:represented-catalogues />
         }
         <section class="card"><h3>Updates</h3><a asp-page="/Activity">Check recent activity</a></section>
     </div>

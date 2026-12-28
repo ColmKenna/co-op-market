@@ -417,6 +417,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.getByLabel('Quantity of Carrots')).toHaveValue('6');
   await buyer.getByRole('link', { name: 'Shannon Valley Foods' }).click();
   await expect(buyer.getByText('Tasty, but some were frozen.')).toBeVisible();
+  const [businessId] = buyer.url().match(/[0-9a-f-]{36}/);
   await expect(buyer.getByText(/^A customer, /)).toBeVisible();
   await buyer.getByRole('link', { name: 'Report this rating' }).click();
   await expect(buyer.getByRole('heading', { name: 'Report this rating' })).toBeVisible();
@@ -425,6 +426,40 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
   await page.getByRole('button', { name: 'Save payment terms' }).click();
   await expect(page.getByLabel('How to pay you')).toHaveValue(/IBAN IE29/);
+
+  // A salesperson asks to represent the wholesaler, who accepts on their home page.
+  const salesContext = await browser.newContext({ ignoreHTTPSErrors: true });
+  const sales = await salesContext.newPage();
+  await register(sales, request, `sales-${randomUUID()}@example.com`, 'Sam Sales', 'Sam');
+  await sales.getByRole('link', { name: 'Choose marketplace roles' }).click();
+  await sales.getByRole('checkbox', { name: /^Salesperson\b/ }).check();
+  await sales.locator('summary', { hasText: 'Save roles' }).click();
+  await sales.getByLabel('I understand that added marketplace roles cannot be removed.').check();
+  await sales.getByRole('button', { name: 'Confirm and save roles' }).click();
+  await sales.goto('/commerce/wholesalers?query=Shannon%20Valley%20Foods');
+  await sales.locator('form', { has: sales.locator(`input[value="${businessId}"]`) }).getByRole('button', { name: 'Ask to represent' }).click();
+  await expect(sales.getByText('Affiliation request sent.')).toBeVisible();
+  await expect(sales.getByRole('link', { name: /^Manage products/ })).toHaveCount(0);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Accept Sam' }).click();
+  await expect(page.getByText('Affiliation request accepted.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Affiliation requests 0' })).toBeVisible();
+  // They now edit the wholesaler's product, and the wholesaler sees who did it.
+  await sales.goto('/');
+  await sales.getByRole('link', { name: 'Shannon Valley Foods' }).click();
+  await expect(sales.getByRole('heading', { name: 'Products of Shannon Valley Foods' })).toBeVisible();
+  await sales.getByRole('link', { name: 'Carrots', exact: true }).click();
+  await expect(sales.getByText('Delete product')).toHaveCount(0);
+  await sales.getByLabel('Brand').fill('Shannon');
+  await sales.getByRole('button', { name: 'Save changes' }).click();
+  await expect(sales.getByText('Product updated.')).toBeVisible();
+  await sales.getByRole('link', { name: 'Inventory', exact: true }).click();
+  await sales.getByRole('link', { name: 'Back to the products' }).click();
+  await expect(sales.getByRole('heading', { name: 'Products of Shannon Valley Foods' })).toBeVisible();
+  await salesContext.close();
+  await page.goto(sellerPage);
+  await page.getByText('Who changed this product').click();
+  await expect(page.getByText(/^Details changed by Sam, /)).toBeVisible();
 
   // Leave nothing for sale, so that the test can run again on the same database.
   await page.goto(sellerPage);

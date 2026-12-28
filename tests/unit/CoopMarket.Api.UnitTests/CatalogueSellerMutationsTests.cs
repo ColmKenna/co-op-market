@@ -679,14 +679,21 @@ public sealed class CatalogueSellerMutationsTests
         SellerBusiness? business = null)
     {
         MethodInfo method = typeof(CatalogueEndpoints).GetMethod("CreateAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        StubMemberDirectory members = new(new MemberSummary(MemberId, "Alice", null));
+        StubCommerceDirectory commerce = new(business ?? CreateBusiness());
+        SellerCatalogues catalogues = new(members, commerce);
+        FakeTimeProvider clock = new(Now);
+        ProductChanges changes = new(db, catalogues, clock);
         object?[] args =
         [
+            (Guid?)null,
             input,
             CreateHttpContext(CommerceRole.Wholesaler),
-            new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null)),
-            new StubCommerceDirectory(business ?? CreateBusiness()),
+            catalogues,
+            changes,
+            commerce,
             db,
-            new FakeTimeProvider(Now),
+            clock,
             CancellationToken.None
         ];
         return (Task<IResult>)method.Invoke(null, args)!;
@@ -699,15 +706,21 @@ public sealed class CatalogueSellerMutationsTests
         SellerBusiness? business = null)
     {
         MethodInfo method = typeof(CatalogueEndpoints).GetMethod("EditAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        StubMemberDirectory members = new(new MemberSummary(MemberId, "Alice", null));
+        StubCommerceDirectory commerce = new(business ?? CreateBusiness());
+        SellerCatalogues catalogues = new(members, commerce);
+        FakeTimeProvider clock = new(Now);
+        ProductChanges changes = new(db, catalogues, clock);
         object?[] args =
         [
             id,
             input,
             CreateHttpContext(CommerceRole.Wholesaler),
-            new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null)),
-            new StubCommerceDirectory(business ?? CreateBusiness()),
+            catalogues,
+            changes,
+            commerce,
             db,
-            new FakeTimeProvider(Now),
+            clock,
             CancellationToken.None
         ];
         return (Task<IResult>)method.Invoke(null, args)!;
@@ -721,10 +734,10 @@ public sealed class CatalogueSellerMutationsTests
         SellerBusiness? business = null)
     {
         MethodInfo method = typeof(ProductChanges).GetMethod("UploadAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        ProductChanges changes = new(
-            db,
+        SellerCatalogues catalogues = new(
             new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null)),
             new StubCommerceDirectory(business ?? CreateBusiness()));
+        ProductChanges changes = new(db, catalogues, new FakeTimeProvider(Now));
         object?[] args =
         [
             id,
@@ -746,10 +759,11 @@ public sealed class CatalogueSellerMutationsTests
         SellerBusiness? business = null)
     {
         MethodInfo method = typeof(ProductChanges).GetMethod("ChangeAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        ProductChanges changes = new(
-            db,
+        FakeTimeProvider clock = new(Now);
+        SellerCatalogues catalogues = new(
             new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null)),
             new StubCommerceDirectory(business ?? CreateBusiness()));
+        ProductChanges changes = new(db, catalogues, clock);
         object?[] args =
         [
             id,
@@ -757,7 +771,7 @@ public sealed class CatalogueSellerMutationsTests
             CreateHttpContext(CommerceRole.Wholesaler),
             changes,
             db,
-            new FakeTimeProvider(Now),
+            clock,
             CancellationToken.None
         ];
         return (Task<IResult>)method.Invoke(null, args)!;
@@ -770,10 +784,10 @@ public sealed class CatalogueSellerMutationsTests
         SellerBusiness? business = null)
     {
         MethodInfo method = typeof(PriceEndpoints).GetMethod("SaveAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        ProductChanges changes = new(
-            db,
+        SellerCatalogues catalogues = new(
             new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null)),
             new StubCommerceDirectory(business ?? CreateBusiness()));
+        ProductChanges changes = new(db, catalogues, new FakeTimeProvider(Now));
         object?[] args =
         [
             id,
@@ -796,9 +810,9 @@ public sealed class CatalogueSellerMutationsTests
         MethodInfo method = typeof(InventoryEndpoints).GetMethod("UpdateAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
         StubCommerceDirectory commerceDirectory = new(business ?? CreateBusiness());
-        ProductChanges changes = new(db, memberDirectory, commerceDirectory);
-        AlertSender<CatalogueDbContext> alerts = new(db, null!, NullLogger<AlertSender<CatalogueDbContext>>.Instance);
         FakeTimeProvider clock = new(Now);
+        ProductChanges changes = new(db, new SellerCatalogues(memberDirectory, commerceDirectory), clock);
+        AlertSender<CatalogueDbContext> alerts = new(db, null!, NullLogger<AlertSender<CatalogueDbContext>>.Instance);
         RestockNotifications restock = new(
             db,
             commerceDirectory,
@@ -813,6 +827,7 @@ public sealed class CatalogueSellerMutationsTests
             [typeof(HttpContext)] = CreateHttpContext(CommerceRole.Wholesaler),
             [typeof(ProductChanges)] = changes,
             [typeof(IMemberDirectory)] = memberDirectory,
+            [typeof(ICommerceDirectory)] = commerceDirectory,
             [typeof(CatalogueDbContext)] = db,
             [typeof(AlertSender<CatalogueDbContext>)] = alerts,
             [typeof(RestockNotifications)] = restock,
@@ -853,7 +868,7 @@ public sealed class CatalogueSellerMutationsTests
     }
 
     private static SellerBusiness CreateBusiness(bool isComplete = true, bool isHidden = false, bool isNotVatRegistered = true) =>
-        new(BusinessId, isComplete, isHidden, isNotVatRegistered);
+        new(BusinessId, "Valley Farm", isComplete, isHidden, isNotVatRegistered);
 
     private static Category CreateCategory() => new() { Id = CategoryId, Name = "Vegetables" };
 
@@ -967,10 +982,15 @@ public sealed class CatalogueSellerMutationsTests
             Task.FromResult<List<VisibleSeller>>([]);
 
         public Task<Dictionary<Guid, Guid>> FindOwnersAsync(Guid[] businessIds, CancellationToken token) =>
-            throw new NotImplementedException();
+            Task.FromResult(business is { } b && businessIds.Contains(b.Id)
+                ? new Dictionary<Guid, Guid> { [b.Id] = MemberId }
+                : new Dictionary<Guid, Guid>());
 
         public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
             Task.FromResult(business);
+
+        public Task<SellerBusiness?> FindRepresentedAsync(Guid businessId, Guid salespersonId, CancellationToken token) =>
+            Task.FromResult<SellerBusiness?>(null);
 
         public Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token) =>
             Task.FromResult(business ?? throw new InvalidOperationException("No stub business configured."));

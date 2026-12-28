@@ -1,6 +1,27 @@
+using System.Text.Json.Serialization;
+
 namespace CoopMarket.Web.Services;
 
-public sealed record SellerCatalogueDto(bool Complete, SellerProductDto[] Products, CategoryDto[] Categories);
+/// <param name="Represents">The wholesaler's name when a salesperson asks. Null for sellers themselves.</param>
+public sealed record SellerCatalogueDto(
+    bool Complete, SellerProductDto[] Products, CategoryDto[] Categories, string? Represents = null);
+
+/// <param name="By">Null when they deleted their account.</param>
+public sealed record ProductChangeDto(ProductChangeKind Kind, string? By, DateTimeOffset AtUtc);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ProductChangeKind>))]
+public enum ProductChangeKind
+{
+    Created,
+    DetailsChanged,
+    PricesChanged,
+    StockChanged,
+    ImagesChanged,
+    Published,
+    Paused,
+    ReturnedToDraft
+}
+
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
     Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus,
     string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null,
@@ -20,10 +41,11 @@ public sealed record BuyerPriceDto(decimal UnitPrice, bool Sale, string VatLabel
 public sealed record PricePreviewDto(CommerceRole Role, BuyerPriceDto Price);
 public sealed record SellerPricingDto(string Name, string Version, CommerceRole SellerRole, int MinimumOrderQuantity,
     decimal? UnitPrice, bool NoVat, decimal VatRate, decimal? SalePrice, DateOnly? SaleFrom, DateOnly? SaleUntil,
-    PriceRowDto[] Tiers, PricePreviewDto[]? Preview);
+    PriceRowDto[] Tiers, PricePreviewDto[]? Preview, Guid? RepresentedBusinessId = null);
 
 public sealed record InventoryDto(string Name, string Sku, string Unit, string Version, string StockStatus,
-    int Available, int Reserved, int Incoming, int Sellable, int LowStockThreshold, bool AutoHide, DateTimeOffset? StockUpdatedAtUtc);
+    int Available, int Reserved, int Incoming, int Sellable, int LowStockThreshold, bool AutoHide, DateTimeOffset? StockUpdatedAtUtc,
+    Guid? RepresentedBusinessId = null);
 public sealed record StockInput(string Version, int Available, int LowStockThreshold, bool AutoHide);
 
 public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<string, decimal?> Fees);

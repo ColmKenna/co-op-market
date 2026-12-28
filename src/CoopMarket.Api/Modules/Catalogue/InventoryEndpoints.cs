@@ -39,13 +39,12 @@ internal static class InventoryEndpoints
 
     internal static void Map(RouteGroupBuilder seller)
     {
-        seller.MapGet("/low-stock", FindLowStockAsync);
         seller.MapGet("/products/{id:guid}/inventory", GetAsync);
         seller.MapPut("/products/{id:guid}/inventory", UpdateAsync);
     }
 
     /// <summary>What is for sale and running out, the lowest stock first.</summary>
-    private static async Task<IResult> FindLowStockAsync(HttpContext context, IMemberDirectory members,
+    internal static async Task<IResult> FindLowStockAsync(HttpContext context, IMemberDirectory members,
         ICommerceDirectory commerce, CatalogueDbContext db, CancellationToken token)
     {
         if (await members.FindAsync(context.User, token) is not { } member)
@@ -69,13 +68,13 @@ internal static class InventoryEndpoints
         Product p = owned.Product;
         return Results.Ok(new
         {
-            p.Name, p.Sku, p.Unit, p.Version, p.StockStatus, p.Available, p.Reserved, p.Incoming, p.Sellable,
+            owned.RepresentedBusinessId, p.Name, p.Sku, p.Unit, p.Version, p.StockStatus, p.Available, p.Reserved, p.Incoming, p.Sellable,
             p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc
         });
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, StockInput input, HttpContext context,
-        ProductChanges changes, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
+        ProductChanges changes, ICommerceDirectory commerce, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
         RestockNotifications restock, TimeProvider clock, CancellationToken token)
     {
         if (await changes.FindAsync(context, id, token) is not { } owned)
@@ -91,8 +90,9 @@ internal static class InventoryEndpoints
         DateTimeOffset now = clock.GetUtcNow();
         bool wasEmpty = product.Sellable == 0;
         bool crossed = input.Apply(product, now);
-        if (crossed)
-            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, owned.MemberId, now));
+        if (crossed && (await commerce.FindOwnersAsync([product.BusinessId], token)).TryGetValue(product.BusinessId, out Guid owner))
+            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, owner, now));
+        changes.Record(product, owned.MemberId, ProductChangeKind.StockChanged);
         try
         {
             await db.SaveChangesAsync(token);

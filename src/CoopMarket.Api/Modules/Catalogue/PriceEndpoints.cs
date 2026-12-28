@@ -24,7 +24,7 @@ internal static class PriceEndpoints
         DateOnly today = Ireland.Today(clock);
         return Results.Ok(new
         {
-            product.Name, product.Version, product.SellerRole, product.MinimumOrderQuantity, product.UnitPrice,
+            owned.RepresentedBusinessId, product.Name, product.Version, product.SellerRole, product.MinimumOrderQuantity, product.UnitPrice,
             noVat, VatRate = noVat ? 0 : product.VatRate, product.SalePrice, product.SaleFrom, product.SaleUntil,
             Tiers = product.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity)
                 .Select(t => new TierInput(t.Role, t.Quantity, t.Price)),
@@ -62,6 +62,6 @@ internal static class PriceEndpoints
                 product.Tiers.Add(new PriceTier { Role = row.Role, Quantity = row.Quantity, Price = row.Price });
         }
         db.RemoveRange(remaining.Values);
-        return await changes.SaveAsync(product, token);
+        return await changes.SaveAsync(owned, ProductChangeKind.PricesChanged, token);
     }
 }

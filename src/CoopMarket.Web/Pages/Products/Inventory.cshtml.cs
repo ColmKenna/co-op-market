@@ -8,7 +8,7 @@ namespace CoopMarket.Web.Pages.Products;
 
 [Authorize]
 [NotWhileSuspended]
-[RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)]
+[RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer, CommerceRole.Salesperson)]
 public sealed class InventoryModel(CoopMarketApiClient api) : PageModel
 {
     [BindProperty] public string? Version { get; set; }
