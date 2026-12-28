@@ -31,6 +31,13 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     [BindProperty(SupportsGet = true)] public Guid? Edit { get; set; }
     [BindProperty] public string? Version { get; set; }
+
+    /// <summary>Whether to list only what is for sale and running out.</summary>
+    [BindProperty(SupportsGet = true)] public bool Low { get; set; }
+
+    public IEnumerable<SellerProductDto> Listed =>
+        Catalogue!.Products.Where(product => !Low || (product.State == "Active" && product.StockStatus != "In stock"));
+
     public SellerProductDto? Selected { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken token) => await LoadAsync(true, token);

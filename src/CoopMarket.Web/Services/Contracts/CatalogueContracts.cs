@@ -44,3 +44,8 @@ public sealed record ProductDetailsDto(Guid Id, string Name, string Description,
     int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed, bool IsYours = false,
     bool IsFinalSale = false);
 public sealed record RestockDto(Guid ProductId, string? Name, DateTimeOffset RequestedAtUtc);
+
+/// <param name="Products">The lowest stock first. There can be more.</param>
+public sealed record LowStockDto(int Count, LowStockProductDto[] Products);
+
+public sealed record LowStockProductDto(Guid Id, string Name, int Sellable, int LowStockThreshold);

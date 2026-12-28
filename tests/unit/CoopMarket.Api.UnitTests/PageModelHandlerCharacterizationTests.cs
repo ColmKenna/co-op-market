@@ -232,12 +232,16 @@ public sealed class PageModelHandlerCharacterizationTests
     {
         using var okHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
         AffiliationsModel okModel = AttachContext(new AffiliationsModel(CreateApiClient(okHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await okModel.OnPostAcceptAsync(AffiliationId, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await okModel.OnPostAcceptAsync(AffiliationId, false, CancellationToken.None));
         Assert.Equal("Affiliation request accepted.", okModel.TempData["StatusMessage"]);
 
         AffiliationsModel declineModel = AttachContext(new AffiliationsModel(CreateApiClient(okHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await declineModel.OnPostDeclineAsync(AffiliationId, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await declineModel.OnPostDeclineAsync(AffiliationId, false, CancellationToken.None));
         Assert.Equal("Affiliation request declined.", declineModel.TempData["StatusMessage"]);
+
+        AffiliationsModel homeModel = AttachContext(new AffiliationsModel(CreateApiClient(okHandler)), nickname: "Ally");
+        Assert.Equal("/Index", Assert.IsType<RedirectToPageResult>(
+            await homeModel.OnPostAcceptAsync(AffiliationId, true, CancellationToken.None)).PageName);
 
         AffiliationsModel endModel = AttachContext(new AffiliationsModel(CreateApiClient(okHandler)), nickname: "Ally");
         Assert.IsType<RedirectToPageResult>(await endModel.OnPostEndAsync(AffiliationId, CancellationToken.None));
@@ -248,11 +252,15 @@ public sealed class PageModelHandlerCharacterizationTests
         RedirectToPageResult denied = Assert.IsType<RedirectToPageResult>(await forbiddenModel.OnPostEndAsync(AffiliationId, CancellationToken.None));
         Assert.Equal("/Account/AccessDenied", denied.PageName);
 
+        RedirectToPageResult deniedAtHome = Assert.IsType<RedirectToPageResult>(
+            await forbiddenModel.OnPostDeclineAsync(AffiliationId, true, CancellationToken.None));
+        Assert.Equal("/Account/AccessDenied", deniedAtHome.PageName);
+
         foreach (HttpStatusCode status in new[] { HttpStatusCode.Conflict, HttpStatusCode.NotFound })
         {
             using var staleHandler = new StubHandler(_ => new HttpResponseMessage(status));
             AffiliationsModel staleModel = AttachContext(new AffiliationsModel(CreateApiClient(staleHandler)), nickname: "Ally");
-            Assert.IsType<RedirectToPageResult>(await staleModel.OnPostAcceptAsync(AffiliationId, CancellationToken.None));
+            Assert.IsType<RedirectToPageResult>(await staleModel.OnPostAcceptAsync(AffiliationId, false, CancellationToken.None));
             Assert.Equal("That affiliation has already changed.", staleModel.TempData["ErrorMessage"]);
         }
 

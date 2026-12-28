@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
-using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
@@ -27,6 +28,9 @@ internal static class OrderEndpoints
             .WithTags(OrderingModule.Name);
         group.MapGet("/", ListAsync);
         group.MapGet("/unfinished", FindUnfinishedAsync);
+        group.MapGet("/sales", ShowSalesAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
+        group.MapGet("/purchases", ShowPurchasesAsync).RequireCommerceRole(CommerceRole.Retailer);
+        group.MapGet("/suggested-wholesalers", SuggestWholesalersAsync).RequireCommerceRole(CommerceRole.Retailer);
         group.MapGet("/checkouts/{id:guid}", FindCheckoutAsync);
         group.MapGet("/{id:guid}", ShowAsync);
         group.MapGet("/{id:guid}/invoice", DownloadInvoiceAsync);
@@ -69,6 +73,21 @@ internal static class OrderEndpoints
             return null;
         }
     }
+
+    private static Task<IResult> ShowSalesAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, _) => Results.Ok(await dashboards.ShowSalesAsync(member, token)), token);
+
+    private static Task<IResult> ShowPurchasesAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, _) => Results.Ok(await dashboards.ShowPurchasesAsync(member, token)), token);
+
+    private static Task<IResult> SuggestWholesalersAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, role) => Results.Ok(await dashboards.SuggestWholesalersAsync(member, role, token)), token);
 
     private static async Task<IResult> MoveAsync(
         Guid id, ProgressInput input, ClaimsPrincipal user, IMemberDirectory members, Fulfilment fulfilment, TimeProvider clock,

@@ -11,6 +11,11 @@
     <div class="alert alert-success" role="status">@statusMessage</div>
 }
 
+@if (TempData["ErrorMessage"] is string errorMessage)
+{
+    <div class="alert alert-error" role="alert">@errorMessage</div>
+}
+
 @if (Model.ApiFailed)
 {
     <partial name="_ApiFailed" />

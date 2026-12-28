@@ -263,3 +263,33 @@ public sealed record OrderDto(
     PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null, bool CanConfirm = false, bool CanDispute = false,
     bool CanWithdraw = false, DateOnly? AnswerUntil = null, WithdrawalDto[]? Withdrawals = null, DisputeDto? Dispute = null,
     DateOnly? RateUntil = null, bool CanRate = false, OwnRatingDto? Rating = null, RatingSummaryDto? BuyerRating = null);
+
+/// <param name="WaitingCount">How many orders the seller has yet to start on.</param>
+/// <param name="Waiting">The oldest of them.</param>
+/// <param name="Revenue">Of this month so far, without VAT.</param>
+/// <param name="RevenueBefore">Of last month up to the same day, without VAT.</param>
+public sealed record SalesDto(
+    int WaitingCount, OrderSummaryDto[] Waiting, decimal Revenue, decimal RevenueBefore, BestSellerDto[] BestSellers);
+
+public sealed record BestSellerDto(string Name, int Quantity);
+
+/// <summary>What an order needs from a member.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OrderTask>))]
+public enum OrderTask
+{
+    Pay,
+    Answer,
+    Send,
+    Confirm
+}
+
+public sealed record PendingOrderDto(OrderTask Task, OrderSummaryDto Order);
+
+/// <param name="Pending">The most urgent orders that need something from the member, the most urgent first.</param>
+/// <param name="OnItsWay">The order that was sent to them last.</param>
+public sealed record PurchasesDto(int PendingCount, PendingOrderDto[] Pending, OrderSummaryDto? OnItsWay);
+
+/// <param name="County">Where these wholesalers deliver. Null when nobody knows where the member is.</param>
+public sealed record SuggestedWholesalersDto(string? County, SuggestedWholesalerDto[] Wholesalers);
+
+public sealed record SuggestedWholesalerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);

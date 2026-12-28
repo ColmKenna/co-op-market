@@ -23,6 +23,7 @@ internal static class OrderingModule
             await services.GetRequiredService<Orders>().ForgetAsync(token);
         });
         builder.Services.AddScoped<Fulfilment>();
+        builder.Services.AddScoped<Dashboards>();
         builder.Services.AddScoped<Payments>();
         builder.Services.AddScoped<LatePayments>();
         builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<LatePayments>().CheckAsync(token));

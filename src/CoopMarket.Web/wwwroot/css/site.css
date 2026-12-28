@@ -287,6 +287,23 @@ body {
     gap: 1rem;
 }
 
+.dashboard-queues {
+    display: grid;
+    gap: 0 1rem;
+}
+
+@media (min-width: 900px) {
+    .dashboard-queues {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.figure {
+    margin: 0;
+    font-size: 1.6rem;
+    font-weight: 700;
+}
+
 .photos img {
     display: block;
     width: 100%;

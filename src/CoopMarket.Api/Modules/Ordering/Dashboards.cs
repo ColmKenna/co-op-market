@@ -1,0 +1,172 @@
+using System.Text.Json.Serialization;
+using CoopMarket.Api.Modules.Catalogue;
+using CoopMarket.Api.Modules.Commerce;
+using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Ordering.Data;
+using CoopMarket.Api.Places;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Ordering;
+
+/// <param name="WaitingCount">How many orders this seller has yet to start on.</param>
+/// <param name="Waiting">The oldest of them.</param>
+/// <param name="Revenue">Of this month so far, without VAT.</param>
+/// <param name="RevenueBefore">Of last month up to the same day, without VAT.</param>
+internal sealed record SalesOverview(
+    int WaitingCount, IReadOnlyList<OrderSummary> Waiting, decimal Revenue, decimal RevenueBefore,
+    IReadOnlyList<BestSeller> BestSellers);
+
+/// <param name="Name">As it was called when it was last sold.</param>
+/// <param name="Quantity">Without what private customers returned because they changed their mind.</param>
+internal sealed record BestSeller(string Name, int Quantity);
+
+/// <summary>What an order needs from a member. The first is the most urgent.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<OrderTask>))]
+internal enum OrderTask
+{
+    /// <summary>They bought it, and it should be paid for by now.</summary>
+    Pay = 0,
+
+    /// <summary>The other side wrote the last message in an open dispute.</summary>
+    Answer = 1,
+
+    /// <summary>They sold it, and have yet to start on it.</summary>
+    Send = 2,
+
+    /// <summary>They bought it, and the seller says that it arrived.</summary>
+    Confirm = 3
+}
+
+internal sealed record PendingOrder(OrderTask Task, OrderSummary Order);
+
+/// <param name="PendingCount">How many orders need something from this member.</param>
+/// <param name="Pending">The most urgent of them, the most urgent first.</param>
+/// <param name="OnItsWay">The order that was sent to them last. Null when nothing is on its way.</param>
+internal sealed record PurchaseOverview(int PendingCount, IReadOnlyList<PendingOrder> Pending, OrderSummary? OnItsWay);
+
+/// <param name="County">Where the member wants things delivered. Null when they never said.</param>
+/// <param name="Wholesalers">When the county is known, only those that deliver there.</param>
+internal sealed record SuggestedWholesalers(string? County, IReadOnlyList<SuggestedWholesaler> Wholesalers);
+
+internal sealed record SuggestedWholesaler(Guid Id, string Name, string Place, int Products, RatingSummary? Rating);
+
+/// <summary>What sellers and retailers see on their home page.</summary>
+internal sealed class Dashboards(
+    OrderingDbContext db, ICommerceDirectory commerce, ICatalogueDirectory catalogue, Ratings ratings, TimeProvider clock)
+{
+    public const int WaitingLimit = 5;
+    public const int BestSellerLimit = 5;
+    public const int PendingLimit = 10;
+    public const int WholesalerLimit = 6;
+
+    public async Task<SalesOverview> ShowSalesAsync(Guid memberId, CancellationToken token)
+    {
+        if (await commerce.FindBusinessAsync(memberId, token) is not { } business)
+            return new SalesOverview(0, [], 0, 0, []);
+
+        IQueryable<Order> sold = db.Orders.AsNoTracking().Where(order => order.BusinessId == business.Id);
+        IQueryable<Order> waiting = sold.Where(order => order.Status == OrderStatus.Placed);
+        int count = await waiting.CountAsync(token);
+        OrderSummary[] oldest = await waiting.OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number)
+            .Take(WaitingLimit).Select(Orders.Summarize(memberId)).ToArrayAsync(token);
+
+        DateOnly today = Ireland.Today(clock);
+        DateOnly month = today.AddDays(1 - today.Day);
+        IQueryable<Order> thisMonth = PlacedIn(month, today);
+        // A short month ends sooner, so its last day stands for the days that it doesn't have.
+        IQueryable<Order> lastMonth = PlacedIn(month.AddMonths(-1), today.AddMonths(-1));
+        BestSeller[] best = await thisMonth.SelectMany(order => order.Lines, (order, line) => new { order.Number, Line = line })
+            .Where(sale => sale.Line.WithdrawalId == null)
+            .GroupBy(sale => sale.Line.ProductId)
+            .Select(group => new
+            {
+                group.Key, Quantity = group.Sum(sale => sale.Line.Quantity),
+                group.OrderByDescending(sale => sale.Number).First().Line.Name
+            })
+            .OrderByDescending(product => product.Quantity).ThenBy(product => product.Key)
+            .Take(BestSellerLimit).Select(product => new BestSeller(product.Name, product.Quantity)).ToArrayAsync(token);
+        return new SalesOverview(count, oldest, await EarnedAsync(thisMonth), await EarnedAsync(lastMonth), best);
+
+        IQueryable<Order> PlacedIn(DateOnly first, DateOnly last)
+        {
+            DateTimeOffset from = Ireland.StartOf(first), until = Ireland.StartOf(last.AddDays(1));
+            return sold.Where(order => order.Status != OrderStatus.Cancelled && order.PlacedAtUtc >= from && order.PlacedAtUtc < until);
+        }
+
+        async Task<decimal> EarnedAsync(IQueryable<Order> orders)
+        {
+            decimal net = await orders.SumAsync(order => order.Net, token);
+            // A credit note counts in the month of its order. It has no VAT lines when the seller isn't registered.
+            decimal credited = await orders.SelectMany(order => order.CreditNotes)
+                .Select(note => new { note.Total, Vat = note.Vats.Sum(vat => vat.Amount) }).SumAsync(note => note.Total - note.Vat, token);
+            return net - credited;
+        }
+    }
+
+    public async Task<PurchaseOverview> ShowPurchasesAsync(Guid memberId, CancellationToken token)
+    {
+        Guid? businessId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
+        var pending = db.Orders.AsNoTracking()
+            .Where(order => order.BuyerId == memberId || order.BusinessId == businessId)
+            .Select(order => new
+            {
+                Order = order,
+                Task = order.BuyerId == memberId && order.Invoice.Status == InvoiceStatus.Overdue ? OrderTask.Pay
+                    : order.Dispute != null && order.Dispute.ClosedAtUtc == null && order.Dispute.Messages
+                        .OrderByDescending(message => message.SentAtUtc).First().IsFromBuyer != (order.BuyerId == memberId) ? OrderTask.Answer
+                    : order.BusinessId == businessId && order.Status == OrderStatus.Placed ? OrderTask.Send
+                    : order.BuyerId == memberId && order.Status == OrderStatus.Delivered &&
+                      (order.Dispute == null || order.Dispute.ClosedAtUtc != null) ? OrderTask.Confirm
+                    : (OrderTask?)null
+            })
+            .Where(found => found.Task != null);
+        int count = await pending.CountAsync(token);
+        var urgent = await pending.OrderBy(found => found.Task).ThenBy(found => found.Order.PlacedAtUtc)
+            .ThenBy(found => found.Order.Number).Take(PendingLimit)
+            .Select(found => new { found.Order.Id, found.Task }).ToArrayAsync(token);
+        Guid[] ids = [.. urgent.Select(found => found.Id)];
+        Dictionary<Guid, OrderSummary> orders = await db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id))
+            .Select(Orders.Summarize(memberId)).ToDictionaryAsync(order => order.Id, token);
+
+        OrderSummary? sent = await db.Orders.AsNoTracking()
+            .Where(order => order.BuyerId == memberId && order.Status == OrderStatus.Dispatched)
+            .OrderByDescending(order => order.Steps.Where(step => step.Status == OrderStatus.Dispatched).Max(step => step.AtUtc))
+            .Select(Orders.Summarize(memberId)).FirstOrDefaultAsync(token);
+        return new PurchaseOverview(
+            count, [.. urgent.Select(found => new PendingOrder(found.Task!.Value, orders[found.Id]))], sent);
+    }
+
+    /// <summary>Wholesalers that have something for sale now, the best rated first.</summary>
+    public async Task<SuggestedWholesalers> SuggestWholesalersAsync(Guid memberId, CommerceRole role, CancellationToken token)
+    {
+        Guid? ownId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
+        string? county = await FindCountyAsync(memberId, role, ownId, token);
+        Dictionary<Guid, int> products = await catalogue.CountWholesaleProductsAsync(county, token);
+        if (ownId is { } own)
+            products.Remove(own);
+        VisibleSeller[] sellers =
+        [
+            .. (await catalogue.FindSellersAsync([.. products.Keys], memberId, token))
+                .Where(seller => seller.Role == CommerceRole.Wholesaler)
+        ];
+        var scores = await ratings.SummarizeSellersAsync([.. sellers.Select(seller => seller.Id)], token);
+        return new SuggestedWholesalers(county,
+        [
+            .. sellers.Select(seller => new SuggestedWholesaler(
+                    seller.Id, seller.Name, seller.Place, products[seller.Id], scores.GetValueOrDefault((seller.Id, seller.Role))))
+                .OrderByDescending(seller => seller.Rating?.Average).ThenByDescending(seller => seller.Products)
+                .ThenBy(seller => seller.Name, StringComparer.OrdinalIgnoreCase).Take(WholesalerLimit)
+        ]);
+    }
+
+    /// <returns>The county that they last had something delivered to, or else the one that their business is in.</returns>
+    private async Task<string?> FindCountyAsync(Guid memberId, CommerceRole role, Guid? businessId, CancellationToken token)
+    {
+        if (await db.SavedAddresses.Where(address => address.MemberId == memberId && address.Role == role)
+                .Select(address => address.County).SingleOrDefaultAsync(token) is { } saved)
+            return saved;
+        return businessId is { } id && (await commerce.VisibleSellersAsync([id], token)).FirstOrDefault() is { } business
+            ? CheckoutEndpoints.Split(business.Place).County
+            : null;
+    }
+}
