@@ -541,6 +541,44 @@ public sealed class CatalogueSellerMutationsTests
         Assert.IsType<Conflict>(result);
     }
 
+    [Fact]
+    public async Task Should_LookupMemberOnlyOnce_When_InventoryUpdateExecutes()
+    {
+        Product product = CreateProduct(available: 25, reserved: 5, lowStockThreshold: 10);
+        StubCatalogueDatabase store = new() { Products = [product] };
+        StubMemberDirectory members = new(new MemberSummary(MemberId, "Alice", null));
+        await using CatalogueDbContext db = store.CreateContext();
+
+        IResult result = await InvokeInventoryUpdateAsync(
+            ProductId,
+            new StockInput(CurrentVersion, 12, 10, true),
+            db,
+            members: members);
+
+        Assert.IsType<NoContent>(result);
+        Assert.Equal(1, members.FindByAccountCalls);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("stale", false)]
+    [InlineData("current", true)]
+    [InlineData("lower", false)]
+    public void Should_CompareRowversionWithOrdinalEquality_When_MatchesVersionCalled(string? mode, bool expected)
+    {
+        Product product = CreateProduct();
+        string? supplied = mode switch
+        {
+            "stale" => StaleVersion,
+            "current" => CurrentVersion,
+            "lower" => CurrentVersion.ToLowerInvariant(),
+            _ => mode
+        };
+
+        Assert.Equal(expected, ProductChanges.MatchesVersion(product, supplied));
+    }
+
     // ------------------------------------------------------------------
     // DeliveryEndpoints.SaveAsync
     // ------------------------------------------------------------------
