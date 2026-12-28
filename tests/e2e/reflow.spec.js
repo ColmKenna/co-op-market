@@ -81,7 +81,10 @@ test('header dropdown panels reflow in-flow on narrow viewports without clipping
   const plain = await native.newPage();
   for (const viewport of [
     { width: 320, height: 568 },
-    { width: 375, height: 667 }
+    { width: 375, height: 667 },
+    { width: 640, height: 480 },
+    { width: 731, height: 549 },
+    { width: 853, height: 640 }
   ]) {
     await page.setViewportSize(viewport);
     await page.goto('/');
@@ -92,6 +95,7 @@ test('header dropdown panels reflow in-flow on narrow viewports without clipping
     const notificationsPanel = page.locator('.notifications-panel');
     await notificationsTrigger.click();
     await expect(notificationsPanel).toBeVisible();
+    await expect(notificationsPanel).toHaveCSS('position', 'static');
     await expectWithinViewport(page, notificationsPanel);
     await expectNoHorizontalOverflow(page);
 
@@ -142,8 +146,22 @@ test('header dropdown panels reflow in-flow on narrow viewports without clipping
 
   await native.close();
 
-  // Verify desktop viewports above 720px retain right-aligned floating dropdown positioning.
+  // Enlarging the text alone can also wrap the header controls.
   await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  for (const menu of ['.notifications-menu', '.account-menu']) {
+    const trigger = page.locator(menu + ' > summary');
+    await trigger.press('Enter');
+    const panel = page.locator(menu + ' .dropdown-panel');
+    await expect(panel).toHaveCSS('position', 'static');
+    await expectWithinViewport(page, panel);
+    await trigger.press('Escape');
+    await expect(trigger).toBeFocused();
+    await expect(panel).toBeHidden();
+  }
+
+  // At normal desktop text size the panels float to the right.
   await page.goto('/');
   await page.locator('.notifications-menu > summary').click();
   await expect(page.locator('.notifications-panel')).toBeVisible();

@@ -85,6 +85,7 @@ body {
 }
 
 .site-header {
+    container: site-header / inline-size;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
 }
@@ -605,7 +606,7 @@ legend {
 }
 
 .notifications-panel {
-    min-width: 18rem;
+    min-width: min(18rem, calc(100vw - 2rem));
     max-width: min(24rem, calc(100vw - 2rem));
 }
 
@@ -628,7 +629,7 @@ legend {
 }
 
 .account-menu-panel {
-    min-width: 15rem;
+    min-width: min(15rem, calc(100vw - 2rem));
     max-width: min(20rem, calc(100vw - 2rem));
 }
 
@@ -726,7 +727,10 @@ legend {
     .app-shell > .main-content {
         width: 100%;
     }
+}
 
+/* Use the header's font size so enlarged text also moves the menus into flow. */
+@container site-header (max-width: 60em) {
     .header-search {
         flex: 1 0 100%;
         max-width: none;
@@ -736,11 +740,18 @@ legend {
     .auth-controls {
         flex: 1 0 100%;
         width: 100%;
+        overflow-wrap: anywhere;
     }
 
     .notifications-menu,
-    .account-menu {
+    .account-menu,
+    .notifications-menu > summary,
+    .account-menu > summary {
         max-width: 100%;
+    }
+
+    .account-menu > summary {
+        flex-wrap: wrap;
     }
 
     .notifications-menu[open],
@@ -755,12 +766,6 @@ legend {
         min-width: 0;
         max-width: 100%;
         margin-top: 0.35rem;
-    }
-
-    .notifications-panel,
-    .account-menu-panel {
-        min-width: 0;
-        max-width: 100%;
     }
 
     .account-menu-panel .btn {
@@ -875,9 +880,9 @@ legend {
 .totals-sum { border-top: 1px solid var(--border); font-weight: 700; }
 .totals-note { text-align: right; margin-block: 0 .5rem; }
 .facts > div { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-block: .25rem; }
-.facts dt { flex: 0 0 9rem; color: var(--muted); }
+.facts dt { flex: 0 0 min(100%, 9rem); color: var(--muted); }
 .facts dd { flex: 1 1 14rem; margin: 0; }
-.parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-block: 1rem; }
+.parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; margin-block: 1rem; }
 .parties address { font-style: normal; overflow-wrap: anywhere; }
 .table-scroll .hint { display: block; }
 

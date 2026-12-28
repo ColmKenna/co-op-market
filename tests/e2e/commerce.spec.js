@@ -339,6 +339,12 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.keyboard.press('ArrowRight');
   await expect.poll(() => invoiceItems.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
   await expect(invoiceItems).toHaveCSS('outline-style', 'solid');
+  for (const size of ['100%', '200%']) {
+    await buyer.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+    const parties = buyer.locator('.parties');
+    await expect.poll(() => parties.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await buyer.evaluate(() => { document.documentElement.style.fontSize = ''; });
   await buyer.setViewportSize(originalViewport);
   await expect(buyer.getByText('Includes €16.94 VAT.')).toBeVisible();
   const order = buyer.url();
