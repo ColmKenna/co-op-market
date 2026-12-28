@@ -1280,6 +1280,33 @@ public sealed class CommerceWebIntegrationTests
         Assert.EndsWith("?quantity=12", priced.Headers.Location!.ToString());
     }
 
+    [Theory]
+    [InlineData("/catalogue/products", "/api/v1/catalogue/products")]
+    [InlineData("/products", "/api/v1/catalogue/me/products")]
+    public async Task Should_StreamProtectedProductImagesWithoutPagePrefetch(string route, string upstream)
+    {
+        Guid image = Guid.NewGuid();
+        string suffix = $"/{ProductId}/images/{image}";
+        using var api = new StubApi();
+        var paths = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        api.Respond = request =>
+        {
+            paths.Enqueue(request.RequestUri!.AbsolutePath);
+            return request.Headers.IfNoneMatch.Any() ? (HttpStatusCode.NotModified, "") : (HttpStatusCode.OK, "bytes");
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        using var first = await client.GetAsync(route + suffix);
+        Assert.Equal("bytes", await first.Content.ReadAsStringAsync());
+        Assert.True(first.Headers.CacheControl?.Private);
+        Assert.Equal($"\"{image:N}\"", first.Headers.ETag?.Tag);
+        client.DefaultRequestHeaders.IfNoneMatch.Add(first.Headers.ETag!);
+        using var second = await client.GetAsync(route + suffix);
+        Assert.Equal(HttpStatusCode.NotModified, second.StatusCode);
+        Assert.Equal(first.Headers.ETag, second.Headers.ETag);
+        Assert.Equal([upstream + suffix, upstream + suffix], paths.ToArray());
+    }
+
     [Fact]
     public async Task Should_ShareCommerceProfileAndCartCount_AndRefreshCountAfterRemoval()
     {

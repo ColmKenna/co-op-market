@@ -18,10 +18,13 @@ public sealed partial class CoopMarketApiClient
         SendAsync<ListingDto>(token => httpClient.GetAsync($"/api/v1/listings/{id}", token), cancellationToken);
 
     /// <summary>Streams a listing photo from the API without buffering the full image in memory.</summary>
-    public async Task<StreamedResponse> GetPhotoAsync(
-        Guid listingId, Guid photoId, string? ifNoneMatch, CancellationToken cancellationToken)
+    public Task<StreamedResponse> GetPhotoAsync(
+        Guid listingId, Guid photoId, string? ifNoneMatch, CancellationToken cancellationToken) =>
+        StreamImageAsync($"/api/v1/listings/{listingId}/photos/{photoId}", ifNoneMatch, cancellationToken);
+
+    private async Task<StreamedResponse> StreamImageAsync(string path, string? ifNoneMatch, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/listings/{listingId}/photos/{photoId}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         if (!string.IsNullOrWhiteSpace(ifNoneMatch))
             request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
         return await StreamAsync(request, cancellationToken);

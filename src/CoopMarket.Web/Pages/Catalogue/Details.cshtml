@@ -15,7 +15,7 @@ else
     <section class="product-gallery" aria-label="Product images">
         @for (int i = 0; i < item.Images.Length; i++)
         {
-            <img id="photo-@(i + 1)" src="@Url.Page("/Catalogue/Index", "Image", new { id = item.Id, imageId = item.Images[i] })"
+            <img id="photo-@(i + 1)" src="/catalogue/products/@item.Id/images/@item.Images[i]"
                  alt="@item.Name, image @(i + 1)" loading="@(i == 0 ? "eager" : "lazy")" />
         }
     </section>

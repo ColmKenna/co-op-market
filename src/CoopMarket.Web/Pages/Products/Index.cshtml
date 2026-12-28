@@ -80,7 +80,7 @@ else
                     Guid imageId = selected.ImageIds[i];
                     string imageName = $"image {i + 1}";
                     <li>
-                        <img src="@Url.Page("/Products/Index", "Image", new { id = selected.Id, imageId })"
+                        <img src="/products/@selected.Id/images/@imageId"
                              alt="@selected.Name, @imageName" width="128" loading="lazy" />
                         @if (selected.ImageIds.Length > 1)
                         {
@@ -154,7 +154,7 @@ else
                     <li>
                         @if (product.ImageIds.Length > 0)
                         {
-                            <img src="@Url.Page("/Products/Index", "Image", new { id = product.Id, imageId = product.ImageIds[0] })"
+                            <img src="/products/@product.Id/images/@product.ImageIds[0]"
                                  width="80" alt="" loading="lazy" />
                         }
                         <a asp-page="/Products/Index" asp-route-business="@Model.Business" asp-route-edit="@product.Id">@product.Name</a> <span class="badge">@product.State.ToUpperInvariant()</span>

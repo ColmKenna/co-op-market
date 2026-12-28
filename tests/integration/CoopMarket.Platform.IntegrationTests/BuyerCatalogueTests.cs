@@ -225,11 +225,26 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
         Assert.Contains("In stock", errors.GetProperty("stock")[0].GetString());
         Assert.Contains("1 to 5", errors.GetProperty("rating")[0].GetString());
         string url = $"{Path}/{_item}/images/{_image}";
-        Assert.Equal(HttpStatusCode.OK, (await Carol.GetAsync(url)).StatusCode);
+        using var image = await Carol.GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+        Assert.Equal($"\"{_image:N}\"", image.Headers.ETag?.Tag);
+        Assert.True(image.Headers.CacheControl?.Private);
+        Assert.Equal(TimeSpan.FromDays(1), image.Headers.CacheControl?.MaxAge);
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, url);
+        conditional.Headers.IfNoneMatch.Add(image.Headers.ETag!);
+        using var unchanged = await Carol.SendAsync(conditional);
+        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+        Assert.Equal(image.Headers.ETag, unchanged.Headers.ETag);
+        Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
         await WithAsync<CatalogueDbContext, int>(db => db.Products.Where(p => p.Id == _item)
             .ExecuteUpdateAsync(set => set.SetProperty(p => p.State, ProductState.Paused)));
         Assert.Empty(await SearchAsync(Carol));
-        Assert.Equal(HttpStatusCode.NotFound, (await Carol.GetAsync(url)).StatusCode);
+        using var paused = new HttpRequestMessage(HttpMethod.Get, url);
+        paused.Headers.IfNoneMatch.Add(image.Headers.ETag!);
+        using var hidden = await Carol.SendAsync(paused);
+        Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        Assert.Null(hidden.Headers.ETag);
+        Assert.Null(hidden.Headers.CacheControl);
         await WithAsync<CommerceDbContext, int>(db => db.Businesses.Where(b => b.Id == _business)
             .ExecuteUpdateAsync(set => set.SetProperty(b => b.IsComplete, false)));
         Assert.Empty(await SearchAsync(Bob));

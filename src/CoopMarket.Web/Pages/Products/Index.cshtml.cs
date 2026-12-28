@@ -67,15 +67,6 @@ public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession co
         return await LoadAsync(true, token);
     }
 
-    public async Task<IActionResult> OnGetImageAsync(Guid id, Guid imageId, CancellationToken token)
-    {
-        Response.Headers.CacheControl = "private, no-store";
-        var image = await api.ProductImageAsync(id, imageId, token);
-        if (image.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        return image.Value is { } bytes ? File(bytes, "image/jpeg") : NotFound();
-    }
-
     private async Task<IActionResult> LoadAsync(bool populate, CancellationToken token)
     {
         ApiResult<SellerCatalogueDto> result = await api.GetProductsAsync(Business, token);

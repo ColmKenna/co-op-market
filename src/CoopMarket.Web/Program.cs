@@ -70,8 +70,31 @@ const string PhotoCacheControl = "private, max-age=86400";
 app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
-    string? ifNoneMatch = context.Request.Headers.IfNoneMatch.ToString();
-    StreamedResponse photo = await api.GetPhotoAsync(id, photoId, ifNoneMatch, cancellationToken);
+    var photo = await api.GetPhotoAsync(id, photoId, context.Request.Headers.IfNoneMatch, cancellationToken);
+    return StreamPhoto(context, photoId, photo);
+}).AllowAnonymous();
+
+app.MapGet("/catalogue/products/{id:guid}/images/{imageId:guid}", async (
+    Guid id, Guid imageId, CoopMarketApiClient api, HttpContext context, CancellationToken token) =>
+{
+    var photo = await api.CatalogueImageAsync(id, imageId, context.Request.Headers.IfNoneMatch, token);
+    return StreamPhoto(context, imageId, photo);
+}).RequireAuthorization();
+
+app.MapGet("/products/{id:guid}/images/{imageId:guid}", async (
+    Guid id, Guid imageId, CoopMarketApiClient api, HttpContext context, CancellationToken token) =>
+{
+    var photo = await api.ProductImageAsync(id, imageId, context.Request.Headers.IfNoneMatch, token);
+    if (photo.Status == HttpStatusCode.Forbidden)
+    {
+        photo.Dispose();
+        return Results.Forbid();
+    }
+    return StreamPhoto(context, imageId, photo);
+}).RequireAuthorization();
+
+static IResult StreamPhoto(HttpContext context, Guid photoId, StreamedResponse photo)
+{
     if (photo.Status == HttpStatusCode.NotModified)
     {
         using (photo)
@@ -100,7 +123,7 @@ app.MapGet("/listings/{id:guid}/photos/{photoId:guid}", async (
         ? parsed
         : new EntityTagHeaderValue($"\"{photoId:N}\"");
     return Results.Stream(photo.Content, photo.ContentType ?? "image/jpeg", entityTag: etag);
-}).AllowAnonymous();
+}
 
 // Evidence is never kept by the browser. The API records each view, and refuses everyone but administrators.
 app.MapGet("/verifications/{id:guid}/pictures/{pictureId:guid}", async (

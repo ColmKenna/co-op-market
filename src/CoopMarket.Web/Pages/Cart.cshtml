@@ -86,7 +86,7 @@ else
                     <li class="cart-line" id="line-@line.ProductId">
                         @if (line.ImageId is { } image)
                         {
-                            <img src="@Url.Page("/Catalogue/Index", "Image", new { id = line.ProductId, imageId = image })" alt="" loading="lazy" />
+                            <img src="/catalogue/products/@line.ProductId/images/@image" alt="" loading="lazy" />
                         }
                         <div class="cart-line-product">
                             <h3>

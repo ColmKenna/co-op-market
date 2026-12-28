@@ -178,7 +178,7 @@
         {
             <article class="card">
                 <a asp-page="/Catalogue/Details" asp-route-id="@product.Id">
-                    <img loading="lazy" src="@Url.Page("/Catalogue/Index", "Image", new { id = product.Id, imageId = product.ImageId })" alt="" />
+                    <img loading="lazy" src="/catalogue/products/@product.Id/images/@product.ImageId" alt="" />
                     <h2>@product.Name</h2>
                 </a>
                 <p>@product.Seller · @product.SellerRole · @(product.Rating is { } rating ? $"{rating:F1} stars" : "Not yet rated")</p>

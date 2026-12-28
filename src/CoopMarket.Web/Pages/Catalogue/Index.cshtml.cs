@@ -122,11 +122,4 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
             ModelState.AddModelError("", "The page number is invalid. Search again to start on the first page.");
         }
     }
-
-    public async Task<IActionResult> OnGetImageAsync(Guid id, Guid imageId, CancellationToken token)
-    {
-        Response.Headers.CacheControl = "private, no-store";
-        var image = await api.CatalogueImageAsync(id, imageId, token);
-        return image.Value is { } bytes ? File(bytes, "image/jpeg") : NotFound();
-    }
 }

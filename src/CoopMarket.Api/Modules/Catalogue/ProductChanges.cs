@@ -1,3 +1,4 @@
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Members;
@@ -78,14 +79,18 @@ internal sealed class ProductChanges(CatalogueDbContext db, SellerCatalogues cat
     }
 
     private static async Task<IResult> GetImageAsync(
-        Guid id, Guid imageId, HttpContext context, ProductChanges changes, CatalogueDbContext db, CancellationToken token)
+        Guid id, Guid imageId, HttpContext context, SellerCatalogues sellers, CatalogueDbContext db, CancellationToken token)
     {
-        if (await changes.FindAsync(context, id, token) is null)
+        // A salesperson must supply the represented business, which is determined by the product.
+        Guid? represented = null;
+        if (context.GetActiveCommerceRole() == CommerceRole.Salesperson)
+            represented = await db.Products.AsNoTracking().Where(p => p.Id == id)
+                .Select(p => (Guid?)p.BusinessId).SingleOrDefaultAsync(token);
+        if (await sellers.FindAsync(context, represented, token) is not { Business: { } business } seller ||
+            !await db.Products.AsNoTracking().AnyAsync(p =>
+                p.Id == id && p.BusinessId == business.Id && p.SellerRole == seller.SellerRole, token))
             return Results.Forbid();
-        byte[]? content = await db.ProductImages.Where(i => i.Id == imageId && i.ProductId == id)
-            .Select(i => i.Content).SingleOrDefaultAsync(token);
-        context.Response.Headers.CacheControl = "private, no-store";
-        return content is null ? Results.NotFound() : Results.Bytes(content, "image/jpeg");
+        return await ProductImageResponse.ReadAsync(db, context, id, imageId, token);
     }
 
     private static async Task<IResult> UploadAsync(

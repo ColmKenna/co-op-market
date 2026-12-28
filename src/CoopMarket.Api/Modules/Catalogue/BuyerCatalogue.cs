@@ -78,14 +78,13 @@ internal static class BuyerCatalogue
     {
         if (await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
-        var item = await Published(db).Where(p => p.Id == id).Select(p => new { p.BusinessId, p.SellerRole })
+        var item = await db.Products.AsNoTracking()
+            .Where(p => p.Id == id && p.State == ProductState.Active && p.UnitPrice != null)
+            .Select(p => new { p.BusinessId, p.SellerRole })
             .SingleOrDefaultAsync(token);
         if (item is null || !(await sellers.FindAsync([item.BusinessId], member.Id, token)).Any(s => s.Role == item.SellerRole))
             return Results.NotFound();
-        var bytes = await db.ProductImages.Where(i => i.ProductId == id && i.Id == imageId)
-            .Select(i => i.Content).SingleOrDefaultAsync(token);
-        context.Response.Headers.CacheControl = "private, no-store";
-        return bytes is null ? Results.NotFound() : Results.File(bytes, "image/jpeg");
+        return await ProductImageResponse.ReadAsync(db, context, id, imageId, token);
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
