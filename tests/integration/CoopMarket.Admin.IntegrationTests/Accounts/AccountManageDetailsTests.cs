@@ -190,6 +190,12 @@ public sealed class AccountManageDetailsTests : IAsyncLifetime
         await browser.SignInAsync(Email);
         await otherSession.SignInAsync(Email);
 
+        IElement hint = Assert.Single(browser.Page.QuerySelectorAll("small#new-password-policy-help.form-text"));
+        Assert.Contains("At least 8 characters", hint.TextContent);
+        Assert.Contains("a number", hint.TextContent);
+        Assert.Contains("a symbol", hint.TextContent);
+        Assert.Equal("new-password-policy-help", browser.Page.QuerySelector("#NewPassword")?.GetAttribute("aria-describedby"));
+
         // Blank current password / mismatch rejected.
         await browser.PressAsync(
             "Change password",
@@ -206,6 +212,8 @@ public sealed class AccountManageDetailsTests : IAsyncLifetime
             ("NewPassword", "short"),
             ("ConfirmNewPassword", "short"));
         AssertInvalidInput(browser, "#NewPassword", "new-password-error", "Passwords must be at least 8 characters");
+        Assert.Equal("new-password-policy-help new-password-error",
+            browser.Page.QuerySelector("#NewPassword")?.GetAttribute("aria-describedby"));
 
         // Wrong current password rejected; valid change succeeds, keeps this browser signed in, ends other session, and emails notice.
         await browser.PressAsync(
@@ -256,6 +264,7 @@ public sealed class AccountManageDetailsTests : IAsyncLifetime
 
         Assert.Contains("don't have a password set", browser.Text);
         Assert.Null(browser.Page.QuerySelector("#CurrentPassword"));
+        Assert.Null(browser.Page.QuerySelector("#new-password-policy-help"));
     }
 
     [Fact]

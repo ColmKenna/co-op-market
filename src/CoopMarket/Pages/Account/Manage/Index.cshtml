@@ -68,7 +68,9 @@
             </div>
             <div class="form-field">
                 <label asp-for="NewPassword" class="form-label">New password</label>
-                <input asp-for="NewPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" aria-required="true" asp-validation-error-id="new-password-error"/>
+                <input asp-for="NewPassword" type="password" class="form-control" maxlength="128" autocomplete="new-password" aria-required="true"
+                       asp-help-id="new-password-policy-help" asp-validation-error-id="new-password-error"/>
+                <partial name="_PasswordPolicyHint" model='new PasswordPolicyHintModel("new-password-policy-help")' />
                 <span asp-validation-for="NewPassword" id="new-password-error" class="field-validation-error"></span>
             </div>
             <div class="form-field">
