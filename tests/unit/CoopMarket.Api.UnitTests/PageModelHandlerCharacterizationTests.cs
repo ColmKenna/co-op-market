@@ -34,6 +34,7 @@ public sealed class PageModelHandlerCharacterizationTests
 
     private static readonly string EmptyListingsJson = """{"listings":[],"hasMore":false}""";
     private static readonly string EmptyReviewsJson = """{"summary":null,"reviews":[],"hasMore":false}""";
+    private static readonly string EmptyRatingsJson = """{"summary":null,"ratings":[],"hasMore":false}""";
     private static readonly string OwnVerificationJson = """{"summary":null,"area":"Cork","latest":null}""";
     private static readonly string AreaPromptFalseJson = """{"show":false}""";
     private static readonly string WholesalerAffiliationsJson = """{"businessId":null,"businessName":null,"isBusinessComplete":false,"pending":[],"active":[]}""";
@@ -50,6 +51,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
+            var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
             "/api/v1/commerce/me" => JsonResponse("""{"roles":["Wholesaler","Customer"],"defaultRole":"Wholesaler","needsBusinessProfile":true,"business":null}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
@@ -75,6 +77,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
+            var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptFalseJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
@@ -94,6 +97,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
+            var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptFalseJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });

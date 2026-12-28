@@ -1359,6 +1359,81 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_LetBothSidesRateAnOrder_And_ShowRatingsWithoutAName()
+    {
+        string path = $"/api/v1/orders/{OrderId}", rating = $"{path}/ratings/{MemberId}";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show(isYours: true, "\"rateUntil\":\"2026-07-31\",\"canRate\":true");
+        string html = await GetAsync();
+        Assert.Contains("How was it with Farm?", html);
+        Assert.Contains("until 31 July 2026", html);
+        Assert.Contains("value=\"Goods\"", html);
+        Assert.DoesNotContain("value=\"Payment\"", html);
+        Assert.DoesNotContain("Rated by sellers", html);
+
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["RatingId"] = MemberId, ["Stars"] = "2", ["Text"] = "Soft", ["Topics"] = "Goods"
+        };
+        api.Responses[rating] = (HttpStatusCode.BadRequest, """{"errors":{"text":["Write less."]}}""");
+        html = await PostAsync(HttpStatusCode.OK);
+        Assert.Contains("Write less.", html);
+        Assert.Contains("Soft</textarea>", html);
+        Assert.Matches("<input[^>]*value=\"Goods\"[^>]*checked", html);
+        Assert.Matches("<option[^>]*selected=\"selected\"[^>]*value=\"2\"|<option[^>]*value=\"2\"[^>]*selected|<option selected=\"selected\" value=\"2\"", html);
+        api.Responses[rating] = (HttpStatusCode.NoContent, "");
+        await PostAsync(HttpStatusCode.Redirect);
+
+        Show(isYours: false, """
+            "rateUntil":"2026-07-31","rating":{"stars":4,"text":"Kind","topics":["Payment"],"isRemoved":true},"buyerRating":{"count":1,"average":4}
+            """);
+        html = await GetAsync();
+        foreach (string text in new[] { "Your rating of Shop", "4 out of 5</strong>", "· Payment", "Kind", "A moderator removed it", "Rated by sellers: 4.0 out of 5 (1 rating)" })
+            Assert.Contains(text, html);
+        Show(isYours: true, "\"rateUntil\":\"2026-07-31\"");
+        Assert.Contains("This order could be rated until 31 July 2026.", await GetAsync());
+
+        string seller = $"/api/v1/catalogue/sellers/{MemberId}/Retailer", ratings = $$$"""
+            {"summary":{"count":12,"average":4.5},"hasMore":true,
+            "ratings":[{"id":"{{{OrderId}}}","stars":5,"text":"Fresh <b>","topics":["Goods","Delivery"],"by":"Customer","month":"2026-07-01"}]}
+            """;
+        api.Responses[seller] = (HttpStatusCode.OK, $$$"""
+            {"business":{"id":"{{{MemberId}}}","role":"Retailer","name":"Shop","contactEmail":"a@example.ie","addressLine1":"Main Street",
+            "place":"Cork","joinedAtUtc":"2026-06-01T12:00:00+00:00"},"collection":true,"fees":{},"rating":{"count":12,"average":4.5}}
+            """);
+        api.Responses[$"{seller}/ratings"] = (HttpStatusCode.OK, ratings);
+        html = await client.GetStringAsync($"/catalogue/sellers/{MemberId}/Retailer");
+        foreach (string text in new[]
+                 {
+                     "4.5 out of 5 (12 ratings)", "5 out of 5</strong>", "Quality of the products, Delivery or collection", "Fresh &lt;b&gt;",
+                     "A customer, July 2026", $"/reports/new?type=Rating&amp;about={OrderId}", "pageNumber=2#ratings"
+                 })
+            Assert.Contains(text, html);
+        html = await client.GetStringAsync($"/reports/new?type=Rating&about={OrderId}");
+        Assert.Contains("we can't tell you who wrote it", WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain("Go back without reporting", html);
+
+        Task<string> GetAsync() => SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}");
+
+        async Task<string> PostAsync(HttpStatusCode expected)
+        {
+            using HttpResponseMessage response = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler=Rate", form);
+            Assert.Equal(expected, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+
+        void Show(bool isYours, string more) => api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Completed","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"DueOnReceipt",
+            "pricesIncludeVat":true,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],"lines":[],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-01","status":"Paid","balance":0},{{{more}}}}
+            """);
+    }
+
+    [Fact]
     public async Task Should_LetTheBuyerDisputeAnOrder_And_ChangeTheirMind()
     {
         string path = $"/api/v1/orders/{OrderId}", message = $"{path}/dispute/messages/{MemberId}",

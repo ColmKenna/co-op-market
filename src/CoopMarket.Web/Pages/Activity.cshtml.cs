@@ -91,6 +91,7 @@ public sealed class ActivityModel(
             AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(alert)}",
             AlertKind.ReportDismissed => $"We looked into your report about {DescribeReported(alert)}",
             AlertKind.OwnListingTakenDown => $"We removed your listing: {alert.Title}",
+            AlertKind.OwnRatingTakenDown => $"We removed {alert.Title}, which you wrote",
             AlertKind.WarningReceived => "You received a formal warning",
             AlertKind.VouchReceived => $"{who} vouches for you",
             AlertKind.DataDownloaded => "You downloaded a copy of your data. If it wasn't you, change your password",
@@ -151,9 +152,10 @@ public sealed class ActivityModel(
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered
                 or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
                 or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
-                or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => "/Orders/Details",
+                or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn or AlertKind.RatingAsked => "/Orders/Details",
             AlertKind.ListingChanged => "/Listings/Details",
-            AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
+            AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.OwnRatingTakenDown
+                or AlertKind.WarningReceived =>
                 "/Reports/Details",
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
                 or AlertKind.VouchReceived => "/Members/Profile",

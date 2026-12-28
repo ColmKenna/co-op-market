@@ -1,3 +1,4 @@
+using System.Globalization;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc.Rendering;
 
@@ -36,6 +37,24 @@ public static class OrderWords
         PaymentMethod.Other => "Other",
         _ => throw new ArgumentOutOfRangeException(nameof(method), method, null)
     };
+
+    public static string Describe(RatingTopic topic) => topic switch
+    {
+        RatingTopic.Goods => "Quality of the products",
+        RatingTopic.Delivery => "Delivery or collection",
+        RatingTopic.Communication => "Communication",
+        RatingTopic.Payment => "Payment",
+        _ => throw new ArgumentOutOfRangeException(nameof(topic), topic, null)
+    };
+
+    /// <summary>Such as "4.5 out of 5 (2 ratings)".</summary>
+    public static string Describe(RatingSummaryDto? rating) => rating is null
+        ? "Not yet rated"
+        : $"{rating.Average.ToString("0.0", CultureInfo.InvariantCulture)} out of 5 ({rating.Count} {(rating.Count == 1 ? "rating" : "ratings")})";
+
+    /// <summary>The ratings that both sides of an order can give, best first.</summary>
+    public static IEnumerable<SelectListItem> Stars { get; } =
+        [.. Requests.DetailsModel.Ratings.Select(rating => new SelectListItem(rating.Name, rating.Rating.ToString(CultureInfo.InvariantCulture)))];
 
     public static IEnumerable<SelectListItem> PaymentMethods { get; } =
         [.. Enum.GetValues<PaymentMethod>().Select(method => new SelectListItem(Describe(method), method.ToString()))];

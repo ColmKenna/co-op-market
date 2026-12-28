@@ -33,6 +33,9 @@ internal static class IrishTime
     /// <summary>The day in Ireland, such as "24 December 2026".</summary>
     public static string DescribeDay(DateTimeOffset time) => Describe(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time, Ireland).DateTime));
 
+    /// <summary>Such as "December 2026".</summary>
+    public static string DescribeMonth(DateOnly day) => day.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+
     /// <summary>The month in Ireland, such as "December 2026".</summary>
     public static string DescribeMonth(DateTimeOffset time) =>
         TimeZoneInfo.ConvertTime(time, Ireland).ToString("MMMM yyyy", CultureInfo.InvariantCulture);

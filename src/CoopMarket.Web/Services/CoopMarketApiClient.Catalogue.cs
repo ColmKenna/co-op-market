@@ -18,6 +18,10 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<SellerProfileDto>> BrowseSellerAsync(Guid id, CommerceRole role, CancellationToken token) =>
         SendAsync<SellerProfileDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}", ct), token);
 
+    /// <summary>What buyers think of a seller.</summary>
+    public Task<ApiResult<RatingPageDto>> GetSellerRatingsAsync(Guid id, CommerceRole role, int page, CancellationToken token) =>
+        SendAsync<RatingPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}/ratings?page={page}", ct), token);
+
     public Task<ApiResult<SearchPageDto>> SearchProductsAsync(QueryString query, CancellationToken token) =>
         SendAsync<SearchPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/products{query}", ct), token);
 

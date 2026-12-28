@@ -10,7 +10,10 @@ public enum ReportSubject
     Member = 1,
 
     /// <summary>What the other member of an exchange wrote or did there.</summary>
-    Conversation = 2
+    Conversation = 2,
+
+    /// <summary>What a buyer or a seller wrote about the other. Whoever reports it never learns who that was.</summary>
+    Rating = 3
 }
 
 /// <summary>Why a member reports something. The numbers are stored, so don't change them.</summary>
@@ -46,7 +49,9 @@ public enum CaseOutcome
     Warned = 2,
 
     /// <summary>An administrator decides whether to suspend the member.</summary>
-    Escalated = 3
+    Escalated = 3,
+
+    RatingRemoved = 4
 }
 
 /// <summary>What an administrator decided about an escalated case. The numbers are stored, so don't change them.</summary>
@@ -65,16 +70,16 @@ internal sealed class ModerationCase
     public Guid Id { get; init; } = Guid.NewGuid();
     public required ReportSubject SubjectType { get; init; }
 
-    /// <summary>The listing, the member's profile or the exchange.</summary>
+    /// <summary>The listing, the member's profile, the exchange or the rating.</summary>
     public required Guid SubjectId { get; init; }
 
     /// <summary>The member whose listing or behaviour was reported.</summary>
     public required Guid MemberId { get; init; }
 
-    /// <summary>The listing's title at the first report. Empty for a member, whose name is never copied.</summary>
+    /// <summary>The listing's title at the first report, or which rating it is. Empty for a member, whose name is never copied.</summary>
     public required string Title { get; init; }
 
-    /// <summary>The listing's description at the first report, because its owner can change it. Otherwise null.</summary>
+    /// <summary>The listing's description at the first report, because its owner can change it, or what a rating says. Otherwise null.</summary>
     public string? Description { get; init; }
 
     public required DateTimeOffset OpenedAtUtc { get; init; }
@@ -90,7 +95,7 @@ internal sealed class ModerationCase
     /// <summary>Null while the case is open.</summary>
     public CaseOutcome? Outcome { get; private set; }
 
-    /// <summary>What the moderator wrote with the decision. The member sees it when they are warned or lose a listing.</summary>
+    /// <summary>What the moderator wrote with the decision. The member sees it when they are warned, or lose a listing or a rating.</summary>
     public string? Note { get; private set; }
 
     public DateTimeOffset? ClosedAtUtc { get; private set; }
@@ -101,7 +106,7 @@ internal sealed class ModerationCase
     /// <summary>Why the administrator didn't suspend the member. Only for the staff.</summary>
     public string? ReviewNote { get; private set; }
 
-    /// <summary>Whether the listing still has to go. Saved with the decision, so it can't be forgotten.</summary>
+    /// <summary>Whether the listing or the rating still has to go. Saved with the decision, so it can't be forgotten.</summary>
     public bool MustRemoveListing { get; private set; }
 
     /// <summary>Changes with every save, so that two decisions at the same moment can't both count.</summary>
@@ -111,7 +116,7 @@ internal sealed class ModerationCase
     public List<CaseEvent> Events { get; init; } = [];
 
     /// <summary>Whether the member was told about the decision, and may read the note.</summary>
-    public bool IsKnownToMember => Outcome is CaseOutcome.ListingRemoved or CaseOutcome.Warned;
+    public bool IsKnownToMember => Outcome is CaseOutcome.ListingRemoved or CaseOutcome.RatingRemoved or CaseOutcome.Warned;
 
     public void Add(Report report)
     {
@@ -134,7 +139,7 @@ internal sealed class ModerationCase
         Outcome = outcome;
         Note = note;
         ClosedAtUtc = now;
-        MustRemoveListing = outcome == CaseOutcome.ListingRemoved;
+        MustRemoveListing = outcome is CaseOutcome.ListingRemoved or CaseOutcome.RatingRemoved;
         Events.Add(new CaseEvent { AccountId = accountId, AtUtc = now, Kind = CaseEventKind.Closed, Detail = outcome.ToString() });
     }
 

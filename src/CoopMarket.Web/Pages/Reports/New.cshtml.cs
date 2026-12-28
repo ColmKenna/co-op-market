@@ -20,7 +20,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
 
     [BindProperty(SupportsGet = true)] public ReportSubject Type { get; set; }
 
-    /// <summary>The listing, the member's profile, or the request that led to the conversation.</summary>
+    /// <summary>The listing, the member's profile, the request that led to the conversation, or the rating.</summary>
     [BindProperty(SupportsGet = true)] public Guid About { get; set; }
 
     [BindProperty] public ReportReason? Reason { get; set; }
@@ -35,14 +35,16 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
     {
         ReportSubject.Listing => "listing",
         ReportSubject.Member => "member",
+        ReportSubject.Rating => "rating",
         _ => "conversation"
     };
 
-    /// <summary>The page that shows what is reported.</summary>
-    public string SubjectPage => Type switch
+    /// <summary>The page that shows what is reported, or null when it is on more than one.</summary>
+    public string? SubjectPage => Type switch
     {
         ReportSubject.Listing => "/Listings/Details",
         ReportSubject.Member => "/Members/Profile",
+        ReportSubject.Rating => null,
         _ => "/Requests/Details"
     };
 

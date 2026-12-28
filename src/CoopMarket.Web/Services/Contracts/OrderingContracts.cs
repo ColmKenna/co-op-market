@@ -221,6 +221,35 @@ public sealed record DisputeDto(
 /// <param name="SettleBy">By when the buyer sends the goods back, and the seller pays the money back.</param>
 public sealed record WithdrawalDto(DateTimeOffset AtUtc, DateOnly SettleBy);
 
+/// <summary>What a rating from an order is about.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RatingTopic>))]
+public enum RatingTopic
+{
+    Goods,
+    Delivery,
+    Communication,
+    Payment
+}
+
+/// <param name="Average">Out of 5, to one decimal.</param>
+public sealed record RatingSummaryDto(int Count, decimal Average);
+
+/// <summary>A rating from an order. It doesn't say who wrote it.</summary>
+/// <param name="By">The role in which the author bought or sold.</param>
+/// <param name="Month">The first day of the month in which the order completed.</param>
+public sealed record RatingDto(Guid Id, int Stars, string? Text, RatingTopic[] Topics, CommerceRole By, DateOnly Month);
+
+/// <param name="Summary">Of every rating, or null when there are none.</param>
+public sealed record RatingPageDto(RatingSummaryDto? Summary, RatingDto[] Ratings, bool HasMore);
+
+/// <summary>What the member thinks of the other side of an order.</summary>
+/// <param name="IsRemoved">Whether a moderator removed it.</param>
+public sealed record OwnRatingDto(int Stars, string? Text, RatingTopic[] Topics, bool IsRemoved = false);
+
+/// <param name="RateUntil">Until when both sides can rate each other, once the order is complete.</param>
+/// <param name="CanRate">Whether the member still can.</param>
+/// <param name="Rating">What the member thinks of the other side, if they said so.</param>
+/// <param name="BuyerRating">What sellers think of the buyer. Only for the seller.</param>
 /// <param name="AnswerUntil">Until when the buyer can say that something is wrong, once it was delivered.</param>
 /// <param name="BuyerId">Only for the seller.</param>
 /// <param name="Steps">Every status after it was placed.</param>
@@ -232,4 +261,5 @@ public sealed record OrderDto(
     decimal DeliveryFee, decimal Net, decimal Vat, decimal Total, OrderLineDto[] Lines, VatShareDto[] Vats, InvoiceDto Invoice,
     OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null,
     PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null, bool CanConfirm = false, bool CanDispute = false,
-    bool CanWithdraw = false, DateOnly? AnswerUntil = null, WithdrawalDto[]? Withdrawals = null, DisputeDto? Dispute = null);
+    bool CanWithdraw = false, DateOnly? AnswerUntil = null, WithdrawalDto[]? Withdrawals = null, DisputeDto? Dispute = null,
+    DateOnly? RateUntil = null, bool CanRate = false, OwnRatingDto? Rating = null, RatingSummaryDto? BuyerRating = null);
