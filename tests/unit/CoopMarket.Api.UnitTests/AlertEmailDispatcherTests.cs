@@ -62,6 +62,209 @@ public sealed class AlertEmailDispatcherTests
         Assert.Equal(5, AlertEmailDispatcher.MaxAttempts);
     }
 
+    [Theory]
+    [InlineData(AlertKind.RequestReceived)]
+    [InlineData(AlertKind.ItemReturned)]
+    [InlineData(AlertKind.ReviewReceived)]
+    [InlineData(AlertKind.ClaimRaised)]
+    [InlineData(AlertKind.OrderReceived)]
+    public void Should_ReturnTrue_When_OptionalAlertGroupIsDisabledForMember(AlertKind kind)
+    {
+        Guid memberId = Guid.NewGuid();
+        Dictionary<Guid, AlertEmailPreference> preferences = new()
+        {
+            [memberId] = CreateAllDisabledPreferences(memberId)
+        };
+
+        Assert.True(AlertEmailDispatcher.IsOptedOut(kind, memberId, preferences));
+    }
+
+    [Theory]
+    [InlineData(AlertKind.RequestReceived)]
+    [InlineData(AlertKind.ItemReturned)]
+    [InlineData(AlertKind.ReviewReceived)]
+    [InlineData(AlertKind.ClaimRaised)]
+    [InlineData(AlertKind.OrderReceived)]
+    public void Should_ReturnFalse_When_MemberHasNoStoredPreferencesOrGroupIsEnabled(AlertKind kind)
+    {
+        Guid memberId = Guid.NewGuid();
+        Dictionary<Guid, AlertEmailPreference> emptyPreferences = [];
+        Dictionary<Guid, AlertEmailPreference> defaultPreferences = new()
+        {
+            [memberId] = new AlertEmailPreference { MemberId = memberId, UpdatedAtUtc = BaseTime }
+        };
+
+        Assert.False(AlertEmailDispatcher.IsOptedOut(kind, memberId, emptyPreferences));
+        Assert.False(AlertEmailDispatcher.IsOptedOut(kind, memberId, defaultPreferences));
+    }
+
+    [Fact]
+    public void Should_SuppressOnlyDisabledOptionalGroup_When_OtherGroupsRemainEnabled()
+    {
+        Guid memberId = Guid.NewGuid();
+        Dictionary<Guid, AlertEmailPreference> preferences = new()
+        {
+            [memberId] = new AlertEmailPreference
+            {
+                MemberId = memberId,
+                RequestsAndMessages = false,
+                LoansAndReturns = true,
+                ReviewsAndVouches = true,
+                ReportsAndClaims = true,
+                Business = true,
+                UpdatedAtUtc = BaseTime
+            }
+        };
+
+        Assert.True(AlertEmailDispatcher.IsOptedOut(AlertKind.RequestReceived, memberId, preferences));
+        Assert.False(AlertEmailDispatcher.IsOptedOut(AlertKind.ItemReturned, memberId, preferences));
+    }
+
+    [Theory]
+    [InlineData(AlertKind.DataDownloaded)]
+    [InlineData(AlertKind.AccountSuspended)]
+    [InlineData(AlertKind.AccountReinstated)]
+    [InlineData(AlertKind.MemberSuspended)]
+    [InlineData(AlertKind.WarningReceived)]
+    [InlineData(AlertKind.OwnListingTakenDown)]
+    [InlineData(AlertKind.VerificationApproved)]
+    [InlineData(AlertKind.VerificationRejected)]
+    [InlineData(AlertKind.VerificationExpired)]
+    public void Should_NeverOptOutMandatoryAlertKinds_When_AllOptionalGroupsAreDisabled(AlertKind kind)
+    {
+        Guid memberId = Guid.NewGuid();
+        Dictionary<Guid, AlertEmailPreference> preferences = new()
+        {
+            [memberId] = CreateAllDisabledPreferences(memberId)
+        };
+
+        Assert.False(AlertEmailDispatcher.IsOptedOut(kind, memberId, preferences));
+    }
+
+    [Theory]
+    [InlineData(AlertKind.RequestReceived)]
+    [InlineData(AlertKind.AccountSuspended)]
+    public void Should_PruneDepartedMember_When_MemberHasNoActiveAccountId(AlertKind kind)
+    {
+        Guid departedMemberId = Guid.NewGuid();
+        QueuedAlertEmail item = CreateQueuedEmail(departedMemberId, kind);
+        Dictionary<Guid, AlertEmailPreference> preferences = [];
+        Dictionary<Guid, string> accountIds = [];
+
+        bool deliverable = AlertEmailDispatcher.TryGetDeliverableAccountId(
+            item, preferences, accountIds, out string? accountId);
+
+        Assert.False(deliverable);
+        Assert.Null(accountId);
+    }
+
+    [Fact]
+    public void Should_PruneOptedOutMember_When_ActiveMemberDisabledOptionalGroup()
+    {
+        Guid memberId = Guid.NewGuid();
+        QueuedAlertEmail item = CreateQueuedEmail(memberId, AlertKind.RequestReceived);
+        Dictionary<Guid, AlertEmailPreference> preferences = new()
+        {
+            [memberId] = CreateAllDisabledPreferences(memberId)
+        };
+        Dictionary<Guid, string> accountIds = new() { [memberId] = "acct-123" };
+
+        bool deliverable = AlertEmailDispatcher.TryGetDeliverableAccountId(
+            item, preferences, accountIds, out string? accountId);
+
+        Assert.False(deliverable);
+        Assert.Null(accountId);
+    }
+
+    [Theory]
+    [InlineData(AlertKind.RequestReceived, false)]
+    [InlineData(AlertKind.AccountSuspended, true)]
+    public void Should_ReturnAccountId_When_MemberIsActiveAndAlertIsDeliverable(
+        AlertKind kind, bool disableAllOptionalGroups)
+    {
+        Guid memberId = Guid.NewGuid();
+        QueuedAlertEmail item = CreateQueuedEmail(memberId, kind);
+        Dictionary<Guid, AlertEmailPreference> preferences = disableAllOptionalGroups
+            ? new Dictionary<Guid, AlertEmailPreference> { [memberId] = CreateAllDisabledPreferences(memberId) }
+            : [];
+        Dictionary<Guid, string> accountIds = new() { [memberId] = "acct-123" };
+
+        bool deliverable = AlertEmailDispatcher.TryGetDeliverableAccountId(
+            item, preferences, accountIds, out string? accountId);
+
+        Assert.True(deliverable);
+        Assert.Equal("acct-123", accountId);
+    }
+
+    [Theory]
+    [InlineData(1, 5)]
+    [InlineData(2, 10)]
+    [InlineData(3, 15)]
+    [InlineData(4, 20)]
+    [InlineData(11, 55)]
+    [InlineData(12, 60)]
+    [InlineData(13, 60)]
+    [InlineData(100, 60)]
+    public void Should_CalculateLinearBackoffCappedAtSixtyMinutes_When_CalculateBackoffMinutesCalled(
+        int attempts, int expectedMinutes)
+    {
+        Assert.Equal(expectedMinutes, AlertEmailDispatcher.CalculateBackoffMinutes(attempts));
+    }
+
+    [Fact]
+    public void Should_ScheduleIncreasingBackoffAndDropAtMaxAttempts_When_ApplyDeliveryFailureCalled()
+    {
+        var clock = new FakeTimeProvider(BaseTime);
+        QueuedAlertEmail item = CreateQueuedEmail(Guid.NewGuid(), AlertKind.RequestReceived, dueAtUtc: BaseTime);
+        int[] expectedBackoffs = [5, 10, 15, 20];
+
+        for (int index = 0; index < expectedBackoffs.Length; index++)
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            bool shouldDrop = AlertEmailDispatcher.ApplyDeliveryFailure(item, now, out int backoffMinutes);
+
+            Assert.False(shouldDrop);
+            Assert.Equal(index + 1, item.Attempts);
+            Assert.Equal(expectedBackoffs[index], backoffMinutes);
+            Assert.Equal(now.AddMinutes(expectedBackoffs[index]), item.DueAtUtc);
+
+            clock.Advance(TimeSpan.FromMinutes(backoffMinutes));
+        }
+
+        DateTimeOffset finalDueAt = item.DueAtUtc;
+        bool dropped = AlertEmailDispatcher.ApplyDeliveryFailure(item, clock.GetUtcNow(), out int finalBackoff);
+
+        Assert.True(dropped);
+        Assert.Equal(AlertEmailDispatcher.MaxAttempts, item.Attempts);
+        Assert.Equal(0, finalBackoff);
+        Assert.Equal(finalDueAt, item.DueAtUtc);
+    }
+
+    private static AlertEmailPreference CreateAllDisabledPreferences(Guid memberId) => new()
+    {
+        MemberId = memberId,
+        RequestsAndMessages = false,
+        LoansAndReturns = false,
+        ReviewsAndVouches = false,
+        ReportsAndClaims = false,
+        Business = false,
+        UpdatedAtUtc = BaseTime
+    };
+
+    private static QueuedAlertEmail CreateQueuedEmail(
+        Guid memberId, AlertKind kind, DateTimeOffset? dueAtUtc = null, int attempts = 0) => new()
+    {
+        Id = Guid.NewGuid(),
+        AlertId = Guid.NewGuid(),
+        MemberId = memberId,
+        Kind = kind,
+        SubjectId = Guid.NewGuid(),
+        Title = "Ladder",
+        CreatedAtUtc = BaseTime,
+        DueAtUtc = dueAtUtc ?? BaseTime,
+        Attempts = attempts
+    };
+
     private static AlertEmailDispatcher CreateDispatcher(
         AlertsDbContext db,
         IMemberDirectory members,
