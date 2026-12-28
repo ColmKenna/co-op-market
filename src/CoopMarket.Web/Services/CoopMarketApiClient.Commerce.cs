@@ -3,22 +3,39 @@ namespace CoopMarket.Web.Services;
 public sealed partial class CoopMarketApiClient
 {
     public Task<ApiResult<CommerceProfileDto>> GetCommerceProfileAsync(CancellationToken cancellationToken) =>
+        commerceProfileCache is null
+            ? FetchCommerceProfileAsync(cancellationToken)
+            : commerceProfileCache.GetOrFetchAsync(FetchCommerceProfileAsync, cancellationToken);
+
+    private Task<ApiResult<CommerceProfileDto>> FetchCommerceProfileAsync(CancellationToken cancellationToken) =>
         SendAsync<CommerceProfileDto>(token => httpClient.GetAsync("/api/v1/commerce/me", token), cancellationToken);
 
-    public Task<ApiResult<CommerceProfileDto>> SaveCommerceRolesAsync(
-        IReadOnlyList<CommerceRole> roles, CommerceRole? defaultRole, CancellationToken cancellationToken) =>
-        SendAsync<CommerceProfileDto>(
+    public async Task<ApiResult<CommerceProfileDto>> SaveCommerceRolesAsync(
+        IReadOnlyList<CommerceRole> roles, CommerceRole? defaultRole, CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<CommerceProfileDto>(
             token => httpClient.PutAsJsonAsync(
                 "/api/v1/commerce/me/roles",
                 new { roles = roles.Select(role => role.ToString()).ToArray(), defaultRole = defaultRole?.ToString() },
                 token),
             cancellationToken);
 
-    public Task<ApiResult<BusinessProfileDto>> SaveBusinessProfileAsync(
-        BusinessProfileInput input, CancellationToken cancellationToken) =>
-        SendAsync<BusinessProfileDto>(
+        if (result.Status is { } status && (int)status is >= 200 and <= 299 && result.Value is { } profile)
+            commerceProfileCache?.SetCurrent(profile);
+        return result;
+    }
+
+    public async Task<ApiResult<BusinessProfileDto>> SaveBusinessProfileAsync(
+        BusinessProfileInput input, CancellationToken cancellationToken)
+    {
+        var result = await SendAsync<BusinessProfileDto>(
             token => httpClient.PutAsJsonAsync("/api/v1/commerce/me/business", input, token),
             cancellationToken);
+
+        if (result.Status is { } status && (int)status is >= 200 and <= 299)
+            commerceProfileCache?.InvalidateCurrent();
+        return result;
+    }
 
     public Task<ApiResult<BusinessChangeDto[]>> GetBusinessChangesAsync(CancellationToken cancellationToken) =>
         SendAsync<BusinessChangeDto[]>(

@@ -17,10 +17,26 @@ public sealed class OwnProfileCache(
     /// <summary>How long a confirmed member profile stays cached in memory before refreshing from the API.</summary>
     public static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(15);
 
-    private const string CacheKeyPrefix = "OwnProfile:";
+    private readonly ProfileCache<MemberDto> _profiles =
+        new(memoryCache, httpContextAccessor, timeProvider ?? TimeProvider.System, "OwnProfile:", CacheDuration);
 
-    private readonly GenerationGuardedMemberCache<MemberDto> _cache =
-        new(memoryCache, timeProvider ?? TimeProvider.System, CacheKeyPrefix, CacheDuration);
+    public Task<ApiResult<MemberDto>> GetOrFetchAsync(
+        Func<CancellationToken, Task<ApiResult<MemberDto>>> fetch, CancellationToken cancellationToken) =>
+        _profiles.GetOrFetchAsync(fetch, cancellationToken);
+
+    public bool HasCachedProfile(ClaimsPrincipal user) => _profiles.HasCachedProfile(user);
+    public void SetCurrent(MemberDto member) => _profiles.SetCurrent(member);
+    public void InvalidateCurrent() => _profiles.InvalidateCurrent();
+    public void Invalidate(ClaimsPrincipal user) => _profiles.Invalidate(user);
+    public void Invalidate(string subject) => _profiles.Invalidate(subject);
+}
+
+/// <summary>Coalesces profile reads by account. Mutations supersede any in-flight fetch.</summary>
+internal sealed class ProfileCache<T>(
+    IMemoryCache memoryCache, IHttpContextAccessor httpContextAccessor, TimeProvider timeProvider,
+    string prefix, TimeSpan duration) where T : class
+{
+    private readonly GenerationGuardedMemberCache<T> _cache = new(memoryCache, timeProvider, prefix, duration);
     private readonly Lock _locksGate = new();
     private readonly Dictionary<string, RefCountedLock> _keyLocks = new(StringComparer.Ordinal);
 
@@ -28,8 +44,8 @@ public sealed class OwnProfileCache(
     ///     Returns the cached profile when available and not bypassed, otherwise coalesces concurrent fetches per
     ///     account and caches successful 2xx non-null responses.
     /// </summary>
-    public async Task<ApiResult<MemberDto>> GetOrFetchAsync(
-        Func<CancellationToken, Task<ApiResult<MemberDto>>> fetch,
+    public async Task<ApiResult<T>> GetOrFetchAsync(
+        Func<CancellationToken, Task<ApiResult<T>>> fetch,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -39,8 +55,8 @@ public sealed class OwnProfileCache(
             return await fetch(cancellationToken);
 
         bool bypassCache = MemberCacheRequest.BypassesCache(context.Request);
-        if (!bypassCache && _cache.TryGet(subject, out MemberDto? cached))
-            return new ApiResult<MemberDto>(HttpStatusCode.OK, cached);
+        if (!bypassCache && _cache.TryGet(subject, out T? cached))
+            return new ApiResult<T>(HttpStatusCode.OK, cached);
 
         return await FetchAndCacheUnderLockAsync(subject, bypassCache, fetch, cancellationToken);
     }
@@ -50,7 +66,7 @@ public sealed class OwnProfileCache(
         TryGetCacheSubject(user, out string subject) && _cache.TryGet(subject, out _);
 
     /// <summary>Writes through an updated profile for the current signed-in user.</summary>
-    public void SetCurrent(MemberDto member)
+    public void SetCurrent(T member)
     {
         ArgumentNullException.ThrowIfNull(member);
 
@@ -78,10 +94,10 @@ public sealed class OwnProfileCache(
     /// <summary>Evicts any cached profile for the given account <c>sub</c> claim.</summary>
     public void Invalidate(string subject) => _cache.Invalidate(subject);
 
-    private async Task<ApiResult<MemberDto>> FetchAndCacheUnderLockAsync(
+    private async Task<ApiResult<T>> FetchAndCacheUnderLockAsync(
         string subject,
         bool bypassCache,
-        Func<CancellationToken, Task<ApiResult<MemberDto>>> fetch,
+        Func<CancellationToken, Task<ApiResult<T>>> fetch,
         CancellationToken cancellationToken)
     {
         RefCountedLock keyLock = AcquireKeyLock(subject);
@@ -91,12 +107,12 @@ public sealed class OwnProfileCache(
             await keyLock.Semaphore.WaitAsync(cancellationToken);
             entered = true;
 
-            if (!bypassCache && _cache.TryGet(subject, out MemberDto? cached))
-                return new ApiResult<MemberDto>(HttpStatusCode.OK, cached);
+            if (!bypassCache && _cache.TryGet(subject, out T? cached))
+                return new ApiResult<T>(HttpStatusCode.OK, cached);
 
             long generation = _cache.CaptureGeneration();
-            ApiResult<MemberDto> result = await fetch(cancellationToken);
-            if (IsCacheableSuccess(result, out MemberDto? member))
+            ApiResult<T> result = await fetch(cancellationToken);
+            if (IsCacheableSuccess(result, out T? member))
                 _cache.SetIfCurrent(generation, subject, member);
 
             return result;
@@ -110,7 +126,7 @@ public sealed class OwnProfileCache(
         }
     }
 
-    private static bool IsCacheableSuccess(ApiResult<MemberDto> result, [NotNullWhen(true)] out MemberDto? member)
+    private static bool IsCacheableSuccess(ApiResult<T> result, [NotNullWhen(true)] out T? member)
     {
         if (result.Status is { } status && (int)status is >= 200 and <= 299 && result.Value is { } value)
         {

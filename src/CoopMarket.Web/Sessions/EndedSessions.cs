@@ -15,7 +15,8 @@ internal sealed class EndedSessions(
     SessionsDbContext db,
     IMemoryCache memoryCache,
     TimeProvider timeProvider,
-    OwnProfileCache? ownProfileCache = null)
+    OwnProfileCache? ownProfileCache = null,
+    CommerceProfileCache? commerceProfileCache = null)
 {
     /// <summary>How long a session lasts after the last visit, if the member asked to be remembered.</summary>
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromDays(30);
@@ -53,6 +54,7 @@ internal sealed class EndedSessions(
     public async Task EndAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         ownProfileCache?.Invalidate(user);
+        commerceProfileCache?.Invalidate(user);
 
         if (user.FindFirstValue("sid") is not { } sessionId || SignedInAt(user) is not { } signedInAtUtc)
             return;
@@ -70,6 +72,7 @@ internal sealed class EndedSessions(
     public async Task EndAllAsync(string accountId, DateTimeOffset untilUtc, CancellationToken cancellationToken)
     {
         ownProfileCache?.Invalidate(accountId);
+        commerceProfileCache?.Invalidate(accountId);
         await SaveAsync(AccountKey(accountId), untilUtc, cancellationToken);
     }
 

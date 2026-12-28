@@ -21,7 +21,10 @@ public sealed partial class CoopMarketApiClient
         ApiResult<Done> result = await SendAsync(
             token => httpClient.DeleteAsync("/api/v1/members/me", token), Nothing, cancellationToken);
         if (result.Status is { } status && (int)status is >= 200 and <= 299)
+        {
             ownProfileCache?.InvalidateCurrent();
+            commerceProfileCache?.InvalidateCurrent();
+        }
         return result;
     }
 
