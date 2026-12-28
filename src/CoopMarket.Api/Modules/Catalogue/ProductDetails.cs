@@ -18,37 +18,64 @@ internal static class ProductDetails
         group.MapGet("/sellers/{id:guid}/{role}/ratings", GetRatingsAsync);
     }
 
-    private static async Task<IResult> GetAsync(Guid id, int? quantity, HttpContext context, CatalogueDbContext db,
-        ICommerceDirectory commerce, BuyerSellers sellers, IRatings ratings, IMemberDirectory members, TimeProvider clock, CancellationToken token)
+    private sealed record DetailsServices(
+        HttpContext Context, CatalogueDbContext Db, ICommerceDirectory Commerce,
+        BuyerSellers Sellers, IRatings Ratings, IMemberDirectory Members, TimeProvider Clock);
+
+    internal sealed record SellerProfile(
+        VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummary? Rating);
+
+    private static async Task<IResult> GetAsync(
+        Guid id, int? quantity, [AsParameters] DetailsServices services, CancellationToken token)
     {
-        if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
+        if (services.Context.GetActiveCommerceRole() is not { } role ||
+            await services.Members.FindAsync(services.Context.User, token) is not { } member)
             return Results.Forbid();
         // Direct links remain useful at zero stock, including for availability notifications.
-        var product = await BuyerCatalogue.Published(db).Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
+        var product = await BuyerCatalogue.Published(services.Db)
+            .Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
             .SingleOrDefaultAsync(p => p.Id == id, token);
-        if (product is null || await ProfileAsync(product.BusinessId, product.SellerRole, member.Id, db, sellers, ratings, token) is not { } seller)
+        if (product is null || await ProfileAsync(product.BusinessId, product.SellerRole, member.Id, services.Db, services.Sellers, services.Ratings, token) is not { } seller)
             return Results.NotFound();
-        int units = quantity ?? product.MinimumOrderQuantity;
-        if (units < product.MinimumOrderQuantity)
+        if (ResolveQuantity(quantity, product.MinimumOrderQuantity) is not { } units)
             return Results.BadRequest();
 
-        var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
-        var images = await db.ProductImages.Where(i => i.ProductId == id)
+        return await BuildDetailsResultAsync(product, seller, units, role, member.Id, services, token);
+    }
+
+    internal static int? ResolveQuantity(int? requested, int minimumOrderQuantity)
+    {
+        int units = requested ?? minimumOrderQuantity;
+        return units < minimumOrderQuantity ? null : units;
+    }
+
+    private static async Task<IResult> BuildDetailsResultAsync(
+        Product product, SellerProfile seller, int units, CommerceRole role, Guid memberId,
+        DetailsServices services, CancellationToken token)
+    {
+        var categories = await services.Db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
+        var images = await services.Db.ProductImages.Where(i => i.ProductId == product.Id)
             .OrderBy(i => i.Position).Select(i => i.Id).ToArrayAsync(token);
         if (images.Length == 0)
             return Results.NotFound();
-        return Results.Ok(new
-        {
-            product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
-            product.IsFinalSale, product.Brand, product.Highlights, product.Specifications, product.StockStatus,
-            Images = images, Seller = seller, Quantity = units,
-            Subscribed = await db.RestockRequests.AnyAsync(r => r.ProductId == id && r.MemberId == member.Id, token),
-            IsYours = (await commerce.FindBusinessAsync(member.Id, token))?.Id == product.BusinessId,
-            Price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(clock)),
-            Breadcrumbs = BuyerCatalogue.Ancestors(categories[product.CategoryId], categories)
-                .Select(c => new { c.Id, c.Name, Path = c.Name })
-        });
+        bool subscribed = await services.Db.RestockRequests.AnyAsync(
+            r => r.ProductId == product.Id && r.MemberId == memberId, token);
+        bool isYours = (await services.Commerce.FindBusinessAsync(memberId, token))?.Id == product.BusinessId;
+        var price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(services.Clock));
+        return Results.Ok(BuildDetailsPayload(product, seller, images, units, subscribed, isYours, price, categories));
     }
+
+    internal static object BuildDetailsPayload(
+        Product product, SellerProfile seller, Guid[] images, int units,
+        bool subscribed, bool isYours, BuyerPrice price, Dictionary<Guid, Category> categories) => new
+    {
+        product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
+        product.IsFinalSale, product.Brand, product.Highlights, product.Specifications, product.StockStatus,
+        Images = images, Seller = seller, Quantity = units,
+        Subscribed = subscribed, IsYours = isYours, Price = price,
+        Breadcrumbs = BuyerCatalogue.Ancestors(categories[product.CategoryId], categories)
+            .Select(c => new { c.Id, c.Name, Path = c.Name })
+    };
 
     private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, HttpContext context, CatalogueDbContext db,
         BuyerSellers sellers, IRatings ratings, IMemberDirectory members, CancellationToken token)
@@ -74,10 +101,6 @@ internal static class ProductDetails
             return Results.NotFound();
         return Results.Ok(await ratings.FindAboutSellerAsync(id, role, page ?? 1, token));
     }
-
-    private sealed record SellerProfile(
-        VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummary? Rating);
-
     private static async Task<SellerProfile?> ProfileAsync(Guid id, CommerceRole role, Guid buyerId, CatalogueDbContext db,
         BuyerSellers sellers, IRatings ratings, CancellationToken token)
     {

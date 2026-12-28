@@ -12,12 +12,28 @@ namespace CoopMarket.Api.Modules.Catalogue;
 internal sealed record SearchInput(string? Q, decimal? Min, decimal? Max, int? Moq, int? Rating, Guid? Category,
     string? Seller, string? Stock, string? County, string? Sort, int? Number)
 {
+    private static readonly string[] ValidSellers = ["Wholesaler", "Retailer"];
+    private static readonly string[] ValidStockValues = ["available", "out"];
+    private static readonly string[] ValidSorts = ["relevance", "price", "highest", "rating", "newest"];
+
     public bool IsValid() =>
-        Q?.Length is not > 160 && Min is not < 0 && Max is not < 0 && !(Min > Max) &&
-        Moq is not < 1 && Rating is not (< 1 or > 5) && Number is not (< 1 or > 1000000) &&
-        Seller is null or "Wholesaler" or "Retailer" && Stock is null or "available" or "out" &&
-        (County is null or "collection" || DeliveryEndpoints.Counties.Contains(County)) &&
-        Sort is null or "relevance" or "price" or "highest" or "rating" or "newest";
+        Q?.Length is not > 160 &&
+        HasValidNumericRanges() &&
+        HasValidFilters() &&
+        HasValidPagingAndSort();
+
+    private bool HasValidNumericRanges() =>
+        Min is not < 0 && Max is not < 0 && !(Min > Max) &&
+        Moq is not < 1 && Rating is not (< 1 or > 5);
+
+    private bool HasValidFilters() =>
+        (Seller is null || ValidSellers.Contains(Seller)) &&
+        (Stock is null || ValidStockValues.Contains(Stock)) &&
+        (County is null || County == "collection" || DeliveryEndpoints.Counties.Contains(County));
+
+    private bool HasValidPagingAndSort() =>
+        Number is not (< 1 or > 1000000) &&
+        (Sort is null || ValidSorts.Contains(Sort));
 }
 
 internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
@@ -26,6 +42,10 @@ internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Sel
 
 internal static class BuyerCatalogue
 {
+    internal sealed record CategoryPath(Guid Id, Category[] Chain);
+    internal sealed record ProductGroup(Guid BusinessId, CommerceRole SellerRole, Guid CategoryId, int Count);
+    internal sealed record ProductCandidate(Product Product, Guid ImageId);
+
     internal static void Map(IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/catalogue")
@@ -65,14 +85,37 @@ internal static class BuyerCatalogue
             return Results.BadRequest();
 
         var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
-        var paths = categories.Values.Select(c => new { c.Id, Chain = Ancestors(c, categories) }).ToArray();
-        var products = Published(db).Where(p => p.Available > p.Reserved || (!p.AutoHide && role != CommerceRole.Customer));
+        var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
+        var products = VisibleForRole(db, role);
         // Count before applying search filters. A product contributes once to every ancestor.
         var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
-            .Select(g => new { g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, Count = g.Count() })
+            .Select(g => new ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
             .ToArrayAsync(token);
         var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
         var sellers = (await visible.FindAsync(idsToCheck, member.Id, token)).ToDictionary(s => (s.Id, s.Role));
+        var counts = CountByCategory(groups, sellers, categories);
+
+        string query = input.Q?.Trim() ?? "";
+        var filtered = ApplyFilters(products, input, query, paths, db);
+        // Restrict candidates in SQL. Use the same price calculation as detail and previews
+        // before sorting and paging, so a change of role can change both order and page count.
+        var candidates = await filtered.Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
+            .Select(p => new ProductCandidate(p, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()))
+            .ToArrayAsync(token);
+        var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
+        var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, Ireland.Today(clock));
+        var sorted = SortCards(matches, input.Sort, query);
+        return Results.Ok(BuildSearchResponse(sorted, matches.Count, input.Number ?? 1, paths, counts));
+    }
+
+    private static IQueryable<Product> VisibleForRole(CatalogueDbContext db, CommerceRole role) =>
+        Published(db).Where(p => p.Available > p.Reserved || (!p.AutoHide && role != CommerceRole.Customer));
+
+    internal static Dictionary<Guid, int> CountByCategory(
+        IEnumerable<ProductGroup> groups,
+        IReadOnlyDictionary<(Guid, CommerceRole), VisibleSeller> sellers,
+        Dictionary<Guid, Category> categories)
+    {
         Dictionary<Guid, int> counts = [];
         foreach (var group in groups)
         {
@@ -82,6 +125,12 @@ internal static class BuyerCatalogue
             foreach (var node in Ancestors(leaf, categories))
                 counts[node.Id] = counts.GetValueOrDefault(node.Id) + group.Count;
         }
+        return counts;
+    }
+
+    internal static IQueryable<Product> ApplyFilters(
+        IQueryable<Product> products, SearchInput input, string query, CategoryPath[] paths, CatalogueDbContext? db)
+    {
         if (input.Category is { } category)
         {
             var ids = paths.Where(path => path.Chain.Any(c => c.Id == category)).Select(path => path.Id).ToArray();
@@ -98,63 +147,82 @@ internal static class BuyerCatalogue
             products = products.Where(p => p.SellerRole == kind);
         }
         if (input.County is { } county)
-            products = products.Where(p => db.DeliverySettings.Any(s => s.BusinessId == p.BusinessId &&
-                (county == "collection" ? s.Collection : s.Fees.Any(f => f.County == county))));
-        var query = input.Q?.Trim() ?? "";
+            products = ApplyCountyFilter(products, county, db!);
+        return ApplyTextFilter(products, query);
+    }
+
+    private static IQueryable<Product> ApplyCountyFilter(IQueryable<Product> products, string county, CatalogueDbContext db) =>
+        products.Where(p => db.DeliverySettings.Any(s => s.BusinessId == p.BusinessId &&
+            (county == "collection" ? s.Collection : s.Fees.Any(f => f.County == county))));
+
+    internal static IQueryable<Product> ApplyTextFilter(IQueryable<Product> products, string query)
+    {
         foreach (var term in query.Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct())
         {
             products = products.Where(p => p.Name.Contains(term) || p.Description.Contains(term) ||
                 (p.Brand != null && p.Brand.Contains(term)) || (p.Tags != null && p.Tags.Contains(term)) ||
                 p.Category.Name.Contains(term));
         }
+        return products;
+    }
 
-        // Restrict candidates in SQL. Use the same price calculation as detail and previews
-        // before sorting and paging, so a change of role can change both order and page count.
-        var candidates = await products.Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
-            .Select(p => new
-            {
-                Product = p,
-                ImageId = p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()
-            }).ToArrayAsync(token);
-        var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
-        DateOnly today = Ireland.Today(clock);
+    internal static List<SearchCard> BuildSearchCards(
+        IEnumerable<ProductCandidate> candidates,
+        IReadOnlyDictionary<(Guid, CommerceRole), VisibleSeller> sellers,
+        IReadOnlyDictionary<(Guid BusinessId, CommerceRole Role), RatingSummary> ratingOf,
+        SearchInput input, CommerceRole role, DateOnly today)
+    {
         List<SearchCard> matches = [];
-        foreach (var (product, imageId) in candidates.Select(c => (c.Product, c.ImageId)))
+        foreach (var (product, imageId) in candidates)
         {
             if (!sellers.TryGetValue((product.BusinessId, product.SellerRole), out var business))
                 continue;
             var price = ProductPricing.Quote(product, role, product.MinimumOrderQuantity, business.IsNotVatRegistered, today);
             decimal? rating = ratingOf.GetValueOrDefault((business.Id, business.Role))?.Average;
-            if (price.UnitPrice < input.Min || price.UnitPrice > input.Max ||
-                (input.Rating is { } minimum && !(rating >= minimum)))
+            if (!MatchesPriceAndRating(price.UnitPrice, rating, input))
                 continue;
             matches.Add(new SearchCard(product.Id, product.Name, imageId, business.Name, business.Role, rating,
                 price.UnitPrice, price.VatLabel, price.Sale, product.Unit, product.MinimumOrderQuantity,
                 product.StockStatus, product.PublishedAtUtc));
         }
+        return matches;
+    }
 
-        var sorted = input.Sort switch
-        {
-            "price" => matches.OrderBy(p => p.UnitPrice),
-            "highest" => matches.OrderByDescending(p => p.UnitPrice),
-            "rating" => matches.OrderByDescending(p => p.Rating),
-            "newest" => matches.OrderByDescending(p => p.PublishedAtUtc),
-            _ => matches.OrderByDescending(p => p.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-        };
+    private static bool MatchesPriceAndRating(decimal unitPrice, decimal? rating, SearchInput input) =>
+        !(unitPrice < input.Min || unitPrice > input.Max) &&
+        (input.Rating is not { } minimum || rating >= minimum);
+
+    internal static IOrderedEnumerable<SearchCard> SortCards(
+        IReadOnlyList<SearchCard> matches, string? sort, string query) => sort switch
+    {
+        "price" => matches.OrderBy(p => p.UnitPrice),
+        "highest" => matches.OrderByDescending(p => p.UnitPrice),
+        "rating" => matches.OrderByDescending(p => p.Rating),
+        "newest" => matches.OrderByDescending(p => p.PublishedAtUtc),
+        _ => matches.OrderByDescending(p => p.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+    };
+
+    internal static object BuildSearchResponse(
+        IOrderedEnumerable<SearchCard> sorted, int total, int number,
+        CategoryPath[] paths, Dictionary<Guid, int> counts)
+    {
         const int size = 24;
-        int number = input.Number ?? 1;
-        return Results.Ok(new
+        return new
         {
             Products = sorted.ThenBy(p => p.Name).ThenBy(p => p.Id).Skip((number - 1) * size).Take(size).ToArray(),
-            Total = matches.Count, HasMore = number * size < matches.Count, Counties = DeliveryEndpoints.Counties,
+            Total = total,
+            HasMore = number * size < total,
+            Counties = DeliveryEndpoints.Counties,
             Categories = paths.Select(path => new
             {
-                path.Id, Name = path.Chain[^1].Name, ParentId = path.Chain[^1].ParentId,
-                Count = counts.GetValueOrDefault(path.Id), Path = string.Join(" / ", path.Chain.Select(c => c.Name))
-            })
-                .OrderBy(c => c.Path)
-        });
+                path.Id,
+                Name = path.Chain[^1].Name,
+                ParentId = path.Chain[^1].ParentId,
+                Count = counts.GetValueOrDefault(path.Id),
+                Path = string.Join(" / ", path.Chain.Select(c => c.Name))
+            }).OrderBy(c => c.Path)
+        };
     }
 
     internal static Category[] Ancestors(Category category, Dictionary<Guid, Category> categories)

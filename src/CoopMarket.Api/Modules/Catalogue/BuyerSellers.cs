@@ -11,6 +11,7 @@ internal sealed class BuyerSellers(ICommerceDirectory commerce, IBuyerAccounts a
         Task<List<VisibleSeller>> visible = commerce.VisibleSellersAsync(businessIds, token);
         Task<HashSet<Guid>> blocking = accounts.FindSellersBlockingAsync(buyerId, token);
         await Task.WhenAll(visible, blocking);
-        return [.. (await visible).Where(seller => !blocking.Result.Contains(seller.Id))];
+        HashSet<Guid> blockedIds = await blocking;
+        return [.. (await visible).Where(seller => !blockedIds.Contains(seller.Id))];
     }
 }
