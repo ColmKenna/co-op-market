@@ -11,6 +11,9 @@ internal sealed class RequiredCommerceRoles(params CommerceRole[] roles)
     public IReadOnlyList<CommerceRole> Roles { get; } = roles;
 }
 
+/// <summary>Validate a supplied role while allowing members without a role to set one up.</summary>
+internal sealed class ValidateCommerceRoleHeader;
+
 /// <summary>
 ///     Checks that any <c>X-Active-Role</c> header belongs to the signed-in member, and enforces
 ///     <see cref="RequiredCommerceRoles" /> against the active role (falling back to the member's default role when the
@@ -43,8 +46,8 @@ internal static class CommerceRoleGate
             string? rawHeader = context.Request.Headers[ActiveRoleHeader].FirstOrDefault();
             RequiredCommerceRoles? required = context.GetEndpoint()?.Metadata.GetMetadata<RequiredCommerceRoles>();
 
-            // Avoid touching the database when neither the header nor role metadata is present.
-            if (string.IsNullOrWhiteSpace(rawHeader) && required is null)
+            if (required is null && (string.IsNullOrWhiteSpace(rawHeader) ||
+                context.GetEndpoint()?.Metadata.GetMetadata<ValidateCommerceRoleHeader>() is null))
             {
                 await next(context);
                 return;

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CoopMarket.Api;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Places;
@@ -30,6 +31,7 @@ public sealed class MemberStatusQueryBudgetTests : IAsyncLifetime
 
     private readonly ITestOutputHelper _output;
     private readonly MembersQueryProbe _probe = new();
+    private readonly MembersQueryProbe _commerce = new();
     private readonly string _connectionString;
     private readonly WebApplicationFactory<CoopMarketApiEntryPoint> _factory;
 
@@ -47,6 +49,7 @@ public sealed class MemberStatusQueryBudgetTests : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<TimeProvider>(_clock);
+                services.ConfigureDbContext<CommerceDbContext>(options => options.AddInterceptors(_commerce));
                 services.ConfigureDbContext<MembersDbContext>(options => options.AddInterceptors(_probe));
             });
         });
@@ -60,6 +63,28 @@ public sealed class MemberStatusQueryBudgetTests : IAsyncLifetime
         await using var db = new MembersDbContext(
             new DbContextOptionsBuilder<MembersDbContext>().UseSqlServer(_connectionString).Options);
         await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task Should_ReadRolesOnceOnlyOnCommerceEndpoints_When_TheWebClientSendsAnActiveRole()
+    {
+        using HttpClient client = await SignInAsync("trader", "Trader");
+        using var assigned = await client.PutAsJsonAsync("/api/v1/commerce/me/roles",
+            new { roles = new[] { "Wholesaler" }, defaultRole = "Wholesaler" });
+        assigned.EnsureSuccessStatusCode();
+        client.DefaultRequestHeaders.Add("X-Active-Role", "Wholesaler");
+
+        foreach (string route in new[] { "me", "alerts/unseen", "commerce/me", "commerce/me/business/changes" })
+        {
+            _probe.Reset();
+            _commerce.Reset();
+            using var response = await client.GetAsync("/api/v1/" + route);
+            response.EnsureSuccessStatusCode();
+            int roleReads = _commerce.Commands.Count(sql => sql.Contains("[MemberRoles]", StringComparison.Ordinal));
+            _output.WriteLine($"{route} member reads: {_probe.Commands.Count}, role reads: {roleReads}");
+            Assert.Equal(route.StartsWith("commerce/", StringComparison.Ordinal) ? 1 : 0, roleReads);
+            Assert.InRange(_probe.Commands.Count, 0, 1);
+        }
     }
 
     [Fact]

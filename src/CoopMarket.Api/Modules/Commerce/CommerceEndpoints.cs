@@ -15,8 +15,8 @@ internal static class CommerceEndpoints
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .WithTags(CommerceModule.Name);
 
-        commerce.MapGet("/me", GetAsync);
-        commerce.MapPut("/me/roles", SaveRolesAsync);
+        commerce.MapGet("/me", GetAsync).WithMetadata(new ValidateCommerceRoleHeader());
+        commerce.MapPut("/me/roles", SaveRolesAsync).WithMetadata(new ValidateCommerceRoleHeader());
         commerce.MapPut("/me/business", SaveBusinessAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
         commerce.MapGet("/me/business/changes", GetBusinessChangesAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
         commerce.MapGet("/wholesalers", SearchWholesalersAsync).RequireCommerceRole(CommerceRole.Salesperson);

@@ -9,14 +9,19 @@ namespace CoopMarket.Api.Modules.Commerce;
 internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory places, TimeProvider clock) : ICommerceDirectory
 {
     private const int MaxChangeHistory = 50;
+    private readonly Dictionary<Guid, HeldRoles> _held = [];
 
     public async Task<HeldRoles> GetHeldRolesAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        List<MemberRole> roles = await db.MemberRoles.AsNoTracking()
+        if (_held.TryGetValue(memberId, out var cached))
+            return cached;
+
+        var roles = await db.MemberRoles.AsNoTracking()
             .Where(role => role.MemberId == memberId)
             .OrderBy(role => role.Role)
+            .Select(role => new { role.Role, role.IsDefault })
             .ToListAsync(cancellationToken);
-        return new HeldRoles(
+        return _held[memberId] = new HeldRoles(
             [.. roles.Select(role => role.Role)],
             roles.FirstOrDefault(role => role.IsDefault)?.Role);
     }
@@ -75,10 +80,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 
     public async Task<CommerceProfileSnapshot> GetAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        List<MemberRole> roles = await db.MemberRoles.AsNoTracking()
-            .Where(role => role.MemberId == memberId)
-            .OrderBy(role => role.Role)
-            .ToListAsync(cancellationToken);
+        HeldRoles roles = await GetHeldRolesAsync(memberId, cancellationToken);
         Business? business = await db.Businesses.AsNoTracking()
             .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
         return ToSnapshot(memberId, roles, business);
@@ -170,6 +172,7 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             .ExecuteDeleteAsync(cancellationToken);
         await db.Businesses.Where(business => business.OwnerMemberId == memberId).ExecuteDeleteAsync(cancellationToken);
         await db.MemberRoles.Where(role => role.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        _held.Remove(memberId);
     }
 
     internal static CommerceRole? ResolveDefaultRole(
@@ -223,11 +226,12 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            _held[memberId] = new HeldRoles(requested, resolvedDefault);
 
             Business? business = await db.Businesses.AsNoTracking()
                 .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
             return CommerceSaveResult<CommerceProfileSnapshot>.Ok(
-                ToSnapshot(memberId, [.. existing.OrderBy(role => role.Role)], business));
+                ToSnapshot(memberId, _held[memberId], business));
         }
         catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
         {
@@ -340,12 +344,9 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         return true;
     }
 
-    private Task<bool> HasBusinessRoleAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.MemberRoles.AsNoTracking()
-            .AnyAsync(
-                role => role.MemberId == memberId &&
-                        (role.Role == CommerceRole.Wholesaler || role.Role == CommerceRole.Retailer),
-                cancellationToken);
+    private async Task<bool> HasBusinessRoleAsync(Guid memberId, CancellationToken cancellationToken) =>
+        (await GetHeldRolesAsync(memberId, cancellationToken)).Roles
+            .Any(role => role is CommerceRole.Wholesaler or CommerceRole.Retailer);
 
     private static void Apply(Business business, NormalizedBusiness normalized)
     {
@@ -381,14 +382,13 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
             IsComplete = business.IsComplete
         };
 
-    private static CommerceProfileSnapshot ToSnapshot(Guid memberId, List<MemberRole> roles, Business? business)
+    private static CommerceProfileSnapshot ToSnapshot(Guid memberId, HeldRoles roles, Business? business)
     {
-        CommerceRole[] roleList = [.. roles.Select(role => role.Role)];
-        CommerceRole? defaultRole = roles.FirstOrDefault(role => role.IsDefault)?.Role;
+        CommerceRole[] roleList = [.. roles.Roles];
         return new CommerceProfileSnapshot(
             memberId,
             roleList,
-            defaultRole,
+            roles.DefaultRole,
             CommerceRoles.NeedsBusinessProfile(roleList),
             business is null ? null : ToBusinessSnapshot(business));
     }
