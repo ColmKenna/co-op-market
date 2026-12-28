@@ -11,6 +11,7 @@ internal static class AlertsModule
 
     public static IHostApplicationBuilder AddAlertsModule(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddScoped<AlertBatchDelivery>();
         builder.Services.AddScoped<AlertInbox>();
         builder.Services.AddScoped<AlertEmailPreferences>();
         builder.Services.AddScoped<AlertEmailDispatcher>();
