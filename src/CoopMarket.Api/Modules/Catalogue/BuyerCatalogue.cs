@@ -236,7 +236,7 @@ internal static class BuyerCatalogue
         };
     }
 
-    internal static Category[] Ancestors(Category category, Dictionary<Guid, Category> categories)
+    internal static Category[] Ancestors(Category category, IReadOnlyDictionary<Guid, Category> categories)
     {
         Stack<Category> chain = new();
         chain.Push(category);

@@ -157,7 +157,10 @@ internal static class CatalogueEndpoints
             changes.Record(product!, catalogue.MemberId, productId is null ? ProductChangeKind.Created : ProductChangeKind.DetailsChanged);
             try
             {
+                bool createdCategory = db.ChangeTracker.Entries<Category>().Any(c => c.State == EntityState.Added);
                 await db.SaveChangesAsync(token);
+                if (createdCategory)
+                    context.RequestServices.GetRequiredService<CategoryTreeCache>().Invalidate();
                 return Results.Ok(new { product!.Id });
             }
             catch (DbUpdateConcurrencyException)

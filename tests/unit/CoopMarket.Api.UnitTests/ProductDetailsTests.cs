@@ -7,6 +7,8 @@ using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Ordering;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -133,7 +135,10 @@ public sealed class ProductDetailsTests
         Type servicesType = typeof(ProductDetails).GetNestedType("DetailsServices", BindingFlags.NonPublic)!;
         StubCommerceDirectory commerce = new();
         BuyerSellers sellers = new(commerce, new StubBuyerAccounts());
-        object services = Activator.CreateInstance(servicesType, context, db, commerce, sellers, new StubRatings(), members, new FakeTimeProvider())!;
+        using var provider = new ServiceCollection().AddMemoryCache().BuildServiceProvider();
+        using var categories = new CategoryTreeCache(provider.GetRequiredService<IMemoryCache>());
+        object services = Activator.CreateInstance(servicesType, context, db, commerce, sellers,
+            provider.GetRequiredService<IServiceScopeFactory>(), members, new FakeTimeProvider(), categories)!;
         object?[] args = [id, quantity, services, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
@@ -143,7 +148,8 @@ public sealed class ProductDetailsTests
     {
         MethodInfo method = typeof(ProductDetails).GetMethod("GetSellerAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         BuyerSellers sellers = new(new StubCommerceDirectory(), new StubBuyerAccounts());
-        object?[] args = [id, role, context, db, sellers, new StubRatings(), members, CancellationToken.None];
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        object?[] args = [id, role, context, db, sellers, provider.GetRequiredService<IServiceScopeFactory>(), members, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
@@ -222,16 +228,5 @@ public sealed class ProductDetailsTests
         public Task<HashSet<Guid>> FindSellersBlockingAsync(Guid buyerId, CancellationToken token) => Task.FromResult<HashSet<Guid>>([]);
         public Task<HashSet<(Guid BusinessId, Guid BuyerId)>> FindBlockedAsync(
             Guid[] businessIds, Guid[] buyerIds, CancellationToken token) => throw new NotImplementedException();
-    }
-
-    private sealed class StubRatings : IRatings
-    {
-        public Task<Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>> SummarizeSellersAsync(
-            IReadOnlyCollection<Guid> businessIds, CancellationToken token) =>
-            Task.FromResult(new Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>());
-        public Task<RatingPage> FindAboutSellerAsync(Guid businessId, CommerceRole role, int page, CancellationToken token) =>
-            throw new NotImplementedException();
-        public Task<ReportedRating?> FindAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
-        public Task TakeDownAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
     }
 }

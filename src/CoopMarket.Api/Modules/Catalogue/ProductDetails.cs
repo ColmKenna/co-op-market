@@ -20,7 +20,7 @@ internal static class ProductDetails
 
     private sealed record DetailsServices(
         HttpContext Context, CatalogueDbContext Db, ICommerceDirectory Commerce,
-        BuyerSellers Sellers, IRatings Ratings, IMemberDirectory Members, TimeProvider Clock);
+        BuyerSellers Sellers, IServiceScopeFactory Scopes, IMemberDirectory Members, TimeProvider Clock, CategoryTreeCache Categories);
 
     internal sealed record SellerProfile(
         VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummary? Rating);
@@ -32,15 +32,34 @@ internal static class ProductDetails
             await services.Members.FindAsync(services.Context.User, token) is not { } member)
             return Results.Forbid();
         // Direct links remain useful at zero stock, including for availability notifications.
-        var product = await BuyerCatalogue.Published(services.Db)
+        var details = services.Db.Products.AsNoTracking()
+            .Where(p => p.Id == id && p.State == ProductState.Active && p.UnitPrice != null)
             .Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
-            .SingleOrDefaultAsync(p => p.Id == id, token);
-        if (product is null || await ProfileAsync(product.BusinessId, product.SellerRole, member.Id, services.Db, services.Sellers, services.Ratings, token) is not { } seller)
+            .Select(p => new
+            {
+                Product = p,
+                Images = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(),
+                Subscribed = services.Db.RestockRequests.Any(r => r.ProductId == p.Id && r.MemberId == member.Id)
+            }).AsSingleQuery().SingleOrDefaultAsync(token);
+        var business = services.Commerce.FindBusinessAsync(member.Id, token);
+        await Task.WhenAll(details, business);
+        if (await details is not { Images.Length: > 0 } item)
+            return Results.NotFound();
+
+        var product = item.Product;
+        var seller = await ProfileAsync(product.BusinessId, product.SellerRole, member.Id, services.Db,
+            services.Sellers, services.Scopes, token);
+        if (seller is null)
             return Results.NotFound();
         if (ResolveQuantity(quantity, product.MinimumOrderQuantity) is not { } units)
             return Results.BadRequest();
 
-        return await BuildDetailsResultAsync(product, seller, units, role, member.Id, services, token);
+        var categories = await services.Categories.GetAsync(services.Db, product.CategoryId, token);
+        if (!categories.ContainsKey(product.CategoryId))
+            return Results.NotFound();
+        var price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(services.Clock));
+        return Results.Ok(BuildDetailsPayload(product, seller, item.Images, units, item.Subscribed,
+            (await business)?.Id == product.BusinessId, price, categories));
     }
 
     internal static int? ResolveQuantity(int? requested, int minimumOrderQuantity)
@@ -49,25 +68,9 @@ internal static class ProductDetails
         return units < minimumOrderQuantity ? null : units;
     }
 
-    private static async Task<IResult> BuildDetailsResultAsync(
-        Product product, SellerProfile seller, int units, CommerceRole role, Guid memberId,
-        DetailsServices services, CancellationToken token)
-    {
-        var categories = await services.Db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
-        var images = await services.Db.ProductImages.Where(i => i.ProductId == product.Id)
-            .OrderBy(i => i.Position).Select(i => i.Id).ToArrayAsync(token);
-        if (images.Length == 0)
-            return Results.NotFound();
-        bool subscribed = await services.Db.RestockRequests.AnyAsync(
-            r => r.ProductId == product.Id && r.MemberId == memberId, token);
-        bool isYours = (await services.Commerce.FindBusinessAsync(memberId, token))?.Id == product.BusinessId;
-        var price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(services.Clock));
-        return Results.Ok(BuildDetailsPayload(product, seller, images, units, subscribed, isYours, price, categories));
-    }
-
     internal static object BuildDetailsPayload(
         Product product, SellerProfile seller, Guid[] images, int units,
-        bool subscribed, bool isYours, BuyerPrice price, Dictionary<Guid, Category> categories) => new
+        bool subscribed, bool isYours, BuyerPrice price, IReadOnlyDictionary<Guid, Category> categories) => new
     {
         product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
         product.IsFinalSale, product.Brand, product.Highlights, product.Specifications, product.StockStatus,
@@ -78,13 +81,13 @@ internal static class ProductDetails
     };
 
     private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, HttpContext context, CatalogueDbContext db,
-        BuyerSellers sellers, IRatings ratings, IMemberDirectory members, CancellationToken token)
+        BuyerSellers sellers, IServiceScopeFactory scopes, IMemberDirectory members, CancellationToken token)
     {
         if (await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         if (!await BuyerCatalogue.Published(db).AnyAsync(p => p.BusinessId == id && p.SellerRole == role, token))
             return Results.NotFound();
-        var profile = await ProfileAsync(id, role, member.Id, db, sellers, ratings, token);
+        var profile = await ProfileAsync(id, role, member.Id, db, sellers, scopes, token);
         return profile is null ? Results.NotFound() : Results.Ok(profile);
     }
 
@@ -102,15 +105,27 @@ internal static class ProductDetails
         return Results.Ok(await ratings.FindAboutSellerAsync(id, role, page ?? 1, token));
     }
     private static async Task<SellerProfile?> ProfileAsync(Guid id, CommerceRole role, Guid buyerId, CatalogueDbContext db,
-        BuyerSellers sellers, IRatings ratings, CancellationToken token)
+        BuyerSellers sellers, IServiceScopeFactory scopes, CancellationToken token)
     {
-        var seller = (await sellers.FindAsync([id], buyerId, token)).SingleOrDefault(s => s.Role == role);
+        var visible = sellers.FindAsync([id], buyerId, token);
+        var settings = db.DeliverySettings.AsNoTracking().Include(s => s.Fees)
+            .SingleOrDefaultAsync(s => s.BusinessId == id, token);
+        var rating = ReadRatingAsync(scopes, id, role, token);
+        await Task.WhenAll(visible, settings, rating);
+        var seller = (await visible).SingleOrDefault(s => s.Role == role);
         if (seller is null)
             return null;
-        var delivery = await db.DeliverySettings.AsNoTracking().Include(s => s.Fees)
-            .SingleOrDefaultAsync(s => s.BusinessId == id, token);
+        var delivery = await settings;
         return new SellerProfile(seller, delivery?.Collection ?? false,
-            delivery?.Fees.OrderBy(f => f.County).ToDictionary(f => f.County, f => f.Amount) ?? [],
-            (await ratings.SummarizeSellersAsync([id], token)).GetValueOrDefault((id, role)));
+            delivery?.Fees.OrderBy(f => f.County).ToDictionary(f => f.County, f => f.Amount) ?? [], await rating);
+    }
+
+    private static async Task<RatingSummary?> ReadRatingAsync(
+        IServiceScopeFactory scopes, Guid id, CommerceRole role, CancellationToken token)
+    {
+        // BuyerSellers uses the request's OrderingDbContext for blocks while we read ratings.
+        await using var scope = scopes.CreateAsyncScope();
+        var ratings = scope.ServiceProvider.GetRequiredService<IRatings>();
+        return (await ratings.SummarizeSellersAsync([id], token)).GetValueOrDefault((id, role));
     }
 }

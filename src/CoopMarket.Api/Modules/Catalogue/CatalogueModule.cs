@@ -11,6 +11,8 @@ internal static class CatalogueModule
 
     public static void AddCatalogueModule(this IHostApplicationBuilder builder)
     {
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<CategoryTreeCache>();
         builder.Services.AddScoped<SellerCatalogues>();
         builder.Services.AddScoped<ProductChanges>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");

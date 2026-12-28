@@ -178,7 +178,11 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
         Assert.Equal("Box of twelve", trade.GetProperty("specifications").GetString());
         Assert.Equal(["Produce", "Roots"], trade.GetProperty("breadcrumbs").EnumerateArray().Select(c => c.GetProperty("name").GetString()));
         Assert.Equal(_image, trade.GetProperty("images")[0].GetGuid());
+        using var commands = new SqlCommandCounter();
         var customer = await Carol.GetFromJsonAsync<JsonElement>($"{product}?quantity=10");
+        Assert.DoesNotContain(commands.Commands, sql => sql.Contains("[catalogue].[Categories]"));
+        Assert.Single(commands.Commands, sql => sql.Contains("[catalogue].[Products]") &&
+            sql.Contains("[ProductImages]") && sql.Contains("[RestockRequests]"));
         Assert.Empty(customer.GetProperty("price").GetProperty("tiers").EnumerateArray());
         Assert.Equal(12.30m, customer.GetProperty("price").GetProperty("unitPrice").GetDecimal());
         Assert.Equal(HttpStatusCode.BadRequest, (await Carol.GetAsync($"{product}?quantity=4")).StatusCode);
