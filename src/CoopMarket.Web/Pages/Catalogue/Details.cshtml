@@ -2,11 +2,12 @@
 @model CoopMarket.Web.Pages.Catalogue.DetailsModel
 @using CoopMarket.Web.Pages.Orders
 @{
-    ViewData["Title"] = Model.Product?.Name ?? "Product";
+    const string unavailable = "Product unavailable";
+    ViewData["Title"] = Model.Product is null ? unavailable : Model.Product?.Name ?? "Product";
 }
 @if (Model.Product is not { } item)
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState(unavailable, "/Catalogue/Index", "Back to product catalogue")' />
 }
 else
 {

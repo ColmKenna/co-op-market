@@ -1009,6 +1009,51 @@ public sealed class CommerceWebIntegrationTests
 
     private const string ProductId = "11111111-1111-1111-1111-111111111111";
 
+    public static TheoryData<string, string, string, string, string, HttpStatusCode?> CommerceOutages()
+    {
+        var cases = new TheoryData<string, string, string, string, string, HttpStatusCode?>();
+        foreach (HttpStatusCode? status in new HttpStatusCode?[] { HttpStatusCode.InternalServerError, HttpStatusCode.ServiceUnavailable, null })
+        {
+            cases.Add($"/products/{ProductId}/inventory", $"/api/v1/catalogue/me/products/{ProductId}/inventory",
+                "Inventory unavailable", "/products", "Back to my products", status);
+            cases.Add($"/products/{ProductId}/prices", $"/api/v1/catalogue/me/products/{ProductId}/prices",
+                "Product prices unavailable", "/products", "Back to my products", status);
+            cases.Add($"/buyers/{ProductId}", $"/api/v1/credit/buyers/{ProductId}",
+                "Buyer unavailable", "/buyers", "Back to buyers and credit", status);
+            cases.Add($"/catalogue/{ProductId}", $"/api/v1/catalogue/products/{ProductId}",
+                "Product unavailable", "/catalogue", "Back to product catalogue", status);
+            cases.Add($"/catalogue/sellers/{MemberId}/Retailer", $"/api/v1/catalogue/sellers/{MemberId}/Retailer",
+                "Seller profile unavailable", "/catalogue", "Back to product catalogue", status);
+        }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(CommerceOutages))]
+    public async Task Should_ShowOneHeadingAndRecoveryLink_WhenCommerceApiFails(
+        string path, string endpoint, string heading, string href, string linkText, HttpStatusCode? status)
+    {
+        using var api = new StubApi
+        {
+            Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) },
+            Respond = request => request.RequestUri!.AbsolutePath == endpoint
+                ? (status ?? throw new HttpRequestException("API unreachable"), "")
+                : null
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync(path);
+        string main = Regex.Match(html, "<main\\b.*?</main>", RegexOptions.Singleline).Value;
+
+        Assert.Contains($"<title>{heading} - coop-market</title>", html);
+        Assert.Single(Regex.Matches(main, "<h1\\b"));
+        Assert.Contains($"<h1>{heading}</h1>", main);
+        Assert.Single(Regex.Matches(main, "role=\"alert\""));
+        Assert.Single(Regex.Matches(main, "<a\\b"));
+        Assert.Contains($"href=\"{href}\">{linkText}</a>", main);
+    }
+
+
     private static string ProductJson(string stock = "In stock", bool isYours = false) => $$$$"""
         {"id":"{{{{ProductId}}}}","name":"Carrots","description":"Washed","unit":"box","minimumOrderQuantity":5,
         "stockStatus":"{{{{stock}}}}","images":["22222222-2222-2222-2222-222222222222"],"quantity":5,"breadcrumbs":[],

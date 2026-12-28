@@ -1,17 +1,18 @@
 @page "/products/{id:guid}/inventory"
 @model CoopMarket.Web.Pages.Products.InventoryModel
 @{
-    ViewData["Title"] = "Inventory";
+    const string unavailable = "Inventory unavailable";
+    ViewData["Title"] = Model.Stock is null ? unavailable : "Inventory";
     ViewData["HasForm"] = true;
 }
 
-<a asp-page="/Products/Index" asp-route-business="@Model.Stock?.RepresentedBusinessId">Back to @(Model.Stock?.RepresentedBusinessId is null ? "my" : "the") products</a>
 @if (Model.Stock is not { } stock)
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState(unavailable, "/Products/Index", "Back to my products")' />
 }
 else
 {
+    <a asp-page="/Products/Index" asp-route-business="@stock.RepresentedBusinessId">Back to @(stock.RepresentedBusinessId is null ? "my" : "the") products</a>
     <h1>Inventory for @stock.Name</h1>
     <p>@stock.Sku · @stock.Unit</p>
     @if (TempData["StatusMessage"] is string status)

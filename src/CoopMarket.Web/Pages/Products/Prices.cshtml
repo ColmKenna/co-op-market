@@ -2,17 +2,18 @@
 @using CoopMarket.Web.Services
 @model CoopMarket.Web.Pages.Products.PricesModel
 @{
-    ViewData["Title"] = "Product prices";
+    const string unavailable = "Product prices unavailable";
+    ViewData["Title"] = Model.Product is null ? unavailable : "Product prices";
     ViewData["HasForm"] = true;
 }
 
-<a asp-page="/Products/Index" asp-route-edit="@RouteData.Values["id"]" asp-route-business="@Model.Product?.RepresentedBusinessId">Back to product</a>
 @if (Model.Product is not { } product)
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState(unavailable, "/Products/Index", "Back to my products")' />
 }
 else
 {
+    <a asp-page="/Products/Index" asp-route-edit="@RouteData.Values["id"]" asp-route-business="@product.RepresentedBusinessId">Back to product</a>
     <h1>Prices for @product.Name</h1>
     @if (TempData["StatusMessage"] is string status)
     {

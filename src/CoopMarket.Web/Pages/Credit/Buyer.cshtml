@@ -2,16 +2,17 @@
 @model CoopMarket.Web.Pages.Credit.BuyerModel
 @using CoopMarket.Web.Services
 @{
-    ViewData["Title"] = Model.Buyer?.Name ?? "Buyer";
+    const string unavailable = "Buyer unavailable";
+    ViewData["Title"] = Model.Buyer is null ? unavailable : Model.Buyer?.Name ?? "Buyer";
     ViewData["HasForm"] = true;
 }
-<a asp-page="/Credit/Index">Back to buyers and credit</a>
 @if (Model.Buyer is not { } buyer)
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState(unavailable, "/Credit/Index", "Back to buyers and credit")' />
 }
 else
 {
+    <a asp-page="/Credit/Index">Back to buyers and credit</a>
     <h1>@(buyer.Name ?? "A former member")</h1>
     @if (buyer.IsAtRisk)
     {

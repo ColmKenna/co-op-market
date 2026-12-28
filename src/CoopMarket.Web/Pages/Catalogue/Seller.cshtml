@@ -2,11 +2,12 @@
 @model CoopMarket.Web.Pages.Catalogue.SellerModel
 @using CoopMarket.Web.Pages.Orders
 @{
-    ViewData["Title"] = Model.Profile?.Business.Name ?? "Seller profile";
+    const string unavailable = "Seller profile unavailable";
+    ViewData["Title"] = Model.Profile is null ? unavailable : Model.Profile?.Business.Name ?? "Seller profile";
 }
-<a asp-page="/Catalogue/Index">Product catalogue</a>
 @if (Model.Profile is { } seller)
 {
+    <a asp-page="/Catalogue/Index">Product catalogue</a>
     <h1>@seller.Business.Name</h1>
     <p>@seller.Business.Role since @IrishTime.DescribeDay(seller.Business.JoinedAtUtc) · @OrderWords.Describe(seller.Rating)</p>
     <partial name="_Business" model="seller" />
@@ -41,5 +42,5 @@
 }
 else
 {
-    <partial name="_ApiFailed" />
+    <partial name="_UnavailableState" model='new UnavailableState(unavailable, "/Catalogue/Index", "Back to product catalogue")' />
 }
