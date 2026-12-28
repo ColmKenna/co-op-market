@@ -312,6 +312,14 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.locator('.cart-link')).toContainText('0 products');
   await buyer.getByRole('link', { name: /^Order \d+ from Shannon Valley Foods/ }).click();
   await expect(buyer.getByRole('heading', { name: 'Invoice INV-000001' })).toBeVisible();
+  const originalViewport = buyer.viewportSize();
+  await buyer.setViewportSize({ width: 320, height: 640 });
+  const invoiceItems = buyer.getByRole('region', { name: 'Invoice items' });
+  await invoiceItems.focus();
+  await buyer.keyboard.press('ArrowRight');
+  await expect.poll(() => invoiceItems.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(invoiceItems).toHaveCSS('outline-style', 'solid');
+  await buyer.setViewportSize(originalViewport);
   await expect(buyer.getByText('Includes €16.94 VAT.')).toBeVisible();
   const order = buyer.url();
   const downloading = buyer.waitForEvent('download');

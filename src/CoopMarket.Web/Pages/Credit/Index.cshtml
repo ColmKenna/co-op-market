@@ -47,14 +47,14 @@ else
         <button class="btn btn-primary" type="submit">Save payment terms</button>
     </form>
     <section class="card">
-        <h2>Your buyers</h2>
+        <h2 id="buyers-heading">Your buyers</h2>
         @if (credit.Buyers.Length == 0)
         {
             <p>@(Model.Number == 1 ? "Buyers appear here after their first order." : "There are no more buyers.")</p>
         }
         else
         {
-            <div class="table-scroll">
+            <div class="table-scroll" tabindex="0" role="region" aria-labelledby="buyers-heading">
                 <table>
                     <thead><tr><th scope="col">Buyer</th><th scope="col">Owes you</th><th scope="col">Pays</th><th scope="col">Credit limit</th><th scope="col">Account</th></tr></thead>
                     <tbody>

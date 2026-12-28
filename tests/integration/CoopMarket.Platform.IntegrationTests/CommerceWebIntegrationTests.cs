@@ -1431,6 +1431,7 @@ public sealed class CommerceWebIntegrationTests
                  })
             Assert.Contains(text, html);
         Assert.Equal(!isYours, html.Contains($"/buyers/{MemberId}"));
+        Assert.Contains("class=\"table-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Invoice items\"", html);
         Assert.Contains(isYours ? "You ordered this from Farm." : "Shop ordered this from you.", html);
         Assert.Contains(isYours ? "Ask the seller how they would like to be paid." : "This invoice doesn't say how to pay you.", html);
 
@@ -1772,6 +1773,8 @@ public sealed class CommerceWebIntegrationTests
         foreach (string text in new[] { "10001", "€47.50", "Unpaid", "Overdue (7)", $"/orders/{OrderId}?handler=Invoice", ">My orders</a>" })
             Assert.Contains(text, html);
         Assert.Contains("/orders/received?Search=Farm&Status=Placed&From=2026-07-01&Number=2", html);
+        Assert.Contains("class=\"table-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"Orders received\"", html);
+        Assert.Contains("class=\"table-scroll\" tabindex=\"0\" role=\"region\" aria-label=\"My orders\"", await client.GetStringAsync("/orders"));
         Assert.Contains("Check the filters above.", await client.GetStringAsync("/orders?Status=Nonsense"));
         api.Responses["/api/v1/orders"] = (HttpStatusCode.OK, """{"orders":[],"hasMore":false}""");
         Assert.Contains("You haven't ordered anything yet.", WebUtility.HtmlDecode(await client.GetStringAsync("/orders")));
@@ -1809,6 +1812,8 @@ public sealed class CommerceWebIntegrationTests
         using var client = CreateClient(factory, Alice);
         var cookies = new CookieContainer();
         string html = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/buyers"));
+        Assert.Contains("class=\"table-scroll\" tabindex=\"0\" role=\"region\" aria-labelledby=\"buyers-heading\"", html);
+        Assert.Contains("id=\"buyers-heading\">Your buyers</h2>", html);
         foreach (string text in new[] { "Bobby", "Within 7 days", "€250.50", "On hold", ">Customers</a>", "/buyers?number=2", "IBAN IE29" })
             Assert.Contains(text, html, StringComparison.OrdinalIgnoreCase);
         Assert.Matches("<option[^>]*selected=\"selected\"[^>]*>Within 30 days", html);
