@@ -64,13 +64,75 @@ public sealed class ProductDetailsTests
         Assert.Equal(0, interceptor.DatabaseAttempts);
     }
 
+    [Theory]
+    [InlineData(null, 5, 5)]
+    [InlineData(5, 5, 5)]
+    [InlineData(12, 5, 12)]
+    [InlineData(4, 5, null)]
+    [InlineData(0, 1, null)]
+    public void Should_ResolveQuantityAgainstMinimumOrderQuantity_When_ResolveQuantityCalled(
+        int? requested, int minimumOrderQuantity, int? expected) =>
+        Assert.Equal(expected, ProductDetails.ResolveQuantity(requested, minimumOrderQuantity));
+
+    [Fact]
+    public void Should_BuildExpectedPayloadAndBreadcrumbs_When_BuildDetailsPayloadCalled()
+    {
+        Category root = new() { Id = Guid.NewGuid(), Name = "Produce" };
+        Category child = new() { Id = Guid.NewGuid(), ParentId = root.Id, Name = "Roots" };
+        Dictionary<Guid, Category> categories = new() { [root.Id] = root, [child.Id] = child };
+        Guid businessId = Guid.NewGuid();
+        Guid imageId = Guid.NewGuid();
+        Product product = new()
+        {
+            Id = Guid.NewGuid(),
+            BusinessId = businessId,
+            SellerRole = CommerceRole.Wholesaler,
+            Name = "Carrots",
+            Description = "Grown outdoors",
+            Sku = "CAR-1",
+            Unit = "box",
+            Brand = "Glen",
+            Highlights = "Hand picked",
+            Specifications = "Box of twelve",
+            MinimumOrderQuantity = 5,
+            CategoryId = child.Id,
+            Category = child,
+            Available = 25,
+            UnitPrice = 10m,
+            VatRate = 23m
+        };
+        VisibleSeller business = new(
+            businessId, CommerceRole.Wholesaler, "Market farm", "farm@example.ie",
+            false, "IE1234567T", "2 Main Street", null, "Cobh", null, DateTimeOffset.UnixEpoch, null);
+        ProductDetails.SellerProfile seller = new(business, true, new Dictionary<string, decimal> { ["Cork"] = 0m });
+        BuyerPrice price = ProductPricing.Quote(product, CommerceRole.Retailer, 5, false, new DateOnly(2026, 6, 1));
+
+        object payload = ProductDetails.BuildDetailsPayload(
+            product, seller, [imageId], units: 5, subscribed: true, isYours: false, price, categories);
+
+        Assert.Equal(product.Id, GetProperty<Guid>(payload, "Id"));
+        Assert.Equal("Carrots", GetProperty<string>(payload, "Name"));
+        Assert.Equal(5, GetProperty<int>(payload, "Quantity"));
+        Assert.True(GetProperty<bool>(payload, "Subscribed"));
+        Assert.False(GetProperty<bool>(payload, "IsYours"));
+        Assert.Equal([imageId], GetProperty<Guid[]>(payload, "Images"));
+        Assert.Same(price, GetProperty<BuyerPrice>(payload, "Price"));
+        IEnumerable<object> breadcrumbs = GetProperty<IEnumerable<object>>(payload, "Breadcrumbs");
+        Assert.Equal(["Produce", "Roots"], breadcrumbs.Select(b => GetProperty<string>(b, "Name")));
+    }
+
+    private static T GetProperty<T>(object instance, string name) =>
+        (T)instance.GetType().GetProperty(name)!.GetValue(instance)!;
+
     private static async Task<IResult> InvokeGetAsync(
         Guid id, int? quantity, HttpContext context, CatalogueDbContext db, IMemberDirectory members)
     {
         MethodInfo method = typeof(ProductDetails).GetMethod("GetAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Type servicesType = typeof(ProductDetails).GetNestedType("DetailsServices", BindingFlags.NonPublic)!;
         StubCommerceDirectory commerce = new();
         BuyerSellers sellers = new(commerce, new StubBuyerAccounts());
-        object?[] args = [id, quantity, context, db, commerce, sellers, members, new FakeTimeProvider(), CancellationToken.None];
+        object services = Activator.CreateInstance(servicesType, context, db, commerce, sellers, members, new FakeTimeProvider())!;
+        object?[] args = [id, quantity, services, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
