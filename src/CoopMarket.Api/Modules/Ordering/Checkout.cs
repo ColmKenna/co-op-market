@@ -161,8 +161,7 @@ internal sealed class Checkout(
     }
 
     private Task<CartLine[]> FindLinesAsync(Guid memberId, CommerceRole role, CancellationToken token) =>
-        db.CartLines.AsNoTracking()
-            .Where(line => db.Carts.Any(cart => cart.Id == line.CartId && cart.MemberId == memberId && cart.Role == role))
+        carts.ActiveLines(memberId, role).AsNoTracking()
             .OrderBy(line => line.AddedAtUtc).ThenBy(line => line.ProductId)
             .ToArrayAsync(token);
 

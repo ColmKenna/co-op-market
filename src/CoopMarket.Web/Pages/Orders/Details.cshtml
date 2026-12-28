@@ -78,6 +78,10 @@ else
                 </dd>
             </div>
         </dl>
+        @if (order.IsYours)
+        {
+            <p><a class="btn btn-secondary" asp-page="/Orders/Again" asp-route-id="@order.Id">Order again</a></p>
+        }
     </section>
     @if (!order.IsYours && order.Status is not (OrderStatus.Delivered or OrderStatus.Cancelled or OrderStatus.Completed))
     {

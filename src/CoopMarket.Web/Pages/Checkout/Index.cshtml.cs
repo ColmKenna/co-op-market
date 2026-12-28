@@ -52,10 +52,12 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnPostRepairAsync(CancellationToken token)
     {
-        ApiResult<Done> result = await api.RepairCartAsync(token);
+        ApiResult<CartCopyDto> result = await api.RepairCartAsync(token);
         if (result.Value is null)
             return await ShowAsync(isNew: false, token);
         TempData["CartStatus"] = "We took out what you can't buy, and changed quantities to what is left. Check your cart before you order.";
+        if (CartWords.Describe(result.Value) is { } changes)
+            TempData["CartChanges"] = changes;
         return RedirectToPage("/Cart");
     }
 

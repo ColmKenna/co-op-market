@@ -25,7 +25,19 @@ public sealed record CartLineDto(
 public sealed record CartSellerDto(
     Guid BusinessId, string? Name, CommerceRole? Role, string? ContactEmail, PaymentTerm? Term, bool IsOnHold, CartLineDto[] Lines, decimal Subtotal);
 
-public sealed record CartDto(CartSellerDto[] Sellers, decimal Total);
+/// <param name="IsExpired">Whether the buyer has to reopen or copy it before they can order.</param>
+/// <param name="CanReopen">Whether an expired cart can be reopened. Otherwise it can only be copied.</param>
+public sealed record CartDto(
+    CartSellerDto[] Sellers, decimal Total, DateTimeOffset? ChangedAtUtc = null, bool IsExpired = false, bool CanReopen = false);
+
+/// <param name="Wanted">How many there were.</param>
+/// <param name="Quantity">How many are in the cart now.</param>
+public sealed record ChangedCopyDto(string Name, int Wanted, int Quantity);
+
+/// <summary>What came of copying products into the cart.</summary>
+/// <param name="Count">How many products were copied.</param>
+/// <param name="LeftOut">The products that can't be bought now.</param>
+public sealed record CartCopyDto(int Count, string[] LeftOut, ChangedCopyDto[] Changed);
 
 public sealed record CartCountDto(int Count);
 

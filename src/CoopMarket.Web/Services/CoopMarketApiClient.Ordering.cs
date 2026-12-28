@@ -20,8 +20,16 @@ public sealed partial class CoopMarketApiClient
         SendAsync(ct => httpClient.DeleteAsync($"/api/v1/cart/products/{productId}", ct), Nothing, token);
 
     /// <summary>Takes out what can't be bought, and changes quantities to what can.</summary>
-    public Task<ApiResult<Done>> RepairCartAsync(CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), Nothing, token);
+    public Task<ApiResult<CartCopyDto>> RepairCartAsync(CancellationToken token) =>
+        SendAsync<CartCopyDto>(ct => httpClient.PostAsync("/api/v1/cart/repair", null, ct), token);
+
+    /// <summary>Makes an expired cart active again. The answer is a conflict when it expired too long ago.</summary>
+    public Task<ApiResult<Done>> ReopenCartAsync(CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync("/api/v1/cart/reopening", null, ct), Nothing, token);
+
+    /// <summary>Adds what the member ordered before to their cart, as far as it can be bought now.</summary>
+    public Task<ApiResult<CartCopyDto>> CopyOrderToCartAsync(Guid orderId, CancellationToken token) =>
+        SendAsync<CartCopyDto>(ct => httpClient.PostAsync($"/api/v1/cart/orders/{orderId}", null, ct), token);
 
     public Task<ApiResult<CheckoutContactDto>> GetCheckoutContactAsync(CancellationToken token) =>
         SendAsync<CheckoutContactDto>(ct => httpClient.GetAsync("/api/v1/checkout/contact", ct), token);

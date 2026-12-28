@@ -140,7 +140,7 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         review = await ReviewAsync(Bob, "Cork");
         Assert.Equal(JsonValueKind.Null, review.GetProperty("fingerprint").ValueKind);
         Assert.Equal("Lines, Lines", Problems(review));
-        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Path}/repair", null)));
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Bob.PostAsync($"{Path}/repair", null)));
         Assert.Equal(2, Line(await CartAsync(Bob), Bread).GetProperty("quantity").GetInt32());
         Assert.Equal(2, await CountAsync(Bob));
         review = await ReviewAsync(Bob, "Cork");

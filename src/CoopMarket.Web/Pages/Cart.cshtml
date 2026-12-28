@@ -9,6 +9,14 @@
 {
     <p class="alert alert-success" role="status">@status</p>
 }
+@if (TempData["CartChanges"] is string changes)
+{
+    <p class="alert alert-error multiline" role="alert">@changes</p>
+}
+@if (Model.HasFailed)
+{
+    <p class="alert alert-error" role="alert">Unable to do that. Please try again.</p>
+}
 @if (Model.Cart is not { } cart)
 {
     <partial name="_ApiFailed" />
@@ -21,6 +29,31 @@ else if (cart.Sellers.Length == 0)
     }
     <p>Your cart is empty.</p>
     <p><a class="btn btn-primary" asp-page="/Catalogue/Index">Browse products</a></p>
+}
+else if (cart.IsExpired)
+{
+    <section class="card">
+        <h2>Your cart expired</h2>
+        <p>You last changed it on @IrishTime.DescribeDay(cart.ChangedAtUtc!.Value). It still has:</p>
+        <ul>
+            @foreach (var line in cart.Sellers.SelectMany(seller => seller.Lines))
+            {
+                <li>@line.Name, @line.Quantity × @line.Unit</li>
+            }
+        </ul>
+        <form method="post">
+            @if (cart.CanReopen)
+            {
+                <p>Reopen it to go on where you left off. We check the prices and the stock first.</p>
+                <button type="submit" class="btn btn-primary" asp-page="/Cart" asp-page-handler="Reopen">Reopen my cart</button>
+            }
+            else
+            {
+                <p>It is too old to reopen. You can copy what is still for sale into a new cart, at today's prices.</p>
+                <button type="submit" class="btn btn-primary" asp-page="/Cart" asp-page-handler="Copy">Copy into a new cart</button>
+            }
+        </form>
+    </section>
 }
 else
 {
