@@ -48,6 +48,17 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<OrderSummaryDto[]>> GetUnfinishedOrdersAsync(CancellationToken token) =>
         SendAsync<OrderSummaryDto[]>(ct => httpClient.GetAsync("/api/v1/orders/unfinished", ct), token);
 
+    /// <summary>What a seller sees on their home page.</summary>
+    public Task<ApiResult<SalesDto>> GetSalesAsync(CancellationToken token) =>
+        SendAsync<SalesDto>(ct => httpClient.GetAsync("/api/v1/orders/sales", ct), token);
+
+    /// <summary>What needs a retailer, and what is on its way to them.</summary>
+    public Task<ApiResult<PurchasesDto>> GetPurchasesAsync(CancellationToken token) =>
+        SendAsync<PurchasesDto>(ct => httpClient.GetAsync("/api/v1/orders/purchases", ct), token);
+
+    public Task<ApiResult<SuggestedWholesalersDto>> GetSuggestedWholesalersAsync(CancellationToken token) =>
+        SendAsync<SuggestedWholesalersDto>(ct => httpClient.GetAsync("/api/v1/orders/suggested-wholesalers", ct), token);
+
     public Task<ApiResult<OrderDto>> GetOrderAsync(Guid id, CancellationToken token) =>
         SendAsync<OrderDto>(ct => httpClient.GetAsync($"/api/v1/orders/{id}", ct), token);
 
@@ -94,6 +105,17 @@ public sealed partial class CoopMarketApiClient
 
     public Task<ApiResult<Done>> CloseDisputeAsync(Guid orderId, CancellationToken token) =>
         SendAsync(ct => httpClient.PostAsync($"/api/v1/orders/{orderId}/dispute/closing", null, ct), Nothing, token);
+
+    /// <param name="ratingId">Chosen by the page, so that sending it twice rates once.</param>
+    public Task<ApiResult<Done>> RateAsync(
+        Guid orderId, Guid ratingId, int? stars, string? text, RatingTopic[] topics, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/ratings/{ratingId}", new { stars, text, topics }, ct), Nothing,
+            token);
+
+    /// <summary>What sellers think of a member as a buyer.</summary>
+    public Task<ApiResult<RatingPageDto>> GetBuyerRatingsAsync(Guid memberId, int page, CancellationToken token) =>
+        SendAsync<RatingPageDto>(ct => httpClient.GetAsync($"/api/v1/members/{memberId}/buyer-ratings?page={page}", ct), token);
 
     /// <param name="withdrawalId">Chosen by the page, so that sending it twice counts once.</param>
     /// <param name="positions">The lines that the buyer doesn't want any more.</param>

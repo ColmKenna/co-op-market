@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
@@ -42,8 +43,8 @@ internal sealed class Aftercare(
                 return AftercareResult.Done;
             if (!order.CanConfirm)
                 return AftercareResult.NotNow;
-            order.Complete(clock.GetUtcNow(), Today);
             await TellSellerAsync(order, AlertKind.ReceiptConfirmed, $"{order.Buyer.Name} confirmed that order {order.Number} arrived", token);
+            await CompleteAsync(order, token);
             return AftercareResult.Done;
         }, token);
 
@@ -94,7 +95,7 @@ internal sealed class Aftercare(
                 return AftercareResult.NotNow;
             if (!dispute.IsOpen)
                 return AftercareResult.Done;
-            Close(order, dispute, isByBuyer: true);
+            await CloseAsync(order, dispute, isByBuyer: true, token);
             await TellSellerAsync(order, AlertKind.DisputeClosed, $"{order.Buyer.Name} says that the problem with order {order.Number} is settled", token);
             return AftercareResult.Done;
         }, token);
@@ -153,12 +154,12 @@ internal sealed class Aftercare(
                             (order.Dispute == null || order.Dispute.ClosedAtUtc != null))
             .OrderBy(order => order.DeliveredOn).ThenBy(order => order.Id).Select(order => order.Id).Take(BatchSize).ToArrayAsync(token);
         foreach (Guid id in quiet)
-            await ChangeAsync(id, order => order.Status == OrderStatus.Delivered, (order, _) =>
+            await ChangeAsync(id, order => order.Status == OrderStatus.Delivered, async (order, _) =>
             {
                 if (order.Dispute is { IsOpen: true })
-                    return Task.FromResult(AftercareResult.NotNow);
-                order.Complete(clock.GetUtcNow(), today);
-                return Task.FromResult(AftercareResult.Done);
+                    return AftercareResult.NotNow;
+                await CompleteAsync(order, token);
+                return AftercareResult.Done;
             }, token);
 
         // Whole days in Ireland, so that the page can name the day.
@@ -187,19 +188,30 @@ internal sealed class Aftercare(
 
                 if (dispute.WarnedAtUtc >= warnedBefore || dispute.LastMessageAtUtc >= closeBefore)
                     return AftercareResult.NotNow;
-                Close(order, dispute, isByBuyer: false);
+                await CloseAsync(order, dispute, isByBuyer: false, token);
                 await TellBothAsync(order, AlertKind.DisputeClosed,
                     $"The dispute about order {order.Number} closed, because nobody wrote for {DaysOfSilence} days", token);
                 return AftercareResult.Done;
             }, token);
     }
 
-    private void Close(Order order, Dispute dispute, bool isByBuyer)
+    /// <summary>Finishes the order, and asks both sides how it went.</summary>
+    private async Task CompleteAsync(Order order, CancellationToken token)
+    {
+        order.Complete(clock.GetUtcNow(), Today);
+        string until = Today.AddDays(Rating.DaysToRate).ToString("d MMMM", CultureInfo.InvariantCulture);
+        Tell(order.BuyerId, order, AlertKind.RatingAsked,
+            $"Order {order.Number} is complete. You can rate {order.Seller.Name} until {until}");
+        await TellSellerAsync(order, AlertKind.RatingAsked,
+            $"Order {order.Number} is complete. You can rate {order.Buyer.Name} until {until}", token);
+    }
+
+    private async Task CloseAsync(Order order, Dispute dispute, bool isByBuyer, CancellationToken token)
     {
         DateTimeOffset now = clock.GetUtcNow();
         dispute.ClosedAtUtc = now;
         dispute.IsClosedByBuyer = isByBuyer;
-        order.Complete(now, Today);
+        await CompleteAsync(order, token);
         order.Invoice.EndDispute(Ireland.Day(dispute.OpenedAtUtc), Today);
     }
 

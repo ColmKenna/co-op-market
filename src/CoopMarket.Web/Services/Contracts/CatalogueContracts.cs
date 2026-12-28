@@ -35,9 +35,17 @@ public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool Has
 public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
     string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc,
     string? Phone = null);
-public sealed record SellerProfileDto(SellerDto Business, bool Collection, Dictionary<string, decimal> Fees);
+/// <param name="Rating">What buyers think of the seller, or null when nobody rated them yet.</param>
+public sealed record SellerProfileDto(
+    SellerDto Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummaryDto? Rating = null);
+
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,
     int Quantity, BuyerPriceDto Price, SellerProfileDto Seller, CategoryDto[] Breadcrumbs, bool Subscribed, bool IsYours = false,
     bool IsFinalSale = false);
 public sealed record RestockDto(Guid ProductId, string? Name, DateTimeOffset RequestedAtUtc);
+
+/// <param name="Products">The lowest stock first. There can be more.</param>
+public sealed record LowStockDto(int Count, LowStockProductDto[] Products);
+
+public sealed record LowStockProductDto(Guid Id, string Name, int Sellable, int LowStockThreshold);

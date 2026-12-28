@@ -77,6 +77,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["ordering.Withdrawals"] = "All of those orders, with the products",
         ["ordering.DocumentEmails"] = "Left out. Holds only which document waits to be emailed",
         ["ordering.OutgoingAlerts"] = "Left out, because each is delivered within a minute",
+        ["ordering.Ratings"] = "Given, with the order. Received, without the author and the order",
         ["ordering.SavedAddresses"] = "All",
         ["ordering.SellerLedgers"] = "Left out. It repeats the last numbers",
         ["security.RefusedRequests"] = "None. Security records",
@@ -118,7 +119,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
                 "businessProfileChanges", "affiliations", "products", "delivery", "restockRequests", "carts",
-                "savedAddresses", "ordersPlaced", "ordersReceived", "creditSettings",
+                "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],
             data.EnumerateObject().Select(section => section.Name));

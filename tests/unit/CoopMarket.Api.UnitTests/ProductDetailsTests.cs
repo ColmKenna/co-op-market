@@ -105,7 +105,7 @@ public sealed class ProductDetailsTests
         VisibleSeller business = new(
             businessId, CommerceRole.Wholesaler, "Market farm", "farm@example.ie",
             false, "IE1234567T", "2 Main Street", null, "Cobh", null, DateTimeOffset.UnixEpoch, null);
-        ProductDetails.SellerProfile seller = new(business, true, new Dictionary<string, decimal> { ["Cork"] = 0m });
+        ProductDetails.SellerProfile seller = new(business, true, new Dictionary<string, decimal> { ["Cork"] = 0m }, new RatingSummary(3, 4.5m));
         BuyerPrice price = ProductPricing.Quote(product, CommerceRole.Retailer, 5, false, new DateOnly(2026, 6, 1));
 
         object payload = ProductDetails.BuildDetailsPayload(
@@ -133,7 +133,7 @@ public sealed class ProductDetailsTests
         Type servicesType = typeof(ProductDetails).GetNestedType("DetailsServices", BindingFlags.NonPublic)!;
         StubCommerceDirectory commerce = new();
         BuyerSellers sellers = new(commerce, new StubBuyerAccounts());
-        object services = Activator.CreateInstance(servicesType, context, db, commerce, sellers, members, new FakeTimeProvider())!;
+        object services = Activator.CreateInstance(servicesType, context, db, commerce, sellers, new StubRatings(), members, new FakeTimeProvider())!;
         object?[] args = [id, quantity, services, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
@@ -143,7 +143,7 @@ public sealed class ProductDetailsTests
     {
         MethodInfo method = typeof(ProductDetails).GetMethod("GetSellerAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         BuyerSellers sellers = new(new StubCommerceDirectory(), new StubBuyerAccounts());
-        object?[] args = [id, role, context, db, sellers, members, CancellationToken.None];
+        object?[] args = [id, role, context, db, sellers, new StubRatings(), members, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
@@ -220,5 +220,16 @@ public sealed class ProductDetailsTests
         public Task<HashSet<Guid>> FindSellersBlockingAsync(Guid buyerId, CancellationToken token) => Task.FromResult<HashSet<Guid>>([]);
         public Task<HashSet<(Guid BusinessId, Guid BuyerId)>> FindBlockedAsync(
             Guid[] businessIds, Guid[] buyerIds, CancellationToken token) => throw new NotImplementedException();
+    }
+
+    private sealed class StubRatings : IRatings
+    {
+        public Task<Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>> SummarizeSellersAsync(
+            IReadOnlyCollection<Guid> businessIds, CancellationToken token) =>
+            Task.FromResult(new Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>());
+        public Task<RatingPage> FindAboutSellerAsync(Guid businessId, CommerceRole role, int page, CancellationToken token) =>
+            throw new NotImplementedException();
+        public Task<ReportedRating?> FindAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
+        public Task TakeDownAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
     }
 }

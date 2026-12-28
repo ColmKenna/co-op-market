@@ -52,28 +52,25 @@ else if (role == CommerceRole.Customer && Model.Member?.Area is null)
         }
     </section>
 }
+else if (role == CommerceRole.Wholesaler)
+{
+    <vc:wholesaler-queues />
+}
+else if (role == CommerceRole.Retailer)
+{
+    <vc:retailer-home />
+    @if (!needsBusiness)
+    {
+        <vc:seller-sales />
+    }
+}
 else
 {
     <div class="dashboard-panels">
-        @if (seller)
-        {
-            <section class="card"><h3>Catalogue</h3><a asp-page="/Products/Index">Manage products and stock</a></section>
-        }
-        @if (role == CommerceRole.Wholesaler)
-        {
-            <section class="card"><h3>Sales team</h3><a asp-page="/Commerce/Affiliations">Review representation requests</a></section>
-        }
         @if (role == CommerceRole.Salesperson)
         {
             <section class="card"><h3>Representation</h3><a asp-page="/Commerce/Wholesalers">Find businesses to represent</a></section>
         }
         <section class="card"><h3>Updates</h3><a asp-page="/Activity">Check recent activity</a></section>
-    </div>
-}
-@if (seller || needsName)
-{
-    <div class="dashboard-panels">
-        <section class="card"><h3>Revenue this month</h3><p>No sales yet this month.</p></section>
-        <section class="card"><h3>Top-selling products</h3><p>Your best sellers will appear after your first sales.</p></section>
     </div>
 }

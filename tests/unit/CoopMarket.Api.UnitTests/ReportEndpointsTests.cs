@@ -22,7 +22,7 @@ public sealed class ReportEndpointsTests
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(3)]
+    [InlineData(4)]
     [InlineData(99)]
     public async Task Should_ReturnSubjectTypeValidationError_When_ReportSubjectIsUndefinedNumericValue(int rawSubjectType)
     {
@@ -155,6 +155,7 @@ public sealed class ReportEndpointsTests
     [InlineData(CaseOutcome.Escalated, false)]
     [InlineData(CaseOutcome.Warned, true)]
     [InlineData(CaseOutcome.ListingRemoved, true)]
+    [InlineData(CaseOutcome.RatingRemoved, true)]
     public void Should_ReportExpectedMemberVisibility_When_CaseHasOutcome(CaseOutcome? outcome, bool expectedIsKnownToMember)
     {
         ModerationCase moderated = new()
@@ -178,6 +179,8 @@ public sealed class ReportEndpointsTests
     [InlineData(CaseOutcome.Dismissed, true, nameof(ReportProgress.Dismissed))]
     [InlineData(CaseOutcome.ListingRemoved, false, nameof(ReportProgress.ListingRemoved))]
     [InlineData(CaseOutcome.ListingRemoved, true, nameof(ReportProgress.ListingRemoved))]
+    [InlineData(CaseOutcome.RatingRemoved, false, nameof(ReportProgress.RatingRemoved))]
+    [InlineData(CaseOutcome.RatingRemoved, true, nameof(ReportProgress.RatingRemoved))]
     [InlineData(CaseOutcome.Warned, false, nameof(ReportProgress.Upheld))]
     [InlineData(CaseOutcome.Warned, true, nameof(ReportProgress.Warned))]
     [InlineData(CaseOutcome.Escalated, false, nameof(ReportProgress.Upheld))]
@@ -265,6 +268,7 @@ public sealed class ReportEndpointsTests
             members ?? new StubMemberDirectory(new MemberSummary(ReporterId, "Bobby", null)),
             listings ?? new StubListingDirectory(null),
             conversations ?? new StubConversationDirectory(null),
+            null!,
             CancellationToken.None
         ];
         return await (Task<IResult>)sendMethod.Invoke(null, args)!;

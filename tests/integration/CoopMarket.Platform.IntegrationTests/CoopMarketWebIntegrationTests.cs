@@ -1239,7 +1239,12 @@ public sealed partial class CoopMarketWebIntegrationTests
             Others =
             {
                 ["/api/v1/listings"] = listings,
-                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/reviews"] = reviews,
+                ["/api/v1/members/0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77/buyer-ratings"] =
+                    """
+                    {"summary":{"count":11,"average":4.5},"hasMore":true,"ratings":[{"id":"11111111-1111-1111-1111-111111111111","stars":5,
+                    "text":"Paid at once","topics":["Payment"],"by":"Wholesaler","month":"2026-06-01"}]}
+                    """
             }
         };
 
@@ -1254,6 +1259,12 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Contains("aria-label=\"Review pages\"", html);
         Assert.Contains($"href=\"{ProfilePath}?pageNumber=2&amp;listingsPage=2\">Newer</a>", html);
         Assert.Contains($"href=\"{ProfilePath}?pageNumber=4&amp;listingsPage=2\">Older</a>", html);
+        foreach (string text in new[]
+                 {
+                     "Ratings as a buyer in the marketplace", "4.5 out of 5 (11 ratings)", "Paid at once", "A wholesaler, June 2026",
+                     $"href=\"{ProfilePath}?ratingsPage=2#buyer-ratings\">Older</a>"
+                 })
+            Assert.Contains(text, html);
     }
 
     [Theory]

@@ -267,15 +267,30 @@ public sealed class BuyerCatalogueTests
         ];
         DateOnly today = new(2026, 6, 1);
 
+        Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary> noRatings = [];
+
         List<SearchCard> withinPrice = BuyerCatalogue.BuildSearchCards(
-            candidates, sellers, EmptySearch with { Min = 4m, Max = 10m }, CommerceRole.Retailer, today);
+            candidates, sellers, noRatings, EmptySearch with { Min = 4m, Max = 10m }, CommerceRole.Retailer, today);
         SearchCard card = Assert.Single(withinPrice);
         Assert.Equal(cheap.Id, card.Id);
         Assert.Null(card.Rating);
 
         List<SearchCard> ratingFiltered = BuyerCatalogue.BuildSearchCards(
-            candidates, sellers, EmptySearch with { Rating = 1 }, CommerceRole.Retailer, today);
+            candidates, sellers, noRatings, EmptySearch with { Rating = 1 }, CommerceRole.Retailer, today);
         Assert.Empty(ratingFiltered);
+
+        Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary> ratings = new()
+        {
+            [(businessId, CommerceRole.Wholesaler)] = new(4, 4.5m)
+        };
+        List<SearchCard> ratedMatches = BuyerCatalogue.BuildSearchCards(
+            candidates, sellers, ratings, EmptySearch with { Min = 4m, Max = 10m, Rating = 4 }, CommerceRole.Retailer, today);
+        SearchCard ratedCard = Assert.Single(ratedMatches);
+        Assert.Equal(4.5m, ratedCard.Rating);
+
+        List<SearchCard> ratingTooHigh = BuyerCatalogue.BuildSearchCards(
+            candidates, sellers, ratings, EmptySearch with { Rating = 5 }, CommerceRole.Retailer, today);
+        Assert.Empty(ratingTooHigh);
     }
 
     [Theory]
@@ -370,7 +385,7 @@ public sealed class BuyerCatalogueTests
     {
         MethodInfo method = typeof(BuyerCatalogue).GetMethod("SearchAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         BuyerSellers visible = new(new StubCommerceDirectory(), new StubBuyerAccounts());
-        object?[] args = [input, context, db, visible, members, new FakeTimeProvider(), CancellationToken.None];
+        object?[] args = [input, context, db, visible, new StubRatings(), members, new FakeTimeProvider(), CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
@@ -447,5 +462,16 @@ public sealed class BuyerCatalogueTests
         public Task<HashSet<Guid>> FindSellersBlockingAsync(Guid buyerId, CancellationToken token) => Task.FromResult<HashSet<Guid>>([]);
         public Task<HashSet<(Guid BusinessId, Guid BuyerId)>> FindBlockedAsync(
             Guid[] businessIds, Guid[] buyerIds, CancellationToken token) => throw new NotImplementedException();
+    }
+
+    private sealed class StubRatings : IRatings
+    {
+        public Task<Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>> SummarizeSellersAsync(
+            IReadOnlyCollection<Guid> businessIds, CancellationToken token) =>
+            Task.FromResult(new Dictionary<(Guid BusinessId, CommerceRole Role), RatingSummary>());
+        public Task<RatingPage> FindAboutSellerAsync(Guid businessId, CommerceRole role, int page, CancellationToken token) =>
+            throw new NotImplementedException();
+        public Task<ReportedRating?> FindAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
+        public Task TakeDownAsync(Guid id, CancellationToken token) => throw new NotImplementedException();
     }
 }

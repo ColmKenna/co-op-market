@@ -3,6 +3,7 @@ using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -76,7 +77,7 @@ internal static class BuyerCatalogue
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
-        CatalogueDbContext db, BuyerSellers visible, IMemberDirectory members, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock, CancellationToken token)
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
@@ -101,7 +102,8 @@ internal static class BuyerCatalogue
         var candidates = await filtered.Include(p => p.Tiers.Where(t => t.Role == null || t.Role == role))
             .Select(p => new ProductCandidate(p, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()))
             .ToArrayAsync(token);
-        var matches = BuildSearchCards(candidates, sellers, input, role, Ireland.Today(clock));
+        var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
+        var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, Ireland.Today(clock));
         var sorted = SortCards(matches, input.Sort, query);
         return Results.Ok(BuildSearchResponse(sorted, matches.Count, input.Number ?? 1, paths, counts));
     }
@@ -167,6 +169,7 @@ internal static class BuyerCatalogue
     internal static List<SearchCard> BuildSearchCards(
         IEnumerable<ProductCandidate> candidates,
         IReadOnlyDictionary<(Guid, CommerceRole), VisibleSeller> sellers,
+        IReadOnlyDictionary<(Guid BusinessId, CommerceRole Role), RatingSummary> ratingOf,
         SearchInput input, CommerceRole role, DateOnly today)
     {
         List<SearchCard> matches = [];
@@ -175,8 +178,7 @@ internal static class BuyerCatalogue
             if (!sellers.TryGetValue((product.BusinessId, product.SellerRole), out var business))
                 continue;
             var price = ProductPricing.Quote(product, role, product.MinimumOrderQuantity, business.IsNotVatRegistered, today);
-            // Commercial ratings will come from order reviews. Sharing reviews are unrelated.
-            decimal? rating = null;
+            decimal? rating = ratingOf.GetValueOrDefault((business.Id, business.Role))?.Average;
             if (!MatchesPriceAndRating(price.UnitPrice, rating, input))
                 continue;
             matches.Add(new SearchCard(product.Id, product.Name, imageId, business.Name, business.Role, rating,

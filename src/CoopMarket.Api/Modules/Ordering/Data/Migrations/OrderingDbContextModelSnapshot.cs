@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227235825_AddAftercare";
+    public override string LastMigrationId => "20261228013720_AddRatings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -772,6 +772,75 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Rating", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BuyerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("BuyerRole")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsByBuyer")
+                    .HasColumnType("bit");
+
+                b.Property<DateOnly>("Month")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("RemovedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("SellerRole")
+                    .HasColumnType("int");
+
+                b.Property<int>("Stars")
+                    .HasColumnType("int");
+
+                b.Property<string>("Text")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.PrimitiveCollection<string>("Topics")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorId");
+
+                var index = b.HasIndex("BuyerId", "Month")
+                    .HasFilter("[IsByBuyer] = 0 AND [RemovedAtUtc] IS NULL");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "Stars" });
+
+                b.HasIndex("OrderId", "IsByBuyer")
+                    .IsUnique();
+
+                var index0 = b.HasIndex("BusinessId", "SellerRole", "Month")
+                    .HasFilter("[IsByBuyer] = 1 AND [RemovedAtUtc] IS NULL");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "Stars" });
+
+                b.ToTable("Ratings", "ordering", t =>
+                    {
+                        t.HasCheckConstraint("CK_Ratings_Stars", "[Stars] BETWEEN 1 AND 5");
+                    });
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.SavedAddress", b =>
             {
                 b.Property<Guid>("MemberId")
@@ -941,6 +1010,15 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
                     .WithMany("Payments")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Rating", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany()
                     .HasForeignKey("OrderId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();

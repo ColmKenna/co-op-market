@@ -26,6 +26,10 @@
     string who = reported.MemberName ?? "A former member";
     <section class="card">
         <h1>@ViewData["Title"]</h1>
+        @if (reported.SubjectType == ReportSubject.Rating)
+        {
+            <p>Ratings are anonymous. Only moderators see who wrote one, so don't pass the name on.</p>
+        }
         @if (reported.Outcome is { } outcome)
         {
             <p><strong>@IndexModel.Describe(outcome).</strong></p>
@@ -36,7 +40,7 @@
         }
         @if (current.Description is not null)
         {
-            <h2>The listing when it was first reported</h2>
+            <h2>@(reported.SubjectType == ReportSubject.Rating ? "What the rating says" : "The listing when it was first reported")</h2>
             <p class="multiline">@current.Description</p>
         }
         <p>
