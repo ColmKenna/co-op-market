@@ -115,7 +115,9 @@
         }
         @if (canCredit)
         {
-            bool isRefused = Model.WasRefused && (Model.CreditAmount is not null || Model.CreditReason is not null);
+            bool isRefused = ViewData.ModelState[nameof(DetailsModel.CreditAmount)]?.Errors.Count > 0
+                || ViewData.ModelState[nameof(DetailsModel.CreditReason)]?.Errors.Count > 0
+                || (Model.WasRefused && (Model.CreditAmount is not null || Model.CreditReason is not null));
             <details class="prompt" open="@isRefused">
                 <summary class="btn btn-secondary">Give a credit note</summary>
                 <div class="prompt-panel">

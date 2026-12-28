@@ -1752,6 +1752,232 @@ public sealed class CommerceWebIntegrationTests
         Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
     }
 
+    [Fact]
+    public async Task Should_AnnounceValidationAlertAndReopenDisclosures_When_OrderDetailsFormsFailValidation()
+    {
+        const string defaultAlert = "<div class=\"alert alert-error\" role=\"alert\">Correct the fields below and try again.</div>";
+        const string conflictAlert = "<div class=\"alert alert-error\" role=\"alert\">The order changed in the meantime. Here is how it stands now.</div>";
+        string path = $"/api/v1/orders/{OrderId}";
+        string messagePath = $"{path}/dispute/messages/{MemberId}";
+        string ratingPath = $"{path}/ratings/{MemberId}";
+        string statusPath = $"{path}/status";
+        string paymentPath = $"{path}/payments/{MemberId}";
+        string creditNotePath = $"{path}/credit-notes/{MemberId}";
+
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        // Buyer order: dispute and rating forms.
+        api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":true,"status":"Delivered","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"DueOnReceipt",
+            "pricesIncludeVat":true,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],"lines":[],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-01","status":"Unpaid","balance":45},
+            "canConfirm":true,"canDispute":true,"canRate":true,"rateUntil":"2026-07-31"}
+            """);
+        string buyerHtml = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}"));
+        Assert.DoesNotContain("role=\"alert\"", buyerHtml);
+        Assert.DoesNotMatch("<details class=\"prompt\" open=\"open\">", buyerHtml);
+        string token = ExtractToken(buyerHtml);
+
+        api.Responses[messagePath] = (HttpStatusCode.BadRequest, """{"errors":{"message":["Write a message."]}}""");
+        string emptyMessageHtml = await PostOrderAsync("Write", new()
+        {
+            ["MessageId"] = MemberId, ["Message"] = ""
+        });
+        Assert.Contains(defaultAlert, emptyMessageHtml);
+        Assert.Single(Regex.Matches(emptyMessageHtml, "role=\"alert\""));
+        AssertDisclosureOpen(emptyMessageHtml, "Something is wrong", expectedOpen: true);
+        Assert.Contains("Write a message.", emptyMessageHtml);
+
+        api.Responses[ratingPath] = (HttpStatusCode.BadRequest, """{"errors":{"stars":["Choose from 1 to 5 stars."]}}""");
+        string emptyStarsHtml = await PostOrderAsync("Rate", new()
+        {
+            ["RatingId"] = MemberId, ["Stars"] = ""
+        });
+        Assert.Contains(defaultAlert, emptyStarsHtml);
+        Assert.Single(Regex.Matches(emptyStarsHtml, "role=\"alert\""));
+        AssertDisclosureOpen(emptyStarsHtml, "Something is wrong", expectedOpen: false);
+
+        // Seller order: send, cancel, pay, undo, credit note, and conflict.
+        api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":false,"status":"Processing","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},
+            "deliverTo":{"name":"Bob","line1":"3 Quay","town":"Tralee","county":"Kerry"},"term":"Net30",
+            "pricesIncludeVat":false,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],"lines":[],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-31","status":"PartlyPaid","paid":10,"credited":5,"balance":30},
+            "payments":[{"id":"{{{MemberId}}}","amount":10,"paidOn":"2026-07-02","method":"BankTransfer","reference":"T-1",
+            "notes":null,"recordedAtUtc":"2026-07-02T12:00:00+00:00","undoneAtUtc":null,"undoReason":null,"canUndo":true}],
+            "creditNotes":[]}
+            """);
+        string sellerHtml = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/orders/{OrderId}"));
+        Assert.DoesNotContain("role=\"alert\"", sellerHtml);
+        Assert.DoesNotMatch("<details class=\"prompt\" open=\"open\">", sellerHtml);
+
+        api.Responses[statusPath] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."]}}""");
+        string sendHtml = await PostOrderAsync("Send", new() { ["ExpectedOn"] = "" });
+        Assert.Contains(defaultAlert, sendHtml);
+        Assert.Single(Regex.Matches(sendHtml, "role=\"alert\""));
+
+        api.Responses[statusPath] = (HttpStatusCode.BadRequest, """{"errors":{"reason":["Tell the buyer why you cancel the order."]}}""");
+        string cancelHtml = await PostOrderAsync("Cancel", new() { ["Reason"] = "" });
+        Assert.Contains(defaultAlert, cancelHtml);
+        AssertDisclosureOpen(cancelHtml, "Cancel this order", expectedOpen: true);
+
+        string badPayHtml = await PostOrderAsync("Pay", new()
+        {
+            ["PaymentId"] = MemberId, ["Amount"] = "abc", ["PaidOn"] = "2026-07-02", ["Method"] = "BankTransfer"
+        });
+        Assert.Contains(defaultAlert, badPayHtml);
+        AssertDisclosureOpen(badPayHtml, "Give a credit note", expectedOpen: false);
+
+        api.Responses[$"{paymentPath}/undoing"] = (HttpStatusCode.BadRequest, """{"errors":{"undoReason":["Say why you undo this payment."]}}""");
+        string undoHtml = await PostOrderAsync("Undo", new() { ["UndoId"] = MemberId, ["UndoReason"] = "" });
+        Assert.Contains(defaultAlert, undoHtml);
+        AssertDisclosureOpen(undoHtml, "Undo this payment", expectedOpen: true);
+
+        // Unparseable CreditAmount with empty CreditReason keeps both bound properties null.
+        string badCreditHtml = await PostOrderAsync("Credit", new()
+        {
+            ["NoteId"] = MemberId, ["CreditAmount"] = "abc", ["CreditReason"] = ""
+        });
+        Assert.Contains(defaultAlert, badCreditHtml);
+        AssertDisclosureOpen(badCreditHtml, "Give a credit note", expectedOpen: true);
+        Match creditAmountError = Regex.Match(badCreditHtml, "<span[^>]*id=\"creditamount-error\"[^>]*>(.*?)</span>", RegexOptions.Singleline);
+        Assert.True(creditAmountError.Success);
+        Assert.False(string.IsNullOrWhiteSpace(creditAmountError.Groups[1].Value));
+
+        api.Responses[creditNotePath] = (HttpStatusCode.BadRequest, """{"errors":{"creditAmount":["Enter an amount."],"creditReason":["Tell the buyer what this is for."]}}""");
+        string emptyCreditHtml = await PostOrderAsync("Credit", new()
+        {
+            ["NoteId"] = MemberId, ["CreditAmount"] = "", ["CreditReason"] = ""
+        });
+        Assert.Contains(defaultAlert, emptyCreditHtml);
+        AssertDisclosureOpen(emptyCreditHtml, "Give a credit note", expectedOpen: true);
+
+        api.Responses[paymentPath] = (HttpStatusCode.Conflict, "");
+        string conflictHtml = await PostOrderAsync("Pay", new()
+        {
+            ["PaymentId"] = MemberId, ["Amount"] = "10", ["PaidOn"] = "2026-07-02", ["Method"] = "BankTransfer"
+        });
+        Assert.Contains(conflictAlert, conflictHtml);
+        Assert.Single(Regex.Matches(conflictHtml, "role=\"alert\""));
+
+        async Task<string> PostOrderAsync(string handler, Dictionary<string, string> fields)
+        {
+            fields["__RequestVerificationToken"] = token;
+            using HttpResponseMessage response = await SendFormAsync(client, cookies, $"/orders/{OrderId}?handler={handler}", fields);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+
+        static void AssertDisclosureOpen(string html, string summaryText, bool expectedOpen)
+        {
+            string pattern = $@"<details class=""prompt"" open=""open"">\s*<summary[^>]*>{Regex.Escape(summaryText)}</summary>";
+            Assert.Equal(expectedOpen, Regex.IsMatch(html, pattern, RegexOptions.Singleline));
+        }
+    }
+
+    [Fact]
+    public async Task Should_AnnounceValidationAlert_When_CreditTermsOrBuyerFormsFailValidation()
+    {
+        const string defaultAlert = "<div class=\"alert alert-error\" role=\"alert\">Correct the fields below and try again.</div>";
+        const string termsFailureAlert = "<div class=\"alert alert-error\" role=\"alert\">Unable to save your payment terms. Please try again.</div>";
+        const string buyerFailureAlert = "<div class=\"alert alert-error\" role=\"alert\">Unable to save this buyer. Please try again.</div>";
+        string buyer = $"/api/v1/credit/buyers/{ProductId}";
+
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/credit"] = (HttpStatusCode.OK, $$"""
+                    {"businessTerm":"Net30","privateTerm":"DueOnReceipt","paymentInstructions":"IBAN IE29","buyers":[{{BuyerJson}}],"hasMore":false}
+                    """),
+                [buyer] = (HttpStatusCode.OK, BuyerJson)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        string indexHtml = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/buyers"));
+        Assert.DoesNotContain("role=\"alert\"", indexHtml);
+        string token = ExtractToken(indexHtml);
+
+        string rangeHtml = await PostAsync("/buyers", new()
+        {
+            ["BusinessTerm"] = "Net14", ["PrivateTerm"] = "Net7", ["CreditLimit"] = "-1"
+        });
+        Assert.Contains(defaultAlert, rangeHtml);
+        Assert.Single(Regex.Matches(rangeHtml, "role=\"alert\""));
+        Assert.Contains("Enter an amount in euro of 0 or more.", rangeHtml);
+
+        api.Respond = request => request.Method == HttpMethod.Put && request.RequestUri?.AbsolutePath == "/api/v1/credit"
+            ? (HttpStatusCode.BadRequest, """{"errors":{"PaymentInstructions":["Use at most 500 characters."]}}""")
+            : null;
+        string instructionsHtml = await PostAsync("/buyers", new()
+        {
+            ["BusinessTerm"] = "Net14", ["PrivateTerm"] = "Net7", ["CreditLimit"] = "", ["PaymentInstructions"] = new string('a', 501)
+        });
+        Assert.Contains(defaultAlert, instructionsHtml);
+        Assert.Single(Regex.Matches(instructionsHtml, "role=\"alert\""));
+        Assert.Contains("Use at most 500 characters.", instructionsHtml);
+
+        api.Respond = request => request.Method == HttpMethod.Put && request.RequestUri?.AbsolutePath == "/api/v1/credit"
+            ? (HttpStatusCode.ServiceUnavailable, "")
+            : null;
+        string termsUnavailableHtml = await PostAsync("/buyers", new()
+        {
+            ["BusinessTerm"] = "Net14", ["PrivateTerm"] = "Net7", ["CreditLimit"] = ""
+        });
+        Assert.Contains(termsFailureAlert, termsUnavailableHtml);
+        Assert.Single(Regex.Matches(termsUnavailableHtml, "role=\"alert\""));
+
+        api.Respond = null;
+        string buyerHtml = WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, $"/buyers/{ProductId}"));
+        Assert.DoesNotContain("role=\"alert\"", buyerHtml);
+
+        api.Respond = request => request.Method == HttpMethod.Put && request.RequestUri?.AbsolutePath == buyer
+            ? (HttpStatusCode.BadRequest, """{"errors":{"CreditLimit":["Enter the credit limit for this buyer."]}}""")
+            : null;
+        string missingLimitHtml = await PostAsync($"/buyers/{ProductId}", new()
+        {
+            ["Term"] = "", ["LimitChoice"] = "Own", ["CreditLimit"] = "", ["Status"] = "OnHold"
+        });
+        Assert.Contains(defaultAlert, missingLimitHtml);
+        Assert.Single(Regex.Matches(missingLimitHtml, "role=\"alert\""));
+        Assert.Contains("Enter the credit limit for this buyer.", missingLimitHtml);
+
+        api.Respond = null;
+        string buyerRangeHtml = await PostAsync($"/buyers/{ProductId}", new()
+        {
+            ["Term"] = "", ["LimitChoice"] = "Own", ["CreditLimit"] = "-1", ["Status"] = "OnHold"
+        });
+        Assert.Contains(defaultAlert, buyerRangeHtml);
+        Assert.Single(Regex.Matches(buyerRangeHtml, "role=\"alert\""));
+
+        api.Respond = request => request.Method == HttpMethod.Put && request.RequestUri?.AbsolutePath == buyer
+            ? (HttpStatusCode.ServiceUnavailable, "")
+            : null;
+        string buyerUnavailableHtml = await PostAsync($"/buyers/{ProductId}", new()
+        {
+            ["Term"] = "", ["LimitChoice"] = "Standard", ["CreditLimit"] = "", ["Status"] = "Active"
+        });
+        Assert.Contains(buyerFailureAlert, buyerUnavailableHtml);
+        Assert.Single(Regex.Matches(buyerUnavailableHtml, "role=\"alert\""));
+
+        async Task<string> PostAsync(string url, Dictionary<string, string> fields)
+        {
+            fields["__RequestVerificationToken"] = token;
+            using HttpResponseMessage response = await SendFormAsync(client, cookies, url, fields);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+    }
+
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api) =>
         new WebApplicationFactory<CoopMarketWebEntryPoint>().WithWebHostBuilder(builder =>
         {
@@ -1814,6 +2040,7 @@ public sealed class CommerceWebIntegrationTests
     private sealed class StubApi : HttpMessageHandler
     {
         public List<string?> ActiveRoleHeaders { get; } = [];
+        public Func<HttpRequestMessage, (HttpStatusCode Status, string Json)?>? Respond { get; set; }
 
         public Dictionary<string, (HttpStatusCode Status, string Json)> Responses { get; } = new()
         {
@@ -1830,9 +2057,10 @@ public sealed class CommerceWebIntegrationTests
                 ? string.Join(",", values)
                 : null);
 
-            (HttpStatusCode status, string json) = Responses.TryGetValue(request.RequestUri!.AbsolutePath, out var found)
-                ? found
-                : (HttpStatusCode.NotFound, "{}");
+            (HttpStatusCode status, string json) = Respond?.Invoke(request)
+                ?? (Responses.TryGetValue(request.RequestUri!.AbsolutePath, out var found)
+                    ? found
+                    : (HttpStatusCode.NotFound, "{}"));
             return Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")

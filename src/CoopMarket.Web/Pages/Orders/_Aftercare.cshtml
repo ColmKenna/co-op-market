@@ -4,7 +4,8 @@
     var order = Model.Order!;
     var withdrawals = order.Withdrawals ?? [];
     var dispute = order.Dispute;
-    bool isRefused = Model.WasRefused && Model.Message is not null;
+    bool isRefused = ViewData.ModelState[nameof(DetailsModel.Message)]?.Errors.Count > 0
+        || (Model.WasRefused && Model.Message is not null);
     string buyer = order.IsYours ? "You" : "The buyer";
 }
 @if (order.CanConfirm || order.CanDispute)

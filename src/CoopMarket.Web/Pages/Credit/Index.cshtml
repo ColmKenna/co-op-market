@@ -19,7 +19,7 @@ else
     <form method="post" class="card form-stack">
         <h2>Terms for everyone</h2>
         <p>These apply to every buyer, unless you set something else for one of them. A change only affects new orders.</p>
-        <div asp-validation-summary="ModelOnly" role="alert"></div>
+        <partial name="_ValidationAlert" />
         <div class="field-grid">
             <div class="field">
                 <label asp-for="BusinessTerm">Businesses pay</label>

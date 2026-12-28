@@ -18,7 +18,7 @@ else
         <p class="alert alert-error"><strong>At risk.</strong> This buyer let an invoice go unpaid for 30 days. The mark goes away when nothing is overdue any more.</p>
     }
     <form method="post" class="card form-stack">
-        <div asp-validation-summary="ModelOnly" role="alert"></div>
+        <partial name="_ValidationAlert" />
         <div class="field">
             <label asp-for="Term">Pays</label>
             <select asp-for="Term" asp-items="PaymentTerms.Options">

@@ -1,7 +1,14 @@
 @if (!ViewData.ModelState.IsValid)
 {
-    string message = Model is string text && !string.IsNullOrWhiteSpace(text)
-        ? text
-        : "Correct the fields below and try again.";
+    string? modelError = ViewData.ModelState.TryGetValue(string.Empty, out var entry) && entry.Errors.Count > 0
+        ? string.Join(" ", entry.Errors
+            .Select(error => error.ErrorMessage)
+            .Where(text => !string.IsNullOrWhiteSpace(text)))
+        : null;
+    string message = Model is string explicitText && !string.IsNullOrWhiteSpace(explicitText)
+        ? explicitText
+        : !string.IsNullOrWhiteSpace(modelError)
+            ? modelError
+            : "Correct the fields below and try again.";
     <div class="alert alert-error" role="alert">@message</div>
 }
