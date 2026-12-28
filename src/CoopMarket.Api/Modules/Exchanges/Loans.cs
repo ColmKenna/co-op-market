@@ -206,13 +206,16 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateOnly today = Today;
-        List<Exchange> due = await db.Exchanges.Include(exchange => exchange.Request)
-            .Where(exchange => exchange.Status == ExchangeStatus.OnLoan &&
-                               (exchange.RemindOn <= today || (exchange.DueOn < today && !exchange.IsOverdueAlertSent)))
-            .OrderBy(exchange => exchange.DueOn)
-            .ThenBy(exchange => exchange.Id)
-            .Take(BatchSize)
-            .ToListAsync(cancellationToken);
+        var active = db.Exchanges.Include(e => e.Request).Where(e => e.Status == ExchangeStatus.OnLoan);
+        var due = await active.Where(e => !e.IsOverdueAlertSent && e.DueOn < today)
+            .OrderBy(e => e.DueOn).ThenBy(e => e.Id).Take(BatchSize).ToListAsync(cancellationToken);
+        if (due.Count < BatchSize)
+        {
+            var reminders = await active.Where(e => e.RemindOn != null && e.RemindOn <= today)
+                .OrderBy(e => e.RemindOn).ThenBy(e => e.Id).Take(BatchSize).ToListAsync(cancellationToken);
+            due = [.. due.Concat(reminders).DistinctBy(e => e.Id)
+                .OrderBy(e => e.DueOn).ThenBy(e => e.Id).Take(BatchSize)];
+        }
         await exchanges.ChangeBatchAsync(
             due,
             exchange =>

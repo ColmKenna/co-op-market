@@ -107,12 +107,16 @@ internal sealed partial class Requests(ExchangesDbContext db, AlertSender<Exchan
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
         DateTimeOffset now = clock.GetUtcNow();
-        List<ListingRequest> due = await db.Requests
-            .Where(request => request.Status == RequestStatus.Open && (request.ExpiresAtUtc <= now || request.RemindAtUtc <= now))
-            .OrderBy(request => request.ExpiresAtUtc)
-            .ThenBy(request => request.Id)
-            .Take(BatchSize)
-            .ToListAsync(cancellationToken);
+        var open = db.Requests.Where(r => r.Status == RequestStatus.Open);
+        var due = await open.Where(r => r.ExpiresAtUtc <= now)
+            .OrderBy(r => r.ExpiresAtUtc).ThenBy(r => r.Id).Take(BatchSize).ToListAsync(cancellationToken);
+        if (due.Count < BatchSize)
+        {
+            var reminders = await open.Where(r => r.RemindAtUtc != null && r.RemindAtUtc <= now)
+                .OrderBy(r => r.RemindAtUtc).ThenBy(r => r.Id).Take(BatchSize).ToListAsync(cancellationToken);
+            due = [.. due.Concat(reminders).DistinctBy(r => r.Id)
+                .OrderBy(r => r.ExpiresAtUtc).ThenBy(r => r.Id).Take(BatchSize)];
+        }
         int saved = await ChangeBatchAsync(
             due,
             request =>

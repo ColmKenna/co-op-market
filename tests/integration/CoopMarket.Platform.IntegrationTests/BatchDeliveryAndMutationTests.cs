@@ -237,6 +237,10 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
         Guid[] requestSeekers = await SeedSeekersAndOpenRequestsAsync(
             aliceId, ListingId, ListingKind.Item, count: 50, expiresAt: Clock.GetUtcNow().AddMinutes(-5));
 
+        // Expiry wins even when both branches return the very same request.
+        await WithAsync<ExchangesDbContext, int>(db => db.Requests.Where(r => requestSeekers.Contains(r.SeekerId))
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.RemindAtUtc, Clock.GetUtcNow().AddDays(-1))));
+
         using (var counter = new SqlCommandCounter())
         {
             await WithAsync<Requests, bool>(async requests =>
@@ -244,7 +248,8 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
                 await requests.KeepTimeAsync(CancellationToken.None);
                 return true;
             });
-            // Constant round-trips (1 SELECT + 1 SaveChanges + <=5 DeliverAsync) instead of 6*50 = 300+
+            // Each timer has a separate bounded lookup.
+            Assert.Equal(2, counter.Commands.Count(cmd => cmd.Contains("FROM [exchanges].[Requests]") && cmd.Contains("TOP(")));
             Assert.InRange(counter.Commands.Count, 1, 10);
         }
 
@@ -252,6 +257,9 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
             db.Requests.CountAsync(r => r.Status == RequestStatus.Expired && requestSeekers.Contains(r.SeekerId))));
         Assert.Equal(50, await WithAsync<AlertsDbContext, int>(db =>
             db.Alerts.CountAsync(a => a.Kind == AlertKind.RequestExpired && requestSeekers.Contains(a.MemberId))));
+
+        Assert.False(await WithAsync<AlertsDbContext, bool>(db =>
+            db.Alerts.AnyAsync(a => a.Kind == AlertKind.RequestExpiring && requestSeekers.Contains(a.MemberId))));
 
         // 2. Requests.KeepTimeAsync enforces deterministic BatchSize cap
         int overCap = Requests.BatchSize + 10;
@@ -269,7 +277,9 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
 
         // 3. Loans.KeepTimeAsync: 50 due/overdue loans execute in constant SQL round-trips
         DateOnly today = await WithAsync<Loans, DateOnly>(loans => Task.FromResult(loans.Today));
-        await SeedDueLoansAsync(aliceId, count: 50, today);
+        var loanIds = await SeedDueLoansAsync(aliceId, count: 50, today);
+        await WithAsync<ExchangesDbContext, int>(db => db.Exchanges.Where(e => loanIds.Contains(e.Id))
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.RemindOn, today)));
 
         using (var loanCounter = new SqlCommandCounter())
         {
@@ -278,6 +288,7 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
                 await loans.KeepTimeAsync(CancellationToken.None);
                 return true;
             });
+            Assert.Equal(2, loanCounter.Commands.Count(cmd => cmd.Contains("FROM [exchanges].[Exchanges]") && cmd.Contains("TOP(")));
             // Constant round-trips instead of 6*50..9*50 = 300..450+
             Assert.InRange(loanCounter.Commands.Count, 1, 10);
         }
@@ -285,6 +296,11 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
         Assert.Equal(0, await WithAsync<ExchangesDbContext, int>(db =>
             db.Exchanges.CountAsync(e => e.Status == ExchangeStatus.OnLoan &&
                                          (e.RemindOn <= today || (e.DueOn < today && !e.IsOverdueAlertSent)))));
+
+        Assert.Equal(25, await WithAsync<AlertsDbContext, int>(db =>
+            db.Alerts.CountAsync(a => a.Kind == AlertKind.BorrowedOverdue && loanIds.Contains(a.SubjectId))));
+        Assert.Equal(25, await WithAsync<AlertsDbContext, int>(db =>
+            db.Alerts.CountAsync(a => a.Kind == AlertKind.LoanDueSoon && loanIds.Contains(a.SubjectId))));
 
         // 4. Loans.KeepTimeAsync enforces deterministic BatchSize cap
         await SeedDueLoansAsync(aliceId, count: Loans.BatchSize + 8, today);
