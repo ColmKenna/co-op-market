@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
@@ -34,7 +35,8 @@ internal interface ICatalogueDirectory
     ///     Sets these quantities aside, as part of the caller's transaction. Lock the offers first, and check that there is
     ///     enough. Call <see cref="DeliverAlertsAsync" /> once it is committed.
     /// </summary>
-    Task ReserveAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, CancellationToken token);
+    Task ReserveAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities,
+        IReadOnlyDictionary<Guid, Guid> owners, CancellationToken token);
 
     /// <summary>Ends what <see cref="ReserveAsync" /> did, as part of the caller's transaction. Skips products that are gone.</summary>
     /// <param name="hasLeft">Whether the goods left the seller. Otherwise they are for sale again.</param>
@@ -86,21 +88,24 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, Guid buyerId, CommerceRole role, CancellationToken token)
     {
         await using CatalogueDbContext shared = await JoinAsync(transaction, token);
-        // One at a time and in the same order for everyone, so that two orders can't each wait for the other.
-        foreach (Guid id in quantities.Keys.Order())
-            await shared.Database.ExecuteSqlAsync(
-                $"SELECT 1 FROM [catalogue].[Products] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", token);
+        string json = JsonSerializer.Serialize(quantities.Keys.Order());
+        await shared.Database.ExecuteSqlAsync($"""
+            SELECT p.Id
+            FROM (SELECT TOP (2147483647) CONVERT(uniqueidentifier, [value]) AS Id
+                  FROM OPENJSON({json}) ORDER BY CONVERT(int, [key])) AS batch
+            INNER JOIN [catalogue].[Products] AS p WITH (UPDLOCK, ROWLOCK) ON p.Id = batch.Id
+            OPTION (MAXDOP 1, LOOP JOIN, FORCE ORDER)
+            """, token);
         return await QuoteAsync(shared, quantities, buyerId, role, token);
     }
 
     public async Task ReserveAsync(
-        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, CancellationToken token)
+        DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities,
+        IReadOnlyDictionary<Guid, Guid> owners, CancellationToken token)
     {
         await using CatalogueDbContext shared = await JoinAsync(transaction, token);
         Guid[] ids = [.. quantities.Keys];
         Product[] products = await shared.Products.Where(product => ids.Contains(product.Id)).ToArrayAsync(token);
-        Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync(
-            [.. products.Select(product => product.BusinessId).Distinct()], token);
         DateTimeOffset now = clock.GetUtcNow();
         foreach (Product product in products)
         {
@@ -118,14 +123,17 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, bool hasLeft, CancellationToken token)
     {
         await using CatalogueDbContext shared = await JoinAsync(transaction, token);
-        // In the same order as LockOffersAsync, so that they can't each wait for the other.
-        foreach (Guid id in quantities.Keys.Order())
-        {
-            int quantity = quantities[id], left = hasLeft ? quantity : 0;
-            await shared.Products.Where(product => product.Id == id).ExecuteUpdateAsync(
-                update => update.SetProperty(product => product.Reserved, product => product.Reserved - quantity)
-                    .SetProperty(product => product.Available, product => product.Available - left), token);
-        }
+        string json = JsonSerializer.Serialize(quantities.OrderBy(item => item.Key)
+            .Select(item => new { Id = item.Key, Quantity = item.Value }));
+        await shared.Database.ExecuteSqlAsync($"""
+            UPDATE p SET Reserved = p.Reserved - batch.Quantity,
+                         Available = p.Available - CASE WHEN {hasLeft} = 1 THEN batch.Quantity ELSE 0 END
+            FROM (SELECT TOP (2147483647) CONVERT(uniqueidentifier, JSON_VALUE([value], '$.Id')) AS Id,
+                         CONVERT(int, JSON_VALUE([value], '$.Quantity')) AS Quantity
+                  FROM OPENJSON({json}) ORDER BY CONVERT(int, [key])) AS batch
+            INNER JOIN [catalogue].[Products] AS p ON p.Id = batch.Id
+            OPTION (MAXDOP 1, LOOP JOIN, FORCE ORDER)
+            """, token);
     }
 
     public Task DeliverAlertsAsync(CancellationToken token) => alerts.DeliverAsync(token);

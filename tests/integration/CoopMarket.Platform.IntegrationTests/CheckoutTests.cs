@@ -32,10 +32,17 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         Assert.Equal(18.40m, farm.GetProperty("totals").GetProperty("vat").GetDecimal());
 
         var checkout = Guid.NewGuid();
-        Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, checkout, review, reference: " PO 7 ", wishedOn: "2026-07-09"));
+        using (var commands = new SqlCommandCounter())
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, checkout, review, reference: " PO 7 ", wishedOn: "2026-07-09"));
+            Assert.Single(commands.Commands, sql => sql.Contains("UPDLOCK, HOLDLOCK") && sql.Contains("SellerLedgers"));
+            Assert.Single(commands.Commands, sql => sql.Contains("UPDLOCK, ROWLOCK") && sql.Contains("[Products]"));
+            Assert.Single(commands.Commands, sql => sql.Contains("sp_sequence_get_range"));
+        }
         Assert.Equal(0, await CountAsync(Bob));
         JsonElement[] placed = await PlacedAsync(Bob, checkout);
         Assert.Equal(["Market farm", "Village bakery"], placed.Select(order => order.GetProperty("otherName").GetString()));
+        Assert.Equal(placed[0].GetProperty("number").GetInt64() + 1, placed[1].GetProperty("number").GetInt64());
         Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Alice.GetAsync($"{OrdersPath}/checkouts/{checkout}")));
 
         string path = $"{OrdersPath}/{placed[0].GetProperty("id").GetGuid()}";
@@ -219,6 +226,20 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         // The farm has no collection, so asking for it doesn't make delivery free.
         Assert.Null(await AddAsync(Bob, Parsnips, 1));
         Assert.Equal(24.60m, (await ReviewAsync(Bob, "Cork", Farm)).GetProperty("total").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Should_AskForDeliveryAddressBeforeTreatingAChangedQuoteAsAConflict()
+    {
+        await StartPrivatelyAsync(Bob, Parsnips, 1);
+        using var response = await Bob.PostAsJsonAsync(Checkout, new
+        {
+            checkoutId = Guid.NewGuid(), contact = new { name = "Bob", phone = "021 123 4567" }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Equal(["county", "line1", "town"], errors.EnumerateObject().Select(error => error.Name).Order());
+        Assert.Equal(0, await ReservedAsync(Parsnips));
     }
 
     [Fact]

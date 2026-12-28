@@ -69,7 +69,8 @@ internal enum PlaceResult
     Placed,
 
     /// <summary>It isn't what the buyer looked at any more. Nothing was ordered.</summary>
-    Changed
+    Changed,
+    AddressRequired
 }
 
 /// <summary>Turns a cart into one order and one invoice for each seller, all of them or none.</summary>
@@ -84,6 +85,15 @@ internal sealed class Checkout(
             ? []
             : await catalogue.FindOffersAsync(Quantities(lines), memberId, role, token);
         return (await ReviewAsync(lines, offers, memberId, role, input, token)).Review;
+    }
+
+    internal async Task<bool> NeedsDeliveryAsync(Guid memberId, CommerceRole role, Guid[]? collectFrom, CancellationToken token)
+    {
+        Guid[] ids = await carts.ActiveLines(memberId, role).Select(line => line.BusinessId).Distinct().ToArrayAsync(token);
+        if (ids.Any(id => collectFrom?.Contains(id) != true))
+            return true;
+        var delivery = await catalogue.FindDeliveryAsync(ids, token);
+        return ids.Any(id => delivery.GetValueOrDefault(id)?.Collection != true);
     }
 
     /// <param name="contact">Checked with <see cref="ContactRules" />.</param>
@@ -113,16 +123,19 @@ internal sealed class Checkout(
             Dictionary<Guid, ProductOffer> offers = await catalogue.LockOffersAsync(shared, quantities, memberId, role, token);
             (CheckoutReview review, CartContents contents, VisibleSeller? buyer) = await ReviewAsync(
                 lines, offers, memberId, role, new ReviewInput(contact.County, input.CollectFrom), token);
+            if (review.Sellers.Any(seller => !seller.Collects) &&
+                (contact.Line1 is null || contact.Town is null || contact.County is null))
+                return PlaceResult.AddressRequired;
             if (review.Fingerprint is null || review.Fingerprint != input.Fingerprint)
                 return PlaceResult.Changed;
 
+            long firstNumber = await AllocateNumbersAsync(review.Sellers.Length, token);
             Order[] orders =
             [
-                .. review.Sellers.Select(seller => Create(
+                .. review.Sellers.Select((seller, index) => Create(firstNumber + index,
                     seller, contents.Known[seller.Cart.BusinessId], offers, ledgers[seller.Cart.BusinessId], memberId, role, buyer,
                     input, contact, instructions.GetValueOrDefault(seller.Cart.BusinessId)))
             ];
-            // One by one, so that their numbers follow the order of the cart.
             foreach (Order order in orders)
             {
                 db.Orders.Add(order);
@@ -130,13 +143,11 @@ internal sealed class Checkout(
                 {
                     Id = Guid.NewGuid(), OrderId = order.Id, Kind = DocumentKind.Invoice, DueAtUtc = order.PlacedAtUtc
                 });
-                await db.SaveChangesAsync(token);
             }
 
             await AddBuyerAccountsAsync(sellerIds, memberId, token);
             if (input.SaveContact)
                 await SaveContactAsync(memberId, role, contact, token);
-            await db.SaveChangesAsync(token);
 
             Dictionary<Guid, Guid> owners = await commerce.FindOwnersAsync(sellerIds, token);
             db.OutgoingAlerts.AddRange(orders.Select(order => new OutgoingAlert
@@ -145,7 +156,7 @@ internal sealed class Checkout(
                 Title = $"order {order.Number}, €{order.Total:F2}", CreatedAtUtc = order.PlacedAtUtc
             }));
             await db.SaveChangesAsync(token);
-            await catalogue.ReserveAsync(shared, quantities, token);
+            await catalogue.ReserveAsync(shared, quantities, owners, token);
             await EmptyCartAsync(memberId, role, token);
             await transaction.CommitAsync(token);
             return PlaceResult.Placed;
@@ -246,27 +257,42 @@ internal sealed class Checkout(
     /// <summary>Locks one seller after the other, in the same order for everyone, so that no two orders wait for each other.</summary>
     private async Task<Dictionary<Guid, SellerLedger>> LockLedgersAsync(Guid[] businessIds, CancellationToken token)
     {
-        Dictionary<Guid, SellerLedger> ledgers = [];
-        foreach (Guid id in businessIds.Order())
+        if (businessIds.Length == 0)
+            return [];
+
+        // Drive the loop join from the same ordered GUIDs as the product locks. HOLDLOCK protects absent keys.
+        string json = JsonSerializer.Serialize(businessIds.Order());
+        var ledgers = await db.SellerLedgers.FromSql($"""
+            SELECT ledger.*
+            FROM (SELECT TOP (2147483647) CONVERT(uniqueidentifier, [value]) AS Id
+                  FROM OPENJSON({json}) ORDER BY CONVERT(int, [key])) AS batch
+            INNER JOIN [ordering].[SellerLedgers] AS ledger WITH (UPDLOCK, HOLDLOCK)
+              ON ledger.BusinessId = batch.Id
+            OPTION (MAXDOP 1, LOOP JOIN, FORCE ORDER)
+            """).ToDictionaryAsync(ledger => ledger.BusinessId, token);
+        foreach (Guid id in businessIds.Where(id => !ledgers.ContainsKey(id)))
         {
-            // HOLDLOCK also keeps a seller's first two orders apart, when there is no row to lock yet.
-            SellerLedger? ledger = await db.SellerLedgers
-                .FromSql($"SELECT * FROM [ordering].[SellerLedgers] WITH (UPDLOCK, HOLDLOCK) WHERE [BusinessId] = {id}")
-                .SingleOrDefaultAsync(token);
-            if (ledger is null)
-            {
-                ledger = new SellerLedger { BusinessId = id };
-                db.SellerLedgers.Add(ledger);
-            }
-
-            ledgers[id] = ledger;
+            var ledger = new SellerLedger { BusinessId = id };
+            db.SellerLedgers.Add(ledger);
+            ledgers.Add(id, ledger);
         }
-
         return ledgers;
     }
 
+    private async Task<long> AllocateNumbersAsync(int count, CancellationToken token)
+    {
+        // Order numbers may have gaps. Per-seller invoice numbers still come from the locked ledger.
+        long[] first = await db.Database.SqlQuery<long>($"""
+            DECLARE @first sql_variant;
+            EXEC sys.sp_sequence_get_range @sequence_name = N'ordering.OrderNumbers',
+                 @range_size = {count}, @range_first_value = @first OUTPUT;
+            SELECT CONVERT(bigint, @first) AS [Value];
+            """).ToArrayAsync(token);
+        return first.Single();
+    }
+
     private Order Create(
-        SellerReview review, VisibleSeller seller, Dictionary<Guid, ProductOffer> offers, SellerLedger ledger, Guid memberId,
+        long number, SellerReview review, VisibleSeller seller, Dictionary<Guid, ProductOffer> offers, SellerLedger ledger, Guid memberId,
         CommerceRole role, VisibleSeller? buyer, PlaceInput input, ContactInput contact, string? paymentInstructions)
     {
         OrderTotals totals = review.Totals!;
@@ -275,6 +301,7 @@ internal sealed class Checkout(
         return new Order
         {
             Id = id,
+            Number = number,
             CheckoutId = input.CheckoutId,
             BusinessId = seller.Id,
             SellerRole = seller.Role,

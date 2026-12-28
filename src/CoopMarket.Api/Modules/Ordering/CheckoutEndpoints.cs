@@ -62,10 +62,7 @@ internal static class CheckoutEndpoints
                 return Results.BadRequest();
 
             ContactInput contact = ContactRules.Clean(input.Contact);
-            CheckoutReview review = await checkout.ReviewAsync(
-                member, role, new ReviewInput(contact.County, input.CollectFrom), token);
-            Dictionary<string, string[]> errors = ContactRules.Check(
-                contact, needsAddress: review.Sellers.Any(seller => !seller.Collects));
+            Dictionary<string, string[]> errors = ContactRules.Check(contact, needsAddress: false);
             string? reference = ContactRules.Clean(input.Reference);
             if (reference?.Length > Order.ReferenceLimit)
                 errors["reference"] = [$"Use up to {Order.ReferenceLimit} characters."];
@@ -73,11 +70,21 @@ internal static class CheckoutEndpoints
             if (input.WishedOn is { } day && (day < today || day > today.AddYears(1)))
                 errors["wishedOn"] = ["Choose a day from today, and within a year."];
             if (errors.Count > 0)
+            {
+                // Return all corrections together, including missing address fields on an otherwise invalid form.
+                if ((contact.Line1 is null || contact.Town is null || contact.County is null) &&
+                    await checkout.NeedsDeliveryAsync(member, role, input.CollectFrom, token))
+                    foreach (var error in ContactRules.Check(contact, needsAddress: true))
+                        errors[error.Key] = error.Value;
                 return Results.ValidationProblem(errors);
+            }
 
-            return await checkout.PlaceAsync(member, role, input with { Reference = reference }, contact, token) == PlaceResult.Placed
-                ? Results.NoContent()
-                : Results.Conflict();
+            return await checkout.PlaceAsync(member, role, input with { Reference = reference }, contact, token) switch
+            {
+                PlaceResult.Placed => Results.NoContent(),
+                PlaceResult.AddressRequired => Results.ValidationProblem(ContactRules.Check(contact, needsAddress: true)),
+                _ => Results.Conflict()
+            };
         }, token);
 
     /// <summary>Takes a place like "Cobh, Co. Cork" apart. Places in Northern Ireland don't name their county.</summary>
