@@ -22,7 +22,7 @@ public sealed class BuyerCatalogueTests
 
     [Fact]
     public void Should_BeValid_When_SearchInputHasAllNulls() =>
-        Assert.True(EmptySearch.IsValid());
+        Assert.Empty(EmptySearch.ValidationErrors());
 
     [Fact]
     public void Should_BeValid_When_SearchInputValuesAreAtAllowedBoundaries()
@@ -40,12 +40,12 @@ public sealed class BuyerCatalogueTests
             Sort: "newest",
             Number: 1_000_000);
 
-        Assert.True(valid.IsValid());
+        Assert.Empty(valid.ValidationErrors());
     }
 
     [Fact]
     public void Should_RejectQueryOver160Characters_When_SearchInputValidated() =>
-        Assert.False((EmptySearch with { Q = new string('a', 161) }).IsValid());
+        Assert.Contains("q", (EmptySearch with { Q = new string('a', 161) }).ValidationErrors());
 
     [Theory]
     [InlineData(-0.01, null)]
@@ -59,14 +59,14 @@ public sealed class BuyerCatalogueTests
             Max = max is { } hi ? (decimal)hi : null
         };
 
-        Assert.False(input.IsValid());
+        Assert.NotEmpty(input.ValidationErrors());
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
     public void Should_RejectNonPositiveMoq_When_SearchInputValidated(int moq) =>
-        Assert.False((EmptySearch with { Moq = moq }).IsValid());
+        Assert.Contains("moq", (EmptySearch with { Moq = moq }).ValidationErrors());
 
     [Theory]
     [InlineData(0, false)]
@@ -74,7 +74,7 @@ public sealed class BuyerCatalogueTests
     [InlineData(5, true)]
     [InlineData(6, false)]
     public void Should_ValidateRatingBounds_When_SearchInputValidated(int rating, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { Rating = rating }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { Rating = rating }).ValidationErrors().Count == 0);
 
     [Theory]
     [InlineData(0, false)]
@@ -82,7 +82,7 @@ public sealed class BuyerCatalogueTests
     [InlineData(1_000_000, true)]
     [InlineData(1_000_001, false)]
     public void Should_ValidatePageNumberBounds_When_SearchInputValidated(int number, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { Number = number }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { Number = number }).ValidationErrors().Count == 0);
 
     [Theory]
     [InlineData("Wholesaler", true)]
@@ -90,7 +90,7 @@ public sealed class BuyerCatalogueTests
     [InlineData("Customer", false)]
     [InlineData("wholesaler", false)]
     public void Should_ValidateSellerFilter_When_SearchInputValidated(string seller, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { Seller = seller }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { Seller = seller }).ValidationErrors().Count == 0);
 
     [Theory]
     [InlineData("available", true)]
@@ -98,7 +98,7 @@ public sealed class BuyerCatalogueTests
     [InlineData("low", false)]
     [InlineData("Available", false)]
     public void Should_ValidateStockFilter_When_SearchInputValidated(string stock, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { Stock = stock }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { Stock = stock }).ValidationErrors().Count == 0);
 
     [Theory]
     [InlineData("collection", true)]
@@ -107,7 +107,7 @@ public sealed class BuyerCatalogueTests
     [InlineData("Atlantis", false)]
     [InlineData("cork", false)]
     public void Should_ValidateCountyFilter_When_SearchInputValidated(string county, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { County = county }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { County = county }).ValidationErrors().Count == 0);
 
     [Theory]
     [InlineData("relevance", true)]
@@ -118,7 +118,7 @@ public sealed class BuyerCatalogueTests
     [InlineData("oldest", false)]
     [InlineData("Price", false)]
     public void Should_ValidateSortOption_When_SearchInputValidated(string sort, bool expected) =>
-        Assert.Equal(expected, (EmptySearch with { Sort = sort }).IsValid());
+        Assert.Equal(expected, (EmptySearch with { Sort = sort }).ValidationErrors().Count == 0);
 
     [Fact]
     public void Should_ReturnSingleCategory_When_AncestorsCalledOnRoot()
@@ -185,7 +185,7 @@ public sealed class BuyerCatalogueTests
 
         IResult result = await InvokeSearchAsync(invalid, context, db, new FakeMemberDirectory(new MemberSummary(Guid.NewGuid(), "Bob", null)));
 
-        Assert.IsType<BadRequest>(result);
+        Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
         Assert.Equal(0, interceptor.DatabaseAttempts);
     }
 

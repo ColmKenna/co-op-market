@@ -5,15 +5,11 @@
 }
 <h1>Product catalogue</h1>
 <p><a asp-page="/Catalogue/Restock">My restock notifications</a></p>
-@if (Model.Invalid)
-{
-    <p class="alert alert-error" role="alert">Check your filters and price range. <a asp-page="/Catalogue/Index">Reset search</a></p>
-}
-else if (Model.Results is not { } results)
+@if (Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
 }
-else
+@if (Model.Results is not null)
 {
     <nav class="actions" aria-label="Category path">
         <a asp-page="/Catalogue/Index">All products</a>
@@ -21,10 +17,10 @@ else
         {
             <span aria-hidden="true">/</span>
             <a asp-page="/Catalogue/Index" asp-route-category="@entry.Id"
-               aria-current="@(entry.Id == Model.Category?.Id ? "page" : null)">@entry.Name</a>
+               aria-current="@(entry.Id == Model.SelectedCategory?.Id ? "page" : null)">@entry.Name</a>
         }
     </nav>
-    var children = results.Categories.Where(c => c.ParentId == Model.Category?.Id).ToArray();
+    var children = Model.Categories.Where(c => c.ParentId == Model.SelectedCategory?.Id).ToArray();
     @if (children.Length > 0)
     {
         <nav class="actions category-links" aria-label="Browse categories">
@@ -34,77 +30,122 @@ else
             }
         </nav>
     }
+}
+@if (!Model.ApiFailed)
+{
+    <partial name="_ValidationAlert" />
     <form method="get" class="catalogue-search">
         <div class="field">
             <label for="q">Find products</label>
-            <input id="q" name="q" type="search" maxlength="160" value="@Model.Value("q")" placeholder="Product, brand, tag or category" />
+            <input id="q" name="q" type="search" maxlength="160" value="@Model.Q" placeholder="Product, brand, tag or category" />
+            <span id="q-error" asp-validation-for="Q"></span>
         </div>
         <div class="field">
             <label for="sort">Sort by</label>
             <select id="sort" name="sort">
                 <option value="relevance">Relevance</option>
-                <option value="price" selected="@(Model.Value("sort") == "price")">Lowest price</option>
-                <option value="highest" selected="@(Model.Value("sort") == "highest")">Highest price</option>
-                <option value="rating" selected="@(Model.Value("sort") == "rating")">Seller rating</option>
-                <option value="newest" selected="@(Model.Value("sort") == "newest")">Newest listed</option>
+                <option value="price" selected="@(Model.Sort == "price")">Lowest price</option>
+                <option value="highest" selected="@(Model.Sort == "highest")">Highest price</option>
+                <option value="rating" selected="@(Model.Sort == "rating")">Seller rating</option>
+                <option value="newest" selected="@(Model.Sort == "newest")">Newest listed</option>
             </select>
+            <span id="sort-error" asp-validation-for="Sort"></span>
         </div>
         <button type="submit" class="btn btn-primary">Find products</button>
-        <details class="catalogue-filters">
+        <details class="catalogue-filters" open="@Model.HasFilterErrors">
             <summary>Filters</summary>
             <div class="field-grid">
-                <label class="field">Minimum price (€)<input type="number" name="min" min="0" step="0.01" value="@Model.Value("min")" /></label>
-                <label class="field">Maximum price (€)<input type="number" name="max" min="0" step="0.01" value="@Model.Value("max")" /></label>
-                <label class="field">Seller type
-                    <select name="seller">
+                <div class="field">
+                    <label for="min">Minimum price (€)</label>
+                    <input id="min" name="min" type="@(ViewData.ModelState["min"]?.Errors.Count > 0 ? "text" : "number")"
+                           inputmode="decimal" min="0" step="0.01" value="@Model.Min" />
+                    <span id="min-error" asp-validation-for="Min"></span>
+                </div>
+                <div class="field">
+                    <label for="max">Maximum price (€)</label>
+                    <input id="max" name="max" type="@(ViewData.ModelState["max"]?.Errors.Count > 0 ? "text" : "number")"
+                           inputmode="decimal" min="0" step="0.01" value="@Model.Max" />
+                    <span id="max-error" asp-validation-for="Max"></span>
+                </div>
+                <div class="field">
+                    <label for="seller">Seller type</label>
+                    <select id="seller" name="seller">
                         <option value="">All sellers</option>
                         @foreach (var seller in new[] { "Wholesaler", "Retailer" })
                         {
-                            <option selected="@(Model.Value("seller") == seller)">@seller</option>
+                            <option selected="@(Model.Seller == seller)">@seller</option>
                         }
                     </select>
-                </label>
-                <label class="field">Maximum MOQ<input type="number" name="moq" min="1" value="@Model.Value("moq")" /></label>
-                <label class="field">Minimum seller rating
-                    <select name="rating">
+                    <span id="seller-error" asp-validation-for="Seller"></span>
+                </div>
+                <div class="field">
+                    <label for="moq">Maximum MOQ</label>
+                    <input id="moq" name="moq" type="@(ViewData.ModelState["moq"]?.Errors.Count > 0 ? "text" : "number")"
+                           inputmode="numeric" min="1" value="@Model.Moq" />
+                    <span id="moq-error" asp-validation-for="Moq"></span>
+                </div>
+                <div class="field">
+                    <label for="rating">Minimum seller rating</label>
+                    <select id="rating" name="rating">
                         <option value="">Any rating</option>
                         @for (int stars = 1; stars <= 5; stars++)
                         {
-                            <option value="@stars" selected="@(Model.Value("rating") == stars.ToString())">@stars+ stars</option>
+                            <option value="@stars" selected="@(Model.Rating == stars.ToString())">@stars+ stars</option>
                         }
                     </select>
-                </label>
-                <label class="field">Category
-                    <select name="category">
+                    <span id="rating-error" asp-validation-for="Rating"></span>
+                </div>
+                <div class="field">
+                    <label for="category">Category</label>
+                    <select id="category" name="category">
                         <option value="">All categories</option>
-                        @foreach (var c in results.Categories)
+                        @if (Model.HasFilterErrors && Model.Category is { } savedCategory && !Model.Categories.Any(c => c.Id.ToString() == savedCategory))
                         {
-                            <option value="@c.Id" selected="@(Model.Value("category") == c.Id.ToString())">@c.Path</option>
+                            <option selected value="@savedCategory">Unavailable category</option>
+                        }
+                        @foreach (var c in Model.Categories)
+                        {
+                            <option value="@c.Id" selected="@(Model.Category == c.Id.ToString())">@c.Path</option>
                         }
                     </select>
-                </label>
-                <label class="field">Availability
-                    <select name="stock">
+                    <span id="category-error" asp-validation-for="Category"></span>
+                </div>
+                <div class="field">
+                    <label for="stock">Availability</label>
+                    <select id="stock" name="stock">
                         <option value="">Any stock status</option>
-                        <option value="available" selected="@(Model.Value("stock") == "available")">In stock</option>
-                        <option value="out" selected="@(Model.Value("stock") == "out")">Out of stock</option>
+                        <option value="available" selected="@(Model.Stock == "available")">In stock</option>
+                        <option value="out" selected="@(Model.Stock == "out")">Out of stock</option>
                     </select>
-                </label>
-                <label class="field">Delivery region
-                    <select name="county">
+                    <span id="stock-error" asp-validation-for="Stock"></span>
+                </div>
+                <div class="field">
+                    <label for="county">Delivery region</label>
+                    <select id="county" name="county">
                         <option value="">Any region</option>
-                        <option value="collection" selected="@(Model.Value("county") == "collection")">Collection</option>
-                        @foreach (var county in results.Counties)
+                        <option value="collection" selected="@(Model.County == "collection")">Collection</option>
+                        @if (Model.HasFilterErrors && Model.County is { } savedCounty && savedCounty != "collection" && !Model.Counties.Contains(savedCounty))
                         {
-                            <option selected="@(Model.Value("county") == county)">@county</option>
+                            <option selected value="@savedCounty">@savedCounty (unavailable)</option>
+                        }
+                        @foreach (var county in Model.Counties)
+                        {
+                            <option selected="@(Model.County == county)">@county</option>
                         }
                     </select>
-                </label>
+                    <span id="county-error" asp-validation-for="County"></span>
+                </div>
             </div>
             <button type="submit" class="btn btn-primary">Apply filters</button>
         </details>
     </form>
-
+    @if (Model.HasFilterErrors)
+    {
+        <p><a asp-page="/Catalogue/Index">Reset search</a></p>
+    }
+}
+@if (Model.Results is { } results)
+{
     @if (Model.Filters.Any())
     {
         <nav class="actions" aria-label="Active filters">
@@ -120,7 +161,7 @@ else
     @if (results.Products.Length == 0)
     {
         <section class="card">
-            @if (Model.Category is { Count: 0 } empty)
+            @if (Model.SelectedCategory is { Count: 0 } empty)
             {
                 <h2>No products in @empty.Name yet</h2>
                 <a asp-page="/Catalogue/Index" asp-route-category="@empty.ParentId">Explore other categories</a>

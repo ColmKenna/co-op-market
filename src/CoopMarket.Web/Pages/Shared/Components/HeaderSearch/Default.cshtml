@@ -3,6 +3,7 @@
 
 <form method="get" asp-page="@(Model is null ? "/Listings/Index" : "/Catalogue/Index")" role="search" class="header-search">
     <label class="sr-only" for="header-search-input">Search</label>
-    <input id="header-search-input" type="search" name="@(Model is null ? "place" : "q")" placeholder="@RoleNavigation.SearchPlaceholderFor(Model)" />
+    <input id="header-search-input" type="search" name="@(Model is null ? "place" : "q")"
+           asp-validation-aria="false" placeholder="@RoleNavigation.SearchPlaceholderFor(Model)" />
     <button type="submit" class="btn btn-secondary">Search</button>
 </form>

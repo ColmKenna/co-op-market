@@ -132,6 +132,13 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.locator('.catalogue-filters summary').click();
   await page.getByLabel('Maximum price (€)').fill('9');
   await page.getByLabel('Delivery region').selectOption({ label: 'Cork' });
+  await page.getByLabel('Minimum price (€)').fill('10');
+  await page.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(page.getByLabel('Minimum price (€)')).toHaveAccessibleDescription(/no higher than the maximum price/);
+  await expect(page.getByLabel('Maximum price (€)')).toHaveValue('9');
+  await expect(page.getByLabel('Delivery region')).toHaveValue('Cork');
+  await expect(page.getByLabel('Find products')).toHaveValue('Shannon seasonal');
+  await page.getByLabel('Minimum price (€)').clear();
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page.getByRole('heading', { name: 'No matching products' })).toBeVisible();
   await page.getByRole('link', { name: 'Remove Up to €9' }).click();

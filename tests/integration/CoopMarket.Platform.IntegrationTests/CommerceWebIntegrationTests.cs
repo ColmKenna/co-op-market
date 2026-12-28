@@ -1008,6 +1008,82 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_KeepCatalogueInputsAndLinkFieldErrors_WithoutShowingFallbackProducts()
+    {
+        const string endpoint = "/api/v1/catalogue/products";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                [endpoint] = (HttpStatusCode.OK, $$"""
+                    {"products":[],"total":33,"hasMore":true,"counties":["Cork","Kerry"],
+                    "categories":[{"id":"{{ProductId}}","name":"Roots","path":"Produce / Roots"}]}
+                    """)
+            },
+            Respond = request => request.RequestUri!.AbsolutePath == endpoint && request.RequestUri.Query.Length > 0
+                ? (HttpStatusCode.BadRequest, """{"errors":{"min":["Lower the minimum price."],"max":["Raise the maximum price."]}}""")
+                : null
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync($"/catalogue?q=carrots&sort=price&min=6&max=3&county=Cork&category={ProductId}");
+
+        Assert.Contains("role=\"alert\">Correct the fields below and try again.", html);
+        Assert.Contains("<details class=\"catalogue-filters\" open", html);
+        Assert.Contains("value=\"carrots\"", html);
+        Assert.Contains("value=\"price\" selected", html);
+        Assert.Contains("value=\"6\"", html);
+        Assert.Contains("value=\"3\"", html);
+        Assert.Contains("selected=\"selected\">Cork", html);
+        Assert.Contains(">Kerry</option>", html);
+        Assert.Contains("selected=\"selected\">Produce / Roots", html);
+        Assert.Contains("Lower the minimum price.", html);
+        Assert.Contains("Raise the maximum price.", html);
+        AssertFieldError(html, "min", "min-error");
+        AssertFieldError(html, "max", "max-error");
+        Assert.DoesNotContain("33 products", html);
+        Assert.DoesNotContain("No matching products", html);
+        Assert.DoesNotContain("Product pages", html);
+
+        api.Respond = request => request.RequestUri!.AbsolutePath == endpoint && request.RequestUri.Query.Length > 0
+            ? (HttpStatusCode.BadRequest, """{"errors":{"q":["Shorten your search."]}}""")
+            : null;
+        string longQuery = await client.GetStringAsync("/catalogue?q=" + new string('a', 161));
+        AssertFieldError(longQuery, "q", "q-error");
+        Assert.DoesNotContain("header-search-input-error", longQuery);
+    }
+
+    [Fact]
+    public async Task Should_AllowCorrectionOfMalformedFilters_EvenWhenOptionsAreUnavailable()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/products"] = (HttpStatusCode.ServiceUnavailable, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync("/catalogue?q=carrots&min=oops&moq=1.5&category=bad&county=Cork");
+        Assert.Contains("<details class=\"catalogue-filters\" open", html);
+        Assert.Contains("value=\"oops\"", html);
+        Assert.Contains("value=\"1.5\"", html);
+        Assert.Contains("value=\"Cork\"", html);
+        Assert.Contains("Enter a minimum price in euro", html);
+        AssertFieldError(html, "min", "min-error");
+        AssertFieldError(html, "moq", "moq-error");
+        AssertFieldError(html, "category", "category-error");
+        Assert.DoesNotContain("isn't responding", html);
+
+        string outage = await client.GetStringAsync("/catalogue?q=carrots");
+        Assert.Contains("isn't responding", outage);
+        Assert.DoesNotContain("Correct the fields", outage);
+    }
+
+    [Fact]
     public async Task Should_RenderDeliveryFeesWithDistinctCountyFields()
     {
         using var api = new StubApi

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,10 +16,24 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     private readonly Dictionary<string, string?> _values = [];
     public SearchPageDto? Results { get; private set; }
     public Stack<CategoryDto> Breadcrumbs { get; } = new();
-    public CategoryDto? Category { get; private set; }
+    public CategoryDto? SelectedCategory { get; private set; }
+    public CategoryDto[] Categories { get; private set; } = [];
+    public string[] Counties { get; private set; } = [];
     public int Number { get; private set; }
-    public bool Invalid { get; private set; }
-    public string? Value(string key) => _values.GetValueOrDefault(key);
+    public bool HasFilterErrors => !ModelState.IsValid;
+    public bool ApiFailed => Results is null && !HasFilterErrors;
+
+    // Keep the submitted strings, including malformed numbers, available for correction.
+    public string? Q => _values.GetValueOrDefault("q");
+    public string? Sort => _values.GetValueOrDefault("sort");
+    public string? Min => _values.GetValueOrDefault("min");
+    public string? Max => _values.GetValueOrDefault("max");
+    public string? Moq => _values.GetValueOrDefault("moq");
+    public string? Rating => _values.GetValueOrDefault("rating");
+    public string? Seller => _values.GetValueOrDefault("seller");
+    public string? Category => _values.GetValueOrDefault("category");
+    public string? Stock => _values.GetValueOrDefault("stock");
+    public string? County => _values.GetValueOrDefault("county");
     public IEnumerable<KeyValuePair<string, string?>> Filters => _values.Where(x => x.Key is not ("q" or "sort"));
 
     public string Label(string key, string? value) => key switch
@@ -27,7 +42,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         "max" => $"Up to €{value}",
         "moq" => $"Minimum order up to {value}",
         "rating" => $"{value}+ stars",
-        "category" => Results?.Categories.FirstOrDefault(c => c.Id.ToString() == value)?.Path ?? "Category",
+        "category" => SelectedCategory?.Path ?? "Category",
         "stock" => value == "available" ? "In stock" : "Out of stock",
         "county" => value == "collection" ? "Collection" : $"Delivery to {value}",
         _ => value ?? ""
@@ -38,31 +53,74 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         var values = _values.Where(x => x.Key != remove && (!clear || x.Key is "q" or "sort"))
             .ToDictionary(x => x.Key, x => x.Value);
         if (number > 1)
-            values["number"] = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            values["number"] = number.ToString(CultureInfo.InvariantCulture);
         return QueryString.Create(values);
     }
 
     public async Task<IActionResult> OnGetAsync(int? number, CancellationToken token)
     {
-        Number = Math.Clamp(number ?? 1, 1, 1000000);
+        Number = Math.Clamp(number ?? 1, 1, 1_000_000);
         foreach (var field in Fields)
             if (Request.Query[field].ToString().Trim() is { Length: > 0 } value)
                 _values[field] = value;
-        var response = await api.SearchProductsAsync(Query(number: Number), token);
-        if (response.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        Invalid = response.Status == HttpStatusCode.BadRequest;
-        Results = response.Value;
-        if (Results is not null && Guid.TryParse(Value("category"), out var categoryId))
+
+        // A malformed query value would fail API parameter binding before it can return field errors.
+        CheckFilterFormats();
+        if (ModelState.IsValid)
         {
-            var categories = Results.Categories.ToDictionary(c => c.Id);
-            Category = categories.GetValueOrDefault(categoryId);
-            if (Category is null)
+            var response = await api.SearchProductsAsync(Query(number: Number), token);
+            if (response.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            if (response.Status == HttpStatusCode.BadRequest)
+            {
+                ModelState.AddErrors(response);
+                if (ModelState.IsValid)
+                    ModelState.AddModelError("", "Check the prices, quantities and selected filters, then search again.");
+            }
+            Results = response.Value;
+        }
+
+        SearchPageDto? options = Results;
+        if (HasFilterErrors)
+        {
+            // Only reuse the dropdown options. Never show unfiltered products as search results.
+            var fallback = await api.SearchProductsAsync(QueryString.Empty, token);
+            if (fallback.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            options = fallback.Value;
+        }
+        Categories = options?.Categories ?? [];
+        Counties = options?.Counties ?? [];
+        if (Results is not null && Guid.TryParse(Category, out var categoryId))
+        {
+            var categories = Categories.ToDictionary(c => c.Id);
+            SelectedCategory = categories.GetValueOrDefault(categoryId);
+            if (SelectedCategory is null)
                 return NotFound();
-            for (var entry = Category; entry is not null; entry = entry.ParentId is { } id ? categories[id] : null)
+            for (var entry = SelectedCategory; entry is not null; entry = entry.ParentId is { } id ? categories[id] : null)
                 Breadcrumbs.Push(entry);
         }
         return Page();
+    }
+
+    private void CheckFilterFormats()
+    {
+        const NumberStyles price = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+        if (Min is not null && !decimal.TryParse(Min, price, CultureInfo.InvariantCulture, out _))
+            ModelState.AddModelError("min", "Enter a minimum price in euro, for example 2.50.");
+        if (Max is not null && !decimal.TryParse(Max, price, CultureInfo.InvariantCulture, out _))
+            ModelState.AddModelError("max", "Enter a maximum price in euro, for example 5.00.");
+        if (Moq is not null && !int.TryParse(Moq, CultureInfo.InvariantCulture, out _))
+            ModelState.AddModelError("moq", "Enter a whole number of 1 or more.");
+        if (Rating is not null && !int.TryParse(Rating, CultureInfo.InvariantCulture, out _))
+            ModelState.AddModelError("rating", "Choose a rating from 1 to 5 stars.");
+        if (Category is not null && !Guid.TryParse(Category, out _))
+            ModelState.AddModelError("category", "Choose a category from the list.");
+        if (ModelState["number"]?.Errors.Count > 0)
+        {
+            ModelState.Remove("number");
+            ModelState.AddModelError("", "The page number is invalid. Search again to start on the first page.");
+        }
     }
 
     public async Task<IActionResult> OnGetImageAsync(Guid id, Guid imageId, CancellationToken token)

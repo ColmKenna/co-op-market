@@ -16,24 +16,36 @@ internal sealed record SearchInput(string? Q, decimal? Min, decimal? Max, int? M
     private static readonly string[] ValidStockValues = ["available", "out"];
     private static readonly string[] ValidSorts = ["relevance", "price", "highest", "rating", "newest"];
 
-    public bool IsValid() =>
-        Q?.Length is not > 160 &&
-        HasValidNumericRanges() &&
-        HasValidFilters() &&
-        HasValidPagingAndSort();
-
-    private bool HasValidNumericRanges() =>
-        Min is not < 0 && Max is not < 0 && !(Min > Max) &&
-        Moq is not < 1 && Rating is not (< 1 or > 5);
-
-    private bool HasValidFilters() =>
-        (Seller is null || ValidSellers.Contains(Seller)) &&
-        (Stock is null || ValidStockValues.Contains(Stock)) &&
-        (County is null || County == "collection" || DeliveryEndpoints.Counties.Contains(County));
-
-    private bool HasValidPagingAndSort() =>
-        Number is not (< 1 or > 1000000) &&
-        (Sort is null || ValidSorts.Contains(Sort));
+    public Dictionary<string, string[]> ValidationErrors()
+    {
+        Dictionary<string, string[]> errors = [];
+        if (Q?.Length > 160)
+            errors["q"] = ["Shorten your search to 160 characters or fewer."];
+        if (Min < 0)
+            errors["min"] = ["Enter a minimum price of €0 or more."];
+        if (Max < 0)
+            errors["max"] = ["Enter a maximum price of €0 or more."];
+        if (Min > Max && Max >= 0)
+        {
+            errors["min"] = ["Enter a minimum price no higher than the maximum price."];
+            errors["max"] = ["Enter a maximum price at least as high as the minimum price."];
+        }
+        if (Moq < 1)
+            errors["moq"] = ["Enter a whole number of 1 or more."];
+        if (Rating is < 1 or > 5)
+            errors["rating"] = ["Choose a rating from 1 to 5 stars."];
+        if (Seller is not null && !ValidSellers.Contains(Seller))
+            errors["seller"] = ["Choose Wholesaler, Retailer or All sellers."];
+        if (Stock is not null && !ValidStockValues.Contains(Stock))
+            errors["stock"] = ["Choose In stock, Out of stock or Any stock status."];
+        if (County is not null && County != "collection" && !DeliveryEndpoints.Counties.Contains(County))
+            errors["county"] = ["Choose a listed county, Collection or Any region."];
+        if (Sort is not null && !ValidSorts.Contains(Sort))
+            errors["sort"] = ["Choose a sort order from the list."];
+        if (Number is < 1 or > 1_000_000)
+            errors["number"] = ["Choose a page from 1 to 1,000,000."];
+        return errors;
+    }
 }
 
 internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
@@ -81,8 +93,8 @@ internal static class BuyerCatalogue
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
-        if (!input.IsValid())
-            return Results.BadRequest();
+        if (input.ValidationErrors() is { Count: > 0 } errors)
+            return Results.ValidationProblem(errors);
 
         var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
         var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();

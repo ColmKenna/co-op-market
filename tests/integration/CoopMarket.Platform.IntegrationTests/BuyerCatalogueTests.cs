@@ -217,7 +217,13 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
         Assert.Empty(await SearchAsync(Bob, "q=Carrots&moq=4"));
         Assert.Empty(await SearchAsync(Bob, "rating=1"));
         Assert.Empty(await SearchAsync(Bob, "q=%25"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await Bob.GetAsync($"{Path}?min=4&max=3")).StatusCode);
+        using var invalid = await Bob.GetAsync($"{Path}?min=4&max=3&stock=low&rating=6");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        var errors = (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.Contains("minimum price", errors.GetProperty("min")[0].GetString());
+        Assert.Contains("maximum price", errors.GetProperty("max")[0].GetString());
+        Assert.Contains("In stock", errors.GetProperty("stock")[0].GetString());
+        Assert.Contains("1 to 5", errors.GetProperty("rating")[0].GetString());
         string url = $"{Path}/{_item}/images/{_image}";
         Assert.Equal(HttpStatusCode.OK, (await Carol.GetAsync(url)).StatusCode);
         await WithAsync<CatalogueDbContext, int>(db => db.Products.Where(p => p.Id == _item)
