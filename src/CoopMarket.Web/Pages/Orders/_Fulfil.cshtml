@@ -19,9 +19,13 @@
     {
         @if (isSent)
         {
-            <form method="post" asp-page="/Orders/Details" asp-page-handler="Deliver" asp-route-id="@order.Id">
-                <button type="submit" class="btn btn-primary">@(collects ? "Mark as collected" : "Mark as delivered")</button>
-            </form>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: collects ? "Mark as collected" : "Mark as delivered",
+                Consequence: "The buyer will have 14 days to report a problem. You cannot undo this step.",
+                ConfirmText: collects ? "Confirm collection" : "Confirm delivery",
+                Handler: "Deliver", Page: "/Orders/Details",
+                RouteValues: new Dictionary<string, string> { ["id"] = order.Id.ToString() },
+                IsPrimary: true)' />
             <h3>@(collects ? "Change the day" : "Change the delivery details")</h3>
         }
         <form method="post" asp-page="/Orders/Details" asp-page-handler="Send" asp-route-id="@order.Id" class="form-stack">

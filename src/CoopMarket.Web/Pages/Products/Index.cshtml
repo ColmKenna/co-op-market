@@ -90,8 +90,20 @@ else
                     {
                         <button class="btn btn-secondary" name="action" value="later">Move later</button>
                     }
-                    <button class="btn btn-secondary" name="action" value="remove">Remove image @(i + 1)</button>
                 </form>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: $"Remove image {i + 1}",
+                    Consequence: selected.ImageIds.Length == 1 && selected.State == "Active"
+                        ? "Removing the last image will return this product to draft. You cannot undo this."
+                        : "This permanently removes the image from the product.",
+                    ConfirmText: $"Confirm removal of image {i + 1}",
+                    Handler: "Change",
+                    RouteValues: Model.Business is { } business ? new Dictionary<string, string> { ["business"] = business.ToString() } : null,
+                    HiddenFields: new Dictionary<string, string?>
+                    {
+                        ["Edit"] = selected.Id.ToString(), ["Version"] = selected.Version,
+                        ["imageId"] = imageId.ToString(), ["action"] = "remove"
+                    })' />
             }
             @if (selected.ImageIds.Length < 10)
             {

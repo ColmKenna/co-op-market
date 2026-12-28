@@ -103,9 +103,12 @@ else if (!Model.ApiFailed || Model.CanRetry)
     <section class="card">
         <h2>Delete it now?</h2>
         <p>You are signed out at once. It takes a few minutes until everything is deleted, and then we send you one last email.</p>
-        <form method="post">
-            <button type="submit" class="btn btn-primary">Delete my account for good</button>
-        </form>
+        <partial name="_ConfirmAction" model='new ConfirmAction(
+            TriggerText: "Delete my account for good",
+            Consequence: "This permanently deletes your account. You cannot reopen it or recover your data.",
+            ConfirmText: "Confirm permanent deletion",
+            Page: "/Account/Delete",
+            IsPrimary: true)' />
     </section>
 }
 <p><a asp-page="/Index">Keep my account</a></p>

@@ -2180,7 +2180,7 @@ public sealed partial class CoopMarketWebIntegrationTests
     }
 
     [Theory]
-    [InlineData(1, "", false, ">Delete my account for good</button>")]
+    [InlineData(1, "", false, ">Delete my account for good</summary>")]
     [InlineData(6, "", false, ">Sign in again</button>")]
     [InlineData(null, "", false, ">Sign in again</button>")]
     [InlineData(1, "\"Moderator\"", false, "Ask another administrator")]
@@ -2204,7 +2204,8 @@ public sealed partial class CoopMarketWebIntegrationTests
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("href=\"/Account/Download\">download your data</a>", html);
-        string[] choices = [">Delete my account for good</button>", ">Sign in again</button>", "Ask another administrator", "Finish these first"];
+        string[] choices = [">Delete my account for good</summary>", ">Sign in again</button>", "Ask another administrator", "Finish these first"];
+        Assert.Equal(expected == choices[0], html.Contains(">Confirm permanent deletion</button>"));
         Assert.Equal([expected], choices.Where(html.Contains));
         Assert.Equal(isUnfinished, html.Contains("href=\"/requests/44444444-4444-4444-4444-444444444444\">Ladder</a>"));
         Assert.DoesNotContain("Saw", html);

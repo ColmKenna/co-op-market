@@ -27,6 +27,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public string? Reference { get; set; }
     [BindProperty] public DateOnly? WishedOn { get; set; }
     [BindProperty] public bool SaveContact { get; set; }
+    [BindProperty] public bool ConfirmOrder { get; set; }
 
     public CheckoutReviewDto? Review { get; private set; }
     public string[] Counties { get; private set; } = [];
@@ -63,6 +64,9 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken token)
     {
+        if (!ConfirmOrder)
+            ModelState.AddModelError(nameof(ConfirmOrder), "Confirm that you agree to pay for this order.");
+
         if (!ModelState.IsValid)
             return await ShowAsync(isNew: false, token);
 

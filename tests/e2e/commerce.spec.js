@@ -168,6 +168,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('VAT number IE1234567T')).toBeVisible();
   await page.goto(sellerPage);
   await page.getByRole('button', { name: 'Remove image 1' }).click();
+  await page.getByRole('button', { name: 'Confirm removal of image 1' }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · DRAFT' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Inventory', exact: true }).click();
@@ -300,6 +301,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByLabel('County').selectOption('Cork');
   await buyer.getByRole('button', { name: 'Show the cost for this address' }).click();
   await expect(buyer.locator('.totals-sum')).toContainText('€90.60');
+  await buyer.getByText('Review and confirm order', { exact: true }).click();
+  await buyer.getByLabel('I agree to pay for this order.').check();
   await place.click();
   await expect(buyer.getByText('Enter a phone number, for example')).toBeVisible();
   await buyer.getByLabel('Phone number').fill('021 123 4567');
@@ -342,6 +345,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('row', { name: /Brid Buyer/ })).toContainText('due in 14 days');
   await page.goto(order);
   await page.getByRole('button', { name: 'Mark as delivered' }).click();
+  await page.getByRole('button', { name: 'Confirm delivery' }).click();
   await expect(page.getByText('The buyer has 14 days to say that something is wrong.')).toBeVisible();
   // The buyer says what is wrong, and the seller answers.
   await buyer.goto(order);

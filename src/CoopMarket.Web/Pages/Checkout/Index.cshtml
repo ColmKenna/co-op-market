@@ -209,7 +209,22 @@ else
                 </details>
             }
             <div class="actions cart-actions">
-                <button type="submit" class="btn btn-primary" disabled="@(!canPlace)" aria-describedby="@(canPlace ? null : "cannot-place")">Place order with obligation to pay</button>
+                @if (canPlace)
+                {
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: "Review and confirm order",
+                        Consequence: "Placing this order commits you to paying the total shown above.",
+                        ConfirmText: "Place order with obligation to pay",
+                        IsPrimary: true,
+                        Open: !ViewData.ModelState.IsValid || Model.IsUncertain,
+                        CheckboxName: nameof(Model.ConfirmOrder),
+                        CheckboxLabel: "I agree to pay for this order.",
+                        CheckboxChecked: Model.ConfirmOrder && !ViewData.ModelState.IsValid && Model.Fingerprint == review.Fingerprint)' />
+                }
+                else
+                {
+                    <button type="submit" class="btn btn-primary" disabled aria-describedby="cannot-place">Place order with obligation to pay</button>
+                }
             </div>
             @if (!canPlace)
             {

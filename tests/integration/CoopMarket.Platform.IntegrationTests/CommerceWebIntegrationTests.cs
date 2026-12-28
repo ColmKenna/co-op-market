@@ -1158,6 +1158,8 @@ public sealed class CommerceWebIntegrationTests
                      "value=\"F1\"", "I'll collect this myself, for free"
                  })
             Assert.Contains(text, html);
+        Assert.Contains(">Review and confirm order</summary>", html);
+        Assert.NotEmpty(Button(html));
         Assert.DoesNotContain("disabled", Button(html));
         Assert.Matches("<option[^>]*selected[^>]*>Cork<", html);
 
@@ -1167,6 +1169,21 @@ public sealed class CommerceWebIntegrationTests
             ["__RequestVerificationToken"] = ExtractToken(html), ["CheckoutId"] = checkout, ["Fingerprint"] = "F1", ["Name"] = "Al",
             ["County"] = "Kerry", ["Reference"] = "PO 7"
         };
+        api.Respond = request => request.RequestUri!.AbsolutePath == "/api/v1/checkout"
+            ? throw new InvalidOperationException("An unconfirmed order must not reach the API.")
+            : null;
+        html = await SendAsync();
+        Assert.Contains("<details class=\"prompt\" open", html);
+        Assert.Contains("id=\"ConfirmOrder-error\"", html);
+        Assert.Contains("aria-describedby=\"ConfirmOrder-error\"", html);
+        Assert.Contains("Confirm that you agree to pay for this order.", html);
+        Assert.Contains($"value=\"{checkout}\"", html);
+        Assert.Contains("value=\"F1\"", html);
+        Assert.Contains("value=\"PO 7\"", html);
+        Assert.Contains("value=\"Al\"", html);
+
+        api.Respond = null;
+        form["ConfirmOrder"] = "true";
         api.Responses["/api/v1/checkout"] = (HttpStatusCode.Conflict, "");
         api.Responses["/api/v1/checkout/review"] = (HttpStatusCode.OK, ReviewJson("null", "null", "F2"));
         html = await SendAsync();
@@ -1390,7 +1407,9 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("The order changed in the meantime.", await RefusedAsync("Deliver"));
 
         html = await ShowAsync("Dispatched", "\"expectedOn\":\"2026-07-09\",\"courier\":\"DPD\",\"tracking\":\"AB1\",");
-        Assert.Contains(">Mark as delivered</button>", html);
+        Assert.Contains(">Mark as delivered</summary>", html);
+        Assert.Contains(">Confirm delivery</button>", html);
+        Assert.Contains($"action=\"/orders/{OrderId}?handler=Deliver\"", html);
         Assert.Contains("value=\"2026-07-09\"", html);
         Assert.Contains("value=\"AB1\"", html);
         Assert.DoesNotContain("Cancel this order", html);
@@ -1584,7 +1603,8 @@ public sealed class CommerceWebIntegrationTests
         string html = await GetAsync($"/orders/{OrderId}");
         foreach (string text in new[]
                  {
-                     "You can answer until 15 July 2026", "Yes, it arrived and is fine", ">Tell the seller</button>",
+                     "You can answer until 15 July 2026", ">Yes, it arrived and is fine</summary>", ">Tell the seller</button>",
+                     ">Confirm receipt and complete order</button>", $"action=\"/orders/{OrderId}?handler=Received\"",
                      "Withdraw from contract here", "You can do it until 15 July 2026"
                  })
             Assert.Contains(text, html);

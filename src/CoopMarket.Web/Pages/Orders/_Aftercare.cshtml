@@ -18,9 +18,13 @@
         }
         @if (order.CanConfirm)
         {
-            <form method="post" asp-page="/Orders/Details" asp-page-handler="Received" asp-route-id="@order.Id">
-                <button type="submit" class="btn btn-primary">Yes, it arrived and is fine</button>
-            </form>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: "Yes, it arrived and is fine",
+                Consequence: "This completes your order and ends the 14-day window to report a problem here. You cannot reopen it.",
+                ConfirmText: "Confirm receipt and complete order",
+                Handler: "Received", Page: "/Orders/Details",
+                RouteValues: new Dictionary<string, string> { ["id"] = order.Id.ToString() },
+                IsPrimary: true)' />
         }
         @if (order.CanDispute)
         {
