@@ -1,16 +1,7 @@
-using CoopMarket.Api.Modules.Catalogue;
-using System.Globalization;
-using CoopMarket.Api.Email;
-using CoopMarket.Api.Modules.Alerts;
-using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Ordering;
-using CoopMarket.Api.Modules.Sharing;
-using CoopMarket.Api.Places;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Members;
 
@@ -36,23 +27,16 @@ internal sealed record PauseNotice(DateTimeOffset StartedAtUtc, DateTimeOffset D
 /// <summary>Pauses or deletes the accounts of members who ask for it, together with their data in every module.</summary>
 internal sealed class Departures(
     MembersDbContext db,
-    IListingDirectory listings,
     IMemberExchanges exchanges,
-    ICommerceDirectory commerce,
-    ICatalogueDirectory catalogue,
     IOrderingDirectory ordering,
-    AlertInbox alerts,
-    ISignInAccounts accounts,
-    IAccountDetails accountDetails,
-    IApiEmailSender emailSender,
-    IOptions<ApiEmailOptions> emailOptions,
+    MemberVisibility visibility,
+    DepartureWarningSender warnings,
+    MemberEraser eraser,
     TimeProvider clock,
     ILogger<Departures> logger)
 {
     public static readonly TimeSpan PauseDuration = TimeSpan.FromDays(90);
     public static readonly TimeSpan WarningLeadTime = TimeSpan.FromDays(14);
-
-    private const int DuplicatePrimaryKey = 2627;
 
     /// <summary>
     ///     How long to wait before anything is deleted. Whatever was sent at the same moment has arrived by then, and the
@@ -82,22 +66,9 @@ internal sealed class Departures(
             .SingleOrDefaultAsync(earlier => earlier.AccountId == accountId, cancellationToken);
         if (departure is null)
         {
-            if (await db.Members.Where(member => member.AccountId == accountId).Select(member => (Guid?)member.Id)
-                    .SingleOrDefaultAsync(cancellationToken) is not { } memberId)
+            departure = await TryInsertDepartureAsync(accountId, pauseDuration: null, cancellationToken);
+            if (departure is null)
                 return DepartureResult.NoProfile;
-
-            departure = new Departure { AccountId = accountId, MemberId = memberId, StartedAtUtc = clock.GetUtcNow() };
-            db.Departures.Add(departure);
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
-            {
-                // The same form was sent twice.
-            }
-
-            db.ChangeTracker.Clear();
         }
         else if (departure.FinishedAtUtc is null && departure.DeleteAtUtc is not null)
         {
@@ -133,29 +104,10 @@ internal sealed class Departures(
                 : DepartureResult.Unfinished;
         }
 
-        if (await db.Members.Where(member => member.AccountId == accountId).Select(member => (Guid?)member.Id)
-                .SingleOrDefaultAsync(cancellationToken) is not { } memberId)
+        departure = await TryInsertDepartureAsync(accountId, PauseDuration, cancellationToken);
+        if (departure is null)
             return DepartureResult.NoProfile;
 
-        DateTimeOffset now = clock.GetUtcNow();
-        departure = new Departure
-        {
-            AccountId = accountId,
-            MemberId = memberId,
-            StartedAtUtc = now,
-            DeleteAtUtc = now + PauseDuration
-        };
-        db.Departures.Add(departure);
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
-        {
-            // The same form was sent twice.
-        }
-
-        db.ChangeTracker.Clear();
         return await ConfirmAsync(departure, cancellationToken)
             ? DepartureResult.Started
             : DepartureResult.Unfinished;
@@ -182,10 +134,7 @@ internal sealed class Departures(
         bool isSuspended = await db.Suspensions.AsNoTracking()
             .AnyAsync(suspension => suspension.MemberId == departure.MemberId && suspension.EndedAtUtc == null, cancellationToken);
         if (!isSuspended)
-        {
-            await listings.SetHiddenAsync(departure.MemberId, isHidden: false, cancellationToken);
-            await commerce.SetHiddenAsync(departure.MemberId, isHidden: false, cancellationToken);
-        }
+            await visibility.SetHiddenAsync(departure.MemberId, isHidden: false, cancellationToken);
 
         return ReopenResult.Reopened;
     }
@@ -193,35 +142,80 @@ internal sealed class Departures(
     /// <summary>Sends 14-day warnings, deletes what is due, and forgets what finished a day ago. Failures are logged so the next run tries again.</summary>
     public async Task KeepTimeAsync(CancellationToken cancellationToken)
     {
-        DateTimeOffset now = clock.GetUtcNow(), started = now - WaitsFor, finished = now - KeptFor;
-        DateTimeOffset warningCutoff = now + WarningLeadTime;
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset started = now - WaitsFor;
 
-        await db.Departures.Where(departure => departure.FinishedAtUtc < finished).ExecuteDeleteAsync(cancellationToken);
+        await PurgeFinishedAsync(now - KeptFor, cancellationToken);
+        await SendDueWarningsAsync(now, now + WarningLeadTime, cancellationToken);
+        await ConfirmInterruptedAsync(now, started, cancellationToken);
+        await EraseDueAsync(now, started, cancellationToken);
+    }
 
-        if (emailSender.IsConfigured)
+    private async Task<Departure?> TryInsertDepartureAsync(
+        string accountId, TimeSpan? pauseDuration, CancellationToken cancellationToken)
+    {
+        if (await db.Members.Where(member => member.AccountId == accountId).Select(member => (Guid?)member.Id)
+                .SingleOrDefaultAsync(cancellationToken) is not { } memberId)
+            return null;
+
+        DateTimeOffset now = clock.GetUtcNow();
+        Departure departure = new()
         {
-            List<Departure> dueWarnings = await db.Departures.AsNoTracking()
-                .Where(departure => departure.FinishedAtUtc == null
-                                    && departure.ConfirmedAtUtc != null
-                                    && departure.DeleteAtUtc != null
-                                    && departure.WarningSentAtUtc == null
-                                    && departure.DeleteAtUtc <= warningCutoff
-                                    && departure.DeleteAtUtc > now)
-                .ToListAsync(cancellationToken);
-            foreach (Departure departure in dueWarnings)
-                await SendWarningAsync(departure, now, cancellationToken);
+            AccountId = accountId,
+            MemberId = memberId,
+            StartedAtUtc = now,
+            DeleteAtUtc = pauseDuration is { } duration ? now + duration : null
+        };
+        db.Departures.Add(departure);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
+        {
+            // The same form was sent twice.
         }
 
+        db.ChangeTracker.Clear();
+        return departure;
+    }
+
+    private Task PurgeFinishedAsync(DateTimeOffset finishedBefore, CancellationToken cancellationToken) =>
+        db.Departures.Where(departure => departure.FinishedAtUtc < finishedBefore)
+            .ExecuteDeleteAsync(cancellationToken);
+
+    private async Task SendDueWarningsAsync(
+        DateTimeOffset now, DateTimeOffset warningCutoff, CancellationToken cancellationToken)
+    {
+        if (!warnings.IsConfigured)
+            return;
+
+        List<Departure> dueWarnings = await db.Departures.AsNoTracking()
+            .Where(departure => departure.FinishedAtUtc == null
+                                && departure.ConfirmedAtUtc != null
+                                && departure.DeleteAtUtc != null
+                                && departure.WarningSentAtUtc == null
+                                && departure.DeleteAtUtc <= warningCutoff
+                                && departure.DeleteAtUtc > now)
+            .ToListAsync(cancellationToken);
+        foreach (Departure departure in dueWarnings)
+            await warnings.SendWarningAsync(departure, now, cancellationToken);
+    }
+
+    private async Task ConfirmInterruptedAsync(
+        DateTimeOffset now, DateTimeOffset startedBefore, CancellationToken cancellationToken)
+    {
         // Finish interrupted unconfirmed departures (both pauses and immediate deletions).
-        foreach (Departure departure in await db.Departures.AsNoTracking()
-                     .Where(departure => departure.FinishedAtUtc == null
-                                         && departure.ConfirmedAtUtc == null
-                                         && departure.StartedAtUtc <= started)
-                     .ToListAsync(cancellationToken))
+        List<Departure> unconfirmed = await db.Departures.AsNoTracking()
+            .Where(departure => departure.FinishedAtUtc == null
+                                && departure.ConfirmedAtUtc == null
+                                && departure.StartedAtUtc <= startedBefore)
+            .ToListAsync(cancellationToken);
+        foreach (Departure departure in unconfirmed)
             try
             {
                 if (await ConfirmAsync(departure, cancellationToken) && departure.DeleteAtUtc is null)
-                    await EraseAsync(departure, cancellationToken);
+                    await eraser.EraseAsync(departure, cancellationToken);
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
@@ -229,17 +223,22 @@ internal sealed class Departures(
                     now - departure.StartedAtUtc > LateAfter ? LogLevel.Error : LogLevel.Warning, error,
                     "Account {AccountId} is waiting to be confirmed since {StartedAtUtc}", departure.AccountId, departure.StartedAtUtc);
             }
+    }
 
+    private async Task EraseDueAsync(
+        DateTimeOffset now, DateTimeOffset startedBefore, CancellationToken cancellationToken)
+    {
         // Erase confirmed departures whose due time has arrived.
-        foreach (Departure departure in await db.Departures.AsNoTracking()
-                     .Where(departure => departure.FinishedAtUtc == null
-                                         && departure.ConfirmedAtUtc != null
-                                         && ((departure.DeleteAtUtc == null && departure.StartedAtUtc <= started)
-                                             || (departure.DeleteAtUtc != null && departure.DeleteAtUtc <= now)))
-                     .ToListAsync(cancellationToken))
+        List<Departure> due = await db.Departures.AsNoTracking()
+            .Where(departure => departure.FinishedAtUtc == null
+                                && departure.ConfirmedAtUtc != null
+                                && ((departure.DeleteAtUtc == null && departure.StartedAtUtc <= startedBefore)
+                                    || (departure.DeleteAtUtc != null && departure.DeleteAtUtc <= now)))
+            .ToListAsync(cancellationToken);
+        foreach (Departure departure in due)
             try
             {
-                await EraseAsync(departure, cancellationToken);
+                await eraser.EraseAsync(departure, cancellationToken);
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
@@ -248,43 +247,6 @@ internal sealed class Departures(
                     now - dueAt > LateAfter ? LogLevel.Error : LogLevel.Warning, error,
                     "Account {AccountId} is waiting to be deleted since {DueAtUtc}", departure.AccountId, dueAt);
             }
-    }
-
-    private async Task SendWarningAsync(Departure departure, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        try
-        {
-            AccountDetails details = await accountDetails.GetAsync(departure.AccountId, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(details.Email))
-            {
-                string deleteDate = Ireland.At(departure.DeleteAtUtc!.Value)
-                    .ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
-                string websiteUrl = emailOptions.Value.WebsiteUrl.TrimEnd('/');
-                await emailSender.SendAsync(
-                    new ApiEmailMessage(
-                        details.Email,
-                        "Your paused coop-market account will be deleted soon",
-                        $"""
-                         Your coop-market account is paused and will be permanently deleted on {deleteDate}.
-
-                         If you want to keep your account, sign in at {websiteUrl} and choose Reopen before that date.
-
-                         If you do nothing, your account and personal data will be permanently deleted on {deleteDate}.
-                         """),
-                    cancellationToken);
-            }
-
-            await db.Departures
-                .Where(row => row.AccountId == departure.AccountId
-                              && row.WarningSentAtUtc == null
-                              && row.FinishedAtUtc == null)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.WarningSentAtUtc, now), cancellationToken);
-        }
-        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
-        {
-            logger.LogWarning(
-                error, "Pre-deletion warning email for account {AccountId} failed and will be retried", departure.AccountId);
-        }
     }
 
     /// <summary>
@@ -306,46 +268,7 @@ internal sealed class Departures(
         DateTimeOffset now = clock.GetUtcNow();
         await unconfirmed.ExecuteUpdateAsync(
             update => update.SetProperty(waiting => waiting.ConfirmedAtUtc, now), cancellationToken);
-        await listings.SetHiddenAsync(departure.MemberId, isHidden: true, cancellationToken);
-        await commerce.SetHiddenAsync(departure.MemberId, isHidden: true, cancellationToken);
+        await visibility.SetHiddenAsync(departure.MemberId, isHidden: true, cancellationToken);
         return true;
-    }
-
-    /// <summary>Every step is safe to repeat. The account goes last, because the sign-in server then writes to the member that all is done.</summary>
-    private async Task EraseAsync(Departure departure, CancellationToken cancellationToken)
-    {
-        await listings.EraseAsync(departure.MemberId, cancellationToken);
-        await exchanges.EraseAsync(departure.MemberId, cancellationToken);
-        await ordering.EraseAsync(departure.MemberId, cancellationToken);
-        await catalogue.EraseAsync(departure.MemberId, cancellationToken);
-        await commerce.EraseAsync(departure.MemberId, cancellationToken);
-        await alerts.EraseAsync(departure.MemberId, cancellationToken);
-        await EraseProfileAsync(departure.MemberId, cancellationToken);
-        await accounts.DeleteAsync(departure.AccountId, cancellationToken);
-
-        DateTimeOffset now = clock.GetUtcNow();
-        await db.Departures.Where(done => done.AccountId == departure.AccountId)
-            .ExecuteUpdateAsync(update => update.SetProperty(done => done.FinishedAtUtc, now), cancellationToken);
-    }
-
-    private async Task EraseProfileAsync(Guid memberId, CancellationToken cancellationToken)
-    {
-        // Suspensions stay on record, and are kept for a time that starts when they end.
-        DateTimeOffset now = clock.GetUtcNow();
-        await db.Suspensions.Where(suspension => suspension.MemberId == memberId)
-            .ExecuteUpdateAsync(
-                update => update.SetProperty(suspension => suspension.EndedAtUtc, suspension => suspension.EndedAtUtc ?? now)
-                    .SetProperty(suspension => suspension.MustApply, false),
-                cancellationToken);
-        await db.EvidencePictures
-            .Where(picture => db.Verifications.Any(
-                verification => verification.Id == picture.VerificationId && verification.MemberId == memberId))
-            .ExecuteDeleteAsync(cancellationToken);
-        await db.Verifications.Where(verification => verification.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
-        await db.Vouches.Where(vouch => vouch.AuthorId == memberId || vouch.SubjectId == memberId)
-            .ExecuteDeleteAsync(cancellationToken);
-        await db.Blocks.Where(block => block.BlockerId == memberId || block.BlockedId == memberId)
-            .ExecuteDeleteAsync(cancellationToken);
-        await db.Members.Where(member => member.Id == memberId).ExecuteDeleteAsync(cancellationToken);
     }
 }
