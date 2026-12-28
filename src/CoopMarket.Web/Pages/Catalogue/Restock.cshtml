@@ -1,4 +1,5 @@
 @page "/catalogue/restock"
+@using CoopMarket.Web.Pages.Shared
 @model CoopMarket.Web.Pages.Catalogue.RestockModel
 @{
     ViewData["Title"] = "My restock notifications";
@@ -21,20 +22,26 @@ else if (Model.Requests.Length == 0)
 else
 {
     <p>Each request ends after one alert. You can also <a asp-page="/Account/Notifications">manage Business emails</a>.</p>
-    @foreach (var request in Model.Requests)
+    @for (int i = 0; i < Model.Requests.Length; i++)
     {
-        <section class="card">
-            @if (request.Name is { } name)
-            {
-                <h2><a asp-page="/Catalogue/Details" asp-route-id="@request.ProductId">@name</a></h2>
-            }
-            else
-            {
-                <h2>Product currently unavailable</h2>
-            }
+        var request = Model.Requests[i];
+        string headingId = $"restock-{request.ProductId}";
+        string context = $"for {request.Name ?? "unavailable product"}, request {i + 1}";
+        <section class="card" aria-labelledby="@headingId">
+            <h2 id="@headingId">
+                @if (request.Name is { } name)
+                {
+                    <a asp-page="/Catalogue/Details" asp-route-id="@request.ProductId">@name</a>
+                }
+                else
+                {
+                    <text>Product currently unavailable</text>
+                }
+            </h2>
             <p>Requested @IrishTime.Describe(request.RequestedAtUtc)</p>
             <form method="post">
-                <button type="submit" name="id" value="@request.ProductId" class="btn btn-secondary">Cancel restock notification</button>
+                <partial name="_ItemActionButton" model='new ItemActionButton(
+                    "Cancel restock notification", context, "id", request.ProductId.ToString())' />
             </form>
         </section>
     }

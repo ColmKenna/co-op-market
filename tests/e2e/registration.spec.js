@@ -139,7 +139,7 @@ test('a visitor registers, confirms in another browser, gets a member profile, r
   await copy.close();
   await page.goto(profile);
   await page.getByRole('link', { name: 'Pause or delete my account' }).click();
-  await page.getByRole('button', { name: 'Delete my account for good' }).click();
+  await page.locator('summary', { hasText: 'Delete my account for good' }).click();
   await page.getByRole('button', { name: 'Confirm permanent deletion' }).click();
   await expect(page.getByRole('heading', { name: 'We are deleting your account' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();

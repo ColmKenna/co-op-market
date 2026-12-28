@@ -1,4 +1,5 @@
 @page "/products"
+@using CoopMarket.Web.Pages.Shared
 @model CoopMarket.Web.Pages.Products.IndexModel
 @{
     ViewData["Title"] = "My products";
@@ -73,38 +74,46 @@ else
             </form>
             <h3>Images (@selected.ImageIds.Length/10)</h3>
             <p>The first image is the thumbnail. Removing the last image makes a published product a draft.</p>
-            @for (int i = 0; i < selected.ImageIds.Length; i++)
-            {
-                Guid imageId = selected.ImageIds[i];
-                <form method="post" asp-page-handler="Change" asp-route-business="@Model.Business">
-                    <input type="hidden" name="Edit" value="@selected.Id" />
-                    <input type="hidden" name="Version" value="@selected.Version" />
-                    <input type="hidden" name="imageId" value="@imageId" />
-                    <img src="@Url.Page("/Products/Index", "Image", new { id = selected.Id, imageId })"
-                         alt="@selected.Name, image @(i + 1)" width="128" loading="lazy" />
-                    @if (i > 0)
-                    {
-                        <button class="btn btn-secondary" name="action" value="earlier">Move earlier</button>
-                    }
-                    @if (i + 1 < selected.ImageIds.Length)
-                    {
-                        <button class="btn btn-secondary" name="action" value="later">Move later</button>
-                    }
-                </form>
-                <partial name="_ConfirmAction" model='new ConfirmAction(
-                    TriggerText: $"Remove image {i + 1}",
-                    Consequence: selected.ImageIds.Length == 1 && selected.State == "Active"
-                        ? "Removing the last image will return this product to draft. You cannot undo this."
-                        : "This permanently removes the image from the product.",
-                    ConfirmText: $"Confirm removal of image {i + 1}",
-                    Handler: "Change",
-                    RouteValues: Model.Business is { } business ? new Dictionary<string, string> { ["business"] = business.ToString() } : null,
-                    HiddenFields: new Dictionary<string, string?>
-                    {
-                        ["Edit"] = selected.Id.ToString(), ["Version"] = selected.Version,
-                        ["imageId"] = imageId.ToString(), ["action"] = "remove"
-                    })' />
-            }
+            <ol>
+                @for (int i = 0; i < selected.ImageIds.Length; i++)
+                {
+                    Guid imageId = selected.ImageIds[i];
+                    string imageName = $"image {i + 1}";
+                    <li>
+                        <img src="@Url.Page("/Products/Index", "Image", new { id = selected.Id, imageId })"
+                             alt="@selected.Name, @imageName" width="128" loading="lazy" />
+                        @if (selected.ImageIds.Length > 1)
+                        {
+                            <form method="post" asp-page-handler="Change" asp-route-business="@Model.Business">
+                                <input type="hidden" name="Edit" value="@selected.Id" />
+                                <input type="hidden" name="Version" value="@selected.Version" />
+                                <input type="hidden" name="imageId" value="@imageId" />
+                                @if (i > 0)
+                                {
+                                    <partial name="_ItemActionButton" model='new ItemActionButton("Move earlier", imageName, "action", "earlier")' />
+                                }
+                                @if (i + 1 < selected.ImageIds.Length)
+                                {
+                                    <partial name="_ItemActionButton" model='new ItemActionButton("Move later", imageName, "action", "later")' />
+                                }
+                            </form>
+                        }
+                        <partial name="_ConfirmAction" model='new ConfirmAction(
+                            TriggerText: $"Remove {imageName}",
+                            Consequence: selected.ImageIds.Length == 1 && selected.State == "Active"
+                                ? "Removing the last image will return this product to draft. You cannot undo this."
+                                : "This permanently removes the image from the product.",
+                            ConfirmText: $"Confirm removal of {imageName}",
+                            Handler: "Change",
+                            RouteValues: Model.Business is { } business ? new Dictionary<string, string> { ["business"] = business.ToString() } : null,
+                            HiddenFields: new Dictionary<string, string?>
+                            {
+                                ["Edit"] = selected.Id.ToString(), ["Version"] = selected.Version,
+                                ["imageId"] = imageId.ToString(), ["action"] = "remove"
+                            })' />
+                    </li>
+                }
+            </ol>
             @if (selected.ImageIds.Length < 10)
             {
                 <form method="post" asp-page-handler="Upload" asp-route-business="@Model.Business" enctype="multipart/form-data" class="form-stack">

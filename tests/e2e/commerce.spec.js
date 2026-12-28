@@ -148,7 +148,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.goto('/catalogue');
   await page.getByRole('link', { name: 'My restock notifications' }).click();
   await expect(page.getByRole('heading', { name: 'Carrots', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel restock notification' }).click();
+  await page.getByRole('region', { name: 'Carrots' })
+    .getByRole('button', { name: /Cancel restock notification for Carrots/ }).click();
   await expect(page.getByText('You have no pending restock notifications.')).toBeVisible();
   await page.goto(buyerPage);
   await expect(page.getByRole('button', { name: 'Notify me when available' })).toBeVisible();
@@ -167,7 +168,8 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByText('Free delivery', { exact: true })).toBeVisible();
   await expect(page.getByText('VAT number IE1234567T')).toBeVisible();
   await page.goto(sellerPage);
-  await page.getByRole('button', { name: 'Remove image 1' }).click();
+  await page.locator('summary', { hasText: 'Remove image 1' }).click();
+  await expect(page.getByText(/Removing the last image will return this product to draft/)).toBeVisible();
   await page.getByRole('button', { name: 'Confirm removal of image 1' }).click();
   await expect(page.getByRole('heading', { name: 'Carrots · DRAFT' })).toBeVisible();
 
@@ -345,14 +347,14 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByLabel('Expected delivery date').fill(nextWeek);
   await page.getByLabel('Tracking number (optional)').fill('AB123');
   await page.getByRole('button', { name: 'Mark as sent' }).click();
-  await expect(page.getByRole('button', { name: 'Mark as delivered' })).toBeVisible();
+  await expect(page.locator('summary', { hasText: 'Mark as delivered' })).toBeVisible();
   await page.getByRole('link', { name: 'Orders received' }).click();
   await page.getByLabel('Buyer or order number').fill('Brid');
   await page.getByRole('combobox', { name: 'Order' }).selectOption({ label: 'Sent' });
   await page.getByRole('button', { name: 'Filter' }).click();
   await expect(page.getByRole('row', { name: /Brid Buyer/ })).toContainText('due in 14 days');
   await page.goto(order);
-  await page.getByRole('button', { name: 'Mark as delivered' }).click();
+  await page.locator('summary', { hasText: 'Mark as delivered' }).click();
   await page.getByRole('button', { name: 'Confirm delivery' }).click();
   await expect(page.getByText('The buyer has 14 days to say that something is wrong.')).toBeVisible();
   // The buyer says what is wrong, and the seller answers.

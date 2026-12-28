@@ -815,6 +815,51 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_IdentifyEachImageAndRestockActionIncludingUnavailableProducts()
+    {
+        string[] ids = [MemberId, ProductId, OrderId];
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/me/products"] = (HttpStatusCode.OK, $$"""
+                    {"complete":true,"categories":[],"products":[{"id":"{{ProductId}}","name":"Carrots","state":"Active",
+                    "sku":"SKU1","description":"Fresh","version":"AA==","imageIds":["{{MemberId}}","{{ProductId}}","{{OrderId}}"],
+                    "unit":"box","minimumOrderQuantity":1}]}
+                    """),
+                ["/api/v1/catalogue/me/restock"] = (HttpStatusCode.OK, $$"""
+                    [{"productId":"{{MemberId}}","name":"Carrots","requestedAtUtc":"2026-07-01T10:00:00Z"},
+                     {"productId":"{{ProductId}}","name":null,"requestedAtUtc":"2026-07-01T11:00:00Z"},
+                     {"productId":"{{OrderId}}","name":null,"requestedAtUtc":"2026-07-01T12:00:00Z"}]
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string products = await client.GetStringAsync($"/products?edit={ProductId}");
+        string list = Regex.Match(products, @"<ol>.*?</ol>", RegexOptions.Singleline).Value;
+        var images = Regex.Matches(list, "<li>.*?</li>", RegexOptions.Singleline);
+        Assert.Equal(3, images.Count);
+        string restock = await client.GetStringAsync("/catalogue/restock");
+        for (int i = 0; i < ids.Length; i++)
+        {
+            string item = images[i].Value;
+            Assert.Equal(i > 0, item.Contains($"Move earlier<span class=\"sr-only\"> image {i + 1}</span>"));
+            Assert.Equal(i < 2, item.Contains($"Move later<span class=\"sr-only\"> image {i + 1}</span>"));
+            Assert.Contains($">Remove image {i + 1}</summary>", item);
+            Assert.Contains($">Confirm removal of image {i + 1}</button>", item);
+            string removal = item[item.IndexOf("<details", StringComparison.Ordinal)..];
+            Assert.Contains($"name=\"imageId\" value=\"{ids[i]}\"", removal);
+            Assert.Contains("name=\"action\" value=\"remove\"", removal);
+            Assert.Contains($"aria-labelledby=\"restock-{ids[i]}\"", restock);
+            Assert.Contains($"<h2 id=\"restock-{ids[i]}\"", restock);
+            string name = i == 0 ? "Carrots" : "unavailable product";
+            Assert.Contains($"Cancel restock notification<span class=\"sr-only\"> for {name}, request {i + 1}</span>", restock);
+        }
+    }
+
+    [Fact]
     public async Task Should_ShowDraftAndExplainMissingPhotoOnPublish()
     {
         Guid id = Guid.NewGuid();
