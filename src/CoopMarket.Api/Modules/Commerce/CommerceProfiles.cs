@@ -89,75 +89,8 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         {
             while (true)
             {
-                db.ChangeTracker.Clear();
-                // Explicit transaction so clearing the previous default and setting the new one happen together.
-                await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-                List<MemberRole> existing = await db.MemberRoles
-                    .Where(role => role.MemberId == memberId)
-                    .OrderBy(role => role.Role)
-                    .ToListAsync(cancellationToken);
-
-                if (existing.Any(role => !requested.Contains(role.Role)))
-                    return CommerceSaveResult<CommerceProfileSnapshot>.Invalid("roles", "Roles can be added, not removed.");
-
-                CommerceRole? resolvedDefault = ResolveDefaultRole(requested, defaultRole, out Dictionary<string, string[]>? errors);
-                if (errors is not null)
-                    return CommerceSaveResult<CommerceProfileSnapshot>.Invalid(errors);
-
-                DateTimeOffset now = clock.GetUtcNow();
-                bool clearedDefault = false;
-                foreach (MemberRole role in existing)
-                {
-                    bool shouldBeDefault = role.Role == resolvedDefault;
-                    if (role.IsDefault && !shouldBeDefault)
-                    {
-                        role.IsDefault = false;
-                        clearedDefault = true;
-                    }
-                }
-
-                try
-                {
-                    // Flush the cleared flag before setting IsDefault = 1 on another row (IX_MemberRoles_OneDefault).
-                    if (clearedDefault)
-                        await db.SaveChangesAsync(cancellationToken);
-
-                    foreach (MemberRole role in existing)
-                        role.IsDefault = role.Role == resolvedDefault;
-
-                    HashSet<CommerceRole> existingSet = existing.Select(role => role.Role).ToHashSet();
-                    foreach (CommerceRole role in requested)
-                    {
-                        if (existingSet.Contains(role))
-                            continue;
-
-                        var added = new MemberRole
-                        {
-                            MemberId = memberId,
-                            Role = role,
-                            IsDefault = role == resolvedDefault,
-                            AddedAtUtc = now
-                        };
-                        db.MemberRoles.Add(added);
-                        existing.Add(added);
-                    }
-
-                    await db.SaveChangesAsync(cancellationToken);
-                    await transaction.CommitAsync(cancellationToken);
-
-                    Business? business = await db.Businesses.AsNoTracking()
-                        .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
-                    return CommerceSaveResult<CommerceProfileSnapshot>.Ok(
-                        ToSnapshot(memberId, [.. existing.OrderBy(role => role.Role)], business));
-                }
-                catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                }
+                if (await TrySaveRolesAttemptAsync(memberId, requested, defaultRole, cancellationToken) is { } result)
+                    return result;
             }
         });
     }
@@ -174,47 +107,8 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 
         while (true)
         {
-            Business? business = await db.Businesses
-                .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
-            DateTimeOffset now = clock.GetUtcNow();
-
-            if (business is null)
-            {
-                business = new Business
-                {
-                    Id = Guid.NewGuid(),
-                    OwnerMemberId = memberId,
-                    CreatedAtUtc = now,
-                    UpdatedAtUtc = now
-                };
-                Apply(business, normalized);
-                db.Businesses.Add(business);
-                db.BusinessChanges.Add(NewChange(business, memberId, now, "Created"));
-            }
-            else
-            {
-                List<string> changed = BusinessProfileValidator.DescribeChanges(business, normalized);
-                if (changed.Count == 0)
-                    return CommerceSaveResult<BusinessProfileSnapshot>.Ok(ToBusinessSnapshot(business));
-
-                Apply(business, normalized);
-                business.UpdatedAtUtc = now;
-                db.BusinessChanges.Add(NewChange(business, memberId, now, string.Join(", ", changed)));
-            }
-
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                return CommerceSaveResult<BusinessProfileSnapshot>.Ok(ToBusinessSnapshot(business));
-            }
-            catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
-            {
-                db.ChangeTracker.Clear();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                db.ChangeTracker.Clear();
-            }
+            if (await TrySaveBusinessAttemptAsync(memberId, normalized, cancellationToken) is { } result)
+                return result;
         }
     }
 
@@ -271,13 +165,6 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         await db.MemberRoles.Where(role => role.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
     }
 
-    private Task<bool> HasBusinessRoleAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.MemberRoles.AsNoTracking()
-            .AnyAsync(
-                role => role.MemberId == memberId &&
-                        (role.Role == CommerceRole.Wholesaler || role.Role == CommerceRole.Retailer),
-                cancellationToken);
-
     internal static CommerceRole? ResolveDefaultRole(
         CommerceRole[] requested, CommerceRole? defaultRole, out Dictionary<string, string[]>? errors)
     {
@@ -303,6 +190,155 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         };
         return null;
     }
+
+    private async Task<CommerceSaveResult<CommerceProfileSnapshot>?> TrySaveRolesAttemptAsync(
+        Guid memberId, CommerceRole[] requested, CommerceRole? defaultRole, CancellationToken cancellationToken)
+    {
+        db.ChangeTracker.Clear();
+        // Explicit transaction so clearing the previous default and setting the new one happen together.
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        List<MemberRole> existing = await db.MemberRoles
+            .Where(role => role.MemberId == memberId)
+            .OrderBy(role => role.Role)
+            .ToListAsync(cancellationToken);
+
+        if (existing.Any(role => !requested.Contains(role.Role)))
+            return CommerceSaveResult<CommerceProfileSnapshot>.Invalid("roles", "Roles can be added, not removed.");
+
+        CommerceRole? resolvedDefault = ResolveDefaultRole(requested, defaultRole, out Dictionary<string, string[]>? errors);
+        if (errors is not null)
+            return CommerceSaveResult<CommerceProfileSnapshot>.Invalid(errors);
+
+        try
+        {
+            await ClearPreviousDefaultAsync(existing, resolvedDefault, cancellationToken);
+            ApplyRoleChanges(memberId, existing, requested, resolvedDefault, clock.GetUtcNow());
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            Business? business = await db.Businesses.AsNoTracking()
+                .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
+            return CommerceSaveResult<CommerceProfileSnapshot>.Ok(
+                ToSnapshot(memberId, [.. existing.OrderBy(role => role.Role)], business));
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return null;
+        }
+    }
+
+    private async Task ClearPreviousDefaultAsync(
+        List<MemberRole> existing, CommerceRole? resolvedDefault, CancellationToken cancellationToken)
+    {
+        bool clearedDefault = false;
+        foreach (MemberRole role in existing)
+        {
+            if (role.IsDefault && role.Role != resolvedDefault)
+            {
+                role.IsDefault = false;
+                clearedDefault = true;
+            }
+        }
+
+        // Flush the cleared flag before setting IsDefault = 1 on another row (IX_MemberRoles_OneDefault).
+        if (clearedDefault)
+            await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private void ApplyRoleChanges(
+        Guid memberId, List<MemberRole> existing, CommerceRole[] requested, CommerceRole? resolvedDefault,
+        DateTimeOffset now)
+    {
+        foreach (MemberRole role in existing)
+            role.IsDefault = role.Role == resolvedDefault;
+
+        HashSet<CommerceRole> existingSet = [.. existing.Select(role => role.Role)];
+        foreach (CommerceRole role in requested)
+        {
+            if (existingSet.Contains(role))
+                continue;
+
+            var added = new MemberRole
+            {
+                MemberId = memberId,
+                Role = role,
+                IsDefault = role == resolvedDefault,
+                AddedAtUtc = now
+            };
+            db.MemberRoles.Add(added);
+            existing.Add(added);
+        }
+    }
+
+    private async Task<CommerceSaveResult<BusinessProfileSnapshot>?> TrySaveBusinessAttemptAsync(
+        Guid memberId, NormalizedBusiness normalized, CancellationToken cancellationToken)
+    {
+        Business? business = await db.Businesses
+            .SingleOrDefaultAsync(profile => profile.OwnerMemberId == memberId, cancellationToken);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        if (business is null)
+            business = CreateNewBusiness(memberId, normalized, now);
+        else if (!TryUpdateBusiness(business, memberId, normalized, now))
+            return CommerceSaveResult<BusinessProfileSnapshot>.Ok(ToBusinessSnapshot(business));
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return CommerceSaveResult<BusinessProfileSnapshot>.Ok(ToBusinessSnapshot(business));
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
+        {
+            db.ChangeTracker.Clear();
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            return null;
+        }
+    }
+
+    private Business CreateNewBusiness(Guid memberId, NormalizedBusiness normalized, DateTimeOffset now)
+    {
+        var business = new Business
+        {
+            Id = Guid.NewGuid(),
+            OwnerMemberId = memberId,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        Apply(business, normalized);
+        db.Businesses.Add(business);
+        db.BusinessChanges.Add(NewChange(business, memberId, now, "Created"));
+        return business;
+    }
+
+    private bool TryUpdateBusiness(Business business, Guid memberId, NormalizedBusiness normalized, DateTimeOffset now)
+    {
+        List<string> changed = BusinessProfileValidator.DescribeChanges(business, normalized);
+        if (changed.Count == 0)
+            return false;
+
+        Apply(business, normalized);
+        business.UpdatedAtUtc = now;
+        db.BusinessChanges.Add(NewChange(business, memberId, now, string.Join(", ", changed)));
+        return true;
+    }
+
+    private Task<bool> HasBusinessRoleAsync(Guid memberId, CancellationToken cancellationToken) =>
+        db.MemberRoles.AsNoTracking()
+            .AnyAsync(
+                role => role.MemberId == memberId &&
+                        (role.Role == CommerceRole.Wholesaler || role.Role == CommerceRole.Retailer),
+                cancellationToken);
 
     private static void Apply(Business business, NormalizedBusiness normalized)
     {
