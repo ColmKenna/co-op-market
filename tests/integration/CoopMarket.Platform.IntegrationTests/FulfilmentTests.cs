@@ -156,13 +156,4 @@ public sealed class FulfilmentTests(SqlServerFixture sqlServer) : OrderTests(sql
 
     private static Task<HttpResponseMessage> PutAsync(HttpClient client, Guid id, object input) =>
         client.PutAsJsonAsync($"{OrdersPath}/{id}/status", input);
-
-    private static Task<HttpStatusCode> MoveAsync(HttpClient client, Guid id, object input) =>
-        StatusOfAsync(PutAsync(client, id, input));
-
-    private Task<(int Available, int Reserved)> StockAsync(Guid product) => WithAsync<CatalogueDbContext, (int, int)>(async db =>
-    {
-        Product found = await db.Products.SingleAsync(existing => existing.Id == product);
-        return (found.Available, found.Reserved);
-    });
 }

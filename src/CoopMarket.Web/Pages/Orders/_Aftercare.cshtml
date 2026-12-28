@@ -1,0 +1,113 @@
+@model CoopMarket.Web.Pages.Orders.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    var order = Model.Order!;
+    var withdrawals = order.Withdrawals ?? [];
+    var dispute = order.Dispute;
+    bool isRefused = Model.WasRefused && Model.Message is not null;
+    string buyer = order.IsYours ? "You" : "The buyer";
+}
+@if (order.CanConfirm || order.CanDispute)
+{
+    <section class="card aftercare">
+        <h2>Did everything arrive?</h2>
+        @if (order.AnswerUntil is { } until)
+        {
+            <p>You can answer until @IrishTime.Describe(until). Without an answer, the order completes by itself after that.</p>
+        }
+        @if (order.CanConfirm)
+        {
+            <form method="post" asp-page="/Orders/Details" asp-page-handler="Received" asp-route-id="@order.Id">
+                <button type="submit" class="btn btn-primary">Yes, it arrived and is fine</button>
+            </form>
+        }
+        @if (order.CanDispute)
+        {
+            <details class="prompt" open="@isRefused">
+                <summary class="btn btn-secondary">Something is wrong</summary>
+                <div class="prompt-panel">
+                    <p>Tell the seller what is wrong, such as what is missing or damaged. Then you settle it together here. Reminders to pay stop meanwhile. You can do this once for each order.</p>
+                    <form method="post" asp-page="/Orders/Details" asp-page-handler="Write" asp-route-id="@order.Id" class="form-stack">
+                        <input type="hidden" asp-for="MessageId" />
+                        <div class="field">
+                            <label asp-for="Message">What is wrong?</label>
+                            <textarea asp-for="Message" rows="4" maxlength="2000" required aria-describedby="message-error"></textarea>
+                            <span id="message-error" asp-validation-for="Message"></span>
+                        </div>
+                        <button type="submit" class="btn btn-secondary">Tell the seller</button>
+                    </form>
+                </div>
+            </details>
+        }
+    </section>
+}
+@if (dispute is not null)
+{
+    <section class="card aftercare" id="dispute">
+        <h2>@(dispute.ClosedAtUtc is null ? $"{buyer} said that something is wrong" : "Closed dispute")</h2>
+        @if (dispute.ClosedAtUtc is { } closed)
+        {
+            <p>@(dispute.IsClosedByBuyer ? $"{buyer} closed it as settled" : "It closed because nobody wrote for 30 days"), @IrishTime.Describe(closed).</p>
+        }
+        else
+        {
+            <p>
+                Settle it together here. Coop-market doesn't decide who is right. If nobody writes, it closes by itself on @IrishTime.Describe(dispute.ClosesOn).
+                @(order.IsYours ? "" : "You can give a credit note for some or all of the amount under Payments.")
+            </p>
+        }
+        <ol class="payments">
+            @foreach (var message in dispute.Messages)
+            {
+                <li>
+                    <p><strong>@(message.IsYours ? "You" : order.IsYours ? order.Seller.Name : order.Buyer.Name)</strong> <span class="hint">@IrishTime.Describe(message.SentAtUtc)</span></p>
+                    <p class="multiline">@message.Text</p>
+                </li>
+            }
+        </ol>
+        @if (dispute.ClosedAtUtc is null)
+        {
+            <form method="post" asp-page="/Orders/Details" asp-page-handler="Write" asp-route-id="@order.Id" class="form-stack">
+                <input type="hidden" asp-for="MessageId" />
+                <div class="field">
+                    <label asp-for="Message">Write to @(order.IsYours ? order.Seller.Name : order.Buyer.Name)</label>
+                    <textarea asp-for="Message" rows="3" maxlength="2000" required aria-describedby="message-error"></textarea>
+                    <span id="message-error" asp-validation-for="Message"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+            @if (order.IsYours)
+            {
+                <details class="prompt">
+                    <summary class="btn btn-secondary">It is settled</summary>
+                    <div class="prompt-panel">
+                        <p>This closes the dispute for good and completes the order. If you still wait for money or goods from the seller, wait until you have them.</p>
+                        <form method="post" asp-page="/Orders/Details" asp-page-handler="Settled" asp-route-id="@order.Id">
+                            <button type="submit" class="btn btn-secondary">Close the dispute</button>
+                        </form>
+                    </div>
+                </details>
+            }
+        }
+    </section>
+}
+@if (order.CanWithdraw || withdrawals.Length > 0)
+{
+    <section class="card aftercare">
+        <h2>@(order.IsYours ? "Changing your mind" : "The buyer changed their mind")</h2>
+        @foreach (var withdrawal in withdrawals)
+        {
+            <p>
+                @buyer withdrew from products in this order, @IrishTime.Describe(withdrawal.AtUtc). They are marked below.
+                @(order.IsYours
+                    ? $"If you have them, send them back by {IrishTime.Describe(withdrawal.SettleBy)}. The seller pays back what you paid for them by then too, but may wait until they are back or you show that you sent them."
+                    : $"If they paid already, pay it back by {IrishTime.Describe(withdrawal.SettleBy)}. If you sent the products, you may wait until they are back or the buyer shows that they sent them. The credit note is made already. Correct your stock when the products are back.")
+            </p>
+        }
+        @if (order.CanWithdraw)
+        {
+            <p>You don't have to give a reason. You can do it until @(order.AnswerUntil is { } last ? IrishTime.Describe(last) : "14 days after you receive the order").</p>
+            <p><a class="btn btn-secondary" asp-page="/Orders/Withdraw" asp-route-id="@order.Id">Withdraw from contract here</a></p>
+        }
+    </section>
+}

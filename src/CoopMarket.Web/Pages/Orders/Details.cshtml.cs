@@ -37,6 +37,11 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
     [BindProperty] public decimal? CreditAmount { get; set; }
     [BindProperty] public string? CreditReason { get; set; }
 
+    /// <summary>Chosen here, so that sending the form twice writes one message.</summary>
+    [BindProperty] public Guid MessageId { get; set; }
+
+    [BindProperty] public string? Message { get; set; }
+
     public DateOnly Today { get; } = IrishTime.Today(clock);
 
     /// <summary>Whether the seller chose something that the API refused.</summary>
@@ -52,6 +57,8 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
             (PaymentId, Amount, PaidOn) = (Guid.NewGuid(), Order?.Invoice.Balance, IrishTime.ToHtmlDate(Today));
         if (NoteId == Guid.Empty)
             NoteId = Guid.NewGuid();
+        if (MessageId == Guid.Empty)
+            MessageId = Guid.NewGuid();
         return result.Status switch
         {
             HttpStatusCode.NotFound => NotFound(),
@@ -90,7 +97,7 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
             token);
 
     public Task<IActionResult> OnPostDeliverAsync(Guid id, CancellationToken token) =>
-        MoveAsync(id, new OrderProgressInput(OrderStatus.Delivered), "The order is finished on your side.", token);
+        MoveAsync(id, new OrderProgressInput(OrderStatus.Delivered), "Saved. The buyer has 14 days to say that something is wrong. After that, the order completes by itself.", token);
 
     public Task<IActionResult> OnPostCancelAsync(Guid id, CancellationToken token) =>
         MoveAsync(
@@ -110,6 +117,16 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         SaveAsync(
             id, () => api.GiveCreditNoteAsync(id, NoteId, CreditAmount, CreditReason, token),
             "The buyer gets the credit note by email.", token);
+
+    public Task<IActionResult> OnPostReceivedAsync(Guid id, CancellationToken token) =>
+        SaveAsync(id, () => api.ConfirmReceiptAsync(id, token), "Thank you. The order is complete.", token);
+
+    public Task<IActionResult> OnPostWriteAsync(Guid id, CancellationToken token) =>
+        SaveAsync(
+            id, () => api.WriteAboutDisputeAsync(id, MessageId, Message, token), "Your message is sent.", token);
+
+    public Task<IActionResult> OnPostSettledAsync(Guid id, CancellationToken token) =>
+        SaveAsync(id, () => api.CloseDisputeAsync(id, token), "The dispute is closed, and the order is complete.", token);
 
     private Task<IActionResult> MoveAsync(Guid id, OrderProgressInput input, string message, CancellationToken token) =>
         SaveAsync(id, () => api.MoveOrderAsync(id, input, token), message, token);
@@ -139,7 +156,7 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         {
             // What was filled in is about how the order was before.
             ModelState.Clear();
-            (PaymentId, NoteId) = (Guid.Empty, Guid.Empty);
+            (PaymentId, NoteId, MessageId) = (Guid.Empty, Guid.Empty, Guid.Empty);
         }
 
         if (!ModelState.AddErrors(result))

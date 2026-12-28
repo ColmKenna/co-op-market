@@ -10,7 +10,8 @@ namespace CoopMarket.Api.Modules.Catalogue;
 internal sealed record DraftRequest(
     string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
     Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
-    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null)
+    string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null,
+    bool IsFinalSale = false)
 {
     public Dictionary<string, string[]> Validate()
     {
@@ -80,7 +81,7 @@ internal static class CatalogueEndpoints
             .Select(p => new
             {
                 p.Id, p.Name, p.Sku, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Version, p.Sellable, p.StockStatus,
-                ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.CategoryId,
+                ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.CategoryId,
                 State = p.State.ToString(), p.PublishOnCompletion
             }).ToArrayAsync(token);
 
@@ -186,6 +187,7 @@ internal static class CatalogueEndpoints
             product.Specifications = input.Specifications?.Trim();
             product.Unit = input.Unit!.Trim();
             product.MinimumOrderQuantity = input.MinimumOrderQuantity;
+            product.IsFinalSale = input.IsFinalSale;
             product.CategoryId = categoryId!.Value;
             product.PublishOnCompletion = product.State == ProductState.Draft && !business.IsComplete && input.PublishOnCompletion;
             try

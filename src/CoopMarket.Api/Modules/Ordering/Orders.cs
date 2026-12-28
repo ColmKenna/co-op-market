@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using CoopMarket.Api.Modules.Commerce;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
@@ -13,21 +14,22 @@ internal static class OrderQueries
     /// <summary>With everything that an order page or an invoice shows. Only for reading.</summary>
     public static IQueryable<Order> WithInvoice(this IQueryable<Order> orders) =>
         orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats).Include(order => order.Lines)
-            .Include(order => order.Steps).Include(order => order.Payments).Include(order => order.CreditNotes)
+            .Include(order => order.Steps).Include(order => order.Withdrawals).Include(order => order.Dispute)
+            .ThenInclude(dispute => dispute!.Messages).Include(order => order.Payments).Include(order => order.CreditNotes)
             .ThenInclude(note => note.Vats).AsSplitQuery();
 
     /// <summary>
     ///     Finds an order to change it, with everything on it. Two windows, or a button pressed twice, wait for each other
     ///     here until the caller's transaction ends.
     /// </summary>
-    /// <param name="businessId">The seller it must belong to, or null for any.</param>
     public static async Task<Order?> LockOrderAsync(
-        this OrderingDbContext db, Guid id, Guid? businessId, CancellationToken token)
+        this OrderingDbContext db, Guid id, Expression<Func<Order, bool>> isAllowed, CancellationToken token)
     {
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM [ordering].[Orders] WITH (UPDLOCK) WHERE [Id] = {id}", token);
         return await db.Orders.Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-            .Include(order => order.Payments).Include(order => order.CreditNotes).ThenInclude(note => note.Vats).AsSplitQuery()
-            .SingleOrDefaultAsync(order => order.Id == id && (businessId == null || order.BusinessId == businessId), token);
+            .Include(order => order.Payments).Include(order => order.CreditNotes).ThenInclude(note => note.Vats)
+            .Include(order => order.Withdrawals).Include(order => order.Dispute).ThenInclude(dispute => dispute!.Messages)
+            .AsSplitQuery().Where(isAllowed).SingleOrDefaultAsync(order => order.Id == id, token);
     }
 }
 
@@ -51,7 +53,8 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
     public static Expression<Func<Order, OrderSummary>> Summarize(Guid memberId) =>
         order => new OrderSummary(
             order.Id, order.Number, order.BuyerId == memberId, order.BuyerId == memberId ? order.Seller.Name : order.Buyer.Name,
-            order.Total, order.PlacedAtUtc, order.Status, order.Invoice.Status, order.Invoice.DueOn);
+            order.Total, order.PlacedAtUtc, order.Status, order.Invoice.Status, order.Invoice.LateAfter,
+            order.Invoice.IsDisputed);
 
     /// <returns>An order that this member bought or sold. Nobody else learns that it exists.</returns>
     public async Task<Order?> FindAsync(Guid id, Guid memberId, CancellationToken token)
@@ -119,14 +122,20 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             .ToDictionaryAsync(group => group.Key, group => group.Count, token);
     }
 
-    /// <returns>The orders, bought or sold, that are still open or not paid for.</returns>
+    /// <returns>
+    ///     The orders, bought or sold, that are still open or not paid for. For a seller, also those that a private customer
+    ///     can still change their mind about.
+    /// </returns>
     public async Task<OrderSummary[]> FindUnfinishedAsync(Guid memberId, CancellationToken token)
     {
         Guid? businessId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
+        DateOnly firstDay = Ireland.Today(clock).AddDays(-Order.DaysAfterDelivery);
         return await db.Orders
             .Where(order => (order.BuyerId == memberId || order.BusinessId == businessId) &&
                             (order.Status == OrderStatus.Placed || order.Status == OrderStatus.Processing ||
-                             order.Status == OrderStatus.Dispatched || Data.Invoice.OpenStatuses.Contains(order.Invoice.Status)))
+                             order.Status == OrderStatus.Dispatched || order.Status == OrderStatus.Delivered ||
+                             (order.BusinessId == businessId && order.BuyerRole == CommerceRole.Customer &&
+                              order.Status == OrderStatus.Completed && order.DeliveredOn >= firstDay) || Data.Invoice.OpenStatuses.Contains(order.Invoice.Status)))
             .OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number)
             .Select(Summarize(memberId)).ToArrayAsync(token);
     }

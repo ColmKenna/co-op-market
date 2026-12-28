@@ -75,6 +75,25 @@ public sealed partial class CoopMarketApiClient
             ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/credit-notes/{noteId}", new { amount, reason }, ct), Nothing,
             token);
 
+    public Task<ApiResult<Done>> ConfirmReceiptAsync(Guid orderId, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"/api/v1/orders/{orderId}/receipt", null, ct), Nothing, token);
+
+    /// <summary>Writes to the other side of a dispute. The buyer's first message opens it.</summary>
+    /// <param name="messageId">Chosen by the page, so that sending it twice writes it once.</param>
+    public Task<ApiResult<Done>> WriteAboutDisputeAsync(Guid orderId, Guid messageId, string? text, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/dispute/messages/{messageId}", new { text }, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> CloseDisputeAsync(Guid orderId, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"/api/v1/orders/{orderId}/dispute/closing", null, ct), Nothing, token);
+
+    /// <param name="withdrawalId">Chosen by the page, so that sending it twice counts once.</param>
+    /// <param name="positions">The lines that the buyer doesn't want any more.</param>
+    public Task<ApiResult<Done>> WithdrawAsync(Guid orderId, Guid withdrawalId, int[] positions, CancellationToken token) =>
+        SendAsync(
+            ct => httpClient.PutAsJsonAsync($"/api/v1/orders/{orderId}/withdrawals/{withdrawalId}", new { positions }, ct), Nothing,
+            token);
+
     public Task<StreamedResponse> GetInvoiceAsync(Guid orderId, CancellationToken token) =>
         DownloadAsync($"/api/v1/orders/{orderId}/invoice", token);
 

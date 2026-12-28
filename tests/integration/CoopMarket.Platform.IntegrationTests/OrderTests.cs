@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Email;
+using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Members.DataExport;
@@ -102,4 +104,49 @@ public abstract class OrderTests(SqlServerFixture sqlServer) : MarketTests(sqlSe
             Bob, checkout, await ReviewAsync(Bob, "Cork", collectFrom), collectFrom: collectFrom));
         return (await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid();
     }
+
+    private protected async Task<ApiEmailMessage[]> SendDocumentsAsync()
+    {
+        await WithAsync<DocumentMailer, int>(async mailer =>
+        {
+            await mailer.SendWaitingAsync(CancellationToken.None);
+            return 0;
+        });
+        return [.. EmailSender.Sent.Where(email => email.Attachment is not null)];
+    }
+
+    /// <returns>What the alerts about this order say, without the first one about the order itself.</returns>
+    protected async Task<string[]> TitlesAsync(HttpClient client, Guid order)
+    {
+        await WithAsync<AlertSender<OrderingDbContext>, int>(async sender =>
+        {
+            await sender.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+        return
+        [
+            .. (await AlertsAsync(client))
+                .Where(alert => alert.GetProperty("subjectId").GetGuid() == order && alert.GetProperty("kind").GetString() != "OrderReceived")
+                .Select(alert => alert.GetProperty("title").GetString()!)
+        ];
+    }
+
+    protected static Task<JsonElement> OrderOfAsync(HttpClient client, Guid id) =>
+        client.GetFromJsonAsync<JsonElement>($"{OrdersPath}/{id}");
+
+    protected async Task<(string? Status, decimal Balance)> InvoiceAsync(Guid id)
+    {
+        JsonElement invoice = (await OrderOfAsync(Alice, id)).GetProperty("invoice");
+        return (invoice.GetProperty("status").GetString(), invoice.GetProperty("balance").GetDecimal());
+    }
+
+    protected static Task<HttpStatusCode> MoveAsync(HttpClient client, Guid id, object input) =>
+        StatusOfAsync(client.PutAsJsonAsync($"{OrdersPath}/{id}/status", input));
+
+
+    protected Task<(int Available, int Reserved)> StockAsync(Guid product) => WithAsync<CatalogueDbContext, (int, int)>(async db =>
+    {
+        Product found = await db.Products.SingleAsync(existing => existing.Id == product);
+        return (found.Available, found.Reserved);
+    });
 }

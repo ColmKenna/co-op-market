@@ -26,9 +26,11 @@ internal enum CartProblem
 
 /// <param name="PriceSeen">The price that the buyer last saw, if it is different now.</param>
 /// <param name="Left">How many are left, if that is fewer than the buyer wants.</param>
+/// <param name="IsFinalSale">Whether private customers can't change their mind about it.</param>
 internal sealed record CartLineView(
     Guid ProductId, string Name, string Unit, Guid? ImageId, int Quantity, int? MinimumOrderQuantity,
-    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left);
+    decimal? UnitPrice, string? VatLabel, decimal? PriceSeen, decimal? Total, CartProblem? Problem, int? Left,
+    bool IsFinalSale = false);
 
 /// <param name="Name">Null when the seller doesn't trade any more, or not with this buyer.</param>
 /// <param name="IsOnHold">Whether the seller stopped this buyer from placing new orders.</param>
@@ -211,7 +213,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             line.ProductId, offer.Name, offer.Unit, offer.ImageId, line.Quantity, offer.MinimumOrderQuantity,
             price, offer.Price.VatLabel, line.PriceSeen == price ? null : line.PriceSeen,
             problem == CartProblem.SoldOut ? null : price * line.Quantity, problem,
-            problem == CartProblem.ShortStock ? offer.Sellable : null);
+            problem == CartProblem.ShortStock ? offer.Sellable : null, offer.IsFinalSale);
     }
 
     /// <param name="entered">What the buyer typed, which the seller's minimum applies to.</param>

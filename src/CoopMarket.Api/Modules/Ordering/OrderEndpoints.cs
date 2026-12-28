@@ -11,10 +11,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CoopMarket.Api.Modules.Ordering;
 
 /// <param name="IsYours">Whether the member bought it. Otherwise they sold it.</param>
+/// <param name="DueOn">Moved by the days that a dispute was open after it.</param>
 /// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
 internal sealed record OrderSummary(
     Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
-    InvoiceStatus InvoiceStatus, DateOnly DueOn);
+    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed);
 
 /// <summary>Shows orders to their buyer and their seller only, whichever role they act in, and also while they are suspended.</summary>
 internal static class OrderEndpoints
@@ -113,6 +114,7 @@ internal static class OrderEndpoints
             return Results.NotFound();
 
         bool isYours = order.BuyerId == member.Id;
+        DateOnly today = Ireland.Today(clock);
         DateTimeOffset undoableSince = clock.GetUtcNow() - Payments.TimeToUndo;
         return Results.Ok(new
         {
@@ -121,14 +123,31 @@ internal static class OrderEndpoints
             order.Seller, order.Buyer, order.DeliverTo, order.Reference, order.WishedOn, order.Term, order.PricesIncludeVat,
             order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
             Lines = order.Lines.OrderBy(line => line.Position)
-                .Select(line => new { line.ProductId, line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total }),
+                .Select(line => new
+                {
+                    line.Position, line.IsFinalSale, IsWithdrawn = line.WithdrawalId is not null, line.CanWithdraw, line.ProductId, line.Name, line.Sku, line.Unit, line.Quantity, line.UnitPrice, line.VatRate, line.Total
+                }),
+            CanConfirm = isYours && order.CanConfirm, CanDispute = isYours && order.CanDispute,
+            CanWithdraw = isYours && order.CanWithdraw(today),
+            order.DeliveredOn, AnswerUntil = order.DeliveredOn?.AddDays(Order.DaysAfterDelivery),
+            Withdrawals = order.Withdrawals.OrderBy(withdrawal => withdrawal.AtUtc).Select(withdrawal => new
+            {
+                withdrawal.AtUtc, SettleBy = Ireland.Day(withdrawal.AtUtc).AddDays(Withdrawal.DaysToSettle)
+            }),
+            Dispute = order.Dispute is not { } dispute ? null : new
+            {
+                dispute.OpenedAtUtc, dispute.ClosedAtUtc, dispute.IsClosedByBuyer,
+                ClosesOn = Ireland.Day(dispute.LastMessageAtUtc).AddDays(Aftercare.DaysOfSilence),
+                Messages = dispute.Messages.OrderBy(message => message.SentAtUtc).ThenBy(message => message.Id)
+                    .Select(message => new { IsYours = message.IsFromBuyer == isYours, message.Text, message.SentAtUtc })
+            },
             order.ExpectedOn, order.Courier, order.Tracking, order.CancelReason,
             Steps = order.Steps.OrderBy(step => step.AtUtc).ThenBy(step => step.Status).Select(step => new { step.Status, step.AtUtc }),
             Vats = order.Vats.OrderBy(vat => vat.Rate).Select(vat => new { vat.Rate, vat.Net, vat.Amount }),
             Invoice = new
             {
                 order.Invoice.Number, order.Invoice.IssuedOn, order.Invoice.DueOn, order.Invoice.Status, order.Invoice.PaymentInstructions,
-                order.Invoice.Paid, order.Invoice.Credited, order.Invoice.Balance
+                order.Invoice.IsDisputed, order.Invoice.Paid, order.Invoice.Credited, order.Invoice.Balance
             },
             Payments = order.Payments.OrderBy(payment => payment.RecordedAtUtc).Select(payment => new
             {

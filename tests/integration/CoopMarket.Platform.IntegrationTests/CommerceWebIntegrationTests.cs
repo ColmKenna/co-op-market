@@ -1270,6 +1270,98 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_LetTheBuyerDisputeAnOrder_And_ChangeTheirMind()
+    {
+        string path = $"/api/v1/orders/{OrderId}", message = $"{path}/dispute/messages/{MemberId}",
+            withdrawal = $"{path}/withdrawals/{MemberId}";
+        using var api = new StubApi { Responses = { ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson) } };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        Show(isYours: true, "\"canConfirm\":true,\"canDispute\":true,\"canWithdraw\":true,\"answerUntil\":\"2026-07-15\"");
+        string html = await GetAsync($"/orders/{OrderId}");
+        foreach (string text in new[]
+                 {
+                     "You can answer until 15 July 2026", "Yes, it arrived and is fine", ">Tell the seller</button>",
+                     "Withdraw from contract here", "You can do it until 15 July 2026"
+                 })
+            Assert.Contains(text, html);
+
+        Dictionary<string, string> form = new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["MessageId"] = MemberId, ["Message"] = "Frozen", ["WithdrawalId"] = MemberId
+        };
+        api.Responses[message] = (HttpStatusCode.BadRequest, """{"errors":{"message":["Write less."]}}""");
+        html = await PostAsync($"/orders/{OrderId}?handler=Write", HttpStatusCode.OK);
+        Assert.Contains("Write less.", html);
+        Assert.Contains("Frozen</textarea>", html);
+        Assert.Contains($"value=\"{MemberId}\"", Regex.Match(html, "<input[^>]*name=\"MessageId\"[^>]*>").Value);
+        foreach ((string handler, string endpoint) in new[]
+                 {
+                     ("Write", message), ("Received", $"{path}/receipt"), ("Settled", $"{path}/dispute/closing")
+                 })
+        {
+            api.Responses[endpoint] = (HttpStatusCode.NoContent, "");
+            await PostAsync($"/orders/{OrderId}?handler={handler}", HttpStatusCode.Redirect);
+        }
+
+        const string dispute = """
+            "dispute":{"openedAtUtc":"2026-07-02T12:00:00+00:00","closedAtUtc":null,"isClosedByBuyer":false,"closesOn":"2026-08-01",
+            "messages":[{"isYours":false,"text":"Two are missing","sentAtUtc":"2026-07-02T12:00:00+00:00"}]},
+            "withdrawals":[{"atUtc":"2026-07-03T12:00:00+00:00","settleBy":"2026-07-17"}]
+            """;
+        Show(isYours: false, dispute);
+        html = await GetAsync($"/orders/{OrderId}");
+        foreach (string text in new[]
+                 {
+                     "The buyer said that something is wrong", "Shop</strong>", "Two are missing", "closes by itself on 1 August 2026",
+                     "Write to Shop", "You can give a credit note", "pay it back by 17 July 2026", "Paused while there is a dispute"
+                 })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("Close the dispute", html);
+        Assert.DoesNotContain("Withdraw from contract here", html);
+        using (var refused = await client.GetAsync($"/orders/{OrderId}/withdraw"))
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+
+        Show(isYours: true, "\"canWithdraw\":true");
+        html = await GetAsync($"/orders/{OrderId}/withdraw");
+        Assert.Contains(">Confirm withdrawal</button>", html);
+        Assert.Matches("<input[^>]*id=\"line-1\"[^>]*disabled", html);
+        Assert.DoesNotMatch("<input[^>]*id=\"line-0\"[^>]*disabled", html);
+        form["Positions"] = "0";
+        api.Responses[withdrawal] = (HttpStatusCode.ServiceUnavailable, "");
+        html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
+        Assert.Contains("It counts only once.", html);
+        Assert.Matches("<input[^>]*id=\"line-0\"[^>]*checked", html);
+        Assert.Contains(MemberId, html);
+        api.Responses[withdrawal] = (HttpStatusCode.Conflict, "");
+        html = await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.OK);
+        Assert.Contains("The order changed in the meantime.", html);
+        Assert.DoesNotContain(MemberId, Regex.Match(html, "<input[^>]*name=\"WithdrawalId\"[^>]*>").Value);
+        api.Responses[withdrawal] = (HttpStatusCode.NoContent, "");
+        await PostAsync($"/orders/{OrderId}/withdraw", HttpStatusCode.Redirect);
+
+        void Show(bool isYours, string more) => api.Responses[path] = (HttpStatusCode.OK, $$$"""
+            {"id":"{{{OrderId}}}","number":10001,"isYours":{{{(isYours ? "true" : "false")}}},"status":"Delivered","steps":[],
+            "placedAtUtc":"2026-07-01T12:00:00+00:00","seller":{"name":"Farm"},"buyer":{"name":"Shop"},"term":"DueOnReceipt",
+            "pricesIncludeVat":true,"goods":45,"deliveryFee":0,"net":45,"vat":0,"total":45,"vats":[],
+            "lines":[{"position":0,"name":"Carrots","sku":"C","unit":"box","quantity":1,"unitPrice":20,"total":20,"canWithdraw":true},
+            {"position":1,"name":"Cake","sku":"K","unit":"box","quantity":1,"unitPrice":25,"total":25,"isFinalSale":true}],
+            "invoice":{"number":12,"issuedOn":"2026-07-01","dueOn":"2026-07-01","status":"Unpaid","balance":45,"isDisputed":true},{{{more}}}}
+            """);
+
+        async Task<string> GetAsync(string url) =>
+            WebUtility.HtmlDecode(await SendWithCookiesAsync(client, cookies, HttpMethod.Get, url));
+
+        async Task<string> PostAsync(string url, HttpStatusCode expected)
+        {
+            using var response = await SendFormAsync(client, cookies, url, form);
+            Assert.Equal(expected, response.StatusCode);
+            return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
     public async Task Should_ListOrders_And_KeepTheFiltersOnTheNextPage()
     {
         using var api = new StubApi

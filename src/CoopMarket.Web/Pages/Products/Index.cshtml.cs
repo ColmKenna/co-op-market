@@ -21,6 +21,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public string? Description { get; set; }
     [BindProperty] public string? Unit { get; set; }
     [BindProperty] public int MinimumOrderQuantity { get; set; } = 1;
+    [BindProperty] public bool IsFinalSale { get; set; }
     [BindProperty] public Guid? CategoryId { get; set; }
     [BindProperty] public string? NewCategory { get; set; }
     [BindProperty] public bool PublishOnCompletion { get; set; }
@@ -65,6 +66,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
             Sku = Selected.Sku;
             Unit = Selected.Unit;
             MinimumOrderQuantity = Selected.MinimumOrderQuantity;
+            IsFinalSale = Selected.IsFinalSale;
             CategoryId = Selected.CategoryId;
             PublishOnCompletion = Selected.PublishOnCompletion;
             Version = Selected.Version;
@@ -77,7 +79,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         if (!ModelState.IsValid)
             return await LoadAsync(false, token);
         var input = new DraftInput(Name, Sku, Description, Unit, MinimumOrderQuantity,
-            CategoryId, NewCategory, PublishOnCompletion, Version, Brand, Tags, Highlights, Specifications);
+            CategoryId, NewCategory, PublishOnCompletion, Version, Brand, Tags, Highlights, Specifications, IsFinalSale);
         var result = Edit is { } id
             ? await api.EditProductAsync(id, input, token)
             : await api.CreateDraftAsync(input, token);

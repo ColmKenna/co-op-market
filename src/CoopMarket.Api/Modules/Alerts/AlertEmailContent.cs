@@ -69,6 +69,12 @@ internal static class AlertEmailContent
             AlertKind.CreditNoteIssued or
             AlertKind.PaymentOverdue or
             AlertKind.HoldSuggested or
+            AlertKind.ReceiptConfirmed or
+            AlertKind.DisputeRaised or
+            AlertKind.DisputeMessage or
+            AlertKind.DisputeClosing or
+            AlertKind.DisputeClosed or
+            AlertKind.PurchaseWithdrawn or
             AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
 
         AlertKind.DataDownloaded or
@@ -167,7 +173,8 @@ internal static class AlertEmailContent
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
         AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered or AlertKind.OrderCancelled
             or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued or AlertKind.PaymentOverdue
-            or AlertKind.HoldSuggested => title,
+            or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
+            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => title,
         AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
         AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
@@ -182,7 +189,8 @@ internal static class AlertEmailContent
         AlertKind.LowStock => $"/products/{subjectId}/inventory",
         AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered
             or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
-            or AlertKind.PaymentOverdue or AlertKind.HoldSuggested => $"/orders/{subjectId}",
+            or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
+            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => $"/orders/{subjectId}",
         AlertKind.ListingChanged => $"/listings/{subjectId}",
         AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",
