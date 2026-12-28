@@ -42,6 +42,13 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
 
     [BindProperty] public string? Message { get; set; }
 
+    /// <summary>Chosen here, so that sending the form twice rates once.</summary>
+    [BindProperty] public Guid RatingId { get; set; }
+
+    [BindProperty] public int? Stars { get; set; }
+    [BindProperty] public string? Text { get; set; }
+    [BindProperty] public RatingTopic[] Topics { get; set; } = [];
+
     public DateOnly Today { get; } = IrishTime.Today(clock);
 
     /// <summary>Whether the seller chose something that the API refused.</summary>
@@ -59,6 +66,8 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
             NoteId = Guid.NewGuid();
         if (MessageId == Guid.Empty)
             MessageId = Guid.NewGuid();
+        if (RatingId == Guid.Empty)
+            RatingId = Guid.NewGuid();
         return result.Status switch
         {
             HttpStatusCode.NotFound => NotFound(),
@@ -128,6 +137,11 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
     public Task<IActionResult> OnPostSettledAsync(Guid id, CancellationToken token) =>
         SaveAsync(id, () => api.CloseDisputeAsync(id, token), "The dispute is closed, and the order is complete.", token);
 
+    public Task<IActionResult> OnPostRateAsync(Guid id, CancellationToken token) =>
+        SaveAsync(
+            id, () => api.RateAsync(id, RatingId, Stars, Text, Topics, token), "Thank you. Your rating is published without your name.",
+            token);
+
     private Task<IActionResult> MoveAsync(Guid id, OrderProgressInput input, string message, CancellationToken token) =>
         SaveAsync(id, () => api.MoveOrderAsync(id, input, token), message, token);
 
@@ -156,7 +170,7 @@ public sealed class DetailsModel(CoopMarketApiClient api, TimeProvider clock) : 
         {
             // What was filled in is about how the order was before.
             ModelState.Clear();
-            (PaymentId, NoteId, MessageId) = (Guid.Empty, Guid.Empty, Guid.Empty);
+            (PaymentId, NoteId, MessageId, RatingId) = (Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty);
         }
 
         if (!ModelState.AddErrors(result))

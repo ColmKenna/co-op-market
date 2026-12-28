@@ -84,10 +84,12 @@ public abstract class OrderTests(SqlServerFixture sqlServer) : MarketTests(sqlSe
         response.EnsureSuccessStatusCode();
     }
 
-    protected async Task<string> ExportAsync(Guid member, string key)
+    protected Task<string> ExportAsync(Guid member, string key) => ExportAsync<OrderingData>(member, key);
+
+    private protected async Task<string> ExportAsync<TSource>(Guid member, string key) where TSource : IMemberDataSource
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        OrderingData data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<OrderingData>().Single();
+        TSource data = scope.ServiceProvider.GetServices<IMemberDataSource>().OfType<TSource>().Single();
         var exported = new ExportedMember(member, "x");
         PendingExportSections pending = await data.CollectAsync(exported, CancellationToken.None);
         ExportedNames names = await scope.ServiceProvider.GetRequiredService<IMemberDirectory>()

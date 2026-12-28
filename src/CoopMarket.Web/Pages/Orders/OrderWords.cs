@@ -1,3 +1,4 @@
+using System.Globalization;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Mvc.Rendering;
 
@@ -36,6 +37,45 @@ public static class OrderWords
         PaymentMethod.Other => "Other",
         _ => throw new ArgumentOutOfRangeException(nameof(method), method, null)
     };
+
+    public static string Describe(RatingTopic topic) => topic switch
+    {
+        RatingTopic.Goods => "Quality of the products",
+        RatingTopic.Delivery => "Delivery or collection",
+        RatingTopic.Communication => "Communication",
+        RatingTopic.Payment => "Payment",
+        _ => throw new ArgumentOutOfRangeException(nameof(topic), topic, null)
+    };
+
+    /// <summary>Such as "Pay Market farm for order 1002".</summary>
+    public static string Describe(PendingOrderDto pending) => pending.Task switch
+    {
+        OrderTask.Pay => $"Pay {pending.Order.OtherName} for order {pending.Order.Number}",
+        OrderTask.Answer => $"Answer {pending.Order.OtherName} about a problem with order {pending.Order.Number}",
+        OrderTask.Send => $"Get order {pending.Order.Number} ready for {pending.Order.OtherName}",
+        OrderTask.Confirm => $"Say whether order {pending.Order.Number} from {pending.Order.OtherName} arrived well",
+        _ => throw new ArgumentOutOfRangeException(nameof(pending), pending.Task, null)
+    };
+
+    /// <summary>Such as "12% more than by this day last month".</summary>
+    public static string DescribeChange(decimal revenue, decimal before)
+    {
+        if (before <= 0)
+            return revenue == 0 ? "No sales yet this month." : "You had no sales by this day last month.";
+        decimal percent = decimal.Round((revenue - before) / before * 100, MidpointRounding.AwayFromZero);
+        return percent == 0
+            ? "About the same as by this day last month."
+            : string.Create(CultureInfo.InvariantCulture, $"{Math.Abs(percent):N0}% {(percent > 0 ? "more" : "less")} than by this day last month.");
+    }
+
+    /// <summary>Such as "4.5 out of 5 (2 ratings)".</summary>
+    public static string Describe(RatingSummaryDto? rating) => rating is null
+        ? "Not yet rated"
+        : $"{rating.Average.ToString("0.0", CultureInfo.InvariantCulture)} out of 5 ({rating.Count} {(rating.Count == 1 ? "rating" : "ratings")})";
+
+    /// <summary>The ratings that both sides of an order can give, best first.</summary>
+    public static IEnumerable<SelectListItem> Stars { get; } =
+        [.. Requests.DetailsModel.Ratings.Select(rating => new SelectListItem(rating.Name, rating.Rating.ToString(CultureInfo.InvariantCulture)))];
 
     public static IEnumerable<SelectListItem> PaymentMethods { get; } =
         [.. Enum.GetValues<PaymentMethod>().Select(method => new SelectListItem(Describe(method), method.ToString()))];

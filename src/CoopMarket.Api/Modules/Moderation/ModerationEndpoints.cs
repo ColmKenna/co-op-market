@@ -107,7 +107,8 @@ internal static class ModerationEndpoints
                 string? note = string.IsNullOrWhiteSpace(form.Note) ? null : form.Note.Trim();
                 var errors = new Dictionary<string, string[]>();
                 if (form.Outcome is not { } outcome || !Enum.IsDefined(outcome) ||
-                    (outcome == CaseOutcome.ListingRemoved && moderated.SubjectType != ReportSubject.Listing))
+                    (outcome == CaseOutcome.ListingRemoved && moderated.SubjectType != ReportSubject.Listing) ||
+                    (outcome == CaseOutcome.RatingRemoved && moderated.SubjectType != ReportSubject.Rating))
                     errors["outcome"] = ["Choose what to do."];
                 if (note?.Length > ModerationCase.NoteMaxLength)
                     errors["note"] = [$"Write up to {ModerationCase.NoteMaxLength} characters."];
@@ -167,7 +168,7 @@ internal sealed record ReviewRequest(string? Note);
 internal sealed record SeverityRequest(Severity? Severity);
 
 /// <param name="Outcome">What to do.</param>
-/// <param name="Note">Why. The member reads it when they are warned or lose a listing. Needed unless the case is dismissed.</param>
+/// <param name="Note">Why. The member reads it when they are warned, or lose a listing or a rating. Needed unless the case is dismissed.</param>
 /// <param name="ReportCount">How many reports the moderator saw, so that a later one isn't decided unread.</param>
 internal sealed record CloseCaseRequest(CaseOutcome? Outcome, string? Note, int ReportCount);
 

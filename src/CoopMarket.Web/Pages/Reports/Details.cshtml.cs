@@ -18,6 +18,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
         null => ApiFailed ? "Report unavailable" : "Report not found",
         { IsAboutYou: false } => $"Your report about {What}",
         { Progress: ReportProgress.ListingRemoved } removed => $"We removed your listing: {removed.Title}",
+        { Progress: ReportProgress.RatingRemoved } removed => $"We removed {removed.Title}",
         _ => "You received a formal warning"
     };
 

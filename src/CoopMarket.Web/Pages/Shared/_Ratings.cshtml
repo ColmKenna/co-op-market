@@ -1,0 +1,24 @@
+@using CoopMarket.Web.Services
+@using CoopMarket.Web.Pages.Orders
+@model RatingPageDto
+@if (Model.Summary is { } summary)
+{
+    <p><strong>@OrderWords.Describe(summary)</strong></p>
+}
+<ul class="activity">
+    @foreach (var rating in Model.Ratings)
+    {
+        <li>
+            <strong>@rating.Stars out of 5</strong>
+            @if (rating.Topics.Length > 0)
+            {
+                <span>· @string.Join(", ", rating.Topics.Select(OrderWords.Describe))</span>
+            }
+            @if (rating.Text is { } text)
+            {
+                <p class="multiline">@text</p>
+            }
+            <div class="hint">A @rating.By.ToString().ToLowerInvariant(), @IrishTime.DescribeMonth(rating.Month) · <a asp-page="/Reports/New" asp-route-type="Rating" asp-route-about="@rating.Id">Report this rating</a></div>
+        </li>
+    }
+</ul>

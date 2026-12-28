@@ -75,6 +75,7 @@ internal static class AlertEmailContent
             AlertKind.DisputeClosing or
             AlertKind.DisputeClosed or
             AlertKind.PurchaseWithdrawn or
+            AlertKind.RatingAsked or
             AlertKind.AffiliationEndedBySalesperson => AlertEmailGroup.Business,
 
         AlertKind.DataDownloaded or
@@ -83,6 +84,7 @@ internal static class AlertEmailContent
             AlertKind.MemberSuspended or
             AlertKind.WarningReceived or
             AlertKind.OwnListingTakenDown or
+            AlertKind.OwnRatingTakenDown or
             AlertKind.VerificationApproved or
             AlertKind.VerificationRejected or
             AlertKind.VerificationExpired => null,
@@ -150,6 +152,7 @@ internal static class AlertEmailContent
         AlertKind.ReportUpheld => $"We acted on your report about {DescribeReported(title, who)}",
         AlertKind.ReportDismissed => $"We looked into your report about {DescribeReported(title, who)}",
         AlertKind.OwnListingTakenDown => $"We removed your listing: {title}",
+        AlertKind.OwnRatingTakenDown => $"We removed {title}, which you wrote",
         AlertKind.WarningReceived => "You received a formal warning",
         AlertKind.VouchReceived => $"{who} vouches for you",
         AlertKind.DataDownloaded => "You downloaded a copy of your data. If it wasn't you, change your password",
@@ -174,7 +177,7 @@ internal static class AlertEmailContent
         AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered or AlertKind.OrderCancelled
             or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued or AlertKind.PaymentOverdue
             or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
-            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => title,
+            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn or AlertKind.RatingAsked => title,
         AlertKind.AffiliationRequested => $"{who} asked to represent {title}",
         AlertKind.AffiliationAccepted => $"{title} accepted your affiliation request",
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
@@ -190,9 +193,10 @@ internal static class AlertEmailContent
         AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered
             or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
             or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
-            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn => $"/orders/{subjectId}",
+            or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn or AlertKind.RatingAsked => $"/orders/{subjectId}",
         AlertKind.ListingChanged => $"/listings/{subjectId}",
-        AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.WarningReceived =>
+        AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.OwnRatingTakenDown
+            or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",
         AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
             or AlertKind.VouchReceived => $"/members/{subjectId}",

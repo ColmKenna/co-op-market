@@ -44,6 +44,10 @@ internal interface ICatalogueDirectory
 
     /// <returns>How these sellers deliver. Leaves out those who never said.</returns>
     Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token);
+
+    /// <returns>How many products each wholesaler has in stock. It doesn't check who may see them.</returns>
+    /// <param name="county">Leaves out wholesalers that don't deliver there. Null for all of them.</param>
+    Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token);
 }
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
@@ -131,6 +135,14 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .Where(settings => businessIds.Contains(settings.BusinessId))
             .ToDictionaryAsync(settings => settings.BusinessId, settings => new DeliveryOffer(
                 settings.Collection, settings.Fees.ToDictionary(fee => fee.County, fee => fee.Amount)), token);
+
+    public Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token) =>
+        BuyerCatalogue.Published(db)
+            .Where(product => product.SellerRole == CommerceRole.Wholesaler && product.Available > product.Reserved)
+            .Where(product => county == null || db.DeliverySettings.Any(
+                settings => settings.BusinessId == product.BusinessId && settings.Fees.Any(fee => fee.County == county)))
+            .GroupBy(product => product.BusinessId).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
 
     internal static OutgoingAlert LowStock(Product product, Guid ownerId, DateTimeOffset now) => new()
     {

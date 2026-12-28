@@ -1,0 +1,118 @@
+@using CoopMarket.Web.Components
+@using CoopMarket.Web.Pages.Orders
+@using CoopMarket.Web.Services
+@model WholesalerQueues
+<div class="dashboard-queues">
+    <section class="card">
+        <h3>Pending orders @if (Model.Sales is { } counted) { <span class="count">@counted.WaitingCount</span> }</h3>
+        @if (Model.Sales is not { } sales)
+        {
+            <p class="hint">This can't be shown right now.</p>
+        }
+        else if (sales.WaitingCount == 0)
+        {
+            <p>No orders are waiting for you.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (OrderSummaryDto order in sales.Waiting)
+                {
+                    <li>
+                        <a asp-page="/Orders/Details" asp-route-id="@order.Id">Order @order.Number</a>
+                        <div>@order.OtherName</div>
+                        <div class="hint">€@order.Total.ToString("N2") · @OrderWords.Describe(order.Status)</div>
+                    </li>
+                }
+            </ul>
+        }
+        <p>
+            @if (Model.Sales?.WaitingCount > 0)
+            {
+                <a asp-page="/Orders/Received" asp-route-status="@OrderStatus.Placed">View all pending orders</a>
+            }
+            else
+            {
+                <a asp-page="/Orders/Received">View all orders</a>
+            }
+        </p>
+    </section>
+    <section class="card">
+        <h3>Low stock alerts @if (Model.Stock is { } low) { <span class="count">@low.Count</span> }</h3>
+        @if (Model.Stock is not { } stock)
+        {
+            <p class="hint">This can't be shown right now.</p>
+        }
+        else if (stock.Count == 0)
+        {
+            <p>Nothing you sell is running out.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (LowStockProductDto product in stock.Products)
+                {
+                    <li>
+                        <strong>@product.Name</strong>
+                        <div class="hint">@product.Sellable left · alert at @product.LowStockThreshold</div>
+                        <a asp-page="/Products/Inventory" asp-route-id="@product.Id" aria-label="Edit inventory of @product.Name">Edit inventory</a>
+                    </li>
+                }
+            </ul>
+        }
+        <p>
+            @if (Model.Stock?.Count > 0)
+            {
+                <a asp-page="/Products/Index" asp-route-low="true">View all that is low</a>
+            }
+            else
+            {
+                <a asp-page="/Products/Index">View all products</a>
+            }
+        </p>
+    </section>
+    <section class="card">
+        <h3>Affiliation requests @if (Model.Requests is { } asked) { <span class="count">@asked.Count</span> }</h3>
+        @if (Model.Requests is not { } requests)
+        {
+            <p class="hint">This can't be shown right now.</p>
+        }
+        else if (requests.Count == 0)
+        {
+            <p>No salespeople are waiting for an answer.</p>
+        }
+        else
+        {
+            <ul class="activity">
+                @foreach (WholesalerAffiliationDto request in requests.Take(WholesalerQueuesViewComponent.Limit))
+                {
+                    string name = request.SalespersonName ?? "A former member";
+                    <li>
+                        <strong>@name</strong>
+                        <div class="hint">Asked @IrishTime.Describe(request.RequestedAtUtc)</div>
+                        @if (!string.IsNullOrWhiteSpace(request.Note))
+                        {
+                            <p class="multiline">@request.Note</p>
+                        }
+                        <div class="actions">
+                            <form method="post" asp-page="/Commerce/Affiliations" asp-page-handler="Accept">
+                                <input type="hidden" name="affiliationId" value="@request.Id" />
+                                <input type="hidden" name="fromHome" value="true" />
+                                <button type="submit" class="btn btn-primary" aria-label="Accept @name">Accept</button>
+                            </form>
+                            <partial name="_ConfirmAction" model='new ConfirmAction(
+                                TriggerText: "Decline",
+                                Consequence: "This permanently declines the request and notifies the salesperson.",
+                                ConfirmText: "Confirm decline",
+                                Handler: "Decline",
+                                Page: "/Commerce/Affiliations",
+                                HiddenFields: new Dictionary<string, string?> { ["affiliationId"] = request.Id.ToString(), ["fromHome"] = "true" })' />
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+        <p><a asp-page="/Commerce/Affiliations">View all salespeople</a></p>
+    </section>
+</div>
+<partial name="_Sales" model="Model.Sales" />

@@ -107,7 +107,7 @@
             }
         </section>
     }
-    @if (Model.ChangeFailed || Model.ListingsFailed || Model.Reviews is null || (member.IsYou && Model.OwnVerification is null))
+    @if (Model.ChangeFailed || Model.ListingsFailed || Model.Reviews is null || Model.BuyerRatings is null || (member.IsYou && Model.OwnVerification is null))
     {
         <partial name="_ApiFailed" />
     }
@@ -165,6 +165,27 @@
                     @if (reviews.HasMore)
                     {
                         <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-pageNumber="@(Model.PageNumber + 1)" asp-route-listingsPage="@(Model.ListingsPage > 1 ? Model.ListingsPage : null)">Older</a>
+                    }
+                </nav>
+            }
+        </section>
+    }
+    @if (Model.BuyerRatings is { Summary: not null } ratings)
+    {
+        <section class="card" id="buyer-ratings">
+            <h2>Ratings as a buyer in the marketplace</h2>
+            <p class="hint">Sellers give these after an order. They don't count in the reviews from exchanges.</p>
+            <partial name="_Ratings" model="ratings" />
+            @if (Model.RatingsPage > 1 || ratings.HasMore)
+            {
+                <nav class="pages" aria-label="Rating pages">
+                    @if (Model.RatingsPage > 1)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-ratingsPage="@(Model.RatingsPage - 1)" asp-fragment="buyer-ratings">Newer</a>
+                    }
+                    @if (ratings.HasMore)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-ratingsPage="@(Model.RatingsPage + 1)" asp-fragment="buyer-ratings">Older</a>
                     }
                 </nav>
             }

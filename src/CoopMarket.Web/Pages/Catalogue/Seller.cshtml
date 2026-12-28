@@ -1,5 +1,6 @@
 @page "/catalogue/sellers/{id:guid}/{role}"
 @model CoopMarket.Web.Pages.Catalogue.SellerModel
+@using CoopMarket.Web.Pages.Orders
 @{
     ViewData["Title"] = Model.Profile?.Business.Name ?? "Seller profile";
 }
@@ -7,8 +8,36 @@
 @if (Model.Profile is { } seller)
 {
     <h1>@seller.Business.Name</h1>
-    <p>@seller.Business.Role since @IrishTime.DescribeDay(seller.Business.JoinedAtUtc) · Not yet rated</p>
+    <p>@seller.Business.Role since @IrishTime.DescribeDay(seller.Business.JoinedAtUtc) · @OrderWords.Describe(seller.Rating)</p>
     <partial name="_Business" model="seller" />
+    @if (Model.Ratings is not { } ratings)
+    {
+        <partial name="_ApiFailed" />
+    }
+    else
+    {
+        <section class="card" id="ratings">
+            <h2>Ratings from orders</h2>
+            @if (ratings.Summary is null)
+            {
+                <p>Nobody has rated this seller yet. Buyers can do that once their order is complete.</p>
+            }
+            <partial name="_Ratings" model="ratings" />
+            @if (Model.PageNumber > 1 || ratings.HasMore)
+            {
+                <nav class="pages" aria-label="Rating pages">
+                    @if (Model.PageNumber > 1)
+                    {
+                        <a asp-page="/Catalogue/Seller" asp-route-id="@seller.Business.Id" asp-route-role="@seller.Business.Role" asp-route-pageNumber="@(Model.PageNumber - 1)" asp-fragment="ratings">Newer</a>
+                    }
+                    @if (ratings.HasMore)
+                    {
+                        <a asp-page="/Catalogue/Seller" asp-route-id="@seller.Business.Id" asp-route-role="@seller.Business.Role" asp-route-pageNumber="@(Model.PageNumber + 1)" asp-fragment="ratings">Older</a>
+                    }
+                </nav>
+            }
+        </section>
+    }
 }
 else
 {

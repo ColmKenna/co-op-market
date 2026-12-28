@@ -3,6 +3,7 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Modules.Sharing;
 
 namespace CoopMarket.Api.Modules.Moderation;
@@ -22,7 +23,7 @@ internal static class ReportEndpoints
 
     private static async Task<IResult> SendAsync(
         Guid id, SendReportRequest form, ClaimsPrincipal user, Cases cases, IMemberDirectory members, IListingDirectory listings,
-        IConversationDirectory conversations, CancellationToken cancellationToken)
+        IConversationDirectory conversations, IRatings ratings, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
@@ -32,7 +33,7 @@ internal static class ReportEndpoints
             return Results.ValidationProblem(errors);
 
         (ReportedSubject? subject, IResult? error) = await ResolveSubjectAsync(
-            form.SubjectType!.Value, form.SubjectId, member.Id, members, listings, conversations, cancellationToken);
+            form.SubjectType!.Value, form.SubjectId, member.Id, members, listings, conversations, ratings, cancellationToken);
         if (error is not null)
             return error;
         // Nobody can report themselves.
@@ -64,7 +65,10 @@ internal static class ReportEndpoints
 
         return Results.Ok(new OwnCaseResponse(
             moderated.SubjectType, moderated.Title,
-            isAboutYou ? null : (await members.FindAsync(moderated.MemberId, cancellationToken))?.DisplayName,
+            // Ratings don't say who wrote them, and a report doesn't tell either.
+            isAboutYou || moderated.SubjectType == ReportSubject.Rating
+                ? null
+                : (await members.FindAsync(moderated.MemberId, cancellationToken))?.DisplayName,
             isAboutYou,
             [.. own.Select(report => new OwnReportResponse(report.Reason, report.Details, report.ReportedAtUtc))],
             // A reporter learns whether something was done, but not what happened to another member.
@@ -91,12 +95,13 @@ internal static class ReportEndpoints
             null => ReportProgress.Waiting,
             CaseOutcome.Dismissed => ReportProgress.Dismissed,
             CaseOutcome.ListingRemoved => ReportProgress.ListingRemoved,
+            CaseOutcome.RatingRemoved => ReportProgress.RatingRemoved,
             _ => isAboutYou ? ReportProgress.Warned : ReportProgress.Upheld
         };
 
     private static async Task<(ReportedSubject? Subject, IResult? Error)> ResolveSubjectAsync(
         ReportSubject subjectType, Guid subjectId, Guid reporterId, IMemberDirectory members, IListingDirectory listings,
-        IConversationDirectory conversations, CancellationToken cancellationToken)
+        IConversationDirectory conversations, IRatings ratings, CancellationToken cancellationToken)
     {
         switch (subjectType)
         {
@@ -108,6 +113,8 @@ internal static class ReportEndpoints
                 return conversation.IsParty(reporterId)
                     ? (new ReportedSubject(ReportSubject.Conversation, conversation.Id, conversation.OtherMember(reporterId), conversation.ListingTitle), null)
                     : (null, Results.Forbid());
+            case ReportSubject.Rating when await ratings.FindAsync(subjectId, cancellationToken) is { } rating:
+                return (new ReportedSubject(ReportSubject.Rating, rating.Id, rating.AuthorId, rating.Title, rating.Text), null);
             default:
                 return (null, Results.NotFound());
         }
@@ -115,7 +122,7 @@ internal static class ReportEndpoints
 }
 
 /// <param name="SubjectType">What to report.</param>
-/// <param name="SubjectId">The listing, the member's profile, or the request that led to the conversation.</param>
+/// <param name="SubjectId">The listing, the member's profile, the request that led to the conversation, or the rating.</param>
 /// <param name="Reason">What is wrong.</param>
 /// <param name="Details">What happened, in the member's words.</param>
 internal sealed record SendReportRequest(ReportSubject? SubjectType, Guid SubjectId, ReportReason? Reason, string? Details);
@@ -136,14 +143,16 @@ internal enum ReportProgress
     ListingRemoved,
 
     /// <summary>Only for the member who was warned.</summary>
-    Warned
+    Warned,
+
+    RatingRemoved
 }
 
 internal sealed record OwnReportResponse(ReportReason Reason, string Details, DateTimeOffset ReportedAtUtc);
 
 /// <param name="SubjectType">What was reported.</param>
-/// <param name="Title">The listing's title, or empty for a member.</param>
-/// <param name="MemberName">Who it is about, or null when that is whoever asks or they left.</param>
+/// <param name="Title">The listing's title, which rating it is, or empty for a member.</param>
+/// <param name="MemberName">Who it is about, or null when that is whoever asks, when they left, and for a rating.</param>
 /// <param name="IsAboutYou">Whether it is about whoever asks. Otherwise they reported it.</param>
 /// <param name="Reports">What whoever asks reported.</param>
 /// <param name="Progress">How it stands.</param>

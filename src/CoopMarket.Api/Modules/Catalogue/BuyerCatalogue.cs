@@ -3,6 +3,7 @@ using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,7 +57,7 @@ internal static class BuyerCatalogue
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
-        CatalogueDbContext db, BuyerSellers visible, IMemberDirectory members, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock, CancellationToken token)
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
@@ -115,6 +116,7 @@ internal static class BuyerCatalogue
                 Product = p,
                 ImageId = p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()
             }).ToArrayAsync(token);
+        var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
         DateOnly today = Ireland.Today(clock);
         List<SearchCard> matches = [];
         foreach (var (product, imageId) in candidates.Select(c => (c.Product, c.ImageId)))
@@ -122,8 +124,7 @@ internal static class BuyerCatalogue
             if (!sellers.TryGetValue((product.BusinessId, product.SellerRole), out var business))
                 continue;
             var price = ProductPricing.Quote(product, role, product.MinimumOrderQuantity, business.IsNotVatRegistered, today);
-            // Commercial ratings will come from order reviews. Sharing reviews are unrelated.
-            decimal? rating = null;
+            decimal? rating = ratingOf.GetValueOrDefault((business.Id, business.Role))?.Average;
             if (price.UnitPrice < input.Min || price.UnitPrice > input.Max ||
                 (input.Rating is { } minimum && !(rating >= minimum)))
                 continue;

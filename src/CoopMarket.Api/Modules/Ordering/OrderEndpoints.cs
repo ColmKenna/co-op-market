@@ -1,7 +1,8 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
-using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
@@ -27,6 +28,9 @@ internal static class OrderEndpoints
             .WithTags(OrderingModule.Name);
         group.MapGet("/", ListAsync);
         group.MapGet("/unfinished", FindUnfinishedAsync);
+        group.MapGet("/sales", ShowSalesAsync).RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer);
+        group.MapGet("/purchases", ShowPurchasesAsync).RequireCommerceRole(CommerceRole.Retailer);
+        group.MapGet("/suggested-wholesalers", SuggestWholesalersAsync).RequireCommerceRole(CommerceRole.Retailer);
         group.MapGet("/checkouts/{id:guid}", FindCheckoutAsync);
         group.MapGet("/{id:guid}", ShowAsync);
         group.MapGet("/{id:guid}/invoice", DownloadInvoiceAsync);
@@ -70,6 +74,21 @@ internal static class OrderEndpoints
         }
     }
 
+    private static Task<IResult> ShowSalesAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, _) => Results.Ok(await dashboards.ShowSalesAsync(member, token)), token);
+
+    private static Task<IResult> ShowPurchasesAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, _) => Results.Ok(await dashboards.ShowPurchasesAsync(member, token)), token);
+
+    private static Task<IResult> SuggestWholesalersAsync(
+        HttpContext context, IMemberDirectory members, Dashboards dashboards, CancellationToken token) =>
+        CartEndpoints.AsBuyerAsync(
+            context, members, async (member, role) => Results.Ok(await dashboards.SuggestWholesalersAsync(member, role, token)), token);
+
     private static async Task<IResult> MoveAsync(
         Guid id, ProgressInput input, ClaimsPrincipal user, IMemberDirectory members, Fulfilment fulfilment, TimeProvider clock,
         CancellationToken token)
@@ -106,7 +125,8 @@ internal static class OrderEndpoints
     }
 
     private static async Task<IResult> ShowAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, TimeProvider clock, CancellationToken token)
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Orders orders, Ratings ratings, TimeProvider clock,
+        CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
@@ -115,6 +135,9 @@ internal static class OrderEndpoints
 
         bool isYours = order.BuyerId == member.Id;
         DateOnly today = Ireland.Today(clock);
+        Rating? rating = await ratings.FindOwnAsync(order.Id, isByBuyer: isYours, token);
+        RatingSummary? buyerRating = isYours ? null : await ratings.SummarizeBuyerAsync(order.BuyerId, token);
+        bool hasOtherLeft = (isYours ? order.SellerLeftAtUtc : order.BuyerLeftAtUtc) is not null;
         DateTimeOffset undoableSince = clock.GetUtcNow() - Payments.TimeToUndo;
         return Results.Ok(new
         {
@@ -129,6 +152,8 @@ internal static class OrderEndpoints
                 }),
             CanConfirm = isYours && order.CanConfirm, CanDispute = isYours && order.CanDispute,
             CanWithdraw = isYours && order.CanWithdraw(today),
+            order.RateUntil, CanRate = rating is null && !hasOtherLeft && order.RateUntil >= today, BuyerRating = buyerRating,
+            Rating = rating is null ? null : new { rating.Stars, rating.Text, rating.Topics, IsRemoved = rating.RemovedAtUtc is not null },
             order.DeliveredOn, AnswerUntil = order.DeliveredOn?.AddDays(Order.DaysAfterDelivery),
             Withdrawals = order.Withdrawals.OrderBy(withdrawal => withdrawal.AtUtc).Select(withdrawal => new
             {

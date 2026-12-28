@@ -37,6 +37,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, TimeProvider clock
         {
             ReportSubject.Listing => $"Listing by {who}: {reported.Title}",
             ReportSubject.Member => $"Member: {who}",
+            ReportSubject.Rating => $"Written by {who}: {reported.Title}",
             _ => $"Conversation with {who}: {reported.Title}"
         };
     }
@@ -45,6 +46,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient, TimeProvider clock
     {
         CaseOutcome.Dismissed => "Dismissed",
         CaseOutcome.ListingRemoved => "Listing removed",
+        CaseOutcome.RatingRemoved => "Rating removed",
         CaseOutcome.Warned => "Member warned",
         _ => "Passed to an administrator"
     };
