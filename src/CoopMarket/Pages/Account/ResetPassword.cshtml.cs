@@ -30,7 +30,7 @@ public sealed class ResetPasswordModel(
     [TempData] public string? SignInNotice { get; set; }
 
     public async Task OnGetAsync() =>
-        LinkRejected = await FindUserAsync() is not { } user ||
+        LinkRejected = await userManager.FindUserByIdAsync(UserId) is not { } user ||
                        !await userManager.VerifyUserTokenAsync(
                            user,
                            userManager.Options.Tokens.PasswordResetTokenProvider,
@@ -42,7 +42,7 @@ public sealed class ResetPasswordModel(
         if (!ModelState.IsValid)
             return Page();
 
-        ApplicationUser? user = await FindUserAsync();
+        ApplicationUser? user = await userManager.FindUserByIdAsync(UserId);
         if (user is null)
         {
             LinkRejected = true;
@@ -68,16 +68,9 @@ public sealed class ResetPasswordModel(
         }
 
         // Someone else may know the old password, so end every session and token issued with it.
-        await userDetails.RevokeUserAccessAsync(new UserActionContext(CoopMarket.Services.Users.UserId.Create(user.Id), null), cancellationToken);
-
-        // Tokens count time in whole seconds. Signing in within this one would look earlier than the reset,
-        // and applications would refuse it.
-        await Task.Delay(TimeSpan.FromMilliseconds(1000 - timeProvider.GetUtcNow().Millisecond), timeProvider, cancellationToken);
+        await userDetails.RevokeAccessAndWaitForTokenBoundaryAsync(user.Id, timeProvider, cancellationToken);
 
         SignInNotice = "Your password was changed, and you were signed out everywhere. Sign in with the new password.";
         return Redirect((await this.FindSignInAddressAsync(clients, Client)).Url);
     }
-
-    private async Task<ApplicationUser?> FindUserAsync() =>
-        string.IsNullOrEmpty(UserId) ? null : await userManager.FindByIdAsync(UserId);
 }

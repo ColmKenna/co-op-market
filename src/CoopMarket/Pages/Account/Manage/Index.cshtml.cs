@@ -66,22 +66,9 @@ public sealed class IndexModel(
 
         user.FullName = trimmed;
         (await _userManager.UpdateAsync(user)).EnsureSucceeded();
-
-        Claim[] nameClaims = [.. (await _userManager.GetClaimsAsync(user)).Where(claim => claim.Type == "name")];
-        var updatedClaim = new Claim("name", trimmed);
-        if (nameClaims.Length == 0)
-        {
-            (await _userManager.AddClaimAsync(user, updatedClaim)).EnsureSucceeded();
-        }
-        else
-        {
-            if (!string.Equals(nameClaims[0].Value, trimmed, StringComparison.Ordinal))
-                (await _userManager.ReplaceClaimAsync(user, nameClaims[0], updatedClaim)).EnsureSucceeded();
-            if (nameClaims.Length > 1)
-                (await _userManager.RemoveClaimsAsync(user, nameClaims[1..])).EnsureSucceeded();
-        }
-
+        await SyncNameClaimAsync(user, trimmed);
         await signInManager.RefreshSignInAsync(user);
+
         StatusMessage = "Your name was updated.";
         return RedirectToPage(RouteValues());
     });
@@ -107,21 +94,7 @@ public sealed class IndexModel(
             return await ShowAsync(user);
         }
 
-        ApplicationUser? existingByEmail = await _userManager.FindByEmailAsync(trimmed);
-        ApplicationUser? existingByName = await _userManager.FindByNameAsync(trimmed);
-        bool takenByOther = (existingByEmail is not null && existingByEmail.Id != user.Id)
-                            || (existingByName is not null && existingByName.Id != user.Id);
-
-        if (takenByOther)
-        {
-            emails.SendAlreadyRegistered(
-                trimmed, this.AbsolutePageUrl("/Account/Login"), this.AbsolutePageUrl("/Account/ForgotPassword"));
-        }
-        else
-        {
-            await emails.SendEmailChangeConfirmationAsync(
-                trimmed, () => this.CreateEmailChangeLinkAsync(_userManager, user, trimmed, Client, ReturnPage));
-        }
+        await SendEmailChangeOrWarningAsync(user, trimmed);
 
         // Answer identically whether or not another account already uses the address.
         StatusMessage = $"Check {trimmed} for a confirmation link. Your email address won't change until you confirm it.";
@@ -136,46 +109,12 @@ public sealed class IndexModel(
             return RedirectToPage(RouteValues());
         }
 
-        if (string.IsNullOrEmpty(CurrentPassword))
-            ModelState.AddModelError(nameof(CurrentPassword), "Enter your current password.");
-
-        if (string.IsNullOrEmpty(NewPassword))
-            ModelState.AddModelError(nameof(NewPassword), "Enter a new password.");
-        else if (NewPassword.Length > MaxPasswordLength)
-            ModelState.AddModelError(nameof(NewPassword), $"Enter a password of up to {MaxPasswordLength} characters.");
-
-        if (string.IsNullOrEmpty(ConfirmNewPassword))
-            ModelState.AddModelError(nameof(ConfirmNewPassword), "Enter the new password again.");
-        else if (!string.Equals(NewPassword, ConfirmNewPassword, StringComparison.Ordinal))
-            ModelState.AddModelError(nameof(ConfirmNewPassword), "The passwords do not match.");
-
+        ValidatePasswordChangeInput();
         if (!ModelState.IsValid)
             return await ShowAsync(user);
 
-        if (await _userManager.IsLockedOutAsync(user))
-        {
-            ModelState.AddModelError(nameof(CurrentPassword), "Too many attempts. Wait 15 minutes, then try again.");
+        if (!await ApplyPasswordChangeAsync(user, cancellationToken))
             return await ShowAsync(user);
-        }
-
-        if (!await _userManager.CheckPasswordAsync(user, CurrentPassword!))
-        {
-            await _userManager.AccessFailedAsync(user);
-            ModelState.AddModelError(nameof(CurrentPassword), "That password did not work, so nothing was changed.");
-            return await ShowAsync(user);
-        }
-
-        IdentityResult result = await _userManager.ChangePasswordAsync(user, CurrentPassword!, NewPassword!);
-        if (!result.Succeeded)
-        {
-            ModelState.AddModelError(nameof(NewPassword), AccountPageExtensions.Describe(result.Errors));
-            return await ShowAsync(user);
-        }
-
-        await _userManager.ResetAccessFailedCountAsync(user);
-        await signInManager.RefreshCurrentSessionAsync(stampCache, user, cancellationToken);
-        if (emailOptions.Value.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
-            emails.SendPasswordChangedNotice(user.Email, this.AbsolutePageUrl("/Account/ForgotPassword"));
 
         StatusMessage = "Your password was changed.";
         return RedirectToPage(RouteValues());
@@ -274,6 +213,88 @@ public sealed class IndexModel(
     }
 
     private object RouteValues() => new { client = Client, returnPage = ReturnPage };
+
+    private async Task SyncNameClaimAsync(ApplicationUser user, string fullName)
+    {
+        Claim[] nameClaims = [.. (await _userManager.GetClaimsAsync(user)).Where(claim => claim.Type == "name")];
+        var updatedClaim = new Claim("name", fullName);
+        if (nameClaims.Length == 0)
+        {
+            (await _userManager.AddClaimAsync(user, updatedClaim)).EnsureSucceeded();
+            return;
+        }
+
+        if (!string.Equals(nameClaims[0].Value, fullName, StringComparison.Ordinal))
+            (await _userManager.ReplaceClaimAsync(user, nameClaims[0], updatedClaim)).EnsureSucceeded();
+        if (nameClaims.Length > 1)
+            (await _userManager.RemoveClaimsAsync(user, nameClaims[1..])).EnsureSucceeded();
+    }
+
+    private async Task SendEmailChangeOrWarningAsync(ApplicationUser user, string newEmail)
+    {
+        if (await IsEmailTakenByOtherAsync(user, newEmail))
+        {
+            emails.SendAlreadyRegistered(
+                newEmail, this.AbsolutePageUrl("/Account/Login"), this.AbsolutePageUrl("/Account/ForgotPassword"));
+            return;
+        }
+
+        await emails.SendEmailChangeConfirmationAsync(
+            newEmail, () => this.CreateEmailChangeLinkAsync(_userManager, user, newEmail, Client, ReturnPage));
+    }
+
+    private async Task<bool> IsEmailTakenByOtherAsync(ApplicationUser user, string email)
+    {
+        ApplicationUser? existingByEmail = await _userManager.FindByEmailAsync(email);
+        ApplicationUser? existingByName = await _userManager.FindByNameAsync(email);
+        return (existingByEmail is not null && existingByEmail.Id != user.Id)
+               || (existingByName is not null && existingByName.Id != user.Id);
+    }
+
+    private void ValidatePasswordChangeInput()
+    {
+        if (string.IsNullOrEmpty(CurrentPassword))
+            ModelState.AddModelError(nameof(CurrentPassword), "Enter your current password.");
+
+        if (string.IsNullOrEmpty(NewPassword))
+            ModelState.AddModelError(nameof(NewPassword), "Enter a new password.");
+        else if (NewPassword.Length > MaxPasswordLength)
+            ModelState.AddModelError(nameof(NewPassword), $"Enter a password of up to {MaxPasswordLength} characters.");
+
+        if (string.IsNullOrEmpty(ConfirmNewPassword))
+            ModelState.AddModelError(nameof(ConfirmNewPassword), "Enter the new password again.");
+        else if (!string.Equals(NewPassword, ConfirmNewPassword, StringComparison.Ordinal))
+            ModelState.AddModelError(nameof(ConfirmNewPassword), "The passwords do not match.");
+    }
+
+    private async Task<bool> ApplyPasswordChangeAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        if (await _userManager.IsLockedOutAsync(user))
+        {
+            ModelState.AddModelError(nameof(CurrentPassword), "Too many attempts. Wait 15 minutes, then try again.");
+            return false;
+        }
+
+        if (!await _userManager.CheckPasswordAsync(user, CurrentPassword!))
+        {
+            await _userManager.AccessFailedAsync(user);
+            ModelState.AddModelError(nameof(CurrentPassword), "That password did not work, so nothing was changed.");
+            return false;
+        }
+
+        IdentityResult result = await _userManager.ChangePasswordAsync(user, CurrentPassword!, NewPassword!);
+        if (!result.Succeeded)
+        {
+            ModelState.AddModelError(nameof(NewPassword), AccountPageExtensions.Describe(result.Errors));
+            return false;
+        }
+
+        await _userManager.ResetAccessFailedCountAsync(user);
+        await signInManager.RefreshCurrentSessionAsync(stampCache, user, cancellationToken);
+        if (emailOptions.Value.IsConfigured && !string.IsNullOrWhiteSpace(user.Email))
+            emails.SendPasswordChangedNotice(user.Email, this.AbsolutePageUrl("/Account/ForgotPassword"));
+        return true;
+    }
 
     /// <summary>
     ///     Asks for a code again before weakening the account, so an unattended browser is not enough.
