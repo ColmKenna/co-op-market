@@ -189,6 +189,182 @@ public sealed class BuyerCatalogueTests
         Assert.Equal(0, interceptor.DatabaseAttempts);
     }
 
+    [Fact]
+    public void Should_CountProductsAcrossAncestorsAndSkipHiddenSellers_When_CountByCategoryCalled()
+    {
+        Category root = new() { Id = Guid.NewGuid(), Name = "Produce" };
+        Category child = new() { Id = Guid.NewGuid(), ParentId = root.Id, Name = "Roots" };
+        Dictionary<Guid, Category> categories = new() { [root.Id] = root, [child.Id] = child };
+        Guid visibleBusiness = Guid.NewGuid();
+        Guid hiddenBusiness = Guid.NewGuid();
+        Dictionary<(Guid, CommerceRole), VisibleSeller> sellers = new()
+        {
+            [(visibleBusiness, CommerceRole.Wholesaler)] = CreateSeller(visibleBusiness, CommerceRole.Wholesaler, "Farm")
+        };
+        BuyerCatalogue.ProductGroup[] groups =
+        [
+            new(visibleBusiness, CommerceRole.Wholesaler, child.Id, 3),
+            new(visibleBusiness, CommerceRole.Wholesaler, root.Id, 2),
+            new(hiddenBusiness, CommerceRole.Wholesaler, child.Id, 4),
+            new(visibleBusiness, CommerceRole.Wholesaler, Guid.NewGuid(), 1)
+        ];
+
+        Dictionary<Guid, int> counts = BuyerCatalogue.CountByCategory(groups, sellers, categories);
+
+        Assert.Equal(5, counts[root.Id]);
+        Assert.Equal(3, counts[child.Id]);
+    }
+
+    [Fact]
+    public void Should_FilterByCategoryMoqStockSellerAndText_When_ApplyFiltersCalled()
+    {
+        Category root = new() { Id = Guid.NewGuid(), Name = "Produce" };
+        Category child = new() { Id = Guid.NewGuid(), ParentId = root.Id, Name = "Roots" };
+        Category other = new() { Id = Guid.NewGuid(), Name = "Dairy" };
+        Dictionary<Guid, Category> categories = new() { [root.Id] = root, [child.Id] = child, [other.Id] = other };
+        BuyerCatalogue.CategoryPath[] paths = categories.Values
+            .Select(c => new BuyerCatalogue.CategoryPath(c.Id, BuyerCatalogue.Ancestors(c, categories))).ToArray();
+
+        Product matching = CreateProduct("Carrots", child, CommerceRole.Wholesaler, moq: 5, available: 10, reserved: 0, brand: "Glen", tags: "organic");
+        Product outOfStock = CreateProduct("Parsnips", child, CommerceRole.Wholesaler, moq: 5, available: 5, reserved: 5);
+        Product highMoq = CreateProduct("Turnips", child, CommerceRole.Wholesaler, moq: 20, available: 30, reserved: 0);
+        Product retailOnly = CreateProduct("Carrots", child, CommerceRole.Retailer, moq: 1, available: 10, reserved: 0);
+        Product wrongCategory = CreateProduct("Milk", other, CommerceRole.Wholesaler, moq: 1, available: 10, reserved: 0);
+        IQueryable<Product> all = new[] { matching, outOfStock, highMoq, retailOnly, wrongCategory }.AsQueryable();
+
+        SearchInput filters = EmptySearch with
+        {
+            Category = root.Id,
+            Moq = 5,
+            Stock = "available",
+            Seller = "Wholesaler",
+            Q = "Glen organic Roots"
+        };
+
+        Product[] filtered = BuyerCatalogue.ApplyFilters(all, filters, filters.Q!, paths, db: null).ToArray();
+        Assert.Equal([matching.Id], filtered.Select(p => p.Id));
+
+        Product[] outFiltered = BuyerCatalogue.ApplyFilters(all, EmptySearch with { Stock = "out" }, "", paths, db: null).ToArray();
+        Assert.Equal([outOfStock.Id], outFiltered.Select(p => p.Id));
+    }
+
+    [Fact]
+    public void Should_FilterByPriceAndExcludeAllWhenRatingFilterIsSet_When_BuildSearchCardsCalled()
+    {
+        Category cat = new() { Id = Guid.NewGuid(), Name = "Produce" };
+        Guid businessId = Guid.NewGuid();
+        VisibleSeller seller = CreateSeller(businessId, CommerceRole.Wholesaler, "Farm", noVat: false);
+        Dictionary<(Guid, CommerceRole), VisibleSeller> sellers = new() { [(businessId, CommerceRole.Wholesaler)] = seller };
+
+        Product cheap = CreateProduct("Carrots", cat, CommerceRole.Wholesaler, businessId: businessId, unitPrice: 5m);
+        Product pricey = CreateProduct("Truffles", cat, CommerceRole.Wholesaler, businessId: businessId, unitPrice: 50m);
+        Product hidden = CreateProduct("Hidden", cat, CommerceRole.Wholesaler, businessId: Guid.NewGuid(), unitPrice: 5m);
+        BuyerCatalogue.ProductCandidate[] candidates =
+        [
+            new(cheap, Guid.NewGuid()),
+            new(pricey, Guid.NewGuid()),
+            new(hidden, Guid.NewGuid())
+        ];
+        DateOnly today = new(2026, 6, 1);
+
+        List<SearchCard> withinPrice = BuyerCatalogue.BuildSearchCards(
+            candidates, sellers, EmptySearch with { Min = 4m, Max = 10m }, CommerceRole.Retailer, today);
+        SearchCard card = Assert.Single(withinPrice);
+        Assert.Equal(cheap.Id, card.Id);
+        Assert.Null(card.Rating);
+
+        List<SearchCard> ratingFiltered = BuyerCatalogue.BuildSearchCards(
+            candidates, sellers, EmptySearch with { Rating = 1 }, CommerceRole.Retailer, today);
+        Assert.Empty(ratingFiltered);
+    }
+
+    [Theory]
+    [InlineData("price", new[] { "Cheap", "Mid", "Expensive" })]
+    [InlineData("highest", new[] { "Expensive", "Mid", "Cheap" })]
+    [InlineData("newest", new[] { "Mid", "Expensive", "Cheap" })]
+    [InlineData("relevance", new[] { "Mid", "Mid-range", "Cheap" })]
+    public void Should_OrderCardsAccordingToSortOption_When_SortCardsCalled(string sort, string[] expectedNames)
+    {
+        DateTimeOffset t1 = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset t2 = t1.AddDays(1);
+        DateTimeOffset t3 = t1.AddDays(2);
+        SearchCard[] cards = sort == "relevance"
+            ?
+            [
+                CreateCard("Cheap", 5m, t1),
+                CreateCard("Mid-range", 10m, t2),
+                CreateCard("Mid", 15m, t3)
+            ]
+            :
+            [
+                CreateCard("Expensive", 20m, t2),
+                CreateCard("Cheap", 5m, t1),
+                CreateCard("Mid", 10m, t3)
+            ];
+
+        string[] ordered = BuyerCatalogue.SortCards(cards, sort, query: "Mid")
+            .ThenBy(c => c.Name)
+            .Select(c => c.Name)
+            .ToArray();
+
+        Assert.Equal(expectedNames, ordered);
+    }
+
+    [Fact]
+    public void Should_PaginateAt24ItemsAndReportHasMore_When_BuildSearchResponseCalled()
+    {
+        DateTimeOffset now = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        SearchCard[] cards = Enumerable.Range(1, 30)
+            .Select(i => CreateCard($"Item {i:D2}", i, now))
+            .ToArray();
+        IOrderedEnumerable<SearchCard> sorted = BuyerCatalogue.SortCards(cards, "price", "");
+
+        object page1 = BuyerCatalogue.BuildSearchResponse(sorted, cards.Length, number: 1, paths: [], counts: []);
+        object page2 = BuyerCatalogue.BuildSearchResponse(sorted, cards.Length, number: 2, paths: [], counts: []);
+
+        Assert.Equal(24, GetProperty<SearchCard[]>(page1, "Products").Length);
+        Assert.Equal(30, GetProperty<int>(page1, "Total"));
+        Assert.True(GetProperty<bool>(page1, "HasMore"));
+
+        SearchCard[] page2Products = GetProperty<SearchCard[]>(page2, "Products");
+        Assert.Equal(6, page2Products.Length);
+        Assert.Equal("Item 25", page2Products[0].Name);
+        Assert.False(GetProperty<bool>(page2, "HasMore"));
+    }
+
+    private static T GetProperty<T>(object instance, string name) =>
+        (T)instance.GetType().GetProperty(name)!.GetValue(instance)!;
+
+    private static SearchCard CreateCard(string name, decimal price, DateTimeOffset publishedAtUtc) =>
+        new(Guid.NewGuid(), name, Guid.NewGuid(), "Farm", CommerceRole.Wholesaler, null, price, "Excludes VAT", false, "box", 1, "In stock", publishedAtUtc);
+
+    private static VisibleSeller CreateSeller(Guid id, CommerceRole role, string name, bool noVat = false) =>
+        new(id, role, name, "hello@example.ie", noVat, noVat ? null : "IE1234567T", "1 Main St", null, "Cork", null, DateTimeOffset.UnixEpoch, null);
+
+    private static Product CreateProduct(
+        string name, Category category, CommerceRole role,
+        Guid? businessId = null, int moq = 1, int available = 10, int reserved = 0,
+        decimal unitPrice = 10m, string? brand = null, string? tags = null) => new()
+    {
+        Id = Guid.NewGuid(),
+        BusinessId = businessId ?? Guid.NewGuid(),
+        SellerRole = role,
+        Name = name,
+        Description = "Fresh produce",
+        Sku = name,
+        Unit = "box",
+        Brand = brand,
+        Tags = tags,
+        MinimumOrderQuantity = moq,
+        CategoryId = category.Id,
+        Category = category,
+        State = ProductState.Active,
+        Available = available,
+        Reserved = reserved,
+        UnitPrice = unitPrice,
+        VatRate = 23m
+    };
+
     private static async Task<IResult> InvokeSearchAsync(
         SearchInput input, HttpContext context, CatalogueDbContext db, IMemberDirectory members)
     {
