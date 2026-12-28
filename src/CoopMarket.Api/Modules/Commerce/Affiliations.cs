@@ -19,14 +19,8 @@ internal sealed class Affiliations(
     public async Task<(IReadOnlyList<WholesalerDirectoryItem> Wholesalers, bool HasMore)> FindWholesalersAsync(
         Guid salespersonMemberId, string? query, int page, CancellationToken cancellationToken)
     {
-        IQueryable<Business> businesses =
-            from business in db.Businesses.AsNoTracking()
-            join role in db.MemberRoles.AsNoTracking() on business.OwnerMemberId equals role.MemberId
-            where role.Role == CommerceRole.Wholesaler
-                  && business.IsComplete
-                  && !business.IsHidden
-                  && business.OwnerMemberId != salespersonMemberId
-            select business;
+        IQueryable<Business> businesses = ActiveWholesalerBusinesses()
+            .Where(business => business.OwnerMemberId != salespersonMemberId);
 
         string trimmed = query?.Trim() ?? "";
         if (trimmed.Length > 0)
@@ -110,19 +104,17 @@ internal sealed class Affiliations(
             .Select(profile => new { profile.Id, profile.Name, profile.IsComplete })
             .SingleOrDefaultAsync(cancellationToken);
 
-        var rows = await db.Affiliations.AsNoTracking()
+        List<WholesalerAffiliationRow> rows = await db.Affiliations.AsNoTracking()
             .Where(affiliation =>
                 affiliation.WholesalerMemberId == wholesalerMemberId
                 && (affiliation.Status == AffiliationStatus.Pending || affiliation.Status == AffiliationStatus.Accepted))
-            .Select(affiliation => new
-            {
+            .Select(affiliation => new WholesalerAffiliationRow(
                 affiliation.Id,
                 affiliation.SalespersonMemberId,
                 affiliation.Status,
                 affiliation.Note,
                 affiliation.RequestedAtUtc,
-                affiliation.DecidedAtUtc
-            })
+                affiliation.DecidedAtUtc))
             .ToListAsync(cancellationToken);
 
         Guid[] salespersonIds = [.. rows.Select(row => row.SalespersonMemberId).Distinct()];
@@ -135,45 +127,33 @@ internal sealed class Affiliations(
             .. rows.Where(row => row.Status == AffiliationStatus.Pending)
                 .OrderByDescending(row => row.RequestedAtUtc)
                 .ThenBy(row => row.Id)
-                .Select(row => new WholesalerAffiliationItem(
-                    row.Id, row.SalespersonMemberId, names.GetValueOrDefault(row.SalespersonMemberId),
-                    row.Status, row.Note, row.RequestedAtUtc, row.DecidedAtUtc))
+                .Select(ToItem)
         ];
         WholesalerAffiliationItem[] active =
         [
             .. rows.Where(row => row.Status == AffiliationStatus.Accepted)
                 .OrderByDescending(row => row.DecidedAtUtc)
                 .ThenBy(row => row.Id)
-                .Select(row => new WholesalerAffiliationItem(
-                    row.Id, row.SalespersonMemberId, names.GetValueOrDefault(row.SalespersonMemberId),
-                    row.Status, row.Note, row.RequestedAtUtc, row.DecidedAtUtc))
+                .Select(ToItem)
         ];
 
         return new WholesalerAffiliationsSnapshot(business?.Id, business?.Name, business?.IsComplete ?? false, pending, active);
+
+        WholesalerAffiliationItem ToItem(WholesalerAffiliationRow row) => new(
+            row.Id, row.SalespersonMemberId, names.GetValueOrDefault(row.SalespersonMemberId),
+            row.Status, row.Note, row.RequestedAtUtc, row.DecidedAtUtc);
     }
 
     public async Task<AffiliationOutcome> RequestAsync(
         Guid affiliationId, Guid salespersonMemberId, Guid businessId, string? note, CancellationToken cancellationToken)
     {
-        var errors = new Dictionary<string, string[]>();
-        if (businessId == Guid.Empty)
-            errors["businessId"] = ["Choose a wholesaler."];
+        (string? normalizedNote, AffiliationOutcome? invalid) = ValidateRequest(businessId, note);
+        if (invalid is not null)
+            return invalid;
 
-        string? normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        if (normalizedNote is not null && normalizedNote.Length > Affiliation.NoteMaxLength)
-            errors["note"] = [$"Enter a note of up to {Affiliation.NoteMaxLength} characters."];
-
-        if (errors.Count > 0)
-            return AffiliationOutcome.Invalid(errors);
-
-        var target = await (
-                from business in db.Businesses.AsNoTracking()
-                join role in db.MemberRoles.AsNoTracking() on business.OwnerMemberId equals role.MemberId
-                where business.Id == businessId
-                      && role.Role == CommerceRole.Wholesaler
-                      && business.IsComplete
-                      && !business.IsHidden
-                select new { business.Id, business.OwnerMemberId, business.Name })
+        var target = await ActiveWholesalerBusinesses()
+            .Where(business => business.Id == businessId)
+            .Select(business => new { business.Id, business.OwnerMemberId, business.Name })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (target is null)
@@ -207,6 +187,85 @@ internal sealed class Affiliations(
             CreatedAtUtc = now
         });
 
+        return await SaveRequestAsync(affiliationId, salespersonMemberId, businessId, cancellationToken);
+    }
+
+    public async Task<AffiliationOutcome> DecideAsync(
+        Guid affiliationId, Guid wholesalerMemberId, bool accept, CancellationToken cancellationToken)
+    {
+        Affiliation? affiliation = await db.Affiliations
+            .SingleOrDefaultAsync(item => item.Id == affiliationId, cancellationToken);
+        if (affiliation is null)
+            return AffiliationOutcome.NotFound();
+        if (affiliation.WholesalerMemberId != wholesalerMemberId)
+            return AffiliationOutcome.Forbidden();
+        if (affiliation.Status != AffiliationStatus.Pending)
+            return AffiliationOutcome.Conflict();
+
+        return await PersistTransitionWithAlertAsync(
+            affiliation,
+            affiliation.SalespersonMemberId,
+            wholesalerMemberId,
+            accept ? AlertKind.AffiliationAccepted : AlertKind.AffiliationDeclined,
+            (item, now) =>
+            {
+                item.Status = accept ? AffiliationStatus.Accepted : AffiliationStatus.Declined;
+                item.DecidedAtUtc = now;
+            },
+            cancellationToken);
+    }
+
+    public async Task<AffiliationOutcome> EndAsync(
+        Guid affiliationId, Guid actorMemberId, CommerceRole activeRole, CancellationToken cancellationToken)
+    {
+        Affiliation? affiliation = await db.Affiliations
+            .SingleOrDefaultAsync(item => item.Id == affiliationId, cancellationToken);
+        if (affiliation is null)
+            return AffiliationOutcome.NotFound();
+
+        (Guid recipientId, AlertKind kind, AffiliationOutcome? failure) =
+            ResolveEndTransition(affiliation, actorMemberId, activeRole);
+        if (failure is not null)
+            return failure;
+
+        return await PersistTransitionWithAlertAsync(
+            affiliation,
+            recipientId,
+            actorMemberId,
+            kind,
+            (item, now) =>
+            {
+                item.Status = AffiliationStatus.Ended;
+                item.EndedAtUtc = now;
+                item.EndedByMemberId = actorMemberId;
+            },
+            cancellationToken);
+    }
+
+    private IQueryable<Business> ActiveWholesalerBusinesses() =>
+        from business in db.Businesses.AsNoTracking()
+        join role in db.MemberRoles.AsNoTracking() on business.OwnerMemberId equals role.MemberId
+        where role.Role == CommerceRole.Wholesaler
+              && business.IsComplete
+              && !business.IsHidden
+        select business;
+
+    private static (string? NormalizedNote, AffiliationOutcome? InvalidOutcome) ValidateRequest(Guid businessId, string? note)
+    {
+        Dictionary<string, string[]> errors = [];
+        if (businessId == Guid.Empty)
+            errors["businessId"] = ["Choose a wholesaler."];
+
+        string? normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (normalizedNote is not null && normalizedNote.Length > Affiliation.NoteMaxLength)
+            errors["note"] = [$"Enter a note of up to {Affiliation.NoteMaxLength} characters."];
+
+        return errors.Count > 0 ? (null, AffiliationOutcome.Invalid(errors)) : (normalizedNote, null);
+    }
+
+    private async Task<AffiliationOutcome> SaveRequestAsync(
+        Guid affiliationId, Guid salespersonMemberId, Guid businessId, CancellationToken cancellationToken)
+    {
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -226,97 +285,45 @@ internal sealed class Affiliations(
         return AffiliationOutcome.Ok();
     }
 
-    public async Task<AffiliationOutcome> DecideAsync(
-        Guid affiliationId, Guid wholesalerMemberId, bool accept, CancellationToken cancellationToken)
+    private static (Guid RecipientId, AlertKind Kind, AffiliationOutcome? Failure) ResolveEndTransition(
+        Affiliation affiliation, Guid actorMemberId, CommerceRole activeRole) => activeRole switch
     {
-        Affiliation? affiliation = await db.Affiliations
-            .SingleOrDefaultAsync(item => item.Id == affiliationId, cancellationToken);
-        if (affiliation is null)
-            return AffiliationOutcome.NotFound();
-        if (affiliation.WholesalerMemberId != wholesalerMemberId)
-            return AffiliationOutcome.Forbidden();
-        if (affiliation.Status != AffiliationStatus.Pending)
-            return AffiliationOutcome.Conflict();
+        CommerceRole.Wholesaler when affiliation.WholesalerMemberId != actorMemberId =>
+            (default, default, AffiliationOutcome.Forbidden()),
+        CommerceRole.Wholesaler when affiliation.Status != AffiliationStatus.Accepted =>
+            (default, default, AffiliationOutcome.Conflict()),
+        CommerceRole.Wholesaler =>
+            (affiliation.SalespersonMemberId, AlertKind.AffiliationEndedByWholesaler, null),
 
+        CommerceRole.Salesperson when affiliation.SalespersonMemberId != actorMemberId =>
+            (default, default, AffiliationOutcome.Forbidden()),
+        CommerceRole.Salesperson when affiliation.Status is not (AffiliationStatus.Accepted or AffiliationStatus.Pending) =>
+            (default, default, AffiliationOutcome.Conflict()),
+        CommerceRole.Salesperson =>
+            (affiliation.WholesalerMemberId, AlertKind.AffiliationEndedBySalesperson, null),
+
+        _ => (default, default, AffiliationOutcome.Forbidden())
+    };
+
+    private async Task<AffiliationOutcome> PersistTransitionWithAlertAsync(
+        Affiliation affiliation,
+        Guid recipientMemberId,
+        Guid actorMemberId,
+        AlertKind alertKind,
+        Action<Affiliation, DateTimeOffset> applyTransition,
+        CancellationToken cancellationToken)
+    {
         string businessName = await db.Businesses.AsNoTracking()
             .Where(business => business.Id == affiliation.BusinessId)
             .Select(business => business.Name)
             .SingleOrDefaultAsync(cancellationToken) ?? "";
 
         DateTimeOffset now = clock.GetUtcNow();
-        affiliation.Status = accept ? AffiliationStatus.Accepted : AffiliationStatus.Declined;
-        affiliation.DecidedAtUtc = now;
+        applyTransition(affiliation, now);
         db.OutgoingAlerts.Add(new OutgoingAlert
         {
-            MemberId = affiliation.SalespersonMemberId,
-            Kind = accept ? AlertKind.AffiliationAccepted : AlertKind.AffiliationDeclined,
-            SubjectId = affiliation.Id,
-            Title = TruncateAlertTitle(businessName),
-            ActorId = wholesalerMemberId,
-            CreatedAtUtc = now
-        });
-
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            db.ChangeTracker.Clear();
-            return AffiliationOutcome.Conflict();
-        }
-
-        await alerts.DeliverAsync(cancellationToken);
-        return AffiliationOutcome.Ok();
-    }
-
-    public async Task<AffiliationOutcome> EndAsync(
-        Guid affiliationId, Guid actorMemberId, CommerceRole activeRole, CancellationToken cancellationToken)
-    {
-        Affiliation? affiliation = await db.Affiliations
-            .SingleOrDefaultAsync(item => item.Id == affiliationId, cancellationToken);
-        if (affiliation is null)
-            return AffiliationOutcome.NotFound();
-
-        Guid recipientId;
-        AlertKind kind;
-        switch (activeRole)
-        {
-            case CommerceRole.Wholesaler:
-                if (affiliation.WholesalerMemberId != actorMemberId)
-                    return AffiliationOutcome.Forbidden();
-                if (affiliation.Status != AffiliationStatus.Accepted)
-                    return AffiliationOutcome.Conflict();
-                recipientId = affiliation.SalespersonMemberId;
-                kind = AlertKind.AffiliationEndedByWholesaler;
-                break;
-
-            case CommerceRole.Salesperson:
-                if (affiliation.SalespersonMemberId != actorMemberId)
-                    return AffiliationOutcome.Forbidden();
-                if (affiliation.Status is not (AffiliationStatus.Accepted or AffiliationStatus.Pending))
-                    return AffiliationOutcome.Conflict();
-                recipientId = affiliation.WholesalerMemberId;
-                kind = AlertKind.AffiliationEndedBySalesperson;
-                break;
-
-            default:
-                return AffiliationOutcome.Forbidden();
-        }
-
-        string businessName = await db.Businesses.AsNoTracking()
-            .Where(business => business.Id == affiliation.BusinessId)
-            .Select(business => business.Name)
-            .SingleOrDefaultAsync(cancellationToken) ?? "";
-
-        DateTimeOffset now = clock.GetUtcNow();
-        affiliation.Status = AffiliationStatus.Ended;
-        affiliation.EndedAtUtc = now;
-        affiliation.EndedByMemberId = actorMemberId;
-        db.OutgoingAlerts.Add(new OutgoingAlert
-        {
-            MemberId = recipientId,
-            Kind = kind,
+            MemberId = recipientMemberId,
+            Kind = alertKind,
             SubjectId = affiliation.Id,
             Title = TruncateAlertTitle(businessName),
             ActorId = actorMemberId,
@@ -346,6 +353,10 @@ internal sealed class Affiliations(
             .Replace("%", "\\%", StringComparison.Ordinal)
             .Replace("_", "\\_", StringComparison.Ordinal)
             .Replace("[", "\\[", StringComparison.Ordinal);
+
+    private sealed record WholesalerAffiliationRow(
+        Guid Id, Guid SalespersonMemberId, AffiliationStatus Status, string? Note,
+        DateTimeOffset RequestedAtUtc, DateTimeOffset? DecidedAtUtc);
 }
 
 internal sealed record WholesalerDirectoryItem(
