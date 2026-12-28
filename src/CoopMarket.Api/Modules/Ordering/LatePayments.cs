@@ -23,9 +23,9 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
     {
         DateOnly today = Ireland.Today(clock), hold = today.AddDays(-DaysUntilHold);
         await RemindAsync(
-            db.Invoices.Where(invoice => invoice.DueOn < today && invoice.OverdueAtUtc == null), isFirst: true, token);
+            db.Invoices.Where(invoice => invoice.LateAfter < today && invoice.OverdueAtUtc == null), isFirst: true, token);
         await RemindAsync(
-            db.Invoices.Where(invoice => invoice.DueOn <= hold && invoice.HoldSuggestedAtUtc == null), isFirst: false, token);
+            db.Invoices.Where(invoice => invoice.LateAfter <= hold && invoice.HoldSuggestedAtUtc == null), isFirst: false, token);
         await UpdateRiskAsync(null, null, token);
     }
 
@@ -37,21 +37,22 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
         IQueryable<BuyerAccount> accounts = db.BuyerAccounts;
         if (businessId is not null)
             accounts = accounts.Where(account => account.BusinessId == businessId && account.BuyerId == buyerId);
-        IQueryable<Invoice> open = db.Invoices.Where(Invoice.IsStillOpen);
+        IQueryable<Invoice> open = db.Invoices.Where(Invoice.IsStillOpen).Where(invoice => !invoice.IsDisputed);
         await accounts.Where(account => account.AtRiskSinceUtc == null && open.Any(invoice =>
-                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.DueOn <= limit))
+                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.LateAfter <= limit))
             .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, now), token);
         await accounts.Where(account => account.AtRiskSinceUtc != null && !open.Any(invoice =>
-                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.DueOn < today))
+                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.LateAfter < today))
             .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, (DateTimeOffset?)null), token);
     }
 
-    internal static string Fit(string text) =>
-        text.Length <= Alert.TitleMaxLength ? text : text[..(Alert.TitleMaxLength - 1)] + "…";
+    internal static string Fit(string text, int limit = Alert.TitleMaxLength) =>
+        text.Length <= limit ? text : text[..(limit - 1)] + "…";
 
     private async Task RemindAsync(IQueryable<Invoice> late, bool isFirst, CancellationToken token)
     {
-        Guid[] ids = await late.Where(Invoice.IsStillOpen).OrderBy(invoice => invoice.DueOn).ThenBy(invoice => invoice.OrderId)
+        Guid[] ids = await late.Where(Invoice.IsStillOpen).Where(invoice => !invoice.IsDisputed)
+            .OrderBy(invoice => invoice.LateAfter).ThenBy(invoice => invoice.OrderId)
             .Select(invoice => invoice.OrderId).Take(BatchSize).ToArrayAsync(token);
         if (ids.Length == 0)
             return;
@@ -64,7 +65,7 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
                 db.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 // It may have been paid, or another copy of the API may have done this, since the search.
-                if (await db.LockOrderAsync(id, null, token) is not { Invoice: { IsOpen: true } invoice } order ||
+                if (await db.LockOrderAsync(id, _ => true, token) is not { Invoice: { IsOpen: true, IsDisputed: false } invoice } order ||
                     (isFirst ? invoice.OverdueAtUtc : invoice.HoldSuggestedAtUtc) is not null)
                     return;
                 DateTimeOffset now = clock.GetUtcNow();

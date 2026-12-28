@@ -24,7 +24,11 @@ else
             <strong>@OrderWords.Describe(order.Status, collects)</strong>.
             @(order.IsYours ? $"You ordered this from {order.Seller.Name}." : $"{order.Buyer.Name} ordered this from you.")
         </p>
-        @if (order.CancelReason is { } reason)
+        @if (order.Status == OrderStatus.Cancelled && order.Withdrawals is { Length: > 0 } && order.Lines.All(line => line.IsWithdrawn))
+        {
+            <p>@(order.IsYours ? "You changed your mind about all of it, so you don't have to pay for it." : "The buyer changed their mind about all of it before you sent it, so they don't have to pay for it.")</p>
+        }
+        else if (order.CancelReason is { } reason)
         {
             <p>@(order.IsYours ? "The seller's reason:" : "Your reason:")</p>
             <p class="multiline">@reason</p>
@@ -75,16 +79,21 @@ else
             </div>
         </dl>
     </section>
-    @if (!order.IsYours && order.Status is not (OrderStatus.Delivered or OrderStatus.Cancelled))
+    @if (!order.IsYours && order.Status is not (OrderStatus.Delivered or OrderStatus.Cancelled or OrderStatus.Completed))
     {
         <partial name="_Fulfil" model="Model" />
     }
+    <partial name="_Aftercare" model="Model" />
     <section class="card">
         <h2>Invoice @OrderWords.InvoiceNumber(order.Invoice.Number)</h2>
         <dl class="facts">
             <div><dt>Status</dt><dd>@OrderWords.Describe(order.Invoice.Status)</dd></div>
             <div><dt>Date</dt><dd>@IrishTime.Describe(order.Invoice.IssuedOn)</dd></div>
             <div><dt>Due</dt><dd>@IrishTime.Describe(order.Invoice.DueOn) (@PaymentTerms.Describe(order.Term).ToLowerInvariant())</dd></div>
+            @if (order.Invoice is { IsDisputed: true, IsOpen: true })
+            {
+                <div><dt>Reminders</dt><dd>Paused while there is a dispute</dd></div>
+            }
             @if (order.Invoice.Credited > 0)
             {
                 <div><dt>Credited</dt><dd>€@order.Invoice.Credited.ToString("F2")</dd></div>
@@ -127,7 +136,7 @@ else
                     @foreach (var line in order.Lines)
                     {
                         <tr>
-                            <td>@line.Name<br /><span class="hint">@line.Sku</span></td>
+                            <td>@line.Name<br /><span class="hint">@line.Sku</span>@if (line.IsWithdrawn) { <br /><strong>@(order.IsYours ? "You changed your mind" : "The buyer changed their mind")</strong> }</td>
                             <td>@line.Quantity × @line.Unit</td>
                             <td>€@line.UnitPrice.ToString("F2")</td>
                             <td>@(line.VatRate is { } rate ? $"{rate:0.##}%" : "None")</td>

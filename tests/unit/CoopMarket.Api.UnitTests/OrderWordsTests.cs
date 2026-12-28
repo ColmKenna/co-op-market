@@ -21,6 +21,7 @@ public sealed class OrderWordsTests
             Guid.NewGuid(), 1, true, "Farm", 1, default, OrderStatus.Placed, InvoiceStatus.Unpaid, DateOnly.Parse(dueOn));
         Assert.Equal(expected, OrderWords.DescribeDue(order, new DateOnly(2026, 7, 20)));
         Assert.Null(OrderWords.DescribeDue(order with { InvoiceStatus = InvoiceStatus.Void }, new DateOnly(2026, 7, 20)));
+        Assert.Contains("paused", OrderWords.DescribeDue(order with { IsDisputed = true }, new DateOnly(2026, 7, 20)));
     }
 
     [Fact]

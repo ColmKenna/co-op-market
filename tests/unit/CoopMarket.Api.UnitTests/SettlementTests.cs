@@ -16,7 +16,7 @@ public sealed class SettlementTests
     [InlineData(0, 100, "2026-08-01", "Void")]
     public void Should_FollowFromWhatWasPaidAndCredited(int paid, int credited, string today, string expected)
     {
-        var invoice = new Invoice { Total = 100, DueOn = new DateOnly(2026, 7, 31), Paid = paid, Credited = credited };
+        var invoice = new Invoice { Total = 100, LateAfter = new DateOnly(2026, 7, 31), Paid = paid, Credited = credited };
         invoice.Settle(DateOnly.Parse(today));
         Assert.Equal(expected, invoice.Status.ToString());
     }
@@ -61,6 +61,37 @@ public sealed class SettlementTests
                 Assert.Equal(vat.Amount, credited.Where(share => share.Rate == vat.Rate).Sum(share => share.Amount));
             });
         }
+    }
+
+    [Fact]
+    public void Should_CreditEachLineAtItsOwnRate_But_NoMoreThanIsLeftOfIt()
+    {
+        OrderLine carrots = Line(0m, 20m), honey = Line(23m, 12.30m), wax = Line(23m, 24.60m);
+        var order = new Order { Seller = new Party { Name = "Farm" }, Buyer = new Party { Name = "Bob" } };
+        order.Lines.AddRange([carrots, honey, wax]);
+        order.Vats.AddRange([new OrderVat { Rate = 0m, Net = 20m }, new OrderVat { Rate = 23m, Net = 30m, Amount = 6.90m }]);
+        Assert.Equal([new VatShare(0m, 20m, 0m), new VatShare(23m, 10m, 2.30m)], CreditShares.ForLines(order, [carrots, honey]));
+
+        // The seller took back most of the honey and wax before.
+        var note = new CreditNote { Reason = "Broken" };
+        note.Vats.Add(new CreditNoteVat { Rate = 23m, Net = 25m, Amount = 5.75m });
+        order.CreditNotes.Add(note);
+        Assert.Equal([new VatShare(23m, 5m, 1.15m)], CreditShares.ForLines(order, [honey]));
+
+        static OrderLine Line(decimal rate, decimal total) => new() { Name = "x", Sku = "x", Unit = "x", VatRate = rate, Total = total };
+    }
+
+    [Theory]
+    [InlineData("2026-07-10", "2026-07-20", "2026-07-31")]
+    [InlineData("2026-07-10", "2026-08-05", "2026-08-05")]
+    [InlineData("2026-08-04", "2026-08-10", "2026-08-06")]
+    public void Should_NotCountTheDaysOfADisputeAsLate(string opened, string closed, string lateAfter)
+    {
+        var invoice = new Invoice { Total = 100, DueOn = new DateOnly(2026, 7, 31), LateAfter = new DateOnly(2026, 7, 31), IsDisputed = true };
+        invoice.Settle(DateOnly.Parse(closed));
+        Assert.Equal(InvoiceStatus.Unpaid, invoice.Status);
+        invoice.EndDispute(DateOnly.Parse(opened), DateOnly.Parse(closed));
+        Assert.Equal(DateOnly.Parse(lateAfter), invoice.LateAfter);
     }
 
     [Fact]

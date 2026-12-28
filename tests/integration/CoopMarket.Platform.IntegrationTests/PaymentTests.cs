@@ -188,41 +188,6 @@ public sealed class PaymentTests(SqlServerFixture sqlServer) : OrderTests(sqlSer
         return 0;
     });
 
-    private async Task<ApiEmailMessage[]> SendDocumentsAsync()
-    {
-        await WithAsync<DocumentMailer, int>(async mailer =>
-        {
-            await mailer.SendWaitingAsync(CancellationToken.None);
-            return 0;
-        });
-        return [.. EmailSender.Sent.Where(email => email.Attachment is not null)];
-    }
-
-    /// <returns>What the alerts about this order say, without the first one about the order itself.</returns>
-    private async Task<string[]> TitlesAsync(HttpClient client, Guid order)
-    {
-        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<OrderingDbContext>, int>(async sender =>
-        {
-            await sender.DeliverAsync(CancellationToken.None);
-            return 0;
-        });
-        return
-        [
-            .. (await AlertsAsync(client))
-                .Where(alert => alert.GetProperty("subjectId").GetGuid() == order && alert.GetProperty("kind").GetString() != "OrderReceived")
-                .Select(alert => alert.GetProperty("title").GetString()!)
-        ];
-    }
-
-    private static Task<JsonElement> OrderOfAsync(HttpClient client, Guid id) =>
-        client.GetFromJsonAsync<JsonElement>($"{OrdersPath}/{id}");
-
-    private async Task<(string? Status, decimal Balance)> InvoiceAsync(Guid id)
-    {
-        JsonElement invoice = (await OrderOfAsync(Alice, id)).GetProperty("invoice");
-        return (invoice.GetProperty("status").GetString(), invoice.GetProperty("balance").GetDecimal());
-    }
-
     private async Task<JsonElement> BuyerAsync() =>
         (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/credit")).GetProperty("buyers")[0];
 

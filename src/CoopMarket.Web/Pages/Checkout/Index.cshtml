@@ -102,6 +102,10 @@ else
                                 <span class="hint">
                                     @line.Quantity × @line.Unit@(line.UnitPrice is { } price ? $" at €{price:F2}" : "")
                                 </span>
+                                @if (review.PricesIncludeVat && line.IsFinalSale)
+                                {
+                                    <span class="line-marker">You can't change your mind about this product after you order it.</span>
+                                }
                                 @if (line.PriceSeen is { } before)
                                 {
                                     <span class="line-marker">The price changed from €@before.ToString("F2") to €@line.UnitPrice?.ToString("F2").</span>
@@ -194,6 +198,15 @@ else
             @if (review.Sellers.Length > 1)
             {
                 <p>You order from @review.Sellers.Length sellers, and pay each of them. All orders are placed together, or none.</p>
+            }
+            @if (review.PricesIncludeVat)
+            {
+                <details>
+                    <summary>You can change your mind until 14 days after you receive it</summary>
+                    <p>You don't have to give a reason. Use the button on the page of your order, or write to the seller. This doesn't apply to products that say so above.</p>
+                    <p>You send the products back within 14 days after you tell the seller, and pay for sending them. The seller pays back the price within 14 days, and also the delivery fee if you keep nothing, but may wait until the products are back or you show that you sent them. You may have to pay for lost value if you did more with them than you needed to look at them.</p>
+                    <p>The email that confirms your order explains this too, with a form that you can use.</p>
+                </details>
             }
             <div class="actions cart-actions">
                 <button type="submit" class="btn btn-primary" disabled="@(!canPlace)" aria-describedby="@(canPlace ? null : "cannot-place")">Place order with obligation to pay</button>

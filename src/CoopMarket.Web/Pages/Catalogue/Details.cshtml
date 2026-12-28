@@ -57,6 +57,10 @@ else
             </table>
         }
         <p><span class="badge">@item.StockStatus</span> · Minimum @item.MinimumOrderQuantity × @item.Unit</p>
+        @if (item.IsFinalSale)
+        {
+            <p class="hint">Private customers can't change their mind about this product after they order it.</p>
+        }
         <div asp-validation-summary="All" role="alert"></div>
         @if (TempData["RestockStatus"] is string status)
         {

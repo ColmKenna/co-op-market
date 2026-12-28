@@ -154,39 +154,57 @@ internal sealed class Payments(
                 return known.Total == input.Amount ? SettlementResult.Done : SettlementResult.NotNow;
             if (order.Invoice.Status == InvoiceStatus.Void || input.Amount > order.Total - order.Invoice.Credited)
                 return SettlementResult.TooMuch;
-            bool wasOpen = order.Invoice.IsOpen;
-            await AddCreditNoteAsync(order, noteId, input.Amount!.Value, input.Reason!, token);
-            order.Invoice.Settle(Ireland.Today(clock));
-            if (wasOpen && order.Invoice.Status == InvoiceStatus.Paid)
-                Send(order, DocumentKind.Receipt);
+            await CreditAsync(order, noteId, input.Amount!.Value, input.Reason!, null, token);
             Tell(order, AlertKind.CreditNoteIssued,
                 $"{order.Seller.Name} gave you a credit note of {InvoiceDocument.Money(input.Amount.Value)} for {InvoiceDocument.Number(order.Invoice)}");
             return SettlementResult.Done;
         }, token);
+
+    /// <summary>Takes back these lines, as part of the caller's transaction. The caller saves.</summary>
+    /// <param name="order">Sold to a private customer, with its VAT, invoice and credit notes, and locked.</param>
+    /// <param name="isAll">Whether nothing of the order is kept. Then delivery is taken back too.</param>
+    public async Task CreditLinesAsync(Order order, IReadOnlyCollection<OrderLine> lines, bool isAll, string reason, CancellationToken token)
+    {
+        decimal left = order.Total - order.Invoice.Credited;
+        VatShare[]? shares = isAll || order.Vats.Count == 0 ? null : CreditShares.ForLines(order, lines);
+        decimal amount = isAll ? left : Math.Min(left, shares?.Sum(CreditShares.Gross) ?? lines.Sum(line => line.Total));
+        if (amount > 0)
+            await CreditAsync(order, Guid.NewGuid(), amount, reason, shares, token);
+    }
+
+    private async Task CreditAsync(
+        Order order, Guid id, decimal amount, string reason, VatShare[]? shares, CancellationToken token)
+    {
+        bool wasOpen = order.Invoice.IsOpen;
+        await AddCreditNoteAsync(order, id, amount, reason, shares, token);
+        order.Invoice.Settle(Ireland.Today(clock));
+        if (wasOpen && order.Invoice.Status == InvoiceStatus.Paid)
+            Send(order, DocumentKind.Receipt);
+    }
 
     /// <summary>Takes back everything that is left of an invoice, as part of the caller's transaction. The caller saves.</summary>
     /// <param name="order">With its VAT, invoice and credit notes, and locked.</param>
     public async Task VoidAsync(Order order, string reason, CancellationToken token)
     {
         if (order.Total > order.Invoice.Credited)
-            await AddCreditNoteAsync(order, Guid.NewGuid(), order.Total - order.Invoice.Credited, reason, token);
+            await AddCreditNoteAsync(order, Guid.NewGuid(), order.Total - order.Invoice.Credited, reason, null, token);
         order.Invoice.Status = InvoiceStatus.Void;
         // Nobody should be asked to pay for it any more.
         await db.DocumentEmails.Where(email => email.OrderId == order.Id && email.Kind == DocumentKind.Invoice)
             .ExecuteDeleteAsync(token);
     }
 
-    private async Task AddCreditNoteAsync(Order order, Guid id, decimal amount, string reason, CancellationToken token)
+    private async Task AddCreditNoteAsync(Order order, Guid id, decimal amount, string reason, VatShare[]? shares, CancellationToken token)
     {
         SellerLedger ledger = await db.SellerLedgers
             .FromSql($"SELECT * FROM [ordering].[SellerLedgers] WITH (UPDLOCK) WHERE [BusinessId] = {order.BusinessId}")
             .SingleAsync(token);
-        VatShare[] shares = CreditShares.Divide(
+        shares ??= CreditShares.Divide(
             CreditShares.Of(order.Vats), CreditShares.Of(order.CreditNotes.SelectMany(note => note.Vats)), amount);
         order.CreditNotes.Add(new CreditNote
         {
             Id = id, OrderId = order.Id, BusinessId = order.BusinessId, Number = ++ledger.LastCreditNote,
-            IssuedOn = Ireland.Today(clock), Total = amount, Reason = reason.Trim().ReplaceLineEndings("\n"),
+            IssuedOn = Ireland.Today(clock), Total = amount, Reason = LatePayments.Fit(reason.Trim().ReplaceLineEndings("\n"), CreditNote.StoredReasonLimit),
             Vats = [.. shares.Select(share => new CreditNoteVat
             {
                 OrderId = order.Id, CreditNoteId = id, Rate = share.Rate, Net = share.Net, Amount = share.Amount
@@ -209,7 +227,7 @@ internal sealed class Payments(
         {
             db.ChangeTracker.Clear();
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            if (await db.LockOrderAsync(orderId, business.Id, token) is not { } order)
+            if (await db.LockOrderAsync(orderId, sold => sold.BusinessId == business.Id, token) is not { } order)
                 return SettlementResult.NotFound;
             SettlementResult changed = await change(order);
             if (changed != SettlementResult.Done)

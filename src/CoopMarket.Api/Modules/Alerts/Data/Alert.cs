@@ -174,7 +174,23 @@ public enum AlertKind
     PaymentOverdue = 63,
 
     /// <summary>For a seller. A buyer is a week late, so the seller may want to stop their orders.</summary>
-    HoldSuggested = 64
+    HoldSuggested = 64,
+
+    /// <summary>For a seller, like the next one. The title is the whole message, and it is about the order. So for the rest too.</summary>
+    ReceiptConfirmed = 65,
+    DisputeRaised = 66,
+
+    /// <summary>For the other side of a dispute.</summary>
+    DisputeMessage = 67,
+
+    /// <summary>For both sides, a week before a dispute closes because nobody writes.</summary>
+    DisputeClosing = 68,
+
+    /// <summary>For the seller when the buyer closed it, and otherwise for both.</summary>
+    DisputeClosed = 69,
+
+    /// <summary>For a seller. A private customer changed their mind.</summary>
+    PurchaseWithdrawn = 70
 }
 
 /// <summary>Something a member should know about.</summary>
