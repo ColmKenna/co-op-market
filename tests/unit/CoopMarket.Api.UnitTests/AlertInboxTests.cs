@@ -19,7 +19,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
 
         await inbox.ReceiveAsync([], CancellationToken.None);
 
@@ -33,7 +33,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         Guid departedMemberId = Guid.NewGuid();
         OutgoingAlert[] messages =
         [
@@ -54,7 +54,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         Guid memberA = Guid.NewGuid();
         Guid memberB = Guid.NewGuid();
         OutgoingAlert[] messages =
@@ -79,7 +79,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         OutgoingAlert[] messages =
         [
             CreateOutgoing(Guid.NewGuid(), kind: null, Guid.NewGuid(), BaseTime)
@@ -98,7 +98,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         OutgoingAlert[] messages =
         [
             .. Enumerable.Range(0, 205).Select(index =>
@@ -114,12 +114,81 @@ public sealed class AlertInboxTests
     }
 
     [Fact]
+    public async Task Should_DelegateToSingleAlertPath_When_ReceiveAsyncGivenSingleMessageBatch()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        AlertInbox inbox = CreateInbox(db, members);
+        Guid departedMemberId = Guid.NewGuid();
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(departedMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime)
+        ];
+
+        await inbox.ReceiveAsync(messages, CancellationToken.None);
+
+        Assert.Empty(members.FindNamesCalls);
+        Guid lookedUp = Assert.Single(members.FindCalls);
+        Assert.Equal(departedMemberId, lookedUp);
+        Assert.Equal(0, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
+    public async Task Should_UseBatchPathForFullChunkAndSinglePathForTrailingItem_When_ReceiveAsyncGiven201Messages()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        AlertInbox inbox = CreateInbox(db, members);
+        Guid trailingMemberId = Guid.NewGuid();
+        OutgoingAlert[] messages =
+        [
+            .. Enumerable.Range(0, 200).Select(index =>
+                CreateOutgoing(Guid.NewGuid(), AlertKind.MessageReceived, Guid.NewGuid(), BaseTime.AddSeconds(index))),
+            CreateOutgoing(trailingMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime.AddSeconds(200))
+        ];
+
+        await inbox.ReceiveAsync(messages, CancellationToken.None);
+
+        Guid[] batchLookup = Assert.Single(members.FindNamesCalls);
+        Assert.Equal(200, batchLookup.Length);
+        Guid singleLookup = Assert.Single(members.FindCalls);
+        Assert.Equal(trailingMemberId, singleLookup);
+        Assert.Equal(0, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
+    public async Task Should_QueryDatabase_When_ReceiveAsyncGivenMultiItemBatchWithPresentMember()
+    {
+        var dbInterceptor = new RecordingDatabaseInterceptor();
+        var members = new FakeMemberDirectory();
+        Guid presentMemberId = Guid.NewGuid();
+        members.Add(presentMemberId, "Alice");
+        await using AlertsDbContext db = CreateDbContext(dbInterceptor);
+        AlertInbox inbox = CreateInbox(db, members);
+        OutgoingAlert[] messages =
+        [
+            CreateOutgoing(presentMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime),
+            CreateOutgoing(presentMemberId, AlertKind.ListingChanged, Guid.NewGuid(), BaseTime.AddMinutes(1))
+        ];
+
+        await Assert.ThrowsAsync<DatabaseAccessInterceptedException>(() =>
+            inbox.ReceiveAsync(messages, CancellationToken.None));
+
+        Guid[] lookup = Assert.Single(members.FindNamesCalls);
+        Assert.Equal([presentMemberId], lookup);
+        Assert.Empty(members.FindCalls);
+        Assert.Equal(1, dbInterceptor.DatabaseAttempts);
+    }
+
+    [Fact]
     public async Task Should_NotQueryDatabase_When_ReceiveOneAsyncGivenDepartedMemberAndNonSettlingKind()
     {
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         Guid departedMemberId = Guid.NewGuid();
         OutgoingAlert message = CreateOutgoing(departedMemberId, AlertKind.MessageReceived, Guid.NewGuid(), BaseTime);
 
@@ -136,7 +205,7 @@ public sealed class AlertInboxTests
         var dbInterceptor = new RecordingDatabaseInterceptor();
         var members = new FakeMemberDirectory();
         await using AlertsDbContext db = CreateDbContext(dbInterceptor);
-        var inbox = new AlertInbox(db, members, new FakeEmailSender());
+        AlertInbox inbox = CreateInbox(db, members);
         OutgoingAlert message = CreateOutgoing(Guid.NewGuid(), kind: null, Guid.NewGuid(), BaseTime);
 
         await Assert.ThrowsAsync<DatabaseAccessInterceptedException>(() =>
@@ -230,7 +299,7 @@ public sealed class AlertInboxTests
             CreateOutgoing(memberId, AlertKind.MessageReceived, subjectId, t4)
         ];
 
-        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+        AlertBatchDelivery.BatchInputs inputs = AlertBatchDelivery.CollectBatchInputs(
             messages, new Dictionary<Guid, string> { [memberId] = "Alice" });
 
         Assert.True(inputs.HasSettling);
@@ -246,7 +315,7 @@ public sealed class AlertInboxTests
         Guid subjectId = Guid.NewGuid();
         OutgoingAlert[] messages = [CreateOutgoing(memberId, kind: null, subjectId, BaseTime)];
 
-        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+        AlertBatchDelivery.BatchInputs inputs = AlertBatchDelivery.CollectBatchInputs(
             messages, new Dictionary<Guid, string> { [memberId] = "Alice" });
 
         Assert.True(inputs.HasWork);
@@ -266,7 +335,7 @@ public sealed class AlertInboxTests
         OutgoingAlert presentMessage = CreateOutgoing(presentMember, AlertKind.MessageReceived, presentSubject, BaseTime);
         OutgoingAlert departedMessage = CreateOutgoing(departedMember, AlertKind.MessageReceived, departedSubject, BaseTime);
 
-        AlertInbox.BatchInputs inputs = AlertInbox.CollectBatchInputs(
+        AlertBatchDelivery.BatchInputs inputs = AlertBatchDelivery.CollectBatchInputs(
             [presentMessage, departedMessage],
             new Dictionary<Guid, string> { [presentMember] = "Alice" });
 
@@ -299,7 +368,7 @@ public sealed class AlertInboxTests
             [(memberId, subjectId)] = t1
         };
 
-        AlertInbox.ExistingAlertState state = AlertInbox.ApplyExistingAlerts(
+        AlertBatchDelivery.ExistingAlertState state = AlertBatchDelivery.ApplyExistingAlerts(
             [earlierUrgent, equalTimeUrgent, laterUrgent, unseenMessage, seenMessage],
             maxSettlingTime);
 
@@ -343,10 +412,10 @@ public sealed class AlertInboxTests
             CreateOutgoing(memberId, AlertKind.MessageReceived, nonSettlingSubject, t2)
         ];
 
-        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+        AlertBatchDelivery.BatchPlan plan = AlertBatchDelivery.PlanBatchInserts(
             messages,
             new Dictionary<Guid, string> { [memberId] = "Alice" },
-            new AlertInbox.ExistingAlertState([], []),
+            new AlertBatchDelivery.ExistingAlertState([], []),
             queueEmails: false);
 
         Assert.Equal(9, plan.Alerts.Count);
@@ -374,10 +443,10 @@ public sealed class AlertInboxTests
             CreateOutgoing(memberId, AlertKind.MessageReceived, newSubject, BaseTime.AddMinutes(1))
         ];
 
-        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+        AlertBatchDelivery.BatchPlan plan = AlertBatchDelivery.PlanBatchInserts(
             messages,
             new Dictionary<Guid, string> { [memberId] = "Alice" },
-            new AlertInbox.ExistingAlertState([], [(memberId, existingUnseenSubject)]),
+            new AlertBatchDelivery.ExistingAlertState([], [(memberId, existingUnseenSubject)]),
             queueEmails: false);
 
         Assert.Equal([listingChangedId, firstNewId], plan.Alerts.Select(a => a.Id));
@@ -399,10 +468,10 @@ public sealed class AlertInboxTests
             CreateOutgoing(departedMember, AlertKind.ListingRemoved, Guid.NewGuid(), BaseTime, title: "Departed")
         ];
 
-        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+        AlertBatchDelivery.BatchPlan plan = AlertBatchDelivery.PlanBatchInserts(
             messages,
             new Dictionary<Guid, string> { [presentMember] = "Alice" },
-            new AlertInbox.ExistingAlertState([existingId], []),
+            new AlertBatchDelivery.ExistingAlertState([existingId], []),
             queueEmails: false);
 
         Alert inserted = Assert.Single(plan.Alerts);
@@ -424,10 +493,10 @@ public sealed class AlertInboxTests
             CreateOutgoing(memberId, AlertKind.ListingChanged, subjectId, BaseTime, alertId, "Saw", actorId)
         ];
 
-        AlertInbox.BatchPlan plan = AlertInbox.PlanBatchInserts(
+        AlertBatchDelivery.BatchPlan plan = AlertBatchDelivery.PlanBatchInserts(
             messages,
             new Dictionary<Guid, string> { [memberId] = "Alice" },
-            new AlertInbox.ExistingAlertState([], []),
+            new AlertBatchDelivery.ExistingAlertState([], []),
             queueEmails);
 
         Assert.Single(plan.Alerts);
@@ -449,6 +518,73 @@ public sealed class AlertInboxTests
         Assert.Equal(BaseTime, queued.DueAtUtc);
     }
 
+    [Fact]
+    public async Task Should_ComposeUnionAllWithAllActiveBranches_When_BuildExistingAlertsQueryGivenAllInputs()
+    {
+        await using AlertsDbContext db = CreateDbContext(new RecordingDatabaseInterceptor());
+        var delivery = new AlertBatchDelivery(db, new FakeMemberDirectory(), new FakeEmailSender());
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        var inputs = new AlertBatchDelivery.BatchInputs(
+            new Dictionary<(Guid MemberId, Guid SubjectId), DateTimeOffset> { [(memberId, subjectId)] = BaseTime },
+            [memberId],
+            [subjectId],
+            [memberId],
+            [subjectId],
+            [Guid.NewGuid()]);
+
+        string sql = delivery.BuildExistingAlertsQuery(inputs).ToQueryString();
+
+        Assert.Contains("UNION ALL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" OR ", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[Title]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[ActorId]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("[IsUrgent] = CAST(1 AS bit)", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("[IsSeen] = CAST(0 AS bit)", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_OmitUnseenMessageBranch_When_BuildExistingAlertsQueryGivenSettlingAndCandidatesOnly()
+    {
+        await using AlertsDbContext db = CreateDbContext(new RecordingDatabaseInterceptor());
+        var delivery = new AlertBatchDelivery(db, new FakeMemberDirectory(), new FakeEmailSender());
+        Guid memberId = Guid.NewGuid();
+        Guid subjectId = Guid.NewGuid();
+        var inputs = new AlertBatchDelivery.BatchInputs(
+            new Dictionary<(Guid MemberId, Guid SubjectId), DateTimeOffset> { [(memberId, subjectId)] = BaseTime },
+            [memberId],
+            [subjectId],
+            [],
+            [],
+            [Guid.NewGuid()]);
+
+        string sql = delivery.BuildExistingAlertsQuery(inputs).ToQueryString();
+
+        Assert.Contains("UNION ALL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" OR ", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("[IsUrgent] = CAST(1 AS bit)", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[IsSeen]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[Title]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[ActorId]", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_EmitSingleBranchWithoutUnionAll_When_BuildExistingAlertsQueryGivenCandidatesOnly()
+    {
+        await using AlertsDbContext db = CreateDbContext(new RecordingDatabaseInterceptor());
+        var delivery = new AlertBatchDelivery(db, new FakeMemberDirectory(), new FakeEmailSender());
+        var inputs = new AlertBatchDelivery.BatchInputs([], [], [], [], [], [Guid.NewGuid()]);
+
+        string sql = delivery.BuildExistingAlertsQuery(inputs).ToQueryString();
+
+        Assert.DoesNotContain("UNION ALL", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" OR ", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[IsUrgent]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[IsSeen]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[Title]", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("[ActorId]", sql, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Alert CreateAlertEntity(
         Guid memberId,
         AlertKind kind,
@@ -466,6 +602,12 @@ public sealed class AlertInboxTests
         IsUrgent = isUrgent,
         IsSeen = isSeen
     };
+
+    private static AlertInbox CreateInbox(AlertsDbContext db, IMemberDirectory members)
+    {
+        var emailSender = new FakeEmailSender();
+        return new AlertInbox(db, members, emailSender, new AlertBatchDelivery(db, members, emailSender));
+    }
 
     private static AlertsDbContext CreateDbContext(RecordingDatabaseInterceptor interceptor)
     {
@@ -524,6 +666,9 @@ public sealed class AlertInboxTests
 
         public List<Guid[]> FindNamesCalls { get; } = [];
         public List<Guid> FindCalls { get; } = [];
+
+        public void Add(Guid id, string displayName) =>
+            _members[id] = new MemberSummary(id, displayName, Area: null);
 
         public Task<MemberSummary?> FindAsync(Guid id, CancellationToken cancellationToken)
         {
