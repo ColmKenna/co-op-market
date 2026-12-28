@@ -381,7 +381,22 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(buyer.getByText('This invoice is void, so nothing has to be paid.')).toBeVisible();
   await expect(buyer.getByText('You changed your mind', { exact: true })).toBeVisible();
   await linkFromEmail(request, buyerAddress, 'You withdrew from your purchase');
+  // They order it again after all, and find it in the cart.
+  await buyer.getByRole('link', { name: 'Order again' }).click();
+  await buyer.getByRole('button', { name: 'Copy into my cart' }).click();
+  await expect(buyer.getByText("Nothing was copied. You can't buy now: Carrots.")).toBeVisible();
+  await page.goto(sellerPage);
+  await page.getByRole('link', { name: 'Inventory', exact: true }).click();
+  await page.getByLabel('Available quantity').fill('6');
+  await page.getByRole('button', { name: 'Save inventory' }).click();
+  await expect(page.getByRole('heading', { name: 'Low stock · 6 sellable' })).toBeVisible();
+  await buyer.goto(order);
+  await buyer.getByRole('link', { name: 'Order again' }).click();
+  await buyer.getByRole('button', { name: 'Copy into my cart' }).click();
+  await expect(buyer.getByText('Quantities changed to what you can buy: Carrots (6 instead of 7).')).toBeVisible();
+  await expect(buyer.getByLabel('Quantity of Carrots')).toHaveValue('6');
   await context.close();
+  await page.goto('/buyers');
   await page.getByLabel('How to pay you').fill('Bank transfer to Shannon Valley Foods\nIBAN IE29 AIBK 9311 5212 3456 78');
   await page.getByRole('button', { name: 'Save payment terms' }).click();
   await expect(page.getByLabel('How to pay you')).toHaveValue(/IBAN IE29/);

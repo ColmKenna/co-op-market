@@ -1,0 +1,32 @@
+@page "/orders/{id:guid}/again"
+@model CoopMarket.Web.Pages.Orders.AgainModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Order again";
+}
+<h1>Order again</h1>
+@if (Model.Order is not { } order)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    @if (Model.HasFailed)
+    {
+        <p class="alert alert-error" role="alert">Unable to do that. Please try again. Nothing is added twice.</p>
+    }
+    <section class="card">
+        <p>Copy the products of order @order.Number from @order.Seller.Name into your cart? You see today's prices there, and nothing is ordered yet.</p>
+        <ul>
+            @foreach (var line in order.Lines)
+            {
+                <li>@line.Name, @line.Quantity × @line.Unit</li>
+            }
+        </ul>
+        <p class="hint">What is in your cart already stays there. We leave out what you can't buy now, and tell you.</p>
+        <form method="post" asp-page="/Orders/Again" asp-route-id="@order.Id" class="actions">
+            <button type="submit" class="btn btn-primary">Copy into my cart</button>
+            <a class="btn btn-secondary" asp-page="/Orders/Index">No, back to my orders</a>
+        </form>
+    </section>
+}

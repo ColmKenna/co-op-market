@@ -19,6 +19,9 @@ public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession com
     /// <summary>The line whose new quantity was refused, and why.</summary>
     public (Guid ProductId, string? Entered, string Message)? Refused { get; private set; }
 
+    /// <summary>Whether reopening or copying the cart didn't work.</summary>
+    public bool HasFailed { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(CancellationToken token)
     {
         var result = await api.GetCartAsync(token);
@@ -53,6 +56,36 @@ public sealed class CartModel(CoopMarketApiClient api, ActiveCommerceSession com
         if (result.Value is null)
             return await RefuseAsync(id, "Unable to remove this product. Please try again.", token);
         TempData["CartStatus"] = "Product removed.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostReopenAsync(CancellationToken token)
+    {
+        var result = await api.ReopenCartAsync(token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is null)
+        {
+            // After a conflict the page offers to copy it instead.
+            HasFailed = result.Status != HttpStatusCode.Conflict;
+            return await OnGetAsync(token);
+        }
+
+        return RedirectToPage("/CartChanges");
+    }
+
+    public async Task<IActionResult> OnPostCopyAsync(CancellationToken token)
+    {
+        var result = await api.RepairCartAsync(token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is null)
+        {
+            HasFailed = true;
+            return await OnGetAsync(token);
+        }
+
+        TempData.Tell(result.Value);
         return RedirectToPage();
     }
 

@@ -1,0 +1,45 @@
+@page "/cart/changes"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.CartChangesModel
+@{
+    ViewData["Title"] = "What changed in your cart";
+}
+<h1>What changed in your cart</h1>
+<p>Your cart is open again. This changed since you last looked.</p>
+@if (Model.Unavailable.Length > 0)
+{
+    <section class="card">
+        <h2>You can't buy these now</h2>
+        <ul>
+            @foreach (var line in Model.Unavailable)
+            {
+                <li>@line.Name: @(line.Problem == CartProblem.SoldOut ? "out of stock" : "not for sale any more")</li>
+            }
+        </ul>
+    </section>
+}
+@if (Model.Quantities.Length > 0)
+{
+    <section class="card">
+        <h2>Change these quantities</h2>
+        <ul>
+            @foreach (var line in Model.Quantities)
+            {
+                <li>@line.Name: @(line.Problem == CartProblem.ShortStock ? $"you want {line.Quantity}, but only {line.Left} left" : $"the minimum order is now {line.MinimumOrderQuantity}")</li>
+            }
+        </ul>
+    </section>
+}
+@if (Model.Prices.Length > 0)
+{
+    <section class="card">
+        <h2>New prices</h2>
+        <ul>
+            @foreach (var line in Model.Prices)
+            {
+                <li>@line.Name: €@line.UnitPrice?.ToString("F2") per @line.Unit, was €@line.PriceSeen?.ToString("F2")</li>
+            }
+        </ul>
+    </section>
+}
+<p><a class="btn btn-primary" asp-page="/Cart">Go to my cart</a></p>

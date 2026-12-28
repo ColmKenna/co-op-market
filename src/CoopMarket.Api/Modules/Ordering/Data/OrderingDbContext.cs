@@ -239,10 +239,18 @@ internal sealed class Cart
     /// <summary>Keeps the work of showing a cart, and later of ordering it, within bounds.</summary>
     public const int LineLimit = 100;
 
+    /// <summary>How long after the last change a cart expires. The buyer can then reopen it, and nothing is lost.</summary>
+    public const int DaysToExpire = 30;
+
+    /// <summary>How long after it expired it can be reopened. After that, only what can still be bought is copied.</summary>
+    public const int DaysToReopen = 60;
+
     public Guid Id { get; init; }
     public Guid MemberId { get; init; }
     public CommerceRole Role { get; init; }
+    /// <summary>Any change makes an expired cart active again.</summary>
     public DateTimeOffset ChangedAtUtc { get; set; }
+
     public byte[] Version { get; init; } = [];
     public List<CartLine> Lines { get; } = [];
 }
