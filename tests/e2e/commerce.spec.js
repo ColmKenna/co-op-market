@@ -378,7 +378,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Give the credit note for good' }).click();
   await expect(page.getByText('€60.00 is left to pay.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download credit note CN-000001 (PDF)' })).toBeVisible();
-  await page.getByText('Undo this payment').click();
+  const undoPayment = page.locator('summary', { hasText: 'Undo this payment' });
+  await expect(undoPayment).toHaveAccessibleName(/^Undo this payment of €/);
+  await undoPayment.click();
   await page.getByLabel('Why do you undo it?').fill('It was for another order.');
   await page.getByRole('button', { name: 'Undo it' }).click();
   await expect(page.getByText('€80.60 is left to pay.')).toBeVisible();

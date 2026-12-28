@@ -44,7 +44,7 @@
                             bool invalidReason = isRefused && ViewData.ModelState[nameof(Model.UndoReason)]?.Errors.Count > 0;
                             string field = $"undo-{payment.Id}";
                             <details class="prompt" open="@isRefused">
-                                <summary class="btn btn-secondary" aria-label="Undo the payment of €@payment.Amount.ToString("F2")">Undo this payment</summary>
+                                <summary class="btn btn-secondary">Undo this payment<span class="sr-only"> of €@payment.Amount.ToString("F2")</span></summary>
                                 <div class="prompt-panel">
                                     <p>You can do this within 24 hours. The buyer sees your reason, and the payment stays in this list as undone.</p>
                                     <form method="post" asp-page="/Orders/Details" asp-page-handler="Undo" asp-route-id="@order.Id" class="form-stack">

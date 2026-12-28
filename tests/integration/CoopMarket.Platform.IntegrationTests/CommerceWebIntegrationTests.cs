@@ -1519,6 +1519,8 @@ public sealed class CommerceWebIntegrationTests
         using var client = CreateClient(factory, Alice);
         var cookies = new CookieContainer();
         string html = await ShowAsync(isYours: false);
+        Assert.Contains("<summary class=\"btn btn-secondary\">Undo this payment<span class=\"sr-only\"> of €10.00</span></summary>", html);
+        Assert.DoesNotContain("aria-label=\"Undo the payment", html);
         foreach (string text in new[]
                  {
                      "Partly paid", "Left to pay", "€30.00 is left to pay.", "€10.00</strong>", "Your notes: Mine", "Undo this payment",
@@ -1984,7 +1986,7 @@ public sealed class CommerceWebIntegrationTests
 
         static void AssertDisclosureOpen(string html, string summaryText, bool expectedOpen)
         {
-            string pattern = $@"<details class=""prompt"" open=""open"">\s*<summary[^>]*>{Regex.Escape(summaryText)}</summary>";
+            string pattern = $@"<details class=""prompt"" open=""open"">\s*<summary[^>]*>{Regex.Escape(summaryText)}(?:<span class=""sr-only"">[^<]+</span>)?</summary>";
             Assert.Equal(expectedOpen, Regex.IsMatch(html, pattern, RegexOptions.Singleline));
         }
     }
