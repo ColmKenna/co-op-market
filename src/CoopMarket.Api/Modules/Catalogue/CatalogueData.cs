@@ -51,7 +51,7 @@ internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string
 
 /// <param name="VatRate">In percent. Null when the seller isn't registered for VAT.</param>
 internal sealed record ProductOffer(string Name, string Sku, string Unit, int MinimumOrderQuantity, int Sellable, Guid ImageId,
-    VisibleSeller Seller, BuyerPrice Price, decimal? VatRate);
+    VisibleSeller Seller, BuyerPrice Price, decimal? VatRate, bool IsFinalSale);
 
 internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
     AlertSender<CatalogueDbContext> alerts, IServiceScopeFactory scopeFactory, TimeProvider clock)
@@ -170,7 +170,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 offers[product.Id] = new ProductOffer(product.Name, product.Sku, product.Unit, product.MinimumOrderQuantity,
                     product.Sellable, imageId, seller,
                     ProductPricing.Quote(product, role, quantities[product.Id], seller.IsNotVatRegistered, today),
-                    seller.IsNotVatRegistered ? null : product.VatRate);
+                    seller.IsNotVatRegistered ? null : product.VatRate, product.IsFinalSale);
         }
         return offers;
     }
@@ -200,7 +200,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .OrderBy(p => p.Sku)
             .Select(p => new
             {
-                p.Id, p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, Category = p.Category.Name,
+                p.Id, p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, Category = p.Category.Name,
                 p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
                 p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate,
                 Tiers = p.Tiers.OrderBy(t => t.Role).ThenBy(t => t.Quantity).Select(t => new { t.Role, t.Quantity, t.Price }).ToArray(),
@@ -219,7 +219,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             }).ToArrayAsync(token);
         return PendingExportSections.Ready([new ExportSection("products", "Your products", products.Select(p => new
         {
-            p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.Category,
+            p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.Category,
             p.Available, p.Reserved, p.Incoming, p.LowStockThreshold, p.AutoHide, p.StockUpdatedAtUtc,
             p.UnitPrice, p.SalePrice, p.SaleFrom, p.SaleUntil, p.VatRate, p.Tiers,
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,

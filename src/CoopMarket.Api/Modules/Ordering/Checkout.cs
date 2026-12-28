@@ -161,8 +161,7 @@ internal sealed class Checkout(
     }
 
     private Task<CartLine[]> FindLinesAsync(Guid memberId, CommerceRole role, CancellationToken token) =>
-        db.CartLines.AsNoTracking()
-            .Where(line => db.Carts.Any(cart => cart.Id == line.CartId && cart.MemberId == memberId && cart.Role == role))
+        carts.ActiveLines(memberId, role).AsNoTracking()
             .OrderBy(line => line.AddedAtUtc).ThenBy(line => line.ProductId)
             .ToArrayAsync(token);
 
@@ -235,7 +234,7 @@ internal sealed class Checkout(
             Sellers = sellers.Select(seller => new
             {
                 seller.Cart.BusinessId, seller.Cart.Name, seller.Cart.Term, seller.Collects, seller.Totals,
-                Lines = seller.Cart.Lines.Select(line => new { line.ProductId, line.Name, line.Unit, line.Quantity, line.UnitPrice })
+                Lines = seller.Cart.Lines.Select(line => new { line.ProductId, line.Name, line.Unit, line.Quantity, line.UnitPrice, line.IsFinalSale })
             })
         })));
 
@@ -313,14 +312,15 @@ internal sealed class Checkout(
                 {
                     OrderId = id, Position = index, ProductId = line.ProductId, Name = line.Name, Sku = offers[line.ProductId].Sku,
                     Unit = line.Unit, Quantity = line.Quantity, UnitPrice = line.UnitPrice!.Value,
-                    VatRate = offers[line.ProductId].VatRate, Total = line.Total!.Value
+                    VatRate = offers[line.ProductId].VatRate, Total = line.Total!.Value,
+                    IsFinalSale = role == CommerceRole.Customer && line.IsFinalSale
                 })
             ],
             Vats = [.. totals.Vats.Select(vat => new OrderVat { OrderId = id, Rate = vat.Rate, Net = vat.Net, Amount = vat.Amount })],
             Invoice = new Invoice
             {
                 OrderId = id, BusinessId = seller.Id, BuyerId = memberId, Number = ++ledger.LastInvoice,
-                IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), Total = totals.Total,
+                IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), LateAfter = Ireland.Today(clock).AddDays((int)term), Total = totals.Total,
                 PaymentInstructions = paymentInstructions,
                 Status = totals.Total == 0 ? InvoiceStatus.Paid : InvoiceStatus.Unpaid
             }

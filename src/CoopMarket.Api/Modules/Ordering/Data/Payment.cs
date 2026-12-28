@@ -82,7 +82,10 @@ internal enum DocumentKind
     /// <summary>Confirms that an invoice is paid in full.</summary>
     Receipt = 1,
 
-    CreditNote = 2
+    CreditNote = 2,
+
+    /// <summary>Confirms that the buyer changed their mind. It has nothing attached.</summary>
+    Withdrawal = 3
 }
 
 /// <summary>A document that still has to be emailed to the buyer.</summary>
@@ -94,6 +97,9 @@ internal sealed class DocumentEmail
 
     /// <summary>Only for a credit note.</summary>
     public Guid? CreditNoteId { get; init; }
+
+    /// <summary>Only for a withdrawal.</summary>
+    public Guid? WithdrawalId { get; init; }
 
     public DateTimeOffset DueAtUtc { get; init; }
     public int Attempts { get; init; }

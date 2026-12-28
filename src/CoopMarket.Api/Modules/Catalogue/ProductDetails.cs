@@ -37,7 +37,7 @@ internal static class ProductDetails
         return Results.Ok(new
         {
             product.Id, product.Name, product.Description, product.Unit, product.MinimumOrderQuantity,
-            product.Brand, product.Highlights, product.Specifications, product.StockStatus,
+            product.IsFinalSale, product.Brand, product.Highlights, product.Specifications, product.StockStatus,
             Images = images, Seller = seller, Quantity = units,
             Subscribed = await db.RestockRequests.AnyAsync(r => r.ProductId == id && r.MemberId == member.Id, token),
             IsYours = (await commerce.FindBusinessAsync(member.Id, token))?.Id == product.BusinessId,

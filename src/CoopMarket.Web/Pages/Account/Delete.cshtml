@@ -72,7 +72,7 @@ else if (Model.Unfinished.Count > 0 || Model.UnfinishedOrders.Count > 0)
             {
                 <li>
                     <a asp-page="/Orders/Details" asp-route-id="@order.Id">Order @order.Number</a>
-                    <div class="hint">@(order.IsYours ? $"You ordered from {order.OtherName}" : $"{order.OtherName} ordered from you"), and it isn't finished and paid for yet</div>
+                    <div class="hint">@(order.IsYours ? $"You ordered from {order.OtherName}" : $"{order.OtherName} ordered from you")@(order is { IsYours: false, Status: OrderStatus.Completed, InvoiceStatus: InvoiceStatus.Paid or InvoiceStatus.Void } ? ". They can still change their mind about it for a few days" : ", and it isn't finished and paid for yet")</div>
                 </li>
             }
         </ul>

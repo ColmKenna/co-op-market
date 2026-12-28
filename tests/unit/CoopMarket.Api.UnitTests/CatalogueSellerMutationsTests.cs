@@ -1191,6 +1191,7 @@ public sealed class CatalogueSellerMutationsTests
             "Description" => (typeof(string), p.Description),
             "Highlights" => (typeof(string), p.Highlights),
             "Incoming" => (typeof(int), p.Incoming),
+            "IsFinalSale" => (typeof(bool), p.IsFinalSale),
             "LowStockThreshold" => (typeof(int), p.LowStockThreshold),
             "MinimumOrderQuantity" => (typeof(int), p.MinimumOrderQuantity),
             "Name" => (typeof(string), p.Name),

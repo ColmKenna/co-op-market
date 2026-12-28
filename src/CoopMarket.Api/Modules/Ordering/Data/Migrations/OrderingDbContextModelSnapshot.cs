@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227230905_AddPayments";
+    public override string LastMigrationId => "20261227235825_AddAftercare";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -261,6 +261,58 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CreditSettings", "ordering");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Dispute", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ClosedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsClosedByBuyer")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("LastMessageAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("OpenedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("WarnedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("OrderId");
+
+                b.HasIndex("LastMessageAtUtc")
+                    .HasFilter("[ClosedAtUtc] IS NULL");
+
+                b.ToTable("Disputes", "ordering");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.DisputeMessage", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsFromBuyer")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("OrderId", "Id");
+
+                b.ToTable("DisputeMessages", "ordering");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.DocumentEmail", b =>
             {
                 b.Property<Guid>("Id")
@@ -279,6 +331,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("int");
 
                 b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("WithdrawalId")
                     .HasColumnType("uniqueidentifier");
 
                 b.HasKey("Id");
@@ -311,7 +366,13 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("HoldSuggestedAtUtc")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("IsDisputed")
+                    .HasColumnType("bit");
+
                 b.Property<DateOnly>("IssuedOn")
+                    .HasColumnType("date");
+
+                b.Property<DateOnly>("LateAfter")
                     .HasColumnType("date");
 
                 b.Property<int>("Number")
@@ -340,7 +401,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("BusinessId", "Number")
                     .IsUnique();
 
-                b.HasIndex("Status", "DueOn");
+                b.HasIndex("Status", "LateAfter");
 
                 b.HasIndex("BusinessId", "BuyerId", "Status");
 
@@ -375,6 +436,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Courier")
                     .HasMaxLength(60)
                     .HasColumnType("nvarchar(60)");
+
+                b.Property<DateOnly?>("DeliveredOn")
+                    .HasColumnType("date");
 
                 b.Property<decimal>("DeliveryFee")
                     .HasPrecision(12, 2)
@@ -566,6 +630,8 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("BuyerId", "PlacedAtUtc");
 
+                b.HasIndex("Status", "DeliveredOn");
+
                 b.HasIndex("BuyerId", "CheckoutId", "BusinessId")
                     .IsUnique();
 
@@ -579,6 +645,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Position")
                     .HasColumnType("int");
+
+                b.Property<bool>("IsFinalSale")
+                    .HasColumnType("bit");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -612,6 +681,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Property<decimal?>("VatRate")
                     .HasPrecision(5, 2)
                     .HasColumnType("decimal(5,2)");
+
+                b.Property<Guid?>("WithdrawalId")
+                    .HasColumnType("uniqueidentifier");
 
                 b.HasKey("OrderId", "Position");
 
@@ -759,6 +831,22 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SellerLedgers", "ordering");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Withdrawal", b =>
+            {
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("OrderId", "Id");
+
+                b.ToTable("Withdrawals", "ordering");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.CartLine", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Cart", null)
@@ -782,6 +870,24 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Ordering.Data.CreditNote", null)
                     .WithMany("Vats")
                     .HasForeignKey("OrderId", "CreditNoteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Dispute", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithOne("Dispute")
+                    .HasForeignKey("CoopMarket.Api.Modules.Ordering.Data.Dispute", "OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.DisputeMessage", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Dispute", null)
+                    .WithMany("Messages")
+                    .HasForeignKey("OrderId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -840,6 +946,15 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Withdrawal", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Ordering.Data.Order", null)
+                    .WithMany("Withdrawals")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Cart", b =>
             {
                 b.Navigation("Lines");
@@ -850,9 +965,16 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Vats");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Dispute", b =>
+            {
+                b.Navigation("Messages");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Ordering.Data.Order", b =>
             {
                 b.Navigation("CreditNotes");
+
+                b.Navigation("Dispute");
 
                 b.Navigation("Invoice")
                     .IsRequired();
@@ -864,6 +986,8 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Steps");
 
                 b.Navigation("Vats");
+
+                b.Navigation("Withdrawals");
             });
 #pragma warning restore 612, 618
     }

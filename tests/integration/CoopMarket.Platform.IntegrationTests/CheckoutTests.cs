@@ -140,7 +140,7 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         review = await ReviewAsync(Bob, "Cork");
         Assert.Equal(JsonValueKind.Null, review.GetProperty("fingerprint").ValueKind);
         Assert.Equal("Lines, Lines", Problems(review));
-        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Path}/repair", null)));
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Bob.PostAsync($"{Path}/repair", null)));
         Assert.Equal(2, Line(await CartAsync(Bob), Bread).GetProperty("quantity").GetInt32());
         Assert.Equal(2, await CountAsync(Bob));
         review = await ReviewAsync(Bob, "Cork");
@@ -280,6 +280,10 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         Assert.DoesNotContain(EmailSender.Sent, email => email.Attachment is not null);
         Clock.Advance(TimeSpan.FromMinutes(5));
         await Task.WhenAll(SendInvoicesAsync(), SendInvoicesAsync());
+        // The API's own job runs when the clock moves, and may be the one that sends it. A day may only pass after that.
+        for (int wait = 0; wait < 100 && await WaitingInvoicesAsync() > 0; wait++)
+            await Task.Delay(100);
+        Assert.Equal(0, await WaitingInvoicesAsync());
         Clock.Advance(TimeSpan.FromDays(1));
         await SendInvoicesAsync();
         ApiEmailMessage email = Assert.Single(EmailSender.Sent, email => email.Attachment is not null);
@@ -303,6 +307,8 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
             await mailer.SendWaitingAsync(CancellationToken.None);
             return 0;
         });
+
+        Task<int> WaitingInvoicesAsync() => WithAsync<OrderingDbContext, int>(db => db.DocumentEmails.CountAsync());
     }
 
     [Fact]
