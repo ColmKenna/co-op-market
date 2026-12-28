@@ -175,8 +175,26 @@ test('a member takes two roles, completes a business profile, switches roles and
 
   await page.getByRole('link', { name: 'Inventory', exact: true }).click();
   await expect(page.getByText(/No stock set/)).toBeVisible();
-  await page.getByLabel('Available quantity').fill('30');
-  await page.getByLabel('Low-stock threshold').fill('20');
+  for (const [label, id, bad, good] of [
+    ['Available quantity', 'available-error', '-1', '30'],
+    ['Low-stock threshold', 'threshold-error', '0', '20']
+  ]) {
+    const field = page.getByLabel(label);
+    const error = page.locator('#' + id);
+    await field.fill(bad);
+    await page.getByRole('button', { name: 'Save inventory' }).click();
+    await expect(error).toBeVisible();
+    await expect(error).toContainText('whole number');
+    await expect(error).toHaveAttribute('aria-live', 'polite');
+    await expect(error).toHaveClass(/field-validation-error/);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveClass(/input-validation-error/);
+    await field.fill(good);
+    await expect(error).toBeEmpty();
+    await expect(error).toHaveClass(/field-validation-valid/);
+    await expect(field).not.toHaveAttribute('aria-invalid');
+    await expect(field).not.toHaveClass(/input-validation-error/);
+  }
   await page.getByRole('button', { name: 'Save inventory' }).click();
   await expect(page.getByRole('heading', { name: 'In stock · 30 sellable' })).toBeVisible();
   await page.getByLabel('Available quantity').fill('20');

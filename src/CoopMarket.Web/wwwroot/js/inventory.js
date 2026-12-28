@@ -7,16 +7,32 @@
         dialog.close();
         dialog.showModal();
     }
-    quantity.addEventListener('invalid', event => {
-        if (quantity.validity.rangeUnderflow && quantity.valueAsNumber >= 0) {
+    function validate(field, error, message) {
+        field.addEventListener('invalid', event => {
             event.preventDefault();
-            dialog.showModal();
-        }
-    });
-    threshold.addEventListener('invalid', () => {
-        if (threshold.validity.rangeUnderflow) {
-            document.getElementById('threshold-error').textContent = 'Low-stock threshold must be at least 1';
-        }
-    });
-    threshold.addEventListener('input', () => document.getElementById('threshold-error').textContent = '');
+            field.setAttribute('aria-invalid', 'true');
+            field.classList.add('input-validation-error');
+            if (field === quantity && quantity.validity.rangeUnderflow && quantity.valueAsNumber >= 0) {
+                if (!dialog.open) dialog.showModal();
+                return;
+            }
+
+            error.classList.remove('field-validation-valid');
+            error.classList.add('field-validation-error');
+            error.textContent = message;
+            if (!dialog.open && field.form.querySelector(':invalid') === field) field.focus();
+        });
+        field.addEventListener('input', () => {
+            field.removeAttribute('aria-invalid');
+            field.classList.remove('input-validation-error');
+            error.textContent = '';
+            error.classList.remove('field-validation-error');
+            error.classList.add('field-validation-valid');
+        });
+    }
+
+    validate(quantity, document.getElementById('available-error'),
+        `Enter a whole number of at least ${quantity.min}.`);
+    validate(threshold, document.getElementById('threshold-error'),
+        'Low-stock threshold must be a whole number of at least 1.');
 })();

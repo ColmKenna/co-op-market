@@ -1043,13 +1043,25 @@ public sealed class CommerceWebIntegrationTests
         };
         await using var factory = CreateFactory(api);
         using var client = CreateClient(factory, Alice);
-        string html = await client.GetStringAsync($"/products/{id}/inventory");
+        var cookies = new CookieContainer();
+        string path = $"/products/{id}/inventory";
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, path);
         Assert.Contains("Inventory for Carrots", html);
         Assert.Contains("Low stock", html);
         Assert.Contains("4 sellable", html);
         Assert.Contains("min=\"8\"", html);
         Assert.DoesNotContain("No stock set", html);
         Assert.DoesNotContain(" open=", html);
+        Assert.Contains("id=\"available-error\" role=\"alert\" aria-live=\"polite\"", html);
+        Assert.Contains("id=\"threshold-error\" role=\"alert\" aria-live=\"polite\"", html);
+
+        using var invalid = await SendFormAsync(client, cookies, path, new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(html), ["Available"] = "9", ["LowStockThreshold"] = "bad"
+        });
+        string errors = await invalid.Content.ReadAsStringAsync();
+        Assert.Contains("Correct the fields below and try again.", errors);
+        AssertFieldError(errors, "LowStockThreshold", "threshold-error");
     }
 
     private const string ProductId = "11111111-1111-1111-1111-111111111111";

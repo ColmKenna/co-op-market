@@ -39,20 +39,20 @@ else
         {
             <p role="note">No stock set — buyers will see this product as out of stock until you add a quantity.</p>
         }
+        <partial name="_ValidationAlert" />
         <form method="post" class="form-stack" id="inventory">
-            <div asp-validation-summary="ModelOnly" role="alert"></div>
             <input asp-for="Version" type="hidden" />
             <div class="field">
                 <label asp-for="Available">Available quantity</label>
                 <input asp-for="Available" type="number" step="1" min="@stock.Reserved" required aria-describedby="floor available-error" />
                 <span class="hint" id="floor">Minimum @stock.Reserved to cover reserved stock.</span>
-                <span id="available-error" asp-validation-for="Available"></span>
+                <span id="available-error" role="alert" aria-live="polite" asp-validation-for="Available"></span>
             </div>
             <div class="field">
                 <label asp-for="LowStockThreshold">Low-stock threshold</label>
                 <input asp-for="LowStockThreshold" type="number" step="1" min="1" required aria-describedby="threshold-help threshold-error" />
                 <span class="hint" id="threshold-help">You get an alert when sellable stock falls to or below this number.</span>
-                <span id="threshold-error" asp-validation-for="LowStockThreshold"></span>
+                <span id="threshold-error" role="alert" aria-live="polite" asp-validation-for="LowStockThreshold"></span>
             </div>
             <div class="field check">
                 <input asp-for="AutoHide" />

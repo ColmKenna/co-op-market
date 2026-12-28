@@ -251,6 +251,12 @@ body {
     display: none;
 }
 
+/* Keep empty live regions in the accessibility tree before the first error. */
+#inventory .field-validation-valid[aria-live] {
+    display: block;
+    position: absolute;
+}
+
 .validation-summary-errors ul {
     margin: 0;
     padding-left: 1.25rem;
