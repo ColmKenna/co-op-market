@@ -35,6 +35,10 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> SaveDeliveryAsync(DeliveryDto input, CancellationToken token) =>
         SendAsync(ct => httpClient.PutAsJsonAsync("/api/v1/catalogue/me/delivery", input, ct), Nothing, token);
 
+    /// <summary>What the seller has for sale and is running out of.</summary>
+    public Task<ApiResult<LowStockDto>> GetLowStockAsync(CancellationToken token) =>
+        SendAsync<LowStockDto>(ct => httpClient.GetAsync("/api/v1/catalogue/me/low-stock", ct), token);
+
     public Task<ApiResult<InventoryDto>> GetInventoryAsync(Guid id, CancellationToken token) =>
         SendAsync<InventoryDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/inventory", ct), token);
 

@@ -315,6 +315,15 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByRole('link', { name: 'Download the invoice (PDF)' }).click();
   expect((await downloading).suggestedFilename()).toMatch(/^invoice-000001-order-\d+\.pdf$/);
 
+  // The seller's home page shows the order, the stock that is left and what they earned.
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Pending orders 1' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Low stock alerts 1' })).toBeVisible();
+  await expect(page.getByText('0 left · alert at 20')).toBeVisible();
+  await expect(page.getByText('€73.66', { exact: true })).toBeVisible();
+  await expect(page.getByText('Carrots · 7 sold')).toBeVisible();
+  await page.getByRole('link', { name: 'View all pending orders' }).click();
+  await expect(page.getByRole('row', { name: /Brid Buyer/ })).toBeVisible();
   await page.goto('/activity');
   await page.getByRole('link', { name: /^Brid placed an order with you: order \d+, €90.60/ }).click();
   await expect(page).toHaveURL(order);

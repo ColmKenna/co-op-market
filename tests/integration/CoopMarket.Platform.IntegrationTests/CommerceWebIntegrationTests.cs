@@ -134,7 +134,7 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Theory]
-    [InlineData("Wholesaler", "Review representation requests")]
+    [InlineData("Wholesaler", "View all salespeople")]
     [InlineData("Customer", "Add your town or village")]
     [InlineData("Retailer", "You can browse now")]
     [InlineData("Salesperson", "Find businesses to represent")]
@@ -150,6 +150,96 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains(action, home);
         Assert.DoesNotContain("View your checklist", home);
     }
+
+    [Fact]
+    public async Task Should_ShowQueuesAndSales_OnTheWholesalerDashboard()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders/sales"] = (HttpStatusCode.OK, $$"""{"waitingCount":7,"waiting":[{{OrderJson("Bobby", "Placed")}}],"revenue":1250,"revenueBefore":1000,"bestSellers":[{"name":"Carrots","quantity":42}]}"""),
+                ["/api/v1/catalogue/me/low-stock"] = (HttpStatusCode.OK, """{"count":6,"products":[{"id":"99999999-9999-9999-9999-999999999999","name":"Parsnips","sellable":3,"lowStockThreshold":10}]}"""),
+                ["/api/v1/commerce/me/affiliations"] = (HttpStatusCode.OK, $$"""{"businessId":null,"businessName":null,"isBusinessComplete":true,"pending":[{{string.Join(",", Enumerable.Range(1, 6).Select(RequestJson))}}],"active":[]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+
+        Assert.Equal(["7", "6", "6"], Regex.Matches(home, "<h3>.*?class=\"count\">(\\d+)<").Select(match => match.Groups[1].Value));
+        Assert.True(home.IndexOf("Pending orders", StringComparison.Ordinal) < home.IndexOf("Low stock alerts", StringComparison.Ordinal));
+        Assert.True(home.IndexOf("Low stock alerts", StringComparison.Ordinal) < home.IndexOf("Affiliation requests", StringComparison.Ordinal));
+        foreach (string shown in new[]
+                 {
+                     "Order 1002", "Bobby", "€1,234.50", "/orders/received?status=Placed", "3 left", "alert at 10",
+                     "/products/99999999-9999-9999-9999-999999999999/inventory", "/products?low=true", "Rep 5", "€1,250.00",
+                     "25% more than by this day last month.", "Carrots", "42 sold", "/commerce/affiliations?handler=Accept"
+                 })
+            Assert.Contains(shown, home, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Rep 6", home);
+
+        static string RequestJson(int number) =>
+            $$"""{"id":"{{Guid.NewGuid()}}","salespersonMemberId":"{{Guid.NewGuid()}}","salespersonName":"Rep {{number}}","status":"Pending","note":null,"requestedAtUtc":"2026-12-26T12:00:00+00:00","decidedAtUtc":null}""";
+    }
+
+    [Fact]
+    public async Task Should_KeepThreePanels_When_NothingWaitsForAWholesaler()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders/sales"] = (HttpStatusCode.OK, """{"waitingCount":0,"waiting":[],"revenue":0,"revenueBefore":0,"bestSellers":[]}"""),
+                ["/api/v1/catalogue/me/low-stock"] = (HttpStatusCode.OK, """{"count":0,"products":[]}"""),
+                ["/api/v1/commerce/me/affiliations"] = (HttpStatusCode.OK, """{"businessId":null,"businessName":null,"isBusinessComplete":true,"pending":[],"active":[]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Equal(["0", "0", "0"], Regex.Matches(home, "<h3>.*?class=\"count\">(\\d+)<").Select(match => match.Groups[1].Value));
+        foreach (string calm in new[] { "No orders are waiting for you.", "Nothing you sell is running out.", "No salespeople are waiting", "No sales yet this month." })
+            Assert.Contains(calm, home);
+    }
+
+    [Theory]
+    [InlineData("Pay", "Pay Market farm for order 1002", "+2 more pending")]
+    [InlineData("OnItsWay", "Follow this order", null)]
+    [InlineData("Nothing", "Nothing needs you right now.", null)]
+    public async Task Should_AdaptTheRetailerDashboard(string state, string expected, string? more)
+    {
+        string order = OrderJson("Market farm", "Dispatched");
+        string pending = state == "Pay"
+            ? string.Join(",", new[] { "Pay", "Send", "Confirm" }.Select(task => $$"""{"task":"{{task}}","order":{{order}}}"""))
+            : "";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Retailer", StringComparison.Ordinal)),
+                ["/api/v1/orders/purchases"] = (HttpStatusCode.OK, $$"""{"pendingCount":{{(pending == "" ? 0 : 3)}},"pending":[{{pending}}],"onItsWay":{{(state == "Nothing" ? "null" : order)}}}"""),
+                ["/api/v1/orders/suggested-wholesalers"] = (HttpStatusCode.OK, """{"county":"Cork","wholesalers":[{"id":"88888888-8888-8888-8888-888888888888","name":"Shannon Foods","place":"Limerick","products":3,"rating":{"count":2,"average":4.5}}]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Contains(expected, home);
+        if (more is null)
+            Assert.DoesNotContain("more pending", home);
+        else
+            Assert.Contains(more, home);
+        Assert.Equal(state != "OnItsWay", !home.Contains("Follow this order", StringComparison.Ordinal));
+        Assert.Contains("/catalogue/sellers/88888888-8888-8888-8888-888888888888/Wholesaler", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("They deliver to Co. Cork", home);
+        Assert.Contains("4.5 out of 5 (2 ratings)", home);
+    }
+
+    private static string OrderJson(string other, string status) =>
+        $$"""{"id":"{{Guid.NewGuid()}}","number":1002,"isYours":true,"otherName":"{{other}}","total":1234.5,"placedAtUtc":"2026-12-20T10:00:00+00:00","status":"{{status}}","invoiceStatus":"Overdue","dueOn":"2026-12-21","isDisputed":false}""";
 
     [Theory]
     [InlineData(EmptyCommerceJson, "Search local sharing by town or village")]

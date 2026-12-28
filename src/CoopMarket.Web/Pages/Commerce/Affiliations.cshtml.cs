@@ -29,11 +29,11 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
         return Page();
     }
 
-    public Task<IActionResult> OnPostAcceptAsync(Guid affiliationId, CancellationToken cancellationToken) =>
-        DecideAsync(affiliationId, accept: true, "Affiliation request accepted.", cancellationToken);
+    public Task<IActionResult> OnPostAcceptAsync(Guid affiliationId, bool fromHome, CancellationToken cancellationToken) =>
+        DecideAsync(affiliationId, accept: true, fromHome, "Affiliation request accepted.", cancellationToken);
 
-    public Task<IActionResult> OnPostDeclineAsync(Guid affiliationId, CancellationToken cancellationToken) =>
-        DecideAsync(affiliationId, accept: false, "Affiliation request declined.", cancellationToken);
+    public Task<IActionResult> OnPostDeclineAsync(Guid affiliationId, bool fromHome, CancellationToken cancellationToken) =>
+        DecideAsync(affiliationId, accept: false, fromHome, "Affiliation request declined.", cancellationToken);
 
     public async Task<IActionResult> OnPostEndAsync(Guid affiliationId, CancellationToken cancellationToken)
     {
@@ -42,10 +42,12 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
     }
 
     private async Task<IActionResult> DecideAsync(
-        Guid affiliationId, bool accept, string successMessage, CancellationToken cancellationToken)
+        Guid affiliationId, bool accept, bool fromHome, string successMessage, CancellationToken cancellationToken)
     {
         ApiResult<Done> result = await apiClient.DecideAffiliationAsync(affiliationId, accept, cancellationToken);
-        return await MapMutationResultAsync(result, successMessage, cancellationToken);
+        IActionResult answer = await MapMutationResultAsync(result, successMessage, cancellationToken);
+        // A redirect without a page is one back to this page.
+        return fromHome && answer is RedirectToPageResult { PageName: null } ? RedirectToPage("/Index") : answer;
     }
 
     private Task<IActionResult> MapMutationResultAsync(

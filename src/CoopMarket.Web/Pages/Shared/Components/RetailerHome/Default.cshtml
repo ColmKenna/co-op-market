@@ -1,0 +1,83 @@
+@using CoopMarket.Web.Components
+@using CoopMarket.Web.Pages.Orders
+@using CoopMarket.Web.Services
+@model RetailerHome
+@if (Model.Purchases is not { } purchases)
+{
+    <partial name="_ApiFailed" />
+}
+else if (purchases.Pending is [var first, .. var others])
+{
+    <section class="card@(first.Task == OrderTask.Pay ? " urgent" : "")" aria-labelledby="next-heading">
+        <h3 id="next-heading">Needs you now</h3>
+        <p><strong>@OrderWords.Describe(first)</strong></p>
+        <p class="hint">€@first.Order.Total.ToString("N2")@(first.Task == OrderTask.Pay ? $" · {OrderWords.DescribeDue(first.Order, Model.Today)}" : "")</p>
+        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@first.Order.Id">Open order @first.Order.Number</a></p>
+        @if (others.Length > 0)
+        {
+            <details>
+                <summary>+@(purchases.PendingCount - 1) more pending</summary>
+                <ul>
+                    @foreach (PendingOrderDto other in others)
+                    {
+                        <li><a asp-page="/Orders/Details" asp-route-id="@other.Order.Id">@OrderWords.Describe(other)</a></li>
+                    }
+                </ul>
+                @if (purchases.PendingCount > purchases.Pending.Length)
+                {
+                    <p>These are the most urgent. See the others in <a asp-page="/Orders/Index">what you ordered</a> and <a asp-page="/Orders/Received">what you sold</a>.</p>
+                }
+            </details>
+        }
+    </section>
+}
+else if (purchases.OnItsWay is { } order)
+{
+    <section class="card" aria-labelledby="next-heading">
+        <h3 id="next-heading">On its way</h3>
+        <p>Order @order.Number from <strong>@order.OtherName</strong> · €@order.Total.ToString("N2")</p>
+        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@order.Id">Follow this order</a></p>
+    </section>
+}
+else
+{
+    <p>Nothing needs you right now. Have a look at who you could buy from.</p>
+}
+
+<section class="card" aria-labelledby="wholesalers-heading">
+    <h3 id="wholesalers-heading">Suggested wholesalers</h3>
+    @if (Model.Suggested is not { } suggested)
+    {
+        <p class="hint">This can't be shown right now.</p>
+    }
+    else
+    {
+        <p>
+            @if (suggested.Wholesalers.Length == 0)
+            {
+                @(suggested.County is null ? "No wholesaler has anything in stock now." : $"No wholesaler that delivers to Co. {suggested.County} has anything in stock now.")
+            }
+            else if (suggested.County is { } county)
+            {
+                @:They deliver to Co. @county and have products in stock.
+            }
+            else
+            {
+                @:They have products in stock. After your first delivery, you see who delivers to your county.
+            }
+        </p>
+        @if (suggested.Wholesalers.Length > 0)
+        {
+            <ul class="activity dashboard-panels">
+                @foreach (SuggestedWholesalerDto wholesaler in suggested.Wholesalers)
+                {
+                    <li>
+                        <a asp-page="/Catalogue/Seller" asp-route-id="@wholesaler.Id" asp-route-role="Wholesaler">@wholesaler.Name</a>
+                        <div>@wholesaler.Place</div>
+                        <div class="hint">@wholesaler.Products @(wholesaler.Products == 1 ? "product" : "products") · @OrderWords.Describe(wholesaler.Rating)</div>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</section>

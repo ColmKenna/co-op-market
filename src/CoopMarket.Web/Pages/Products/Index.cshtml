@@ -95,16 +95,24 @@
     else
     {
     <section class="card">
-        <h2>Catalogue (@catalogue.Products.Length)</h2>
+        <h2>@(Model.Low ? "Running low" : "Catalogue") (@Model.Listed.Count())</h2>
+        @if (Model.Low)
+        {
+            <p>These products are for sale and at or below their low-stock threshold. <a asp-page="/Products/Index">Show all products</a></p>
+        }
         @if (catalogue.Products.Length == 0)
         {
             <p>Your catalogue is empty. Add your first product below.</p>
+        }
+        else if (!Model.Listed.Any())
+        {
+            <p>Nothing is running low now.</p>
         }
         else
         {
             <a href="#add-product">Add another product</a>
             <ul>
-                @foreach (var product in catalogue.Products)
+                @foreach (var product in Model.Listed)
                 {
                     <li>
                         @if (product.ImageIds.Length > 0)
