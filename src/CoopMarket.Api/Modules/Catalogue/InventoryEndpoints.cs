@@ -84,7 +84,7 @@ internal static class InventoryEndpoints
         var errors = input.Validate(product);
         if (errors.Count != 0)
             return Results.ValidationProblem(errors);
-        if (input.Version != Convert.ToBase64String(product.Version))
+        if (!ProductChanges.MatchesVersion(product, input.Version))
             return Results.Conflict();
 
         DateTimeOffset now = clock.GetUtcNow();

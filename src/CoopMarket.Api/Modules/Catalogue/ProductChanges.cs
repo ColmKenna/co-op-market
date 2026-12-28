@@ -31,6 +31,9 @@ internal sealed class ProductChanges(CatalogueDbContext db, SellerCatalogues cat
             .DisableAntiforgery(); // Bearer token endpoint. The web form validates its antiforgery token.
     }
 
+    internal static bool MatchesVersion(Product product, string? version) =>
+        string.Equals(Convert.ToBase64String(product.Version), version, StringComparison.Ordinal);
+
     /// <returns>Null when the member may not manage this product.</returns>
     internal async Task<ManagedProduct?> FindAsync(HttpContext context, Guid id, CancellationToken token) =>
         await db.Products.SingleOrDefaultAsync(p => p.Id == id, token) is { } product &&
@@ -91,7 +94,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, SellerCatalogues cat
     {
         if (await changes.FindAsync(context, id, token) is not { } owned)
             return Results.Forbid();
-        if (Convert.ToBase64String(owned.Product.Version) != version)
+        if (!MatchesVersion(owned.Product, version))
             return Results.Conflict();
 
         int count = await db.ProductImages.CountAsync(i => i.ProductId == id, token);
@@ -113,75 +116,88 @@ internal sealed class ProductChanges(CatalogueDbContext db, SellerCatalogues cat
         if (await changes.FindAsync(context, id, token) is not { } owned)
             return Results.Forbid();
         Product product = owned.Product;
-        if (Convert.ToBase64String(product.Version) != input.Version)
+        if (!MatchesVersion(product, input.Version))
             return Results.Conflict();
 
-        ProductChangeKind? kind = null;
-        switch (input.Action)
+        (IResult? earlyResult, ProductChangeKind? kind) = input.Action switch
         {
-            case "publish":
-                if (!owned.Business.IsComplete)
-                    return Error("Complete your business profile before publishing.");
-                if (!await db.ProductImages.AnyAsync(i => i.ProductId == id, token))
-                    return Error("At least one product image is required to publish.");
-                if (product.UnitPrice is null)
-                    return Error("Set a unit price before publishing.");
-                if (product.State == ProductState.Active)
-                    return Results.NoContent();
-                product.State = ProductState.Active;
-                product.PublishedAtUtc = clock.GetUtcNow();
-                product.PublishOnCompletion = false;
-                kind = ProductChangeKind.Published;
-                break;
-            case "draft":
-            case "pause":
-                if (input.Action == "pause" && product.State != ProductState.Active)
-                    return Error("Only an active product can be paused.");
-                product.State = input.Action == "draft" ? ProductState.Draft : ProductState.Paused;
-                product.PublishOnCompletion = false;
-                kind = input.Action == "draft" ? ProductChangeKind.ReturnedToDraft : ProductChangeKind.Paused;
-                break;
-            case "delete":
-                if (!owned.IsOwner)
-                    return Results.Forbid();
-                if (!input.Confirm)
-                    return Error("Confirm permanent deletion first.");
-                db.Products.Remove(product);
-                break;
-            case "earlier":
-            case "later":
-            case "remove":
-                // Select IDs only. Reordering should never read the image bytes.
-                List<Guid> ids = await db.ProductImages.Where(i => i.ProductId == id)
-                    .OrderBy(i => i.Position).Select(i => i.Id).ToListAsync(token);
-                if (input.ImageId is not { } imageId || !ids.Contains(imageId))
-                    return Error("Choose an image on this product.");
-                int index = ids.IndexOf(imageId);
-                ids.RemoveAt(index);
-                if (input.Action == "remove")
-                {
-                    db.ProductImages.Remove(new ProductImage { Id = imageId, ProductId = id, Content = [] });
-                    if (ids.Count == 0 && product.State == ProductState.Active)
-                        product.State = ProductState.Draft;
-                }
-                else
-                {
-                    int target = index + (input.Action == "earlier" ? -1 : 1);
-                    if (target < 0 || target > ids.Count)
-                        return Error("The image is already at that end.");
-                    ids.Insert(target, imageId);
-                }
-                for (int position = 0; position < ids.Count; position++)
-                {
-                    var image = new ProductImage { Id = ids[position], ProductId = id, Position = position, Content = [] };
-                    db.Attach(image).Property(i => i.Position).IsModified = true;
-                }
-                kind = ProductChangeKind.ImagesChanged;
-                break;
-            default:
-                return Error("Choose a product action.");
+            "publish" => (await PublishAsync(product, owned.Business, db, clock, token), ProductChangeKind.Published),
+            "draft" => (ApplyStateChange(product, input.Action), ProductChangeKind.ReturnedToDraft),
+            "pause" => (ApplyStateChange(product, input.Action), ProductChangeKind.Paused),
+            "delete" => (ApplyDelete(owned, input.Confirm, db), (ProductChangeKind?)null),
+            "earlier" or "later" or "remove" => (await ChangeImagesAsync(product, input, db, token), ProductChangeKind.ImagesChanged),
+            _ => (Error("Choose a product action."), (ProductChangeKind?)null)
+        };
+        return earlyResult ?? await changes.SaveAsync(owned, kind, token);
+    }
+
+    private static async Task<IResult?> PublishAsync(
+        Product product, SellerBusiness business, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (!business.IsComplete)
+            return Error("Complete your business profile before publishing.");
+        if (!await db.ProductImages.AnyAsync(i => i.ProductId == product.Id, token))
+            return Error("At least one product image is required to publish.");
+        if (product.UnitPrice is null)
+            return Error("Set a unit price before publishing.");
+        if (product.State == ProductState.Active)
+            return Results.NoContent();
+        product.State = ProductState.Active;
+        product.PublishedAtUtc = clock.GetUtcNow();
+        product.PublishOnCompletion = false;
+        return null;
+    }
+
+    private static IResult? ApplyStateChange(Product product, string action)
+    {
+        if (action == "pause" && product.State != ProductState.Active)
+            return Error("Only an active product can be paused.");
+        product.State = action == "draft" ? ProductState.Draft : ProductState.Paused;
+        product.PublishOnCompletion = false;
+        return null;
+    }
+
+    private static IResult? ApplyDelete(ManagedProduct owned, bool confirm, CatalogueDbContext db)
+    {
+        if (!owned.IsOwner)
+            return Results.Forbid();
+        if (!confirm)
+            return Error("Confirm permanent deletion first.");
+        db.Products.Remove(owned.Product);
+        return null;
+    }
+
+    private static async Task<IResult?> ChangeImagesAsync(
+        Product product, ProductAction input, CatalogueDbContext db, CancellationToken token)
+    {
+        // Select IDs only. Reordering should never read the image bytes.
+        List<Guid> ids = await db.ProductImages.Where(i => i.ProductId == product.Id)
+            .OrderBy(i => i.Position).Select(i => i.Id).ToListAsync(token);
+        if (input.ImageId is not { } imageId || !ids.Contains(imageId))
+            return Error("Choose an image on this product.");
+
+        int index = ids.IndexOf(imageId);
+        ids.RemoveAt(index);
+        if (input.Action == "remove")
+        {
+            db.ProductImages.Remove(new ProductImage { Id = imageId, ProductId = product.Id, Content = [] });
+            if (ids.Count == 0 && product.State == ProductState.Active)
+                product.State = ProductState.Draft;
         }
-        return await changes.SaveAsync(owned, kind, token);
+        else
+        {
+            int target = index + (input.Action == "earlier" ? -1 : 1);
+            if (target < 0 || target > ids.Count)
+                return Error("The image is already at that end.");
+            ids.Insert(target, imageId);
+        }
+
+        for (int position = 0; position < ids.Count; position++)
+        {
+            var image = new ProductImage { Id = ids[position], ProductId = product.Id, Position = position, Content = [] };
+            db.Attach(image).Property(i => i.Position).IsModified = true;
+        }
+        return null;
     }
 
     private static IResult Error(string message) =>
