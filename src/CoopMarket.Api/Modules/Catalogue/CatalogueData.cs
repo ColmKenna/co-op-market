@@ -191,6 +191,8 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     {
         await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.ProductChanges.Where(c => c.MemberId == memberId)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.MemberId, (Guid?)null), token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
             await db.DeliverySettings.Where(s => s.BusinessId == business.Id).ExecuteDeleteAsync(token);
@@ -204,9 +206,12 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         Task<SellerBusiness?> businessTask = FindBusinessInScopeAsync(member.Id, token);
         var requests = await db.RestockRequests.Where(r => r.MemberId == member.Id)
             .OrderBy(r => r.RequestedAtUtc).Select(r => new { r.ProductId, r.RequestedAtUtc }).ToArrayAsync(token);
+        var changes = await db.ProductChanges.Where(c => c.MemberId == member.Id).OrderBy(c => c.AtUtc)
+            .Select(c => new { Product = c.Product.Name, Kind = c.Kind.ToString(), c.AtUtc }).ToArrayAsync(token);
+        var changed = new ExportSection("productChanges", "Changes you made to products", changes);
         var restock = new ExportSection("restockRequests", "Your restock requests", requests);
         if (await businessTask is not { } business)
-            return PendingExportSections.Ready([restock]);
+            return PendingExportSections.Ready([changed, restock]);
 
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
@@ -237,7 +242,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), restock]);
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), changed, restock]);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

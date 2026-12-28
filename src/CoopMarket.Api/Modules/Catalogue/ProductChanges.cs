@@ -9,10 +9,21 @@ namespace CoopMarket.Api.Modules.Catalogue;
 
 internal sealed record ProductAction(string? Version, string? Action, Guid? ImageId = null, bool Confirm = false);
 
-internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory members, ICommerceDirectory commerce)
+/// <param name="MemberId">Who works on it now.</param>
+/// <param name="IsOwner">Otherwise they are a salesperson of the wholesaler.</param>
+internal sealed record ManagedProduct(Product Product, SellerBusiness Business, Guid MemberId, bool IsOwner)
 {
+    /// <summary>For the website, so that a salesperson gets back to the right catalogue.</summary>
+    public Guid? RepresentedBusinessId => IsOwner ? null : Business.Id;
+}
+
+internal sealed class ProductChanges(CatalogueDbContext db, SellerCatalogues catalogues, TimeProvider clock)
+{
+    private const int ListLimit = 20;
+
     internal static void Map(RouteGroupBuilder seller)
     {
+        seller.MapGet("/products/{id:guid}/changes", ListAsync);
         seller.MapGet("/products/{id:guid}/images/{imageId:guid}", GetImageAsync);
         seller.MapPost("/products/{id:guid}/actions", ChangeAsync);
         seller.MapPost("/products/{id:guid}/images", UploadAsync)
@@ -20,16 +31,47 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
             .DisableAntiforgery(); // Bearer token endpoint. The web form validates its antiforgery token.
     }
 
-    internal async Task<(Product Product, SellerBusiness Business)?> FindAsync(
-        HttpContext context, Guid id, CancellationToken token)
+    /// <returns>Null when the member may not manage this product.</returns>
+    internal async Task<ManagedProduct?> FindAsync(HttpContext context, Guid id, CancellationToken token) =>
+        await db.Products.SingleOrDefaultAsync(p => p.Id == id, token) is { } product &&
+        await catalogues.FindAsync(context, product.BusinessId, token) is { Business: { } business } catalogue &&
+        catalogue.SellerRole == product.SellerRole
+            ? new ManagedProduct(product, business, catalogue.MemberId, catalogue.IsOwner)
+            : null;
+
+    /// <summary>Notes who did this. The caller saves it together with the change itself.</summary>
+    internal void Record(Product product, Guid memberId, ProductChangeKind kind) => db.ProductChanges.Add(new ProductChange
     {
-        if (await members.FindAsync(context.User, token) is not { } member ||
-            context.GetActiveCommerceRole() is not { } role ||
-            await commerce.FindBusinessAsync(member.Id, token) is not { IsHidden: false } business)
-            return null;
-        Product? product = await db.Products.SingleOrDefaultAsync(
-            p => p.Id == id && p.BusinessId == business.Id && p.SellerRole == role, token);
-        return product is null ? null : (product, business);
+        Id = Guid.NewGuid(), ProductId = product.Id, MemberId = memberId, Kind = kind, AtUtc = clock.GetUtcNow()
+    });
+
+    /// <summary>The latest changes, and who made them.</summary>
+    private static async Task<IResult> ListAsync(Guid id, HttpContext context, ProductChanges changes,
+        IMemberDirectory members, ICommerceDirectory commerce, CatalogueDbContext db, CancellationToken token)
+    {
+        if (await changes.FindAsync(context, id, token) is not { } managed)
+            return Results.Forbid();
+        var latest = await db.ProductChanges.AsNoTracking().Where(change => change.ProductId == id)
+            .OrderByDescending(change => change.AtUtc).ThenBy(change => change.Id).Take(ListLimit)
+            .Select(change => new { change.Kind, change.MemberId, change.AtUtc }).ToArrayAsync(token);
+        // A long history must not push out who made the product.
+        if (latest.Length == ListLimit && latest.All(change => change.Kind != ProductChangeKind.Created))
+            latest =
+            [
+                .. latest[..^1], .. await db.ProductChanges.AsNoTracking()
+                    .Where(change => change.ProductId == id && change.Kind == ProductChangeKind.Created)
+                    .Select(change => new { change.Kind, change.MemberId, change.AtUtc }).ToArrayAsync(token)
+            ];
+        Dictionary<Guid, string> names = await members.FindNamesAsync(
+            [.. latest.Select(change => change.MemberId).OfType<Guid>().Distinct()], token);
+        // Salespeople know the business, not which member owns it.
+        if (!managed.IsOwner &&
+            (await commerce.FindOwnersAsync([managed.Business.Id], token)).TryGetValue(managed.Business.Id, out Guid owner))
+            names[owner] = managed.Business.Name;
+        return Results.Ok(latest.Select(change => new
+        {
+            Kind = change.Kind.ToString(), change.AtUtc, By = change.MemberId is { } by ? names.GetValueOrDefault(by) : null
+        }));
     }
 
     private static async Task<IResult> GetImageAsync(
@@ -61,7 +103,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
             return Error(PhotoCleaner.NotAPhoto);
         foreach (byte[] bytes in images)
             db.ProductImages.Add(new ProductImage { Id = Guid.NewGuid(), ProductId = id, Content = bytes, Position = count++ });
-        return await changes.SaveAsync(owned.Product, token);
+        return await changes.SaveAsync(owned, ProductChangeKind.ImagesChanged, token);
     }
 
     private static async Task<IResult> ChangeAsync(
@@ -74,6 +116,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
         if (Convert.ToBase64String(product.Version) != input.Version)
             return Results.Conflict();
 
+        ProductChangeKind? kind = null;
         switch (input.Action)
         {
             case "publish":
@@ -88,6 +131,7 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
                 product.State = ProductState.Active;
                 product.PublishedAtUtc = clock.GetUtcNow();
                 product.PublishOnCompletion = false;
+                kind = ProductChangeKind.Published;
                 break;
             case "draft":
             case "pause":
@@ -95,8 +139,11 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
                     return Error("Only an active product can be paused.");
                 product.State = input.Action == "draft" ? ProductState.Draft : ProductState.Paused;
                 product.PublishOnCompletion = false;
+                kind = input.Action == "draft" ? ProductChangeKind.ReturnedToDraft : ProductChangeKind.Paused;
                 break;
             case "delete":
+                if (!owned.IsOwner)
+                    return Results.Forbid();
                 if (!input.Confirm)
                     return Error("Confirm permanent deletion first.");
                 db.Products.Remove(product);
@@ -129,18 +176,23 @@ internal sealed class ProductChanges(CatalogueDbContext db, IMemberDirectory mem
                     var image = new ProductImage { Id = ids[position], ProductId = id, Position = position, Content = [] };
                     db.Attach(image).Property(i => i.Position).IsModified = true;
                 }
+                kind = ProductChangeKind.ImagesChanged;
                 break;
             default:
                 return Error("Choose a product action.");
         }
-        return await changes.SaveAsync(product, token);
+        return await changes.SaveAsync(owned, kind, token);
     }
 
     private static IResult Error(string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["product"] = [message] });
 
-    internal async Task<IResult> SaveAsync(Product product, CancellationToken token)
+    /// <param name="kind">Null when nobody will be able to read what changed, because the product is deleted.</param>
+    internal async Task<IResult> SaveAsync(ManagedProduct managed, ProductChangeKind? kind, CancellationToken token)
     {
+        Product product = managed.Product;
+        if (kind is { } change)
+            Record(product, managed.MemberId, change);
         // Use the product rowversion for all image changes, including two concurrent attempts to add image ten.
         if (db.Entry(product).State != EntityState.Deleted)
             db.Entry(product).Property(p => p.State).IsModified = true;
