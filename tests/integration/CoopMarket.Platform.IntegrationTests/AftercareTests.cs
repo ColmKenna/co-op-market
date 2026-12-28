@@ -41,8 +41,14 @@ public sealed class AftercareTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         await MoveAsync(Alice, id, new { status = "Delivered" });
         await GoToAsync(new DateTimeOffset(2026, 7, 15, 22, 59, 0, TimeSpan.Zero));
         Assert.Equal("Delivered", await StatusAsync(id));
-        await GoToAsync(new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero));
-        await Task.WhenAll(CheckAsync(), CheckAsync());
+        Clock.Advance(new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero) - Clock.GetUtcNow());
+        using (var sql = new SqlCommandCounter())
+        {
+            await Task.WhenAll(CheckAsync(), CheckAsync());
+            Assert.Contains(sql.Commands, cmd => cmd.Contains("UPDLOCK"));
+            Assert.DoesNotContain(sql.Commands, cmd => cmd.Contains("[BuyerAccounts]") ||
+                cmd.Contains("[OrderLines]") || cmd.Contains("[Invoices]") || cmd.Contains("[DisputeMessages]"));
+        }
         Assert.Equal("Completed", await StatusAsync(id));
         Assert.Single(
             (await OrderOfAsync(Bob, id)).GetProperty("steps").EnumerateArray(),

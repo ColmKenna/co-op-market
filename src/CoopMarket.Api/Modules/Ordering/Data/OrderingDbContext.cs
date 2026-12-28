@@ -42,6 +42,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
         {
             account.HasKey(a => new { a.BusinessId, a.BuyerId });
             account.HasIndex(a => a.BuyerId);
+            account.HasIndex(a => a.AtRiskSinceUtc).HasFilter("[AtRiskSinceUtc] IS NOT NULL");
             account.Property(a => a.CreditLimit).HasPrecision(12, 2);
             account.ToTable(table => table.HasCheckConstraint("CK_BuyerAccounts_Limit",
                 "([LimitChoice] = 2 AND [CreditLimit] >= 0) OR ([LimitChoice] <> 2 AND [CreditLimit] IS NULL)"));
@@ -156,6 +157,10 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.Status });
             invoice.HasIndex(i => new { i.BuyerId, i.Status });
             invoice.HasIndex(i => new { i.Status, i.LateAfter });
+            string open = $"[Status] IN ({string.Join(", ", Invoice.OpenStatuses.Select(s => (int)s))}) AND [IsDisputed] = 0";
+            invoice.HasIndex(i => new { i.LateAfter, i.BusinessId, i.BuyerId }).HasFilter(open)
+                .IncludeProperties(i => new { i.OverdueAtUtc, i.HoldSuggestedAtUtc });
+            invoice.HasIndex(i => new { i.BusinessId, i.BuyerId, i.LateAfter }).HasFilter(open);
             invoice.Property(i => i.Total).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.Paid).HasPrecision(AmountDigits, 2);
             invoice.Property(i => i.Credited).HasPrecision(AmountDigits, 2);

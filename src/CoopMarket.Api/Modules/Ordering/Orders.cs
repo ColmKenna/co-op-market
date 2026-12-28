@@ -9,8 +9,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Ordering;
 
+internal enum OrderJob { Reminder, Completion, Dispute }
+
 internal static class OrderQueries
 {
+    /// <summary>Take the same update lock as an interactive change, then read only the required references.</summary>
+    internal static async Task<Order?> LockForJobAsync(
+        this OrderingDbContext db, Guid id, OrderJob job, CancellationToken token)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM [ordering].[Orders] WITH (UPDLOCK) WHERE [Id] = {id}", token);
+        IQueryable<Order> query = db.Orders;
+        if (job is OrderJob.Reminder or OrderJob.Dispute)
+            query = query.Include(order => order.Invoice);
+        if (job is OrderJob.Completion or OrderJob.Dispute)
+            query = query.Include(order => order.Dispute);
+        if (job == OrderJob.Completion)
+            query = query.Where(order => order.Status == OrderStatus.Delivered);
+        return await query.SingleOrDefaultAsync(order => order.Id == id, token);
+    }
+
     /// <summary>With everything that an order page or an invoice shows. Only for reading.</summary>
     public static IQueryable<Order> WithInvoice(this IQueryable<Order> orders) =>
         orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats).Include(order => order.Lines)

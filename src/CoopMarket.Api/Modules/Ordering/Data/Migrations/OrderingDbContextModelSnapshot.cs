@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228234607_IndexBuyerInvoiceStatus";
+    public override string LastMigrationId => "20261228234732_IndexOutstandingInvoiceRisk";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -96,6 +96,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("int");
 
                 b.HasKey("BusinessId", "BuyerId");
+
+                b.HasIndex("AtRiskSinceUtc")
+                    .HasFilter("[AtRiskSinceUtc] IS NOT NULL");
 
                 b.HasIndex("BuyerId");
 
@@ -405,7 +408,15 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Status", "LateAfter");
 
+                b.HasIndex("BusinessId", "BuyerId", "LateAfter")
+                    .HasFilter("[Status] IN (0, 2, 4) AND [IsDisputed] = 0");
+
                 b.HasIndex("BusinessId", "BuyerId", "Status");
+
+                var index = b.HasIndex("LateAfter", "BusinessId", "BuyerId")
+                    .HasFilter("[Status] IN (0, 2, 4) AND [IsDisputed] = 0");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "OverdueAtUtc", "HoldSuggestedAtUtc" });
 
                 b.ToTable("Invoices", "ordering");
             });

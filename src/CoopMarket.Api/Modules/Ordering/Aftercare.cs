@@ -149,31 +149,38 @@ internal sealed class Aftercare(
     public async Task CheckAsync(CancellationToken token)
     {
         DateOnly today = Today, lastDay = today.AddDays(-Order.DaysAfterDelivery);
-        Guid[] quiet = await db.Orders
+        var quiet = await db.Orders
             .Where(order => order.Status == OrderStatus.Delivered && order.DeliveredOn < lastDay &&
                             (order.Dispute == null || order.Dispute.ClosedAtUtc != null))
-            .OrderBy(order => order.DeliveredOn).ThenBy(order => order.Id).Select(order => order.Id).Take(BatchSize).ToArrayAsync(token);
-        foreach (Guid id in quiet)
-            await ChangeAsync(id, order => order.Status == OrderStatus.Delivered, async (order, _) =>
-            {
-                if (order.Dispute is { IsOpen: true })
-                    return AftercareResult.NotNow;
-                await CompleteAsync(order, token);
-                return AftercareResult.Done;
-            }, token);
+            .OrderBy(order => order.DeliveredOn).ThenBy(order => order.Id)
+            .Select(order => new { order.Id, order.BusinessId }).Take(BatchSize).ToArrayAsync(token);
 
         // Whole days in Ireland, so that the page can name the day.
         DateTimeOffset warnBefore = Ireland.StartOf(today.AddDays(1 + DaysOfWarning - DaysOfSilence));
         DateTimeOffset closeBefore = Ireland.StartOf(today.AddDays(1 - DaysOfSilence));
         DateTimeOffset warnedBefore = Ireland.StartOf(today.AddDays(1 - DaysOfWarning));
-        Guid[] silent = await db.Set<Dispute>()
+        var silent = await db.Set<Dispute>()
             .Where(dispute => dispute.ClosedAtUtc == null &&
                               ((dispute.WarnedAtUtc == null && dispute.LastMessageAtUtc < warnBefore) ||
                                (dispute.WarnedAtUtc < warnedBefore && dispute.LastMessageAtUtc < closeBefore)))
-            .OrderBy(dispute => dispute.LastMessageAtUtc).ThenBy(dispute => dispute.OrderId).Select(dispute => dispute.OrderId)
-            .Take(BatchSize).ToArrayAsync(token);
-        foreach (Guid id in silent)
-            await ChangeAsync(id, _ => true, async (order, _) =>
+            .OrderBy(dispute => dispute.LastMessageAtUtc).ThenBy(dispute => dispute.OrderId)
+            .Take(BatchSize).Join(db.Orders, d => d.OrderId, o => o.Id, (d, o) => new { o.Id, o.BusinessId })
+            .ToArrayAsync(token);
+        if (quiet.Length == 0 && silent.Length == 0)
+            return;
+
+        var owners = await commerce.FindOwnersAsync([.. quiet.Concat(silent).Select(row => row.BusinessId).Distinct()], token);
+        foreach (var row in quiet)
+            await ChangeAsync(row.Id, _ => true, async (order, _) =>
+            {
+                if (order.Dispute is { IsOpen: true })
+                    return AftercareResult.NotNow;
+                await CompleteAsync(order, token, owners);
+                return AftercareResult.Done;
+            }, token, OrderJob.Completion);
+
+        foreach (var row in silent)
+            await ChangeAsync(row.Id, _ => true, async (order, _) =>
             {
                 // Someone may have written since the search.
                 if (order.Dispute is not { IsOpen: true } dispute || dispute.LastMessageAtUtc >= warnBefore)
@@ -182,71 +189,77 @@ internal sealed class Aftercare(
                 {
                     dispute.WarnedAtUtc = clock.GetUtcNow();
                     await TellBothAsync(order, AlertKind.DisputeClosing,
-                        $"The dispute about order {order.Number} closes in {DaysOfWarning} days, unless one of you writes", token);
+                        $"The dispute about order {order.Number} closes in {DaysOfWarning} days, unless one of you writes", token, owners);
                     return AftercareResult.Done;
                 }
 
                 if (dispute.WarnedAtUtc >= warnedBefore || dispute.LastMessageAtUtc >= closeBefore)
                     return AftercareResult.NotNow;
-                await CloseAsync(order, dispute, isByBuyer: false, token);
+                await CloseAsync(order, dispute, isByBuyer: false, token, owners);
                 await TellBothAsync(order, AlertKind.DisputeClosed,
-                    $"The dispute about order {order.Number} closed, because nobody wrote for {DaysOfSilence} days", token);
+                    $"The dispute about order {order.Number} closed, because nobody wrote for {DaysOfSilence} days", token, owners);
                 return AftercareResult.Done;
-            }, token);
+            }, token, OrderJob.Dispute);
+        await alerts.DrainAsync(token);
     }
 
     /// <summary>Finishes the order, and asks both sides how it went.</summary>
-    private async Task CompleteAsync(Order order, CancellationToken token)
+    private async Task CompleteAsync(Order order, CancellationToken token, Dictionary<Guid, Guid>? owners = null)
     {
         order.Complete(clock.GetUtcNow(), Today);
         string until = Today.AddDays(Rating.DaysToRate).ToString("d MMMM", CultureInfo.InvariantCulture);
         Tell(order.BuyerId, order, AlertKind.RatingAsked,
             $"Order {order.Number} is complete. You can rate {order.Seller.Name} until {until}");
         await TellSellerAsync(order, AlertKind.RatingAsked,
-            $"Order {order.Number} is complete. You can rate {order.Buyer.Name} until {until}", token);
+            $"Order {order.Number} is complete. You can rate {order.Buyer.Name} until {until}", token, owners);
     }
 
-    private async Task CloseAsync(Order order, Dispute dispute, bool isByBuyer, CancellationToken token)
+    private async Task CloseAsync(Order order, Dispute dispute, bool isByBuyer, CancellationToken token, Dictionary<Guid, Guid>? owners = null)
     {
         DateTimeOffset now = clock.GetUtcNow();
         dispute.ClosedAtUtc = now;
         dispute.IsClosedByBuyer = isByBuyer;
-        await CompleteAsync(order, token);
+        await CompleteAsync(order, token, owners);
         order.Invoice.EndDispute(Ireland.Day(dispute.OpenedAtUtc), Today);
     }
 
     private async Task<AftercareResult> ChangeAsync(
         Guid orderId, Expression<Func<Order, bool>> isAllowed, Func<Order, IDbContextTransaction, Task<AftercareResult>> change,
-        CancellationToken token)
+        CancellationToken token, OrderJob? job = null)
     {
         AftercareResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            if (await db.LockOrderAsync(orderId, isAllowed, token) is not { } order)
+            var order = job.HasValue
+                ? await db.LockForJobAsync(orderId, job.Value, token)
+                : await db.LockOrderAsync(orderId, isAllowed, token);
+            if (order is null)
                 return AftercareResult.NotFound;
             AftercareResult changed = await change(order, transaction);
             if (changed != AftercareResult.Done)
                 return changed;
             await db.SaveChangesAsync(token);
-            await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
+            if (job is null || (job == OrderJob.Dispute && order.Dispute is { IsOpen: false }))
+                await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
             await transaction.CommitAsync(token);
             return AftercareResult.Done;
         });
-        if (result == AftercareResult.Done)
+        if (job is null && result == AftercareResult.Done)
             await alerts.DeliverAsync(token);
         return result;
     }
 
-    private async Task TellBothAsync(Order order, AlertKind kind, string text, CancellationToken token)
+    private async Task TellBothAsync(Order order, AlertKind kind, string text, CancellationToken token, Dictionary<Guid, Guid> owners)
     {
         Tell(order.BuyerId, order, kind, text);
-        await TellSellerAsync(order, kind, text, token);
+        await TellSellerAsync(order, kind, text, token, owners);
     }
 
-    private async Task TellSellerAsync(Order order, AlertKind kind, string text, CancellationToken token)
+    private async Task TellSellerAsync(Order order, AlertKind kind, string text, CancellationToken token, Dictionary<Guid, Guid>? owners = null)
     {
-        if ((await commerce.FindOwnersAsync([order.BusinessId], token)).TryGetValue(order.BusinessId, out Guid owner))
+        owners ??= await commerce.FindOwnersAsync([order.BusinessId], token);
+        if (owners.TryGetValue(order.BusinessId, out Guid owner))
             Tell(owner, order, kind, text);
     }
 

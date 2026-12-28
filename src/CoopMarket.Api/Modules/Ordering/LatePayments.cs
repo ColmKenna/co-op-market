@@ -37,10 +37,14 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
         IQueryable<BuyerAccount> accounts = db.BuyerAccounts;
         if (businessId is not null)
             accounts = accounts.Where(account => account.BusinessId == businessId && account.BuyerId == buyerId);
-        IQueryable<Invoice> open = db.Invoices.Where(Invoice.IsStillOpen).Where(invoice => !invoice.IsDisputed);
-        await accounts.Where(account => account.AtRiskSinceUtc == null && open.Any(invoice =>
-                invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.LateAfter <= limit))
-            .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, now), token);
+        var open = db.Invoices.Where(Invoice.IsStillOpen).Where(invoice => !invoice.IsDisputed);
+        var overdue = open.Where(invoice => invoice.LateAfter <= limit)
+            .Select(invoice => new { invoice.BusinessId, invoice.BuyerId }).Distinct();
+        var newlyAtRisk = from pair in overdue
+                          join account in accounts on pair equals new { account.BusinessId, account.BuyerId }
+                          where account.AtRiskSinceUtc == null
+                          select account;
+        await newlyAtRisk.ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, now), token);
         await accounts.Where(account => account.AtRiskSinceUtc != null && !open.Any(invoice =>
                 invoice.BusinessId == account.BusinessId && invoice.BuyerId == account.BuyerId && invoice.LateAfter < today))
             .ExecuteUpdateAsync(update => update.SetProperty(account => account.AtRiskSinceUtc, (DateTimeOffset?)null), token);
@@ -65,7 +69,7 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
                 db.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 // It may have been paid, or another copy of the API may have done this, since the search.
-                if (await db.LockOrderAsync(id, _ => true, token) is not { Invoice: { IsOpen: true, IsDisputed: false } invoice } order ||
+                if (await db.LockForJobAsync(id, OrderJob.Reminder, token) is not { Invoice: { IsOpen: true, IsDisputed: false } invoice } order ||
                     (isFirst ? invoice.OverdueAtUtc : invoice.HoldSuggestedAtUtc) is not null)
                     return;
                 DateTimeOffset now = clock.GetUtcNow();
