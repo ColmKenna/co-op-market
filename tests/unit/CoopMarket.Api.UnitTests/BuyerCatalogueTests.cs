@@ -452,6 +452,8 @@ public sealed class BuyerCatalogueTests
         public Task<List<VisibleSeller>> VisibleSellersAsync(Guid[] businessIds, CancellationToken token) => Task.FromResult<List<VisibleSeller>>([]);
         public Task<Dictionary<Guid, Guid>> FindOwnersAsync(Guid[] businessIds, CancellationToken token) => throw new NotImplementedException();
         public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) => Task.FromResult<SellerBusiness?>(null);
+        public Task<SellerBusiness?> FindRepresentedAsync(Guid businessId, Guid salespersonId, CancellationToken token) =>
+            throw new InvalidOperationException("Unexpected lookup of a represented business.");
         public Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token) => throw new NotImplementedException();
         public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken) => throw new NotImplementedException();
         public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) => throw new NotImplementedException();

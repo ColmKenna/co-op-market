@@ -6,7 +6,7 @@
     ViewData["HasForm"] = true;
 }
 
-<a asp-page="/Products/Index" asp-route-edit="@RouteData.Values["id"]">Back to product</a>
+<a asp-page="/Products/Index" asp-route-edit="@RouteData.Values["id"]" asp-route-business="@Model.Product?.RepresentedBusinessId">Back to product</a>
 @if (Model.Product is not { } product)
 {
     <partial name="_ApiFailed" />

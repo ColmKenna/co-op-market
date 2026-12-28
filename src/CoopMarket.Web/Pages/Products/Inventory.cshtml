@@ -5,7 +5,7 @@
     ViewData["HasForm"] = true;
 }
 
-<a asp-page="/Products/Index">Back to my products</a>
+<a asp-page="/Products/Index" asp-route-business="@Model.Stock?.RepresentedBusinessId">Back to @(Model.Stock?.RepresentedBusinessId is null ? "my" : "the") products</a>
 @if (Model.Stock is not { } stock)
 {
     <partial name="_ApiFailed" />

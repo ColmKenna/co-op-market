@@ -14,6 +14,10 @@ internal interface ICommerceDirectory
     Task<Dictionary<Guid, Guid>> FindOwnersAsync(Guid[] businessIds, CancellationToken token);
 
     Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token);
+
+    /// <returns>A wholesaler's business, or null when this salesperson doesn't represent it now.</returns>
+    Task<SellerBusiness?> FindRepresentedAsync(Guid businessId, Guid salespersonId, CancellationToken token);
+
     Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token);
 
     /// <summary>Hides or restores a member's business profile when they are suspended, reinstated or leaving.</summary>
@@ -25,7 +29,7 @@ internal interface ICommerceDirectory
 
 internal sealed record HeldRoles(IReadOnlyList<CommerceRole> Roles, CommerceRole? DefaultRole);
 
-internal sealed record SellerBusiness(Guid Id, bool IsComplete, bool IsHidden, bool IsNotVatRegistered);
+internal sealed record SellerBusiness(Guid Id, string Name, bool IsComplete, bool IsHidden, bool IsNotVatRegistered);
 
 internal sealed record VisibleSeller(Guid Id, CommerceRole Role, string Name, string ContactEmail,
     bool IsNotVatRegistered, string? VatNumber, string AddressLine1, string? AddressLine2, string Place,

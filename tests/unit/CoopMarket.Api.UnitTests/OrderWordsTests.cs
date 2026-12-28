@@ -36,6 +36,16 @@ public sealed class OrderWordsTests
         Assert.Equal(expected, OrderWords.DescribeChange((decimal)revenue, (decimal)before));
 
     [Fact]
+    public void Should_HaveWordsForEveryProductChange()
+    {
+        Assert.All(
+            Enum.GetValues<ProductChangeKind>(),
+            kind => Assert.NotEmpty(CoopMarket.Web.Pages.Products.IndexModel.Describe(kind)));
+        Assert.Equal(
+            Enum.GetNames<CoopMarket.Api.Modules.Catalogue.Data.ProductChangeKind>(), Enum.GetNames<ProductChangeKind>());
+    }
+
+    [Fact]
     public void Should_HaveWordsForEveryStatus()
     {
         var order = new OrderSummaryDto(Guid.NewGuid(), 1, true, "Farm", 1, default, OrderStatus.Placed, InvoiceStatus.Unpaid, default);

@@ -176,6 +176,7 @@
                                 }
                             </div>
                         </div>
+                        <a asp-page="/Products/Index" asp-route-business="@item.BusinessId" aria-label="Manage products of @item.BusinessName">Manage products</a>
                         <partial name="_ConfirmAction" model='new ConfirmAction(
                             TriggerText: "End affiliation",
                             Consequence: "This permanently ends your affiliation and notifies the wholesaler.",

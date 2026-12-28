@@ -113,6 +113,8 @@ public sealed class BuyerSellersTests
             throw new NotImplementedException();
         public Task<SellerBusiness?> FindBusinessAsync(Guid memberId, CancellationToken token) =>
             throw new NotImplementedException();
+        public Task<SellerBusiness?> FindRepresentedAsync(Guid businessId, Guid salespersonId, CancellationToken token) =>
+            throw new InvalidOperationException("Unexpected lookup of a represented business.");
         public Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token) =>
             throw new NotImplementedException();
         public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken) =>

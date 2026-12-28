@@ -48,8 +48,7 @@ internal static class DeliveryEndpoints
     {
         if (await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
-        if (input.Fees is null || input.Fees.Keys.Except(Counties).Any() ||
-            input.Fees.Values.OfType<decimal>().Any(f => f is < 0 or > 9999999999.99m || decimal.Round(f, 2) != f))
+        if (!AreFeesValid(input.Fees))
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
                 [""] = ["Use a listed county and a non-negative euro fee with at most two decimal places."]
@@ -68,16 +67,7 @@ internal static class DeliveryEndpoints
         }
         current.Version = Guid.NewGuid();
         current.Collection = input.Collection;
-        current.Fees.RemoveAll(f => input.Fees.GetValueOrDefault(f.County) is null);
-        foreach (var (county, amount) in input.Fees)
-        {
-            if (amount is not { } fee)
-                continue;
-            if (current.Fees.SingleOrDefault(f => f.County == county) is { } existing)
-                existing.Amount = fee;
-            else
-                current.Fees.Add(new DeliveryFee { County = county, BusinessId = business.Id, Amount = fee });
-        }
+        SyncFees(current, business.Id, input.Fees!);
         try
         {
             await db.SaveChangesAsync(token);
@@ -90,6 +80,25 @@ internal static class DeliveryEndpoints
         catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
         {
             return Results.Conflict();
+        }
+    }
+
+    private static bool AreFeesValid(Dictionary<string, decimal?>? fees) =>
+        fees is not null &&
+        !fees.Keys.Except(Counties).Any() &&
+        !fees.Values.OfType<decimal>().Any(f => f is < 0 or > 9999999999.99m || decimal.Round(f, 2) != f);
+
+    private static void SyncFees(DeliverySettings settings, Guid businessId, Dictionary<string, decimal?> fees)
+    {
+        settings.Fees.RemoveAll(f => fees.GetValueOrDefault(f.County) is null);
+        foreach (var (county, amount) in fees)
+        {
+            if (amount is not { } fee)
+                continue;
+            if (settings.Fees.SingleOrDefault(f => f.County == county) is { } existing)
+                existing.Amount = fee;
+            else
+                settings.Fees.Add(new DeliveryFee { County = county, BusinessId = businessId, Amount = fee });
         }
     }
 }

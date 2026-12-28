@@ -238,6 +238,54 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("4.5 out of 5 (2 ratings)", home);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_LetASalespersonManageProducts_OnlyForWholesalersTheyRepresent(bool represents)
+    {
+        const string farm = "88888888-8888-8888-8888-888888888888", carrots = "99999999-9999-9999-9999-999999999999";
+        string active = represents
+            ? $$"""{"id":"{{Guid.NewGuid()}}","businessId":"{{farm}}","businessName":"Shannon Foods","place":"Limerick","status":"Accepted","note":null,"requestedAtUtc":"2026-12-25T12:00:00+00:00","decidedAtUtc":"2026-12-26T10:00:00+00:00"}"""
+            : "";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/commerce/me/wholesalers"] = (HttpStatusCode.OK, $$"""{"active":[{{active}}],"pending":[]}"""),
+                ["/api/v1/commerce/wholesalers"] = (HttpStatusCode.OK, """{"wholesalers":[],"hasMore":false}"""),
+                ["/api/v1/catalogue/me/products"] = represents
+                    ? (HttpStatusCode.OK, $$"""{"complete":true,"represents":"Shannon Foods","categories":[],"products":[{"id":"{{carrots}}","name":"Carrots","sku":"C1","unit":"box","minimumOrderQuantity":1,"categoryId":"{{farm}}","state":"Draft","publishOnCompletion":false,"description":"Fresh","version":"AA==","imageIds":[],"sellable":3,"stockStatus":"Low stock"}]}""")
+                    : (HttpStatusCode.Forbidden, "{}"),
+                [$"/api/v1/catalogue/me/products/{carrots}/changes"] = (HttpStatusCode.OK, """[{"kind":"Created","by":"Sam","atUtc":"2026-12-26T12:00:00+00:00"},{"kind":"Published","by":null,"atUtc":"2026-12-26T12:00:00+00:00"}]""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string link = $"/products?business={farm}";
+        string home = await client.GetStringAsync("/"), wholesalers = await client.GetStringAsync("/commerce/wholesalers");
+        Assert.Equal(represents, home.Contains(link, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(represents, wholesalers.Contains(link, StringComparison.OrdinalIgnoreCase));
+        using (HttpResponseMessage unchosen = await client.GetAsync("/products"))
+            Assert.Equal("/commerce/wholesalers", unchosen.Headers.Location?.OriginalString, ignoreCase: true);
+        using HttpResponseMessage response = await client.GetAsync($"/products?business={farm}&edit={carrots}");
+        if (!represents)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            return;
+        }
+
+        string page = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Products of Shannon Foods", page);
+        Assert.Contains("Created by Sam", page);
+        Assert.Contains("Published by a former member", page);
+        Assert.DoesNotContain("Delete product", page);
+        Assert.DoesNotContain("Delivery and collection", page);
+        Assert.All(
+            Regex.Matches(page, "<form method=\"post\"[^>]*action=\"(/products[^\"]*)\"", RegexOptions.IgnoreCase),
+            form => Assert.Contains($"business={farm}", form.Groups[1].Value));
+    }
+
     private static string OrderJson(string other, string status) =>
         $$"""{"id":"{{Guid.NewGuid()}}","number":1002,"isYours":true,"otherName":"{{other}}","total":1234.5,"placedAtUtc":"2026-12-20T10:00:00+00:00","status":"{{status}}","invoiceStatus":"Overdue","dueOn":"2026-12-21","isDisputed":false}""";
 
