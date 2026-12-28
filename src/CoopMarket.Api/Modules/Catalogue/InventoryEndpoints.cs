@@ -1,6 +1,5 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Catalogue.Data;
-using CoopMarket.Api.Modules.Members;
 
 namespace CoopMarket.Api.Modules.Catalogue;
 
@@ -51,25 +50,24 @@ internal static class InventoryEndpoints
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, StockInput input, HttpContext context,
-        ProductChanges changes, IMemberDirectory members, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
+        ProductChanges changes, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
         RestockNotifications restock, TimeProvider clock, CancellationToken token)
     {
-        if (await changes.FindAsync(context, id, token) is not { } owned ||
-            await members.FindAsync(context.User, token) is not { } member)
+        if (await changes.FindAsync(context, id, token) is not { } owned)
             return Results.Forbid();
 
         Product product = owned.Product;
         var errors = input.Validate(product);
         if (errors.Count != 0)
             return Results.ValidationProblem(errors);
-        if (input.Version != Convert.ToBase64String(product.Version))
+        if (!ProductChanges.MatchesVersion(product, input.Version))
             return Results.Conflict();
 
         DateTimeOffset now = clock.GetUtcNow();
         bool wasEmpty = product.Sellable == 0;
         bool crossed = input.Apply(product, now);
         if (crossed)
-            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, member.Id, now));
+            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, owned.MemberId, now));
         try
         {
             await db.SaveChangesAsync(token);

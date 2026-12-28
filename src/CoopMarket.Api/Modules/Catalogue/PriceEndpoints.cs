@@ -41,7 +41,7 @@ internal static class PriceEndpoints
         if (await changes.FindAsync(context, id, token) is not { } owned)
             return Results.Forbid();
         Product product = owned.Product;
-        if (input.Version != Convert.ToBase64String(product.Version))
+        if (!ProductChanges.MatchesVersion(product, input.Version))
             return Results.Conflict();
         if (input.Error(product.SellerRole, owned.Business.IsNotVatRegistered) is { } error)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["prices"] = [error] });
