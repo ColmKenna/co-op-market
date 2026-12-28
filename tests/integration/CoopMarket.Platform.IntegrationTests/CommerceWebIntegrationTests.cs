@@ -121,6 +121,7 @@ public sealed class CommerceWebIntegrationTests
 
         string home = await client.GetStringAsync("/");
         Assert.Contains("role-pill--wholesaler", home);
+        AssertWelcomeBeforeDashboard(home, "Wholesaler");
         Assert.Contains("Complete your business profile", home);
         Assert.Contains("2 of 5 complete", home);
         Assert.Contains("View your checklist", home);
@@ -146,9 +147,17 @@ public sealed class CommerceWebIntegrationTests
         await using var factory = CreateFactory(api);
         using var client = CreateClient(factory, Alice);
         string home = await client.GetStringAsync("/");
-        Assert.Contains($"{role} dashboard", home);
+        AssertWelcomeBeforeDashboard(home, role);
         Assert.Contains(action, home);
         Assert.DoesNotContain("View your checklist", home);
+    }
+
+    private static void AssertWelcomeBeforeDashboard(string html, string role)
+    {
+        string main = Regex.Match(html, "<main\\b.*?</main>", RegexOptions.Singleline).Value;
+        Assert.Single(Regex.Matches(main, "<h1\\b"));
+        Assert.Equal("<h1>Welcome", Regex.Match(main, "<h[1-6]\\b[^>]*>\\w+").Value);
+        Assert.Contains($"<h2>{role} dashboard</h2>", main);
     }
 
     [Fact]

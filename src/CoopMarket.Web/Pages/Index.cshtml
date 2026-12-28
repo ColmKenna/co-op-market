@@ -4,6 +4,8 @@
 @{
     ViewData["Title"] = "Home";
     bool signedIn = User.Identity?.IsAuthenticated == true;
+    bool canTakePart = signedIn && Model.Member is not null &&
+        await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null;
 }
 
 @if (TempData["StatusMessage"] is string statusMessage)
@@ -19,12 +21,6 @@
 @if (Model.ApiFailed)
 {
     <partial name="_ApiFailed" />
-}
-
-@if (Model.ActiveRole is not null && Model.Member is not null &&
-    await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
-{
-    <partial name="_Dashboard" model="Model" />
 }
 
 <section class="card">
@@ -50,7 +46,6 @@
         {
             <p>Other members know you as <strong>@member.DisplayName</strong>.</p>
             <a asp-page="/Members/Profile" asp-route-id="@member.Id">See your profile</a>
-            bool canTakePart = await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null;
             @if (canTakePart && member.Area is null)
             {
                 <p>Set <a asp-page="/Members/Location">your location</a> so that people nearby can find you.</p>
@@ -66,8 +61,13 @@
     }
 </section>
 
-@if (signedIn && Model.Member is not null && await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
+@if (canTakePart)
 {
+    @if (Model.ActiveRole is not null)
+    {
+        <partial name="_Dashboard" model="Model" />
+    }
+
     <section class="card">
         <h2>Marketplace</h2>
         @if (Model.Commerce is { Roles.Count: > 0 } commerce)
