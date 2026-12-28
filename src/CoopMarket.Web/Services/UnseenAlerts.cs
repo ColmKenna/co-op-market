@@ -22,9 +22,8 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
 
     private const string CacheKeyPrefix = "UnseenAlerts:";
 
-    // A read started before alerts are marked seen must not restore a stale count after invalidation.
-    private static readonly Lock CacheLock = new();
-    private static long _generation;
+    private readonly GenerationGuardedMemberCache<UnseenSummary> _cache =
+        new(cache, timeProvider, CacheKeyPrefix, CacheDuration);
 
     private Task<UnseenSummary>? _inFlight;
 
@@ -36,8 +35,8 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
             _inFlight is not null)
             return;
 
-        string? subject = SubjectOf(context.User);
-        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out _))
+        string? subject = MemberCacheRequest.SubjectOf(context.User);
+        if (subject is not null && !MemberCacheRequest.BypassesCache(context.Request) && _cache.TryGet(subject, out _))
             return;
 
         _inFlight = FetchAsync(subject, context.RequestAborted);
@@ -49,8 +48,10 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
         if (!context.User.HasDisplayName())
             return Task.FromResult(UnseenSummary.Empty);
 
-        string? subject = SubjectOf(context.User);
-        if (subject is not null && !BypassesCache(context.Request) && TryGetCached(subject, out UnseenSummary cached))
+        string? subject = MemberCacheRequest.SubjectOf(context.User);
+        if (subject is not null &&
+            !MemberCacheRequest.BypassesCache(context.Request) &&
+            _cache.TryGet(subject, out UnseenSummary? cached))
             return Task.FromResult(cached);
 
         return _inFlight ??= FetchAsync(subject, context.RequestAborted);
@@ -64,19 +65,13 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
     {
         _inFlight = null;
 
-        if (SubjectOf(user) is not { } subject)
-            return;
-
-        lock (CacheLock)
-        {
-            Interlocked.Increment(ref _generation);
-            cache.Remove(CacheKey(subject));
-        }
+        if (MemberCacheRequest.SubjectOf(user) is { } subject)
+            _cache.Invalidate(subject);
     }
 
     private async Task<UnseenSummary> FetchAsync(string? subject, CancellationToken requestAborted)
     {
-        long generation = Volatile.Read(ref _generation);
+        long generation = _cache.CaptureGeneration();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         timeout.CancelAfter(Patience);
 
@@ -87,7 +82,7 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
 
             var summary = new UnseenSummary(unseen.Count, unseen.Recent ?? []);
             if (subject is not null)
-                SetCached(generation, subject, summary);
+                _cache.SetIfCurrent(generation, subject, summary);
 
             return summary;
         }
@@ -97,39 +92,4 @@ public sealed class UnseenAlerts(CoopMarketApiClient apiClient, IMemoryCache cac
             return UnseenSummary.Empty;
         }
     }
-
-    private bool TryGetCached(string subject, out UnseenSummary summary)
-    {
-        if (cache.TryGetValue(CacheKey(subject), out CachedUnseenSummary? cached) &&
-            cached is not null &&
-            cached.ExpiresAtUtc > timeProvider.GetUtcNow())
-        {
-            summary = cached.Summary;
-            return true;
-        }
-
-        summary = UnseenSummary.Empty;
-        return false;
-    }
-
-    private void SetCached(long generation, string subject, UnseenSummary summary)
-    {
-        DateTimeOffset expiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
-        lock (CacheLock)
-        {
-            if (generation == _generation)
-                cache.Set(CacheKey(subject), new CachedUnseenSummary(summary, expiresAtUtc), CacheDuration);
-        }
-    }
-
-    private static bool BypassesCache(HttpRequest request) =>
-        request.GetTypedHeaders().CacheControl is { NoCache: true } or { MaxAge.Ticks: <= 0 } ||
-        request.Headers.Pragma.Any(value => string.Equals(value, "no-cache", StringComparison.OrdinalIgnoreCase));
-
-    private static string? SubjectOf(ClaimsPrincipal user) =>
-        user.FindFirstValue("sub") is { Length: > 0 } subject ? subject : null;
-
-    private static string CacheKey(string subject) => $"{CacheKeyPrefix}{subject}";
-
-    private sealed record CachedUnseenSummary(UnseenSummary Summary, DateTimeOffset ExpiresAtUtc);
 }
