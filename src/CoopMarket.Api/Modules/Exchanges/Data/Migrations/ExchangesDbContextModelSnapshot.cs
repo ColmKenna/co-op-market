@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229191130_AddSharingPayments";
+    public override string LastMigrationId => "20261229202412_AddPayouts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -426,6 +426,55 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Requests", "exchanges");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.PayoutAccount", b =>
+            {
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AccountId")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("FailedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("FailedPayoutId")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<bool>("MustClose")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("NextCheckAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<DateTimeOffset>("WatchUntilUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("MemberId");
+
+                b.HasIndex("AccountId")
+                    .IsUnique();
+
+                b.HasIndex("NextCheckAtUtc")
+                    .HasFilter("[NextCheckAtUtc] IS NOT NULL");
+
+                b.ToTable("PayoutAccounts", "exchanges");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Review", b =>
             {
                 b.Property<Guid>("ExchangeId")
@@ -556,6 +605,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                         b1.Property<DateTimeOffset?>("NextCheckAtUtc")
                             .HasColumnType("datetimeoffset");
 
+                        b1.Property<DateTimeOffset?>("NextTransferAtUtc")
+                            .HasColumnType("datetimeoffset");
+
                         b1.Property<DateTimeOffset?>("PaidAtUtc")
                             .HasColumnType("datetimeoffset");
 
@@ -566,10 +618,20 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                             .HasMaxLength(255)
                             .HasColumnType("nvarchar(255)");
 
+                        b1.Property<string>("TransferId")
+                            .HasMaxLength(255)
+                            .HasColumnType("nvarchar(255)");
+
+                        b1.Property<DateTimeOffset?>("TransferredAtUtc")
+                            .HasColumnType("datetimeoffset");
+
                         b1.HasKey("ExchangeId");
 
                         b1.HasIndex("NextCheckAtUtc")
                             .HasFilter("[Payment_NextCheckAtUtc] IS NOT NULL");
+
+                        b1.HasIndex("PaidAtUtc")
+                            .HasFilter("[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL");
 
                         b1.HasIndex("SessionId")
                             .IsUnique()

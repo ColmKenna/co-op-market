@@ -123,6 +123,7 @@ app.MapSharingEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
 app.MapLoanEndpoints();
+app.MapPayoutEndpoints();
 app.MapReviewEndpoints();
 app.MapClaimEndpoints();
 app.MapAlertsEndpoints();

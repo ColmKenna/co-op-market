@@ -51,6 +51,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["exchanges.Exchanges"] = "Stay without the reason that they gave, and without where it was handed over",
         ["exchanges.Messages"] = "Stay without what they wrote, except agreed terms",
         ["exchanges.OutgoingAlerts"] = "Delivered within a minute",
+        ["exchanges.PayoutAccounts"] = "Deleted once Stripe closed the account, which needs it to be empty",
         ["exchanges.Requests"] = "Stay without what they wrote",
         ["exchanges.Reviews"] = "Stay",
         ["members.Blocks"] = "Deleted, of and by the member",

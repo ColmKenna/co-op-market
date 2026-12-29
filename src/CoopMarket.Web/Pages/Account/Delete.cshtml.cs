@@ -31,6 +31,9 @@ internal sealed class DeleteModel(
     /// <summary>Orders, bought or sold, that are still open or not paid for.</summary>
     public IReadOnlyList<OrderSummaryDto> UnfinishedOrders { get; private set; } = [];
 
+    /// <summary>What others paid them and they didn't get yet.</summary>
+    public long WaitingCents { get; private set; }
+
     public PauseNoticeDto? Paused { get; private set; }
     public bool IsStaff { get; private set; }
     public bool IsFresh { get; private set; }
@@ -57,7 +60,8 @@ internal sealed class DeleteModel(
         Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
         Task<PauseNoticeDto?> pausedTask = standing.FindPauseAsync(HttpContext);
         Task<ApiResult<OrderSummaryDto[]>> ordersTask = apiClient.GetUnfinishedOrdersAsync(cancellationToken);
-        await Task.WhenAll(requestsTask, accountTask, pausedTask, ordersTask);
+        Task<ApiResult<PayoutsDto>> payoutsTask = apiClient.GetPayoutsAsync(cancellationToken);
+        await Task.WhenAll(requestsTask, accountTask, pausedTask, ordersTask, payoutsTask);
 
         RequestSummaryDto[]? requests = (await requestsTask).Value;
         AccountDto? account = (await accountTask).Value;
@@ -65,8 +69,10 @@ internal sealed class DeleteModel(
         Unfinished = [.. (requests ?? []).Where(request => request.Status == RequestStatus.Accepted)];
         OrderSummaryDto[]? orders = (await ordersTask).Value;
         UnfinishedOrders = orders ?? [];
+        PayoutsDto? payouts = (await payoutsTask).Value;
+        WaitingCents = payouts?.WaitingCents ?? 0;
         IsStaff = account is { CanModerate: true };
-        ApiFailed = requests is null || account is null || orders is null;
+        ApiFailed = requests is null || account is null || orders is null || payouts is null;
         IsFresh = FreshSignIn.IsFresh(User, clock);
         return Page();
     }

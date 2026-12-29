@@ -456,6 +456,7 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Name, email and password", html);
         Assert.Contains("href=\"/account/notifications\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Email notifications", html);
+        Assert.Contains("href=\"/account/payouts\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/commerce/roles\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/commerce/business\"", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Members/Location\"", html, StringComparison.OrdinalIgnoreCase);

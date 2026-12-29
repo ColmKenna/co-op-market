@@ -75,6 +75,18 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/payment/expire", content: null, token), Nothing,
             cancellationToken);
 
+    /// <summary>How the member gets the money that others pay them.</summary>
+    public Task<ApiResult<PayoutsDto>> GetPayoutsAsync(CancellationToken cancellationToken) =>
+        SendAsync<PayoutsDto>(token => httpClient.GetAsync("/api/v1/payouts", token), cancellationToken);
+
+    /// <summary>Makes a link to Stripe, where the member sets up payouts or changes their details.</summary>
+    public Task<ApiResult<PayoutLinkDto>> StartPayoutsAsync(CancellationToken cancellationToken) =>
+        SendAsync<PayoutLinkDto>(token => httpClient.PostAsync("/api/v1/payouts/link", content: null, token), cancellationToken);
+
+    /// <summary>Records what the member changed at Stripe. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> CheckPayoutsAsync(CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PostAsync("/api/v1/payouts/check", content: null, token), Nothing, cancellationToken);
+
     /// <summary>Ends an exchange before anything changes hands.</summary>
     public Task<ApiResult<Done>> CloseExchangeAsync(Guid requestId, string? reason, CancellationToken cancellationToken) =>
         SendAsync(

@@ -18,6 +18,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public DbSet<ClaimStatement> ClaimStatements => Set<ClaimStatement>();
     public DbSet<ClaimQuestion> ClaimQuestions => Set<ClaimQuestion>();
     public DbSet<ClaimPhoto> ClaimPhotos => Set<ClaimPhoto>();
+    public DbSet<PayoutAccount> PayoutAccounts => Set<PayoutAccount>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -56,6 +57,8 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
                 payment.Property(x => x.SessionId).HasMaxLength(255);
                 payment.HasIndex(x => x.SessionId).IsUnique().HasFilter("[Payment_SessionId] IS NOT NULL");
                 payment.HasIndex(x => x.NextCheckAtUtc).HasFilter("[Payment_NextCheckAtUtc] IS NOT NULL");
+                payment.Property(x => x.TransferId).HasMaxLength(255);
+                payment.HasIndex(x => x.PaidAtUtc).HasFilter("[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL");
             });
             exchange.OwnsOne(x => x.HandoverPlan, plan => plan.Property(x => x.Place).HasMaxLength(HandoverPlan.PlaceMaxLength));
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");
@@ -65,6 +68,17 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
                 .HasFilter($"[Status] = {(int)ExchangeStatus.OnLoan} AND [RemindOn] IS NOT NULL");
             exchange.HasIndex(x => x.ClosedById)
                 .HasFilter("[ClosedById] IS NOT NULL");
+        });
+
+        modelBuilder.Entity<PayoutAccount>(account =>
+        {
+            account.HasKey(x => x.MemberId);
+            account.Property(x => x.MemberId).ValueGeneratedNever();
+            account.Property(x => x.AccountId).HasMaxLength(255);
+            account.Property(x => x.FailedPayoutId).HasMaxLength(255);
+            account.Property(x => x.Version).IsRowVersion();
+            account.HasIndex(x => x.AccountId).IsUnique();
+            account.HasIndex(x => x.NextCheckAtUtc).HasFilter("[NextCheckAtUtc] IS NOT NULL");
         });
 
         modelBuilder.Entity<Review>(review =>

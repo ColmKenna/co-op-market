@@ -49,7 +49,9 @@ internal sealed partial class Requests
             if (await own.AnyAsync(
                     request => request.Exchange!.Status == ExchangeStatus.Arranging || request.Exchange.Status == ExchangeStatus.Agreed ||
                                request.Exchange.Status == ExchangeStatus.OnLoan || request.Exchange.OpenClaimId != null,
-                    cancellationToken))
+                    cancellationToken) ||
+                await own.Where(request => request.SharerId == memberId).Select(request => request.Exchange!)
+                    .AnyAsync(Payouts.IsWaiting, cancellationToken))
             {
                 db.ChangeTracker.Clear();
                 return false;

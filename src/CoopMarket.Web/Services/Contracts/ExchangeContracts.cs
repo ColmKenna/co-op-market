@@ -73,8 +73,29 @@ public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? 
 /// <param name="PlatformShareCents">What the platform keeps, once it is paid.</param>
 /// <param name="NetCents">What the owner gets, once it is paid.</param>
 /// <param name="CheckoutOpen">Whether a payment page is open, so that it could still be paid there.</param>
+/// <param name="PassedOnAtUtc">When the owner's part went to their account at Stripe, or null while it waits.</param>
 public sealed record SharingPaymentDto(
-    int GrossCents, int? PlatformShareCents = null, int? NetCents = null, DateTimeOffset? PaidAtUtc = null, bool CheckoutOpen = false);
+    int GrossCents, int? PlatformShareCents = null, int? NetCents = null, DateTimeOffset? PaidAtUtc = null, bool CheckoutOpen = false,
+    DateTimeOffset? PassedOnAtUtc = null);
+
+/// <summary>Whether a member can get the money that others pay them.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PayoutStatus>))]
+public enum PayoutStatus
+{
+    NotStarted,
+    Unfinished,
+    Checking,
+    Ready,
+    Refused
+}
+
+/// <param name="IsAvailable">Whether members can use payouts at all.</param>
+/// <param name="WaitingCents">What others paid the member for things that changed hands, and that isn't passed on to them yet.</param>
+/// <param name="FailedAtUtc">When the last payment into their bank account failed, or null when it didn't.</param>
+public sealed record PayoutsDto(bool IsAvailable, PayoutStatus Status, long WaitingCents = 0, DateTimeOffset? FailedAtUtc = null);
+
+/// <param name="Url">Where the member continues. It works once.</param>
+public sealed record PayoutLinkDto(string Url);
 
 /// <param name="Url">Where to pay, or null when it is paid already.</param>
 public sealed record SharingCheckoutDto(string? Url);
@@ -111,9 +132,13 @@ public sealed record ExchangeDto(
     DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
     bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
     IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null,
-    HandoverPlanDto? HandoverPlan = null, SharingPaymentDto? Payment = null, bool PaymentsEnabled = false)
+    HandoverPlanDto? HandoverPlan = null, SharingPaymentDto? Payment = null, bool PaymentsEnabled = false,
+    PayoutStatus? Payouts = null)
 {
     public bool IsPaid => Payment is { PaidAtUtc: not null };
+
+    /// <summary>Whether the owner, who sees this, must do something before they can get the money.</summary>
+    public bool NeedsPayouts => Payouts is PayoutStatus.NotStarted or PayoutStatus.Unfinished or PayoutStatus.Refused;
 
     /// <summary>Whether nothing can change hands yet, because the agreed money isn't paid.</summary>
     public bool AwaitsPayment => Status == ExchangeStatus.Agreed && Payment is { PaidAtUtc: null };

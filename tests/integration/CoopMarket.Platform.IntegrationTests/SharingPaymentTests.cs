@@ -60,7 +60,7 @@ public sealed class SharingPaymentTests(SqlServerFixture sqlServer) : LadderTest
         Assert.Equal(1250, receipt.GetProperty("netCents").GetInt32());
         Assert.True(receipt.GetProperty("paidAtUtc").GetDateTimeOffset() <= Clock.GetUtcNow());
         Assert.False(receipt.TryGetProperty("sessionId", out _));
-        Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("SharingPaymentReceived", RequestId, "Ladder", "Bobby"));
+        Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("PayoutSetupNeeded", RequestId, "Ladder", "Bobby"));
         Assert.True((await ExchangeAsync(Bob)).GetProperty("canConfirm").GetBoolean());
         Assert.Equal(HttpStatusCode.NoContent, await ConfirmAsync(Alice, terms));
         Assert.Equal(HttpStatusCode.NoContent, await ConfirmAsync(Bob, terms));
@@ -180,7 +180,7 @@ public sealed class SharingPaymentTests(SqlServerFixture sqlServer) : LadderTest
 
     private Task<HttpStatusCode> CheckAsync() => StatusOfAsync(Bob.PostAsync($"{Path}/payment/check", null));
 
-    private sealed class Checkout : ISharingCheckout
+    internal sealed class Checkout : ISharingCheckout
     {
         public bool IsConfigured => true;
         public bool Unavailable { get; set; }

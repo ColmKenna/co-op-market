@@ -36,12 +36,13 @@
         <li>Your profile, your town or village, and what we checked to verify you</li>
         <li>Your listings and their photos</li>
         <li>Your alerts</li>
+        <li>Your payout account at Stripe, once the money in it has reached your bank</li>
         <li>What you wrote to other members, also in claims, and the photos you added there. If a moderator still has to decide about a report on a conversation, your messages in it go after that</li>
     </ul>
     <p>Requests that nobody has accepted yet are withdrawn.</p>
     <h2>What stays</h2>
     <ul>
-        <li>Finished exchanges and the terms you agreed, by "a former member"</li>
+        <li>Finished exchanges, the terms you agreed and what was paid, by "a former member"</li>
         <li>That there was a claim about a loan, and what the two of you agreed to settle it, for 6 years</li>
         <li>Reviews you wrote or received, by or about "a former member". If you wrote something in a review that shows who you are, change it before you go on</li>
         <li>Orders and invoices, with the names and addresses on them, for 6 years. Tax law asks for that</li>
@@ -55,12 +56,19 @@
         <p>You help to run coop-market. Ask another administrator to remove your role first, and then sign in again.</p>
     </section>
 }
-else if (Model.Unfinished.Count > 0 || Model.UnfinishedOrders.Count > 0)
+else if (Model.Unfinished.Count > 0 || Model.UnfinishedOrders.Count > 0 || Model.WaitingCents > 0)
 {
     <section class="card">
         <h2>Finish these first</h2>
-        <p>Other members count on you for these. Finish or cancel each one, and then come back here.</p>
+        <p>@(Model.Unfinished.Count > 0 || Model.UnfinishedOrders.Count > 0 ? "Other members count on you for these. Finish or cancel each one, and then come back here." : "Get your money first, and then come back here.")</p>
         <ul class="activity">
+            @if (Model.WaitingCents > 0)
+            {
+                <li>
+                    <a asp-page="/Account/Payouts">Payouts</a>
+                    <div class="hint">@Euro.Describe(Model.WaitingCents) that others paid you hasn't gone to your Stripe account yet</div>
+                </li>
+            }
             @foreach (RequestSummaryDto request in Model.Unfinished)
             {
                 <li>

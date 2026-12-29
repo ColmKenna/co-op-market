@@ -71,6 +71,8 @@ public sealed class ActivityModel(
             AlertKind.MessageReceived => $"{who} wrote to you about: {alert.Title}",
             AlertKind.TermsProposed => $"{who} proposed terms for: {alert.Title}",
             AlertKind.SharingPaymentReceived => $"{who} paid for {alert.Title}",
+            AlertKind.PayoutSetupNeeded => $"{who} paid for {alert.Title}. Set up payouts to get the money",
+            AlertKind.PayoutFailed => "We can't get your money to your bank account. Check your payout details",
             AlertKind.TermsAgreed => $"{who} accepted your terms for: {alert.Title}",
             AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {alert.Title}",
             AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",
@@ -161,6 +163,7 @@ public sealed class ActivityModel(
             AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
                 or AlertKind.VouchReceived => "/Members/Profile",
             AlertKind.DataDownloaded => "/Account/Download",
+            AlertKind.PayoutSetupNeeded or AlertKind.PayoutFailed => "/Account/Payouts",
             AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/Suspension",
             AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",

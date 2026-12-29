@@ -1,0 +1,60 @@
+@page "/account/payouts"
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Account.PayoutsModel
+@{
+    ViewData["Title"] = "Payouts";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.StripeFailed)
+{
+    <div class="alert alert-error" role="alert">Stripe isn't responding. Please try again in a few minutes.</div>
+}
+
+<section class="card">
+    <h1>Payouts</h1>
+    <p>When you agree on a price with another member, they pay by card on Stripe's website. Once both of you confirm that it changed hands, Stripe pays your share into your bank account.</p>
+    @if (Model.Payouts is { } payouts)
+    {
+        bool isReady = payouts.Status == PayoutStatus.Ready;
+        if (payouts.WaitingCents > 0)
+        {
+            <p><strong>@Euro.Describe(payouts.WaitingCents) is waiting for you.</strong> @(isReady ? "We send it to your Stripe account shortly." : "Stripe holds it until it can pay you.")</p>
+        }
+        if (payouts.FailedAtUtc is { } failedAt)
+        {
+            <div class="alert alert-error" role="note"><strong>Stripe couldn't pay into your bank account.</strong> We heard about it on @IrishTime.Describe(failedAt). Check your bank details on Stripe's website. Once they are right, Stripe tries again.</div>
+        }
+        if (!payouts.IsAvailable)
+        {
+            <p>Payments between members are unavailable right now.</p>
+        }
+        else
+        {
+            @if (!isReady || payouts.FailedAtUtc is null)
+            {
+                <p>@(payouts.Status switch
+                {
+                    PayoutStatus.NotStarted => "Stripe asks who you are and which bank account to use. We give it your email address, and we never see your bank details.",
+                    PayoutStatus.Unfinished => "Stripe needs more from you before it can pay you.",
+                    PayoutStatus.Checking => "Stripe is checking your details. You don't have to do anything for now.",
+                    PayoutStatus.Refused => "Stripe can't pay you. Its website says why, and what you can do about it.",
+                    _ => "You are set up to be paid."
+                })</p>
+            }
+            <form method="post">
+                <button type="submit" class="btn @(payouts.Status is PayoutStatus.NotStarted or PayoutStatus.Unfinished || payouts.FailedAtUtc is not null ? "btn-primary" : "btn-secondary")">@(payouts.Status switch
+                {
+                    PayoutStatus.NotStarted => "Set up payouts",
+                    PayoutStatus.Unfinished => "Continue on Stripe's website",
+                    PayoutStatus.Ready => "See or change your details on Stripe's website",
+                    _ => "Open Stripe's website"
+                })</button>
+            </form>
+        }
+    }
+    <p><a asp-page="/Account/Settings">Back to settings</a></p>
+</section>

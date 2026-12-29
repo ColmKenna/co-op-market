@@ -167,9 +167,22 @@
             {
                 <p>This was cancelled, but we can't refund payments yet.</p>
             }
+            else if (isAgreed && request.IsYours)
+            {
+                <p>@who gets it once both of you confirm that it changed hands.</p>
+            }
             else if (!request.IsYours && payment.NetCents is { } net)
             {
-                <p>Your share is @Euro.Describe(net). We can't pay it out to you yet.</p>
+                <p>Your share is @Euro.Describe(net). @(isAgreed
+                    ? "You get it once both of you confirm that it changed hands."
+                    : payment.PassedOnAtUtc is { } passedOn
+                    ? $"It went to your Stripe account on {IrishTime.Describe(passedOn)}, and Stripe pays it into your bank account."
+                    : exchange.Payouts switch
+                    {
+                        PayoutStatus.Ready => "We send it to your Stripe account shortly.",
+                        PayoutStatus.Checking => "Stripe is checking your details, and holds the money until that is done.",
+                        _ => "Stripe holds it until it can pay you."
+                    })</p>
             }
         }
         else if (Model.HasReturnDatePassed)
@@ -203,6 +216,18 @@
                 </div>
             }
         }
+    </section>
+}
+@if (exchange.NeedsPayouts)
+{
+    <section class="card@(exchange.IsPaid ? " urgent" : "")">
+        <h2>@(exchange.Payouts == PayoutStatus.Refused ? "Stripe can't pay you" : "Set up payouts")</h2>
+        <p>@(exchange.Payouts == PayoutStatus.Refused
+            ? $"{who} can still pay, but you don't get the money until Stripe accepts your details."
+            : exchange.IsPaid
+                ? $"Tell Stripe where to pay you, and you get your money{(isAgreed ? " once it has changed hands" : "")}."
+                : $"Tell Stripe where to pay you. {who} can pay before you do, but you only get the money afterwards.")</p>
+        <div class="actions"><a class="btn @(exchange.IsPaid ? "btn-primary" : "btn-secondary")" asp-page="/Account/Payouts">@(exchange.Payouts == PayoutStatus.NotStarted ? "Set up payouts" : "See your payouts")</a></div>
     </section>
 }
 @if (isAgreed)

@@ -197,7 +197,13 @@ public enum AlertKind
 
     /// <summary>A moderator removed a rating that the member wrote. It is about the case, and the title says which rating.</summary>
     OwnRatingTakenDown = 72,
-    SharingPaymentReceived = 73
+    SharingPaymentReceived = 73,
+
+    /// <summary>Someone paid the member, who has to set up payouts before they get the money. Sent instead of <see cref="SharingPaymentReceived" />.</summary>
+    PayoutSetupNeeded = 74,
+
+    /// <summary>The member's money can't get to their bank account. It is about the member.</summary>
+    PayoutFailed = 75
 }
 
 /// <summary>Something a member should know about.</summary>

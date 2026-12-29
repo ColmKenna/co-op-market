@@ -45,6 +45,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["exchanges.Exchanges"] = "All that the two members see",
         ["exchanges.Messages"] = "All, of both members, unless their author left",
         ["exchanges.OutgoingAlerts"] = "None. Delivered within a minute",
+        ["exchanges.PayoutAccounts"] = "All, without when we ask Stripe about it",
         ["exchanges.Requests"] = "All",
         ["exchanges.Reviews"] = "All, by and about the member",
         ["members.Blocks"] = "Whom the member blocked, but not who blocked them",
@@ -117,7 +118,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         Assert.Equal(
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
-                "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "alerts",
+                "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
                 "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
@@ -132,7 +133,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                      "A rung broke", "It was cracked before", "Mend it", "When did it break?", "Bobby was kind", "Ally was patient",
                      "Dan <script>alert(1)</script>", "Suspended for a day", "Be polite", "Bob shouted at me",
                      "Ally Wholesale", "ally-trade@example.ie", "IE1234567T", "Wholesaler",
-                     "Experienced in Munster retail", "EXPORT-01", "Donegal"
+                     "Experienced in Munster retail", "EXPORT-01", "Donegal", "acct_alice"
                  })
         {
             Assert.Contains(expected, words);
@@ -148,7 +149,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         foreach (string held in new[]
                  {
                      "Hidden remark", "Alice frightened me", "Between Carol and Dan", "Somebody else's drill", "Caz", "Only for the staff",
-                     "the-admin", "the-moderator", "Dan Secret Shop", "Secret Dan Carol deal"
+                     "the-admin", "the-moderator", "Dan Secret Shop", "Secret Dan Carol deal", "acct_dan"
                  })
             Assert.All(files.Values, file => Assert.DoesNotContain(held, Encoding.UTF8.GetString(file)));
         Assert.Contains("Who reported you", page);
@@ -340,6 +341,13 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private async Task ArrangeWhatOthersDidAsync(Guid alice, Guid bob, Guid carol, Guid dan)
     {
         DateTimeOffset now = Clock.GetUtcNow();
+        await WithAsync<ExchangesDbContext, int>(db =>
+        {
+            db.PayoutAccounts.AddRange(
+                new PayoutAccount { MemberId = alice, AccountId = "acct_alice", CreatedAtUtc = now },
+                new PayoutAccount { MemberId = dan, AccountId = "acct_dan", CreatedAtUtc = now });
+            return db.SaveChangesAsync();
+        });
         await WithAsync<CommerceDbContext, int>(db =>
         {
             var aliceBusiness = new Business

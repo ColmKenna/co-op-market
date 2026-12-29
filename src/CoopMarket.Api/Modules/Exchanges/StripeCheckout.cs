@@ -21,8 +21,8 @@ internal interface ISharingCheckout
 internal sealed class StripeCheckout(
     HttpClient http, IConfiguration configuration, IOptions<ApiEmailOptions> site, ILogger<StripeCheckout> logger) : ISharingCheckout
 {
-    private readonly string? _secret = configuration["SharingPayments:StripeSecretKey"];
-    public bool IsConfigured => _secret?.StartsWith("sk_test_", StringComparison.Ordinal) == true;
+    private readonly string? _secret = StripeKey.Find(configuration);
+    public bool IsConfigured => _secret is not null;
 
     public async Task<CheckoutSession?> CreateAsync(Guid exchangeId, int cents, string key, CancellationToken cancellationToken)
     {

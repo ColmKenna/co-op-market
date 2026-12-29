@@ -6,11 +6,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-internal sealed record PaymentResponse(int GrossCents, int? PlatformShareCents, int? NetCents, DateTimeOffset? PaidAtUtc, bool CheckoutOpen)
+/// <param name="PassedOnAtUtc">When the sharer's part went to their account at Stripe, or null while we still hold it.</param>
+internal sealed record PaymentResponse(
+    int GrossCents, int? PlatformShareCents, int? NetCents, DateTimeOffset? PaidAtUtc, bool CheckoutOpen, DateTimeOffset? PassedOnAtUtc)
 {
     public static PaymentResponse? From(SharingPayment? payment) => payment is null ? null :
         new(payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc,
-            payment is { SessionId: not null, PaidAtUtc: null });
+            payment is { SessionId: not null, PaidAtUtc: null }, payment.TransferredAtUtc);
 }
 
 internal sealed record CheckoutResponse(string? Url);
@@ -74,11 +76,22 @@ internal sealed class SharingPayments(
         if (session is null || session.Status == "open")
             return session;
 
-        await writer.ChangeAsync(exchange.Id, current => Apply(current, session), token);
+        bool canBePaid = (await FindPayableAsync([exchange], token)).Contains(exchange.Request.SharerId);
+        await writer.ChangeAsync(exchange.Id, current => Apply(current, session, canBePaid), token);
         return session;
     }
 
-    private bool Apply(Exchange current, CheckoutSession session)
+    /// <summary>The sharers who set up payouts, so that they needn't do anything to get their money.</summary>
+    private async Task<HashSet<Guid>> FindPayableAsync(IEnumerable<Exchange> exchanges, CancellationToken token)
+    {
+        Guid[] sharerIds = [.. exchanges.Select(exchange => exchange.Request.SharerId).Distinct()];
+        return await db.PayoutAccounts
+            .Where(account => sharerIds.Contains(account.MemberId) &&
+                              (account.Status == PayoutStatus.Ready || account.Status == PayoutStatus.Checking))
+            .Select(account => account.MemberId).ToHashSetAsync(token);
+    }
+
+    private bool Apply(Exchange current, CheckoutSession session, bool canBePaid)
     {
         if (current.Payment is not { PaidAtUtc: null } payment || payment.SessionId != session.Id)
             return false;
@@ -86,7 +99,10 @@ internal sealed class SharingPayments(
         if (session.Status == "paid")
         {
             payment.Complete(clock.GetUtcNow());
-            writer.AlertOther(current, current.Request.SeekerId, AlertKind.SharingPaymentReceived);
+            // What was paid after they cancelled goes back to the seeker.
+            writer.AlertOther(
+                current, current.Request.SeekerId,
+                canBePaid || current.Status == ExchangeStatus.Cancelled ? AlertKind.SharingPaymentReceived : AlertKind.PayoutSetupNeeded);
             return true;
         }
 
@@ -110,13 +126,14 @@ internal sealed class SharingPayments(
         if (due.Count == 0)
             return;
 
+        HashSet<Guid> payable = await FindPayableAsync(due, token);
         foreach (Exchange exchange in due)
         {
             SharingPayment payment = exchange.Payment!;
             CheckoutSession? session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, false, token);
             if (session is { Status: "open" } && !exchange.IsBeforeHandover)
                 session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, true, token);
-            if (session is null || !Apply(exchange, session))
+            if (session is null || !Apply(exchange, session, payable.Contains(exchange.Request.SharerId)))
                 payment.NextCheckAtUtc = clock.GetUtcNow().AddMinutes(1);
         }
 

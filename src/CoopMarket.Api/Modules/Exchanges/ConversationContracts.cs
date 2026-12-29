@@ -82,9 +82,11 @@ internal sealed record MessageResponse(
 /// <param name="CanGiveUp">Whether whoever asks may close the loan, because the item isn't coming back.</param>
 /// <param name="AskedDueOn">The later last day that the borrower asks for, until the owner answers.</param>
 /// <param name="HandoverPlan">How they want to hand it over, or null.</param>
+/// <param name="Payouts">Whether the owner, when they ask, can get the money in this exchange. Null when there is none to get.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
     DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
     IReadOnlyList<MessageResponse> Messages, IReadOnlyList<ClaimResponse> Claims, IReadOnlyList<ClaimKind> PossibleClaims,
-    bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan, PaymentResponse? Payment, bool PaymentsEnabled);
+    bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan, PaymentResponse? Payment, bool PaymentsEnabled,
+    PayoutStatus? Payouts);

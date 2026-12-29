@@ -20,6 +20,8 @@ internal static class AlertEmailContent
             AlertKind.MessageReceived or
             AlertKind.TermsProposed or
             AlertKind.SharingPaymentReceived or
+            AlertKind.PayoutSetupNeeded or
+            AlertKind.PayoutFailed or
             AlertKind.TermsAgreed or
             AlertKind.ExchangeAbandoned or
             AlertKind.ExchangeCancelled or
@@ -133,6 +135,8 @@ internal static class AlertEmailContent
         AlertKind.MessageReceived => $"{who} wrote to you about: {title}",
         AlertKind.TermsProposed => $"{who} proposed terms for: {title}",
         AlertKind.SharingPaymentReceived => $"{who} paid for {title}",
+        AlertKind.PayoutSetupNeeded => $"{who} paid for {title}. Set up payouts to get the money",
+        AlertKind.PayoutFailed => "We can't get your money to your bank account. Check your payout details",
         AlertKind.TermsAgreed => $"{who} accepted your terms for: {title}",
         AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {title}",
         AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {title}",
@@ -203,6 +207,7 @@ internal static class AlertEmailContent
         AlertKind.VerificationApproved or AlertKind.VerificationRejected or AlertKind.VerificationExpired
             or AlertKind.VouchReceived => $"/members/{subjectId}",
         AlertKind.DataDownloaded => "/account/download",
+        AlertKind.PayoutSetupNeeded or AlertKind.PayoutFailed => "/account/payouts",
         AlertKind.AccountSuspended or AlertKind.AccountReinstated => "/suspension",
         AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
             or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => $"/claims/{subjectId}",

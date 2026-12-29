@@ -40,6 +40,8 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
         List<Review> reviews = await db.Reviews.AsNoTracking()
             .Where(review => review.AuthorId == member.Id || review.SubjectId == member.Id)
             .OrderBy(review => review.CreatedAtUtc).ToListAsync(cancellationToken);
+        PayoutAccount[] payouts = await db.PayoutAccounts.AsNoTracking().Where(account => account.MemberId == member.Id)
+            .ToArrayAsync(cancellationToken);
         Guid[] memberIds = [.. requests.Select(request => request.OtherMember(member.Id))];
         Dictionary<Guid, string> titles = requests.ToDictionary(request => request.Id, request => request.ListingTitle);
         DateTimeOffset now = clock.GetUtcNow();
@@ -64,7 +66,11 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
                 Claims = claims[request.Id].Select(claim => DescribeClaim(claim, names, photos)).ToArray()
             }).ToArray()),
             new ExportSection("reviewsWritten", "Reviews you wrote", Describe(review => review.AuthorId == member.Id, names)),
-            new ExportSection("reviewsReceived", "Reviews about you", Describe(review => review.SubjectId == member.Id, names))
+            new ExportSection("reviewsReceived", "Reviews about you", Describe(review => review.SubjectId == member.Id, names)),
+            new ExportSection("payouts", "Payouts", payouts.Select(account => new
+            {
+                StartedAt = account.CreatedAtUtc, account.Status, StripeAccount = account.AccountId, LastFailedAt = account.FailedAtUtc
+            }).ToArray())
         ]);
 
         object[] Describe(Func<Review, bool> which, ExportedNames names) =>
@@ -85,7 +91,7 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
             ? new { terms.InReturn, terms.ReturnBy, terms.AmountCents }
             : null,
         Payment = exchange.Payment is { } payment
-            ? new { payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc }
+            ? new { payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc, PassedOnAt = payment.TransferredAtUtc }
             : null,
         AgreedAt = exchange.AgreedAtUtc,
         HandoverPlan = exchange.HandoverPlan is { } plan

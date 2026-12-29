@@ -73,6 +73,8 @@ dotnet user-secrets set "Parameters:stripe-test-secret-key" "<Stripe test secret
 
 Pay with the card number `4242 4242 4242 4242`, or `4000 0000 0000 0002` to see a card refused. Use any future expiry date and any CVC.
 
+To try payouts too, [turn on Connect](https://docs.stripe.com/connect) for the sandbox. The API opens an Accounts v2 account with an Express dashboard for each member, and the platform covers its fees and losses. Stripe may ask you to agree to that first. A member then sets up payouts under **Account settings**, with [Stripe's test details](https://docs.stripe.com/connect/testing). The API asks Stripe how payments and payouts stand, so you don't need webhooks.
+
 ### 2. Start it
 
 ```pwsh
@@ -207,7 +209,7 @@ dotnet ef migrations add <Name> --project src/CoopMarket.Api --context MembersDb
 |---|---|---|
 | `MembersDbContext` | `members` | Member profiles, evidence that waits to be checked, each time an administrator opened it, suspensions and members who are deleting their account |
 | `SharingDbContext` | `sharing` | Listings and their photos |
-| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans, claims about them and reviews |
+| `ExchangesDbContext` | `exchanges` | Requests for listings, the messages and terms that follow, loans, claims about them, reviews, payments between members and how sharers are paid out |
 | `AlertsDbContext` | `alerts` | What members see on their activity page, queued alert emails (without email addresses) and email notification preferences |
 | `ModerationDbContext` | `moderation` | What members report, what moderators decide, and each time a moderator opened a private conversation |
 | `CatalogueDbContext` | `catalogue` | Seller products and shared category hierarchy |
@@ -423,7 +425,7 @@ Keep passwords and client secrets in user secrets or your secret store, not in `
 | `IdentityServer:TokenLifetimes:*` | 3600, 300, 300 | Access token, identity token and authorization code lifetimes in seconds, for clients the server adds in Development. Set other clients' lifetimes in the console |
 | `Moderation:HistoryYears` | 6 | For the API: how long a closed report is kept, from 1 to 100 |
 | `AccountDeletion:ClientId` | `coopmarket-api` | For the API: the client that the sign-in server lets delete accounts |
-| `SharingPayments:StripeSecretKey` | none | For the API: lets members include money in what they agree. Only Stripe test keys (`sk_test_…`) work, because the site can't refund or pay out yet. Any other key leaves payments off |
+| `SharingPayments:StripeSecretKey` | none | For the API: lets members include money in what they agree. Only Stripe test keys (`sk_test_…`) work, because the site can't refund yet. Any other key leaves payments and payouts off |
 | `Suspension:HistoryYears` | 6 | For the API: how long a suspension is kept after it ended, from 1 to 100 |
 | `Seed:*` | | Accounts and clients to add. Development only, and usually set by the AppHost |
 

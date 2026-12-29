@@ -56,11 +56,11 @@ internal static class ConversationEndpoints
 
     private static Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, Claims claims, IMemberDirectory members, TimeProvider clock,
-        ISharingCheckout checkout, CancellationToken cancellationToken) =>
+        ISharingCheckout checkout, Payouts payouts, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => Results.Ok(await BuildExchangeResponseAsync(
-                exchange, member, conversations, reviews, claims, members, clock, checkout.IsConfigured, cancellationToken)),
+                exchange, member, conversations, reviews, claims, payouts, members, clock, checkout.IsConfigured, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> SendMessageAsync(
@@ -234,7 +234,7 @@ internal static class ConversationEndpoints
     }
 
     private static async Task<ExchangeResponse> BuildExchangeResponseAsync(
-        Exchange exchange, MemberSummary member, Conversations conversations, Reviews reviews, Claims claims,
+        Exchange exchange, MemberSummary member, Conversations conversations, Reviews reviews, Claims claims, Payouts payouts,
         IMemberDirectory members, TimeProvider clock, bool paymentsEnabled, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
@@ -250,6 +250,12 @@ internal static class ConversationEndpoints
             TermsResponse? agreed, TermsResponse? proposed) = await detailsTask;
         MemberSummary? otherMember = await otherMemberTask;
         bool isOtherSuspended = exchange.Status == ExchangeStatus.OnLoan && otherMember is { IsSuspended: true };
+        // Only while the owner still has money to get from this.
+        PayoutStatus? payoutStatus =
+            isOwner && paymentsEnabled && exchange.Status is not (ExchangeStatus.Cancelled or ExchangeStatus.Abandoned) &&
+            (exchange.Payment is { TransferId: null } || (exchange.Payment is null && proposed is { AmountCents: not null }))
+                ? await payouts.GetStatusAsync(member.Id, cancellationToken)
+                : null;
         IReadOnlyList<ClaimKind> possibleClaims =
             isOwner && !member.IsSuspended && otherMember is not null ? claims.FindPossible(exchange, raised) : [];
 
@@ -263,7 +269,8 @@ internal static class ConversationEndpoints
             [.. messages.Select(message => MapMessage(message, member.Id))],
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims, isOwner && Claims.CanGiveUp(exchange, raised), exchange.AskedDueOn,
-            MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange.Payment), paymentsEnabled);
+            MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange.Payment), paymentsEnabled,
+            payoutStatus);
     }
 
     private sealed record ExchangeDetails(

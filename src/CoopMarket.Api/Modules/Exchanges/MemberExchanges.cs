@@ -32,7 +32,7 @@ internal interface IMemberExchanges
 
 internal sealed class MemberExchanges(
     ExchangesDbContext db, Requests requests, ExchangeWriter exchanges, ListingUpdates listingUpdates, Claims claims,
-    IReportedConversations reports) : IMemberExchanges
+    IReportedConversations reports, Payouts payouts) : IMemberExchanges
 {
     public async Task SuspendAsync(Guid memberId, Guid suspensionId, CancellationToken cancellationToken)
     {
@@ -69,6 +69,7 @@ internal sealed class MemberExchanges(
         await requests.CloseForUnavailableAsync(memberId, cancellationToken);
         await listingUpdates.ApplyAsync(cancellationToken);
         await claims.EraseAsync(memberId, cancellationToken);
+        await payouts.EraseAsync(memberId, cancellationToken);
 
         await db.Requests.Where(request => request.SeekerId == memberId)
             .ExecuteUpdateAsync(
