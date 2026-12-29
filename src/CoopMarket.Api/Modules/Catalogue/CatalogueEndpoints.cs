@@ -111,19 +111,19 @@ internal static class CatalogueEndpoints
 
     private static Task<IResult> CreateAsync(
         Guid? business, DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
-        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
-        SaveAsync(null, business, input, context, catalogues, changes, commerce, db, clock, token);
+        ICommerceDirectory commerce, CatalogueDbContext db, CategoryTreeCache categories, TimeProvider clock, CancellationToken token) =>
+        SaveAsync(null, business, input, context, catalogues, changes, commerce, db, categories, clock, token);
 
     private static async Task<IResult> EditAsync(
         Guid id, DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
-        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token) =>
+        ICommerceDirectory commerce, CatalogueDbContext db, CategoryTreeCache categories, TimeProvider clock, CancellationToken token) =>
         await db.Products.Where(p => p.Id == id).Select(p => (Guid?)p.BusinessId).SingleOrDefaultAsync(token) is { } business
-            ? await SaveAsync(id, business, input, context, catalogues, changes, commerce, db, clock, token)
+            ? await SaveAsync(id, business, input, context, catalogues, changes, commerce, db, categories, clock, token)
             : Results.Forbid();
 
     private static async Task<IResult> SaveAsync(Guid? productId, Guid? businessId,
         DraftRequest input, HttpContext context, SellerCatalogues catalogues, ProductChanges changes,
-        ICommerceDirectory commerce, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+        ICommerceDirectory commerce, CatalogueDbContext db, CategoryTreeCache categories, TimeProvider clock, CancellationToken token)
     {
         if (await catalogues.FindAsync(context, businessId, token) is not { } catalogue)
             return Results.Forbid();
@@ -160,7 +160,7 @@ internal static class CatalogueEndpoints
                 bool createdCategory = db.ChangeTracker.Entries<Category>().Any(c => c.State == EntityState.Added);
                 await db.SaveChangesAsync(token);
                 if (createdCategory)
-                    context.RequestServices.GetRequiredService<CategoryTreeCache>().Invalidate();
+                    categories.Invalidate();
                 return Results.Ok(new { product!.Id });
             }
             catch (DbUpdateConcurrencyException)

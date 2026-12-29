@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -673,7 +674,7 @@ public sealed class CatalogueSellerMutationsTests
     // Invocation helpers (reflection matches ReportEndpointsTests style)
     // ------------------------------------------------------------------
 
-    private static Task<IResult> InvokeCatalogueCreateAsync(
+    private static async Task<IResult> InvokeCatalogueCreateAsync(
         DraftRequest input,
         CatalogueDbContext db,
         SellerBusiness? business = null)
@@ -684,6 +685,8 @@ public sealed class CatalogueSellerMutationsTests
         SellerCatalogues catalogues = new(members, commerce);
         FakeTimeProvider clock = new(Now);
         ProductChanges changes = new(db, catalogues, clock);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        using var categories = new CategoryTreeCache(memory);
         object?[] args =
         [
             (Guid?)null,
@@ -693,13 +696,14 @@ public sealed class CatalogueSellerMutationsTests
             changes,
             commerce,
             db,
+            categories,
             clock,
             CancellationToken.None
         ];
-        return (Task<IResult>)method.Invoke(null, args)!;
+        return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
-    private static Task<IResult> InvokeCatalogueEditAsync(
+    private static async Task<IResult> InvokeCatalogueEditAsync(
         Guid id,
         DraftRequest input,
         CatalogueDbContext db,
@@ -711,6 +715,8 @@ public sealed class CatalogueSellerMutationsTests
         SellerCatalogues catalogues = new(members, commerce);
         FakeTimeProvider clock = new(Now);
         ProductChanges changes = new(db, catalogues, clock);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        using var categories = new CategoryTreeCache(memory);
         object?[] args =
         [
             id,
@@ -720,10 +726,11 @@ public sealed class CatalogueSellerMutationsTests
             changes,
             commerce,
             db,
+            categories,
             clock,
             CancellationToken.None
         ];
-        return (Task<IResult>)method.Invoke(null, args)!;
+        return await (Task<IResult>)method.Invoke(null, args)!;
     }
 
     private static Task<IResult> InvokeProductUploadAsync(
