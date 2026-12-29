@@ -1,4 +1,3 @@
-using System.Net;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,41 +19,24 @@ public sealed class WithdrawModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
-        ApiResult<OrderDto> result = await api.GetOrderAsync(id, token);
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.NotFound || result.Value is { IsYours: false })
-            return NotFound();
-        Order = result.Value;
+        (OrderDto? order, IActionResult? failure) = await this.LoadOwnedOrderAsync(api, id, token);
+        if (failure is not null)
+            return failure;
+        Order = order;
         if (WithdrawalId == Guid.Empty)
             WithdrawalId = Guid.NewGuid();
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(Guid id, CancellationToken token)
-    {
-        ApiResult<Done> result = await api.WithdrawAsync(id, WithdrawalId, Positions, token);
-        if (result.Value is not null)
-        {
-            TempData["StatusMessage"] = "You withdrew from what you chose. We are emailing you a confirmation, and the seller knows.";
-            return RedirectToPage("/Orders/Details", new { id });
-        }
-
-        if (result.Status == HttpStatusCode.NotFound)
-            return NotFound();
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.Conflict)
-        {
-            // What was chosen is about how the order was before.
-            ModelState.Clear();
-            (WithdrawalId, Positions) = (Guid.Empty, []);
-        }
-
-        if (!ModelState.AddErrors(result))
-            ModelState.AddModelError("", result.Status == HttpStatusCode.Conflict
-                ? "The order changed in the meantime. Here is how it stands now."
-                : "Unable to save that. Please try again. It counts only once.");
-        return await OnGetAsync(id, token);
-    }
+    public async Task<IActionResult> OnPostAsync(Guid id, CancellationToken token) =>
+        await this.FinishOrderMutationAsync(
+            await api.WithdrawAsync(id, WithdrawalId, Positions, token),
+            onSuccess: () =>
+            {
+                TempData["StatusMessage"] = "You withdrew from what you chose. We are emailing you a confirmation, and the seller knows.";
+                return RedirectToPage("/Orders/Details", new { id });
+            },
+            reloadAsync: () => OnGetAsync(id, token),
+            fallbackErrorMessage: "Unable to save that. Please try again. It counts only once.",
+            onConflict: () => (WithdrawalId, Positions) = (Guid.Empty, []));
 }
