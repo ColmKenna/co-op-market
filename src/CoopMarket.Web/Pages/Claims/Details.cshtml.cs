@@ -60,12 +60,15 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient) : PageModel
     private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            () => RedirectToPage(new { id }),
-            () => OnGetAsync(id, cancellationToken),
-            (isConflict, apiFailed) =>
+            new MutationReloadOptions
             {
-                WasTooLate = isConflict;
-                ApiFailed |= apiFailed;
-            },
-            clearModelState: true);
+                OnSuccess = () => RedirectToPage(new { id }),
+                ReloadAsync = () => OnGetAsync(id, cancellationToken),
+                OnFailure = (isConflict, apiFailed) =>
+                {
+                    WasTooLate = isConflict;
+                    ApiFailed |= apiFailed;
+                },
+                ClearModelState = true
+            });
 }

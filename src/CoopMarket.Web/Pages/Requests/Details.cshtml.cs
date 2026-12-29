@@ -214,11 +214,14 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            () => RedirectToPage(new { id }),
-            () => OnGetAsync(id, cancellationToken),
-            (isConflict, apiFailed) =>
+            new MutationReloadOptions
             {
-                WasTooLate = isConflict;
-                ApiFailed |= apiFailed;
+                OnSuccess = () => RedirectToPage(new { id }),
+                ReloadAsync = () => OnGetAsync(id, cancellationToken),
+                OnFailure = (isConflict, apiFailed) =>
+                {
+                    WasTooLate = isConflict;
+                    ApiFailed |= apiFailed;
+                }
             });
 }

@@ -123,16 +123,19 @@ public sealed class ProfileModel(
     private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            () => RedirectToPage(new { id }),
-            async () =>
+            new MutationReloadOptions
             {
-                await OnGetAsync(id, cancellationToken);
-                return Page();
-            },
-            (isConflict, _) =>
-            {
-                CannotVouch = isConflict;
-                ChangeFailed = Member is not null && !CannotVouch;
-            },
-            addValidationErrors: false);
+                OnSuccess = () => RedirectToPage(new { id }),
+                ReloadAsync = async () =>
+                {
+                    await OnGetAsync(id, cancellationToken);
+                    return Page();
+                },
+                OnFailure = (isConflict, _) =>
+                {
+                    CannotVouch = isConflict;
+                    ChangeFailed = Member is not null && !CannotVouch;
+                },
+                AddValidationErrors = false
+            });
 }

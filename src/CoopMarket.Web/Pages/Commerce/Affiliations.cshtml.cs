@@ -15,15 +15,8 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (!User.TryGetDisplayName(out string displayName))
-            return RedirectToPage("/Index");
-
-        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        if (profile.Value is null)
-        {
-            ApiFailed = true;
-            return Page();
-        }
+        if (await this.EnsureOwnProfileOrFailAsync(apiClient, failed => ApiFailed = failed, cancellationToken) is { } failure)
+            return failure;
 
         await LoadPageAsync(cancellationToken);
         return Page();
@@ -54,11 +47,14 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
         ApiResult<Done> result, string successMessage, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            successMessage,
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            conflictMessage: "That affiliation has already changed.",
-            notFoundMessage: "That affiliation has already changed.");
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = successMessage,
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                ConflictMessage = "That affiliation has already changed.",
+                NotFoundMessage = "That affiliation has already changed."
+            });
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)
     {

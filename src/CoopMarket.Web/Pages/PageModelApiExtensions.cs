@@ -5,6 +5,37 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace CoopMarket.Web.Pages;
 
+internal enum MutationForbiddenBehavior
+{
+    RedirectToAccessDenied,
+    Forbid
+}
+
+internal sealed record MutationReloadOptions
+{
+    public required Func<IActionResult> OnSuccess { get; init; }
+    public required Func<Task<IActionResult>> ReloadAsync { get; init; }
+    public Action<bool, bool>? OnFailure { get; init; }
+    public bool ClearModelState { get; init; }
+    public bool AddValidationErrors { get; init; } = true;
+    public MutationForbiddenBehavior ForbiddenBehavior { get; init; } = MutationForbiddenBehavior.RedirectToAccessDenied;
+}
+
+internal sealed record MutationRedirectOptions<T>
+    where T : class
+{
+    public required string SuccessMessage { get; init; }
+    public required Func<Task> ReloadAsync { get; init; }
+    public required Action<bool> SetApiFailed { get; init; }
+    public object? RouteValues { get; init; }
+    public string? ConflictMessage { get; init; }
+    public string? NotFoundMessage { get; init; }
+    public bool AddValidationErrors { get; init; }
+    public Action? BeforeReload { get; init; }
+    public Func<ApiResult<T>, bool>? HandleValidationErrors { get; init; }
+    public MutationForbiddenBehavior ForbiddenBehavior { get; init; } = MutationForbiddenBehavior.RedirectToAccessDenied;
+}
+
 internal static class PageModelApiExtensions
 {
     /// <summary>Sets the HTTP status code to 404 or 503 when an API resource could not be loaded.</summary>
@@ -19,34 +50,53 @@ internal static class PageModelApiExtensions
     }
 
     /// <summary>
+    /// Ensures the signed-in member has a display name and an own profile record, returning a redirect to
+    /// <c>/Index</c> or a failed page result when either check fails, or <see langword="null"/> when ready.
+    /// </summary>
+    public static async Task<IActionResult?> EnsureOwnProfileOrFailAsync(
+        this PageModel page,
+        CoopMarketApiClient apiClient,
+        Action<bool> setApiFailed,
+        CancellationToken cancellationToken)
+    {
+        if (!page.User.TryGetDisplayName(out string displayName))
+            return page.RedirectToPage("/Index");
+
+        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
+        if (profile.Value is null)
+        {
+            setApiFailed(true);
+            return page.Page();
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Handles a POST mutation result: redirects on success or 403 Forbidden, otherwise reloads the page,
     /// adds any validation errors, and reports conflict and unexpected API failure flags.
     /// </summary>
     public static async Task<IActionResult> FinishMutationAsync<T>(
         this PageModel page,
         ApiResult<T> result,
-        Func<IActionResult> onSuccess,
-        Func<Task<IActionResult>> reloadAsync,
-        Action<bool, bool>? onFailure = null,
-        bool clearModelState = false,
-        bool addValidationErrors = true)
+        MutationReloadOptions options)
         where T : class
     {
         if (result.Value is not null)
-            return onSuccess();
+            return options.OnSuccess();
 
         // The API has recorded the refusal.
         if (result.Status == HttpStatusCode.Forbidden)
-            return page.RedirectToPage("/Account/AccessDenied");
+            return ForbiddenResult(page, options.ForbiddenBehavior);
 
-        if (clearModelState)
+        if (options.ClearModelState)
             page.ModelState.Clear();
 
-        IActionResult reloaded = await reloadAsync();
+        IActionResult reloaded = await options.ReloadAsync();
         bool isConflict = result.Status == HttpStatusCode.Conflict;
-        bool hasValidationErrors = addValidationErrors && page.ModelState.AddErrors(result);
+        bool hasValidationErrors = options.AddValidationErrors && page.ModelState.AddErrors(result);
         bool apiFailed = !hasValidationErrors && result.Status is not (HttpStatusCode.Conflict or HttpStatusCode.NotFound);
-        onFailure?.Invoke(isConflict, apiFailed);
+        options.OnFailure?.Invoke(isConflict, apiFailed);
         return reloaded;
     }
 
@@ -57,44 +107,48 @@ internal static class PageModelApiExtensions
     public static async Task<IActionResult> FinishMutationAsync<T>(
         this PageModel page,
         ApiResult<T> result,
-        string successMessage,
-        Func<Task> reloadAsync,
-        Action<bool> setApiFailed,
-        object? routeValues = null,
-        string? conflictMessage = null,
-        string? notFoundMessage = null,
-        bool addValidationErrors = false,
-        Action? beforeReload = null,
-        Func<ApiResult<T>, bool>? handleValidationErrors = null)
+        MutationRedirectOptions<T> options)
         where T : class
     {
         if (result.Value is not null)
         {
-            page.TempData["StatusMessage"] = successMessage;
-            return page.RedirectToPage(routeValues);
+            page.TempData["StatusMessage"] = options.SuccessMessage;
+            return page.RedirectToPage(options.RouteValues);
         }
 
         if (result.Status == HttpStatusCode.Forbidden)
-            return page.RedirectToPage("/Account/AccessDenied");
+            return ForbiddenResult(page, options.ForbiddenBehavior);
 
-        if (result.Status == HttpStatusCode.Conflict && conflictMessage is not null)
+        if (FindRedirectErrorMessage(result.Status, options) is { } errorMessage)
         {
-            page.TempData["ErrorMessage"] = conflictMessage;
-            return page.RedirectToPage(routeValues);
+            page.TempData["ErrorMessage"] = errorMessage;
+            return page.RedirectToPage(options.RouteValues);
         }
 
-        if (result.Status == HttpStatusCode.NotFound && notFoundMessage is not null)
-        {
-            page.TempData["ErrorMessage"] = notFoundMessage;
-            return page.RedirectToPage(routeValues);
-        }
-
-        beforeReload?.Invoke();
-        bool hasValidationErrors = handleValidationErrors is not null
-            ? handleValidationErrors(result)
-            : addValidationErrors && page.ModelState.AddErrors(result);
-        setApiFailed(!hasValidationErrors);
-        await reloadAsync();
+        options.BeforeReload?.Invoke();
+        bool hasValidationErrors = TryAddValidationErrors(page, result, options);
+        options.SetApiFailed(!hasValidationErrors);
+        await options.ReloadAsync();
         return page.Page();
     }
+
+    private static IActionResult ForbiddenResult(PageModel page, MutationForbiddenBehavior behavior) =>
+        behavior == MutationForbiddenBehavior.Forbid
+            ? page.Forbid()
+            : page.RedirectToPage("/Account/AccessDenied");
+
+    private static string? FindRedirectErrorMessage<T>(HttpStatusCode? status, MutationRedirectOptions<T> options)
+        where T : class =>
+        status switch
+        {
+            HttpStatusCode.Conflict => options.ConflictMessage,
+            HttpStatusCode.NotFound => options.NotFoundMessage,
+            _ => null
+        };
+
+    private static bool TryAddValidationErrors<T>(PageModel page, ApiResult<T> result, MutationRedirectOptions<T> options)
+        where T : class =>
+        options.HandleValidationErrors is not null
+            ? options.HandleValidationErrors(result)
+            : options.AddValidationErrors && page.ModelState.AddErrors(result);
 }

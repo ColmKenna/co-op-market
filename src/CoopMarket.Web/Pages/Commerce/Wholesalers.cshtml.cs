@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace CoopMarket.Web.Pages.Commerce;
 
+public sealed record AffiliationRequestForm(Guid RequestId, Guid BusinessId, string? Note, string? Query, int PageNumber);
+
 [Authorize]
 [NotWhileSuspended]
 [RequireCommerceRole(CommerceRole.Salesperson)]
@@ -34,60 +36,44 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (!User.TryGetDisplayName(out string displayName))
-            return RedirectToPage("/Index");
-
-        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        if (profile.Value is null)
-        {
-            ApiFailed = true;
-            return Page();
-        }
+        if (await this.EnsureOwnProfileOrFailAsync(apiClient, failed => ApiFailed = failed, cancellationToken) is { } failure)
+            return failure;
 
         await LoadPageAsync(cancellationToken);
         return Page();
     }
 
     public async Task<IActionResult> OnPostRequestAsync(
-        Guid requestId, Guid businessId, string? note, string? query, int pageNumber, CancellationToken cancellationToken)
+        [FromForm(Name = "")] AffiliationRequestForm form, CancellationToken cancellationToken)
     {
-        Guid id = requestId == Guid.Empty ? Guid.NewGuid() : requestId;
-        ApiResult<Done> result = await apiClient.RequestAffiliationAsync(id, businessId, note, cancellationToken);
+        Guid id = form.RequestId == Guid.Empty ? Guid.NewGuid() : form.RequestId;
+        ApiResult<Done> result = await apiClient.RequestAffiliationAsync(id, form.BusinessId, form.Note, cancellationToken);
 
         return await this.FinishMutationAsync(
             result,
-            "Affiliation request sent.",
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
-            conflictMessage: "You already have a waiting request or an active affiliation with this wholesaler.",
-            notFoundMessage: "That wholesaler is no longer available.",
-            beforeReload: () => RestoreSearchState(query, pageNumber),
-            handleValidationErrors: r => TryAddRequestValidationErrors(r, businessId, note));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Affiliation request sent.",
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                RouteValues = new { query = form.Query, pageNumber = PageNumberClamp.Clamp(form.PageNumber) },
+                ConflictMessage = "You already have a waiting request or an active affiliation with this wholesaler.",
+                NotFoundMessage = "That wholesaler is no longer available.",
+                BeforeReload = () => RestoreSearchState(form.Query, form.PageNumber),
+                HandleValidationErrors = r => TryAddRequestValidationErrors(r, form.BusinessId, form.Note)
+            });
     }
 
     private bool TryAddRequestValidationErrors(ApiResult<Done> result, Guid businessId, string? note)
     {
-        if (result.Status != HttpStatusCode.BadRequest || result.Errors is not { Count: > 0 })
+        if (result is not { Status: HttpStatusCode.BadRequest, Errors: { Count: > 0 } errors })
             return false;
 
         bool hasNoteError = false;
-        foreach ((string field, string[] messages) in result.Errors)
+        foreach ((string field, string[] messages) in errors)
         {
-            bool isNoteField = string.Equals(field, "note", StringComparison.OrdinalIgnoreCase);
-            bool isBusinessIdField = string.Equals(field, "businessId", StringComparison.OrdinalIgnoreCase);
-
-            string key = isNoteField
-                ? businessId != Guid.Empty ? NoteErrorKey(businessId) : string.Empty
-                : isBusinessIdField
-                    ? string.Empty
-                    : field;
-
-            if (isNoteField)
-                hasNoteError = true;
-
-            foreach (string message in messages)
-                ModelState.AddModelError(key, message);
+            hasNoteError |= string.Equals(field, "note", StringComparison.OrdinalIgnoreCase);
+            AddModelErrors(ResolveRequestErrorKey(field, businessId), messages);
         }
 
         if (hasNoteError && businessId != Guid.Empty)
@@ -99,6 +85,23 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
         return true;
     }
 
+    private static string ResolveRequestErrorKey(string field, Guid businessId)
+    {
+        if (string.Equals(field, "note", StringComparison.OrdinalIgnoreCase))
+            return businessId != Guid.Empty ? NoteErrorKey(businessId) : string.Empty;
+
+        if (string.Equals(field, "businessId", StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+
+        return field;
+    }
+
+    private void AddModelErrors(string key, string[] messages)
+    {
+        foreach (string message in messages)
+            ModelState.AddModelError(key, message);
+    }
+
     public async Task<IActionResult> OnPostEndAsync(
         Guid affiliationId, string? query, int pageNumber, CancellationToken cancellationToken)
     {
@@ -106,13 +109,16 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
         return await this.FinishMutationAsync(
             result,
-            "Affiliation ended.",
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
-            conflictMessage: "That affiliation has already changed.",
-            notFoundMessage: "That affiliation has already changed.",
-            beforeReload: () => RestoreSearchState(query, pageNumber));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Affiliation ended.",
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                RouteValues = new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
+                ConflictMessage = "That affiliation has already changed.",
+                NotFoundMessage = "That affiliation has already changed.",
+                BeforeReload = () => RestoreSearchState(query, pageNumber)
+            });
     }
 
     private void RestoreSearchState(string? query, int pageNumber)

@@ -284,19 +284,19 @@ public sealed class PageModelHandlerCharacterizationTests
         using var okHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
         WholesalersModel okReq = AttachContext(new WholesalersModel(CreateApiClient(okHandler)), nickname: "Ally");
         RedirectToPageResult reqRedirect = Assert.IsType<RedirectToPageResult>(
-            await okReq.OnPostRequestAsync(Guid.Empty, BusinessId, "Hi", "Cork", 0, CancellationToken.None));
+            await okReq.OnPostRequestAsync(new AffiliationRequestForm(Guid.Empty, BusinessId, "Hi", "Cork", 0), CancellationToken.None));
         Assert.Equal("Affiliation request sent.", okReq.TempData["StatusMessage"]);
         Assert.Equal("Cork", reqRedirect.RouteValues!["query"]);
         Assert.Equal(1, reqRedirect.RouteValues["pageNumber"]);
 
         using var conflictHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
         WholesalersModel conflictReq = AttachContext(new WholesalersModel(CreateApiClient(conflictHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await conflictReq.OnPostRequestAsync(AffiliationId, BusinessId, null, "Cork", 2, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await conflictReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, null, "Cork", 2), CancellationToken.None));
         Assert.Equal("You already have a waiting request or an active affiliation with this wholesaler.", conflictReq.TempData["ErrorMessage"]);
 
         using var notFoundHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
         WholesalersModel notFoundReq = AttachContext(new WholesalersModel(CreateApiClient(notFoundHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await notFoundReq.OnPostRequestAsync(AffiliationId, BusinessId, null, "Cork", 2, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await notFoundReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, null, "Cork", 2), CancellationToken.None));
         Assert.Equal("That wholesaler is no longer available.", notFoundReq.TempData["ErrorMessage"]);
 
         using var badRequestHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
@@ -310,7 +310,7 @@ public sealed class PageModelHandlerCharacterizationTests
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel badReq = AttachContext(new WholesalersModel(CreateApiClient(badRequestHandler)), nickname: "Ally");
-        Assert.IsType<PageResult>(await badReq.OnPostRequestAsync(AffiliationId, BusinessId, "x", "Cork", 3, CancellationToken.None));
+        Assert.IsType<PageResult>(await badReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "x", "Cork", 3), CancellationToken.None));
         Assert.False(badReq.ApiFailed);
         Assert.Equal("Cork", badReq.Query);
         Assert.Equal(3, badReq.PageNumber);
@@ -334,6 +334,91 @@ public sealed class PageModelHandlerCharacterizationTests
         Assert.IsType<PageResult>(await endFail.OnPostEndAsync(AffiliationId, "Cork", 9999, CancellationToken.None));
         Assert.True(endFail.ApiFailed);
         Assert.Equal(1000, endFail.PageNumber);
+    }
+
+    [Fact]
+    public async Task Should_RouteNoteErrorToSummary_When_WholesalersRequestHasEmptyBusinessId()
+    {
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            var p when p.StartsWith("/api/v1/commerce/affiliations/", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"errors":{"note":["Note is too long."]}}""", Encoding.UTF8, "application/json")
+            },
+            "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
+            "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
+        });
+        WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
+
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, Guid.Empty, "too long", "Cork", 2), CancellationToken.None));
+
+        Assert.False(model.ApiFailed);
+        Assert.Equal("Note is too long.", model.SummaryErrorMessage);
+        Assert.Null(model.FailedBusinessId);
+        Assert.Null(model.FailedNote);
+    }
+
+    [Fact]
+    public async Task Should_RouteBusinessIdErrorToSummary_When_WholesalersRequestReturnsBusinessIdError()
+    {
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            var p when p.StartsWith("/api/v1/commerce/affiliations/", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"errors":{"businessId":["Choose a wholesaler."]}}""", Encoding.UTF8, "application/json")
+            },
+            "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
+            "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
+        });
+        WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
+
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "hi", "Cork", 2), CancellationToken.None));
+
+        Assert.False(model.ApiFailed);
+        Assert.Equal("Choose a wholesaler.", model.SummaryErrorMessage);
+        Assert.Null(model.FailedBusinessId);
+        Assert.Null(model.FailedNote);
+    }
+
+    [Fact]
+    public async Task Should_PreserveFieldKey_When_WholesalersRequestReturnsUnknownFieldError()
+    {
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            var p when p.StartsWith("/api/v1/commerce/affiliations/", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"errors":{"territory":["Territory is invalid."]}}""", Encoding.UTF8, "application/json")
+            },
+            "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
+            "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
+        });
+        WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
+
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "hi", "Cork", 2), CancellationToken.None));
+
+        Assert.False(model.ApiFailed);
+        Assert.True(model.ModelState.ContainsKey("territory"));
+        Assert.Contains("Territory is invalid.", model.ModelState["territory"]!.Errors.Select(e => e.ErrorMessage));
+        Assert.Null(model.SummaryErrorMessage);
+        Assert.Null(model.FailedBusinessId);
+        Assert.Null(model.FailedNote);
+    }
+
+    [Fact]
+    public async Task Should_FlashErrorAndRedirectWithSearchState_When_WholesalersEndReturnsConflict()
+    {
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
+        WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(
+            await model.OnPostEndAsync(AffiliationId, "Cork", 0, CancellationToken.None));
+
+        Assert.Equal("That affiliation has already changed.", model.TempData["ErrorMessage"]);
+        Assert.Equal("Cork", redirect.RouteValues!["query"]);
+        Assert.Equal(1, redirect.RouteValues["pageNumber"]);
     }
 
     // --- Listings/Index ---
