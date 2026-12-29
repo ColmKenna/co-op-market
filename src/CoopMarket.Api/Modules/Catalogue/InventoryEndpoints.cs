@@ -1,4 +1,4 @@
-using CoopMarket.Api.Modules.Alerts;
+using System.Diagnostics;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
@@ -73,39 +73,16 @@ internal static class InventoryEndpoints
         });
     }
 
-    private static async Task<IResult> UpdateAsync(Guid id, StockInput input, HttpContext context,
-        ProductChanges changes, ICommerceDirectory commerce, CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts,
-        RestockNotifications restock, TimeProvider clock, CancellationToken token)
+    internal static async Task<IResult> UpdateAsync(
+        Guid id, StockInput input, HttpContext context, InventoryMutations mutations, CancellationToken token) =>
+        ToHttpResult(await mutations.UpdateAsync(id, input, context, token));
+
+    private static IResult ToHttpResult(InventoryUpdateResult result) => result.Status switch
     {
-        if (await changes.FindAsync(context, id, token) is not { } owned)
-            return Results.Forbid();
-
-        Product product = owned.Product;
-        var errors = input.Validate(product);
-        if (errors.Count != 0)
-            return Results.ValidationProblem(errors);
-        if (!ProductChanges.MatchesVersion(product, input.Version))
-            return Results.Conflict();
-
-        DateTimeOffset now = clock.GetUtcNow();
-        bool wasEmpty = product.Sellable == 0;
-        bool crossed = input.Apply(product, now);
-        if (crossed && (await commerce.FindOwnersAsync([product.BusinessId], token)).TryGetValue(product.BusinessId, out Guid owner))
-            db.OutgoingAlerts.Add(CatalogueData.LowStock(product, owner, now));
-        changes.Record(product, owned.MemberId, ProductChangeKind.StockChanged);
-        try
-        {
-            await db.SaveChangesAsync(token);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return Results.Conflict();
-        }
-        bool availableAgain = wasEmpty && product.Sellable > 0 && product.State == ProductState.Active;
-        if (availableAgain)
-            await restock.QueueReadyAsync(id, token);
-        if (crossed || availableAgain)
-            await alerts.DeliverAsync(token);
-        return Results.NoContent();
-    }
+        InventoryUpdateStatus.NoContent => Results.NoContent(),
+        InventoryUpdateStatus.Forbid => Results.Forbid(),
+        InventoryUpdateStatus.Conflict => Results.Conflict(),
+        InventoryUpdateStatus.ValidationError => Results.ValidationProblem(result.Errors!),
+        _ => throw new UnreachableException()
+    };
 }

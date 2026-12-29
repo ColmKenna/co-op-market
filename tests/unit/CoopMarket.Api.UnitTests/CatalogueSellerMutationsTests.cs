@@ -822,7 +822,6 @@ public sealed class CatalogueSellerMutationsTests
         StubMemberDirectory? members = null,
         StubCommerceDirectory? commerce = null)
     {
-        MethodInfo method = typeof(CatalogueEndpoints).GetMethod("CreateAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
         StubCommerceDirectory commerceDirectory = commerce ?? new StubCommerceDirectory(business ?? CreateBusiness());
         SellerCatalogues catalogues = new(memberDirectory, commerceDirectory);
@@ -830,20 +829,13 @@ public sealed class CatalogueSellerMutationsTests
         ProductChanges changes = new(db, catalogues, clock);
         using var memory = new MemoryCache(new MemoryCacheOptions());
         using var categories = new CategoryTreeCache(memory);
-        object?[] args =
-        [
-            (Guid?)null,
+        ProductMutations mutations = new(catalogues, changes, commerceDirectory, db, categories, clock);
+        return await CatalogueEndpoints.CreateAsync(
+            null,
             input,
             CreateHttpContext(CommerceRole.Wholesaler),
-            catalogues,
-            changes,
-            commerceDirectory,
-            db,
-            categories,
-            clock,
-            CancellationToken.None
-        ];
-        return await (Task<IResult>)method.Invoke(null, args)!;
+            mutations,
+            CancellationToken.None);
     }
 
     private static async Task<IResult> InvokeCatalogueEditAsync(
@@ -854,7 +846,6 @@ public sealed class CatalogueSellerMutationsTests
         StubMemberDirectory? members = null,
         StubCommerceDirectory? commerce = null)
     {
-        MethodInfo method = typeof(CatalogueEndpoints).GetMethod("EditAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
         StubCommerceDirectory commerceDirectory = commerce ?? new StubCommerceDirectory(business ?? CreateBusiness());
         SellerCatalogues catalogues = new(memberDirectory, commerceDirectory);
@@ -862,20 +853,13 @@ public sealed class CatalogueSellerMutationsTests
         ProductChanges changes = new(db, catalogues, clock);
         using var memory = new MemoryCache(new MemoryCacheOptions());
         using var categories = new CategoryTreeCache(memory);
-        object?[] args =
-        [
+        ProductMutations mutations = new(catalogues, changes, commerceDirectory, db, categories, clock);
+        return await CatalogueEndpoints.EditAsync(
             id,
             input,
             CreateHttpContext(CommerceRole.Wholesaler),
-            catalogues,
-            changes,
-            commerceDirectory,
-            db,
-            categories,
-            clock,
-            CancellationToken.None
-        ];
-        return await (Task<IResult>)method.Invoke(null, args)!;
+            mutations,
+            CancellationToken.None);
     }
 
     private static Task<IResult> InvokeProductUploadAsync(
@@ -959,7 +943,6 @@ public sealed class CatalogueSellerMutationsTests
         StubMemberDirectory? members = null,
         SellerBusiness? business = null)
     {
-        MethodInfo method = typeof(InventoryEndpoints).GetMethod("UpdateAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
         StubCommerceDirectory commerceDirectory = new(business ?? CreateBusiness());
         FakeTimeProvider clock = new(Now);
@@ -971,23 +954,13 @@ public sealed class CatalogueSellerMutationsTests
             new StubBuyerAccounts(),
             clock,
             NullLogger<RestockNotifications>.Instance);
-
-        Dictionary<Type, object> byType = new()
-        {
-            [typeof(Guid)] = id,
-            [typeof(StockInput)] = input,
-            [typeof(HttpContext)] = CreateHttpContext(CommerceRole.Wholesaler),
-            [typeof(ProductChanges)] = changes,
-            [typeof(IMemberDirectory)] = memberDirectory,
-            [typeof(ICommerceDirectory)] = commerceDirectory,
-            [typeof(CatalogueDbContext)] = db,
-            [typeof(AlertSender<CatalogueDbContext>)] = alerts,
-            [typeof(RestockNotifications)] = restock,
-            [typeof(TimeProvider)] = clock,
-            [typeof(CancellationToken)] = CancellationToken.None
-        };
-        object?[] args = [.. method.GetParameters().Select(p => byType[p.ParameterType])];
-        return (Task<IResult>)method.Invoke(null, args)!;
+        InventoryMutations mutations = new(changes, commerceDirectory, db, alerts, restock, clock);
+        return InventoryEndpoints.UpdateAsync(
+            id,
+            input,
+            CreateHttpContext(CommerceRole.Wholesaler),
+            mutations,
+            CancellationToken.None);
     }
 
     private static Task<IResult> InvokeDeliverySaveAsync(
