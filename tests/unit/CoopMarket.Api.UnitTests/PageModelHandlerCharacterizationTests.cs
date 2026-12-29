@@ -284,19 +284,19 @@ public sealed class PageModelHandlerCharacterizationTests
         using var okHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
         WholesalersModel okReq = AttachContext(new WholesalersModel(CreateApiClient(okHandler)), nickname: "Ally");
         RedirectToPageResult reqRedirect = Assert.IsType<RedirectToPageResult>(
-            await okReq.OnPostRequestAsync(Guid.Empty, BusinessId, "Hi", "Cork", 0, CancellationToken.None));
+            await okReq.OnPostRequestAsync(new AffiliationRequestForm(Guid.Empty, BusinessId, "Hi", "Cork", 0), CancellationToken.None));
         Assert.Equal("Affiliation request sent.", okReq.TempData["StatusMessage"]);
         Assert.Equal("Cork", reqRedirect.RouteValues!["query"]);
         Assert.Equal(1, reqRedirect.RouteValues["pageNumber"]);
 
         using var conflictHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Conflict));
         WholesalersModel conflictReq = AttachContext(new WholesalersModel(CreateApiClient(conflictHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await conflictReq.OnPostRequestAsync(AffiliationId, BusinessId, null, "Cork", 2, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await conflictReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, null, "Cork", 2), CancellationToken.None));
         Assert.Equal("You already have a waiting request or an active affiliation with this wholesaler.", conflictReq.TempData["ErrorMessage"]);
 
         using var notFoundHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
         WholesalersModel notFoundReq = AttachContext(new WholesalersModel(CreateApiClient(notFoundHandler)), nickname: "Ally");
-        Assert.IsType<RedirectToPageResult>(await notFoundReq.OnPostRequestAsync(AffiliationId, BusinessId, null, "Cork", 2, CancellationToken.None));
+        Assert.IsType<RedirectToPageResult>(await notFoundReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, null, "Cork", 2), CancellationToken.None));
         Assert.Equal("That wholesaler is no longer available.", notFoundReq.TempData["ErrorMessage"]);
 
         using var badRequestHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
@@ -310,7 +310,7 @@ public sealed class PageModelHandlerCharacterizationTests
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel badReq = AttachContext(new WholesalersModel(CreateApiClient(badRequestHandler)), nickname: "Ally");
-        Assert.IsType<PageResult>(await badReq.OnPostRequestAsync(AffiliationId, BusinessId, "x", "Cork", 3, CancellationToken.None));
+        Assert.IsType<PageResult>(await badReq.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "x", "Cork", 3), CancellationToken.None));
         Assert.False(badReq.ApiFailed);
         Assert.Equal("Cork", badReq.Query);
         Assert.Equal(3, badReq.PageNumber);
@@ -351,7 +351,7 @@ public sealed class PageModelHandlerCharacterizationTests
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
 
-        Assert.IsType<PageResult>(await model.OnPostRequestAsync(AffiliationId, Guid.Empty, "too long", "Cork", 2, CancellationToken.None));
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, Guid.Empty, "too long", "Cork", 2), CancellationToken.None));
 
         Assert.False(model.ApiFailed);
         Assert.Equal("Note is too long.", model.SummaryErrorMessage);
@@ -374,7 +374,7 @@ public sealed class PageModelHandlerCharacterizationTests
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
 
-        Assert.IsType<PageResult>(await model.OnPostRequestAsync(AffiliationId, BusinessId, "hi", "Cork", 2, CancellationToken.None));
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "hi", "Cork", 2), CancellationToken.None));
 
         Assert.False(model.ApiFailed);
         Assert.Equal("Choose a wholesaler.", model.SummaryErrorMessage);
@@ -397,7 +397,7 @@ public sealed class PageModelHandlerCharacterizationTests
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
 
-        Assert.IsType<PageResult>(await model.OnPostRequestAsync(AffiliationId, BusinessId, "hi", "Cork", 2, CancellationToken.None));
+        Assert.IsType<PageResult>(await model.OnPostRequestAsync(new AffiliationRequestForm(AffiliationId, BusinessId, "hi", "Cork", 2), CancellationToken.None));
 
         Assert.False(model.ApiFailed);
         Assert.True(model.ModelState.ContainsKey("territory"));
