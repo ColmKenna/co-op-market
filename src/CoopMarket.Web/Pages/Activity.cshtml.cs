@@ -70,6 +70,7 @@ public sealed class ActivityModel(
             AlertKind.ListingRemoved => $"{who} deleted a listing you asked for: {alert.Title}",
             AlertKind.MessageReceived => $"{who} wrote to you about: {alert.Title}",
             AlertKind.TermsProposed => $"{who} proposed terms for: {alert.Title}",
+            AlertKind.SharingPaymentReceived => $"{who} paid for {alert.Title}",
             AlertKind.TermsAgreed => $"{who} accepted your terms for: {alert.Title}",
             AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {alert.Title}",
             AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",

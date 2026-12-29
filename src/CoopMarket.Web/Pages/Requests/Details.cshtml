@@ -19,7 +19,11 @@
     }
     @if (Model.CannotAgree)
     {
-        <div class="alert alert-error" role="alert">You can't accept these terms now. The return date has passed, or the listing was deleted or promised to someone else.</div>
+        <div class="alert alert-error" role="alert">You can't accept these terms now. @(Model.Exchange is { IsProposalBlocked: true } ? "Another amount is paid, or is being paid." : "The return date has passed, or the listing was deleted or promised to someone else.")</div>
+    }
+    @if (Model.PaymentFailed)
+    {
+        <div class="alert alert-error" role="alert">The payment service isn't responding. Please try again in a few minutes. You can't be charged twice for the same terms.</div>
     }
     <partial name="_ValidationAlert" />
     string who = request.MemberName ?? "A former member";

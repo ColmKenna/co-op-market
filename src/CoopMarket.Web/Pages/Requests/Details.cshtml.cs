@@ -72,6 +72,13 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     /// <summary>Whether to offer the forms for terms and for ending the exchange.</summary>
     public bool CanChange => !IsSuspended && Exchange is { IsBeforeHandover: true };
 
+    /// <summary>Whether the agreed return date has passed, so that nothing can be paid or change hands until there is a new one.</summary>
+    public bool HasReturnDatePassed => Exchange?.Agreed?.ReturnBy < _today;
+
+    /// <summary>Whether to offer the member who asked to pay the agreed money.</summary>
+    public bool CanPay => CanChange && !HasReturnDatePassed && Current is { IsYours: true } &&
+                          Exchange is { AwaitsPayment: true, PaymentsEnabled: true };
+
     /// <summary>Made with each form, so that sending it twice sends one message.</summary>
     public Guid NextMessageId { get; } = Guid.NewGuid();
 
@@ -79,6 +86,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     [BindProperty] public string? Text { get; set; }
     [BindProperty] public string? InReturn { get; set; }
     [BindProperty] public string? ReturnBy { get; set; }
+    [BindProperty] public string? Amount { get; set; }
     [BindProperty] public string? Reason { get; set; }
     [BindProperty] public string? DueOn { get; set; }
     [BindProperty] public HandoverMethod? Method { get; set; }
@@ -94,6 +102,9 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
 
     /// <summary>Whether the terms are still there but can't be accepted.</summary>
     public bool CannotAgree { get; private set; }
+
+    /// <summary>Whether the payment service didn't answer, so that it isn't known whether anything was paid.</summary>
+    public bool PaymentFailed { get; private set; }
 
     /// <summary>Whether something else happened to the request before the member's click.</summary>
     public bool WasTooLate { get; private set; }
@@ -144,6 +155,11 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         TermsDto? terms = exchange.Proposed ?? exchange.Agreed;
         InReturn ??= terms?.InReturn;
         ReturnBy ??= terms?.ReturnBy?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // Once paid, only the same amount can be proposed. Until then, an amount that the member cleared stays blank.
+        if (exchange is { IsPaid: true, Payment: { } payment })
+            Amount = Euro.ToInput(payment.GrossCents);
+        else if (!ModelState.ContainsKey(nameof(Amount)) && terms?.AmountCents is { } cents)
+            Amount = Euro.ToInput(cents);
 
         HandoverPlanDto? plan = exchange.HandoverPlan;
         Method ??= plan?.Method;
@@ -166,7 +182,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
 
     public async Task<IActionResult> OnPostProposeAsync(Guid id, Guid messageId, CancellationToken cancellationToken) =>
         await FinishAsync(
-            id, await apiClient.ProposeTermsAsync(id, messageId, InReturn, ReturnBy, cancellationToken), cancellationToken);
+            id, await apiClient.ProposeTermsAsync(id, messageId, InReturn, ReturnBy, Amount, cancellationToken), cancellationToken);
 
     public async Task<IActionResult> OnPostAgreeAsync(Guid id, Guid proposalId, CancellationToken cancellationToken)
     {
@@ -174,6 +190,31 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
             id, await apiClient.AcceptTermsAsync(id, proposalId, cancellationToken), cancellationToken);
         CannotAgree = WasTooLate && Exchange?.Proposed?.Id == proposalId;
         WasTooLate &= !CannotAgree;
+        return page;
+    }
+
+    public async Task<IActionResult> OnPostPayAsync(Guid id, Guid termsId, CancellationToken cancellationToken)
+    {
+        ApiResult<SharingCheckoutDto> result = await apiClient.StartPaymentAsync(id, termsId, cancellationToken);
+        return result.Value?.Url is { } url
+            ? Redirect(url)
+            : await FinishPaymentAsync(id, result, cancellationToken);
+    }
+
+    /// <summary>Where the payment service sends the member once they have paid.</summary>
+    public async Task<IActionResult> OnGetPaymentAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishPaymentAsync(id, await apiClient.CheckPaymentAsync(id, cancellationToken), cancellationToken);
+
+    public async Task<IActionResult> OnPostStopPaymentAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishPaymentAsync(id, await apiClient.StopPaymentAsync(id, cancellationToken), cancellationToken);
+
+    private async Task<IActionResult> FinishPaymentAsync<T>(Guid id, ApiResult<T> result, CancellationToken cancellationToken)
+        where T : class
+    {
+        IActionResult page = await FinishAsync(id, result, cancellationToken);
+        // The exchange could be read again, so only the payment service is down.
+        PaymentFailed = ApiFailed && Exchange is not null;
+        ApiFailed &= !PaymentFailed;
         return page;
     }
 
@@ -211,7 +252,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     public async Task<IActionResult> OnPostGiveUpAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.GiveUpLoanAsync(id, cancellationToken), cancellationToken);
 
-    private Task<IActionResult> FinishAsync(Guid id, ApiResult<Done> result, CancellationToken cancellationToken) =>
+    private Task<IActionResult> FinishAsync<T>(Guid id, ApiResult<T> result, CancellationToken cancellationToken) where T : class =>
         this.FinishMutationAsync(
             result,
             new MutationReloadOptions

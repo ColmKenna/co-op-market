@@ -9,7 +9,8 @@
     string? Day(DateOnly? day) => day is { } date ? IrishTime.Describe(date) : null;
     bool isAgreed = exchange.Status == ExchangeStatus.Agreed;
     bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
-    bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy");
+    bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy") || IsWrong("amount");
+    string? due = exchange.Payment is { } money ? Euro.Describe(money.GrossCents) : null;
 }
 @foreach (ClaimDto claim in exchange.Claims ?? [])
 {
@@ -154,11 +155,65 @@
         }
     </section>
 }
+@if (exchange.IsPaid || exchange.AwaitsPayment)
+{
+    SharingPaymentDto payment = exchange.Payment!;
+    <section class="card">
+        <h2>Payment</h2>
+        @if (payment.PaidAtUtc is { } paidAt)
+        {
+            <p><strong>@(request.IsYours ? "You" : who) paid @due.</strong> We received it on @IrishTime.Describe(paidAt).</p>
+            @if (exchange.Status == ExchangeStatus.Cancelled)
+            {
+                <p>This was cancelled, but we can't refund payments yet.</p>
+            }
+            else if (!request.IsYours && payment.NetCents is { } net)
+            {
+                <p>Your share is @Euro.Describe(net). We can't pay it out to you yet.</p>
+            }
+        }
+        else if (Model.HasReturnDatePassed)
+        {
+            <p>@due isn't paid yet. Agree on a new return date below first.</p>
+        }
+        else if (!request.IsYours)
+        {
+            <p>Waiting for @who to pay @due. We tell you once it is paid.</p>
+        }
+        else if (!exchange.PaymentsEnabled)
+        {
+            <p>You agreed to pay @due, but payments are unavailable right now. Please try again later.</p>
+        }
+        else
+        {
+            <p>@(payment.CheckoutOpen ? $"You started paying {due}, but it isn't complete." : $"You agreed to pay {due}.") You pay by card on Stripe's website, and then come back here.</p>
+            @if (Model.CanPay)
+            {
+                <div class="actions">
+                    <form method="post" asp-page-handler="Pay" asp-route-id="@request.Id">
+                        <input type="hidden" name="termsId" value="@exchange.Agreed?.Id" />
+                        <button type="submit" class="btn btn-primary">@(payment.CheckoutOpen ? "Continue paying" : "Pay") @due</button>
+                    </form>
+                    @if (payment.CheckoutOpen)
+                    {
+                        <form method="post" asp-page-handler="StopPayment" asp-route-id="@request.Id">
+                            <button type="submit" class="btn btn-secondary">Stop this payment</button>
+                        </form>
+                    }
+                </div>
+            }
+        }
+    </section>
+}
 @if (isAgreed)
 {
     <section class="card">
         <h2>Handover</h2>
-        @if (!exchange.CanConfirm)
+        @if (exchange.AwaitsPayment && !Model.HasReturnDatePassed)
+        {
+            <p>Both of you can confirm it here once @(request.IsYours ? "you have" : $"{who} has") paid @due.</p>
+        }
+        else if (!exchange.CanConfirm)
         {
             <p>The return date has passed. Agree on a new one below before it changes hands.</p>
         }
@@ -206,6 +261,11 @@
         <dl class="details">
             <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
             <dd class="multiline">@agreed.InReturn</dd>
+            @if (agreed.AmountCents is { } agreedCents)
+            {
+                <dt>Money @giver @(request.IsYours ? "pay" : "pays")</dt>
+                <dd>@Euro.Describe(agreedCents)</dd>
+            }
             @if (agreed.ReturnBy is not null)
             {
                 <dt>Back by</dt>
@@ -223,6 +283,11 @@
         <dl class="details">
             <dt>In return, @giver @(request.IsYours ? "give" : "gives")</dt>
             <dd class="multiline">@proposed.InReturn</dd>
+            @if (proposed.AmountCents is { } proposedCents)
+            {
+                <dt>Money @giver @(request.IsYours ? "pay" : "pays")</dt>
+                <dd>@Euro.Describe(proposedCents)</dd>
+            }
             @if (proposed.ReturnBy is not null)
             {
                 <dt>Back by</dt>
@@ -233,7 +298,15 @@
         {
             <p>Until you both accept a change, the agreed terms above still apply.@(exchange.YouConfirmed || exchange.OtherConfirmed ? " After a change, both of you confirm the handover again." : "")</p>
         }
-        @if (!proposed.IsYours)
+        @if (exchange.IsProposalBlocked)
+        {
+            <p>@(exchange.IsPaid
+                ? $"This can't be accepted, because {due} is already paid. Propose the same amount to change anything else."
+                : request.IsYours
+                    ? $"This can't be accepted while you are paying {due}. Stop that payment above first."
+                    : $"This can't be accepted while {who} is paying {due}. They can stop that payment.")</p>
+        }
+        else if (!proposed.IsYours)
         {
             <form method="post" asp-page-handler="Agree" asp-route-id="@request.Id">
                 <input type="hidden" name="proposalId" value="@proposed.Id" />
@@ -253,6 +326,15 @@
                     <span id="inReturn-hint" class="hint">For example, "Nothing", "A dozen eggs" or "An hour of weeding".</span>
                     <span id="inReturn-error" asp-validation-for="InReturn"></span>
                 </div>
+                @if (exchange.PaymentsEnabled || exchange.IsPaid)
+                {
+                    <div class="field">
+                        <label for="amount">How much @(request.IsYours ? "do you" : $"does {who}") pay, in euro? (optional)</label>
+                        <input id="amount" name="amount" type="text" inputmode="decimal" value="@Model.Amount" readonly="@exchange.IsPaid" aria-describedby="amount-hint amount-error" />
+                        <span id="amount-hint" class="hint">@(exchange.IsPaid ? "This is already paid, so it can't change." : "For example, 12.50. It is paid by card here, before anything changes hands. Leave it blank for no money.")</span>
+                        <span id="amount-error" asp-validation-for="Amount"></span>
+                    </div>
+                }
                 @if (!isProduce)
                 {
                     <partial name="_DateRangeField" model="Model.ReturnByField" />
@@ -343,7 +425,7 @@
                     }
                     else if (message.InReturn is not null)
                     {
-                        <p class="multiline">Proposed terms. In return: @message.InReturn@(message.ReturnBy is null ? "" : $". Back by {Day(message.ReturnBy)}")</p>
+                        <p class="multiline">Proposed terms. In return: @message.InReturn@(message.AmountCents is { } cents ? $". Money: {Euro.Describe(cents)}" : "")@(message.ReturnBy is null ? "" : $". Back by {Day(message.ReturnBy)}")</p>
                     }
                     else
                     {
@@ -372,6 +454,10 @@
     <section class="card">
         <h2>@(isAgreed ? "Cancel" : "Not going ahead?")</h2>
         <p>@(isAgreed && !isProduce ? $"This ends the arrangement for both of you, and {(request.IsYours ? "the listing" : "your listing")} is offered to others again." : "This ends the arrangement for both of you.")</p>
+        @if (exchange.IsPaid)
+        {
+            <p><strong>@due is already paid, and we can't refund it yet.</strong></p>
+        }
         <details open="@IsWrong("reason")">
             <summary>@(isAgreed ? "Cancel what you agreed" : "End it without agreeing")</summary>
             <form method="post" asp-page-handler="Close" asp-route-id="@request.Id" class="form-stack">

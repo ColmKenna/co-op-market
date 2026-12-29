@@ -26,15 +26,41 @@ internal static class ConversationEndpoints
         exchanges.MapPut("/handover-plans/{planId:guid}", PlanHandoverAsync);
         exchanges.MapPost("/handover-plans/{planId:guid}/acceptance", AcceptPlanAsync);
         exchanges.MapPost("/closing", CloseAsync);
+        exchanges.MapPost("/payment", PayAsync);
+        // Someone can be suspended while they pay. This only records what the payment service confirms.
+        exchanges.MapPost("/payment/check", CheckPaymentAsync).AllowWhileSuspended();
+        exchanges.MapPost("/payment/expire", ExpireCheckoutAsync);
     }
+
+    private static Task<IResult> PayAsync(
+        Guid id, CheckoutRequest form, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
+        SharingPayments payments, CancellationToken token) =>
+        AsPartyAsync(id, user, conversations, members,
+            (exchange, member) => exchange.Request.SeekerId == member.Id
+                ? payments.StartAsync(exchange, form.TermsId, token)
+                : Task.FromResult(Results.Forbid()), token);
+
+    private static Task<IResult> CheckPaymentAsync(
+        Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, SharingPayments payments,
+        CancellationToken token) =>
+        AsPartyAsync(id, user, conversations, members,
+            (exchange, _) => payments.RefreshAsync(exchange, expire: false, token), token);
+
+    private static Task<IResult> ExpireCheckoutAsync(
+        Guid id, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, SharingPayments payments,
+        CancellationToken token) =>
+        AsPartyAsync(id, user, conversations, members,
+            (exchange, member) => exchange.Request.SeekerId == member.Id
+                ? payments.RefreshAsync(exchange, expire: true, token)
+                : Task.FromResult(Results.Forbid()), token);
 
     private static Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, Claims claims, IMemberDirectory members, TimeProvider clock,
-        CancellationToken cancellationToken) =>
+        ISharingCheckout checkout, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => Results.Ok(await BuildExchangeResponseAsync(
-                exchange, member, conversations, reviews, claims, members, clock, cancellationToken)),
+                exchange, member, conversations, reviews, claims, members, clock, checkout.IsConfigured, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> SendMessageAsync(
@@ -70,7 +96,7 @@ internal static class ConversationEndpoints
 
     private static Task<IResult> ProposeAsync(
         Guid id, Guid messageId, ProposalRequest form, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
-        TimeProvider clock, CancellationToken cancellationToken) =>
+        ISharingCheckout checkout, TimeProvider clock, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) =>
@@ -78,6 +104,18 @@ internal static class ConversationEndpoints
                 string inReturn = form.InReturn?.Trim() ?? "";
                 DateOnly? returnBy = null;
                 var errors = new Dictionary<string, string[]>();
+                int? amountCents = null;
+                if (!string.IsNullOrWhiteSpace(form.Amount))
+                {
+                    if (!checkout.IsConfigured)
+                        errors["amount"] = ["Payments are unavailable. Leave the amount blank or try again later."];
+                    else if (ParseAmount(form.Amount) is { } cents)
+                        amountCents = cents;
+                    else
+                        errors["amount"] = ["Enter an amount such as 12.50, from 0.50 to 999999.99, or leave it blank."];
+                }
+                if (exchange.Payment is { PaidAtUtc: not null } paid && paid.GrossCents != amountCents)
+                    errors["amount"] = ["This is already paid, so the amount can't change."];
                 if (inReturn.Length is 0 or > ExchangeMessage.InReturnMaxLength)
                     errors["inReturn"] = [$"Say what is given in return, or \"Nothing\", in up to {ExchangeMessage.InReturnMaxLength} characters."];
                 if (exchange.Request.ListingKind == ListingKind.Item)
@@ -101,11 +139,21 @@ internal static class ConversationEndpoints
                         SentAtUtc = clock.GetUtcNow(),
                         Text = "",
                         InReturn = inReturn,
+                        AmountCents = amountCents,
                         ReturnBy = returnBy
                     },
                     cancellationToken));
             },
             cancellationToken);
+
+    internal static int? ParseAmount(string input)
+    {
+        string value = input.Trim();
+        if (value.Length > 9 || !decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal amount)
+            || amount is < 0.50m or > 999999.99m || amount.Scale > 2)
+            return null;
+        return (int)(amount * 100);
+    }
 
     private static Task<IResult> AgreeAsync(
         Guid id, Guid messageId, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, TimeProvider clock,
@@ -187,7 +235,7 @@ internal static class ConversationEndpoints
 
     private static async Task<ExchangeResponse> BuildExchangeResponseAsync(
         Exchange exchange, MemberSummary member, Conversations conversations, Reviews reviews, Claims claims,
-        IMemberDirectory members, TimeProvider clock, CancellationToken cancellationToken)
+        IMemberDirectory members, TimeProvider clock, bool paymentsEnabled, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
         Guid otherMemberId = exchange.Request.OtherMember(member.Id);
@@ -209,13 +257,13 @@ internal static class ConversationEndpoints
             exchange.Status, agreed, exchange.AgreedAtUtc, proposed,
             exchange.ClosedById is { } closer ? closer == member.Id : null, exchange.ClosedAtUtc, exchange.CloseReason,
             exchange.ConfirmedAtUtc(member.Id) is not null, exchange.ConfirmedAtUtc(otherMemberId) is not null,
-            exchange.Status == ExchangeStatus.Agreed && !(agreed?.ReturnBy < today),
+            exchange.Status == ExchangeStatus.Agreed && !exchange.AwaitingPayment && !(agreed?.ReturnBy < today),
             exchange.DueOn, exchange.IsOverdue(today), exchange.ReturnedAtUtc, exchange.WasMemberUnavailable, isOtherSuspended,
             DescribeReview(written, member.Id, isYours: true), DescribeReview(written, member.Id, isYours: false),
             [.. messages.Select(message => MapMessage(message, member.Id))],
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims, isOwner && Claims.CanGiveUp(exchange, raised), exchange.AskedDueOn,
-            MapHandoverPlan(exchange.HandoverPlan, member.Id));
+            MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange.Payment), paymentsEnabled);
     }
 
     private sealed record ExchangeDetails(
@@ -246,7 +294,7 @@ internal static class ConversationEndpoints
             ? new MessageResponse(message.Id, false, "", null, null, message.SentAtUtc, true)
             : new MessageResponse(
                 message.Id, message.AuthorId == memberId, message.Text, message.InReturn, message.ReturnBy,
-                message.SentAtUtc, false);
+                message.SentAtUtc, false, message.AmountCents);
 
     private static ReviewResponse? DescribeReview(List<Review> written, Guid memberId, bool isYours) =>
         written.Find(review => review.AuthorId == memberId == isYours) is { } review
@@ -259,6 +307,6 @@ internal static class ConversationEndpoints
         messageId is not null &&
         (messages.Find(message => message.Id == messageId) ??
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
-            ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy)
+            ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy, message.AmountCents)
             : null;
 }

@@ -83,6 +83,10 @@ var coopMarketApi = builder.AddDotnetProject("coopmarket-api", "../CoopMarket.Ap
     .WithEnvironment("Email__FromAddress", "notifications@example.com")
     .WithEnvironment("Email__WebsiteUrl", "https://localhost:7203");
 
+// Optional. Without it, members can't include money in what they agree.
+if (!string.IsNullOrEmpty(builder.Configuration["Parameters:stripe-test-secret-key"]))
+    coopMarketApi.WithEnvironment("SharingPayments__StripeSecretKey", builder.AddParameter("stripe-test-secret-key", true));
+
 builder.AddDotnetProject("coopmarket-web", "../CoopMarket.Web/CoopMarket.Web.csproj")
     .WithHttpsEndpoint(7203, name: "https")
     .WithReference(coopMarketApi)

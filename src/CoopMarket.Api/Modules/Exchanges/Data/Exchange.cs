@@ -45,6 +45,9 @@ internal sealed class Exchange
     /// <summary>The message with the terms that apply, or null until both accept some.</summary>
     public Guid? AgreedId { get; set; }
 
+    public SharingPayment? Payment { get; set; }
+    public bool AwaitingPayment => Payment is { PaidAtUtc: null };
+
     public DateTimeOffset? AgreedAtUtc { get; set; }
     public Guid? ClosedById { get; set; }
     public DateTimeOffset? ClosedAtUtc { get; set; }
@@ -108,13 +111,25 @@ internal sealed class Exchange
         memberId == Request.SharerId ? SharerConfirmedAtUtc : SeekerConfirmedAtUtc;
 
     /// <summary>Applies the terms that both members accepted now.</summary>
-    public void Agree(Guid proposalId, DateTimeOffset now)
+    public bool Agree(ExchangeMessage proposal, DateTimeOffset now)
     {
+        if (ProposalId != proposal.Id || !IsBeforeHandover)
+            return false;
+
+        // A checkout already issued for this amount can still settle. Date changes are safe.
+        if (Payment?.GrossCents != proposal.AmountCents)
+        {
+            if (Payment?.SessionId is not null)
+                return false;
+            Payment = proposal.AmountCents is { } amount ? new SharingPayment { GrossCents = amount } : null;
+        }
+
         Status = ExchangeStatus.Agreed;
         ProposalId = null;
-        AgreedId = proposalId;
+        AgreedId = proposal.Id;
         AgreedAtUtc = now;
         SharerConfirmedAtUtc = SeekerConfirmedAtUtc = null;
+        return true;
     }
 
     /// <summary>Records whether a member says that it changed hands. Call <see cref="HandOver" /> once both do.</summary>
@@ -213,6 +228,9 @@ internal sealed class ExchangeMessage
 
     /// <summary>What the seeker gives in return, in the member's words. Null when the message proposes nothing.</summary>
     public string? InReturn { get; init; }
+
+    /// <summary>Optional euro cents, separate from anything offered in kind.</summary>
+    public int? AmountCents { get; init; }
 
     /// <summary>The day a lent item comes back. Null for produce, and when the message proposes nothing.</summary>
     public DateOnly? ReturnBy { get; init; }

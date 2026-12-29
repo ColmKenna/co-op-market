@@ -37,7 +37,8 @@ internal sealed class Conversations(
     async Task<IReadOnlyList<ConversationMessage>> IConversationDirectory.ReadAsync(Guid id, CancellationToken cancellationToken) =>
     [
         .. (await FindMessagesAsync(id, cancellationToken)).Select(message => new ConversationMessage(
-            message.AuthorId, message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message is { IsDeleted: true, MustErase: false }))
+            message.AuthorId, message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message is { IsDeleted: true, MustErase: false },
+            message.AmountCents))
     ];
 
     public Task<ExchangeMessage?> FindMessageAsync(Guid? id, CancellationToken cancellationToken) =>
@@ -73,7 +74,8 @@ internal sealed class Conversations(
         // The same form may have been sent twice.
         return await db.Messages.AnyAsync(
             sent => sent.Id == message.Id && sent.ExchangeId == message.ExchangeId && sent.AuthorId == message.AuthorId &&
-                    sent.Text == message.Text && sent.InReturn == message.InReturn,
+                    sent.Text == message.Text && sent.InReturn == message.InReturn && sent.ReturnBy == message.ReturnBy &&
+                    sent.AmountCents == message.AmountCents,
             cancellationToken);
     }
 
@@ -84,7 +86,9 @@ internal sealed class Conversations(
     /// </returns>
     public async Task<bool> AgreeAsync(Guid id, Guid proposalId, Guid memberId, DateOnly today, CancellationToken cancellationToken)
     {
-        if (await LoadAgreementTargetAsync(id, proposalId, memberId, today, cancellationToken) is not { } exchange)
+        if (await FindAsync(id, cancellationToken) is not { IsBeforeHandover: true } exchange ||
+            await FindMessageAsync(proposalId, cancellationToken) is not { } proposal ||
+            !CanAcceptProposal(proposal, id, memberId, today))
             return false;
         if (exchange.AgreedId == proposalId)
             return true; // the same click, sent twice
@@ -95,7 +99,7 @@ internal sealed class Conversations(
 
         bool agreed = await exchanges.ChangeAsync(
             id,
-            current => TryApplyAgreement(current, proposalId, memberId),
+            current => TryApplyAgreement(current, proposal, memberId),
             cancellationToken);
 
         if (!agreed && isLent)
@@ -171,26 +175,14 @@ internal sealed class Conversations(
         return closed;
     }
 
-    private async Task<Exchange?> LoadAgreementTargetAsync(
-        Guid id, Guid proposalId, Guid memberId, DateOnly today, CancellationToken cancellationToken)
-    {
-        if (await FindAsync(id, cancellationToken) is not { IsBeforeHandover: true } exchange)
-            return null;
-        if (await FindMessageAsync(proposalId, cancellationToken) is not { } proposal || !CanAcceptProposal(proposal, id, memberId, today))
-            return null;
-
-        return exchange;
-    }
-
     private static bool CanAcceptProposal(ExchangeMessage proposal, Guid exchangeId, Guid memberId, DateOnly today) =>
         proposal.ExchangeId == exchangeId && proposal.AuthorId != memberId && !(proposal.ReturnBy < today);
 
-    private bool TryApplyAgreement(Exchange current, Guid proposalId, Guid memberId)
+    private bool TryApplyAgreement(Exchange current, ExchangeMessage proposal, Guid memberId)
     {
-        if (current.ProposalId != proposalId)
+        if (!current.Agree(proposal, clock.GetUtcNow()))
             return false;
 
-        current.Agree(proposalId, clock.GetUtcNow());
         exchanges.AlertOther(current, memberId, AlertKind.TermsAgreed);
         return true;
     }

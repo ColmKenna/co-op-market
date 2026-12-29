@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227192313_AddMemberLookupIndexes";
+    public override string LastMigrationId => "20261229191130_AddSharingPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -304,6 +304,9 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<int?>("AmountCents")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("AuthorId")
                     .HasColumnType("uniqueidentifier");
 
@@ -539,7 +542,48 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                             .HasForeignKey("ExchangeId");
                     });
 
+                b.OwnsOne("CoopMarket.Api.Modules.Exchanges.Data.SharingPayment", "Payment", b1 =>
+                    {
+                        b1.Property<Guid>("ExchangeId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<int>("GrossCents")
+                            .HasColumnType("int");
+
+                        b1.Property<int?>("NetCents")
+                            .HasColumnType("int");
+
+                        b1.Property<DateTimeOffset?>("NextCheckAtUtc")
+                            .HasColumnType("datetimeoffset");
+
+                        b1.Property<DateTimeOffset?>("PaidAtUtc")
+                            .HasColumnType("datetimeoffset");
+
+                        b1.Property<int?>("PlatformShareCents")
+                            .HasColumnType("int");
+
+                        b1.Property<string>("SessionId")
+                            .HasMaxLength(255)
+                            .HasColumnType("nvarchar(255)");
+
+                        b1.HasKey("ExchangeId");
+
+                        b1.HasIndex("NextCheckAtUtc")
+                            .HasFilter("[Payment_NextCheckAtUtc] IS NOT NULL");
+
+                        b1.HasIndex("SessionId")
+                            .IsUnique()
+                            .HasFilter("[Payment_SessionId] IS NOT NULL");
+
+                        b1.ToTable("Exchanges", "exchanges");
+
+                        b1.WithOwner()
+                            .HasForeignKey("ExchangeId");
+                    });
+
                 b.Navigation("HandoverPlan");
+
+                b.Navigation("Payment");
 
                 b.Navigation("Request");
             });

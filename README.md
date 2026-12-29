@@ -10,7 +10,7 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. If the terms include money, whoever asked pays it by card before anything changes hands. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).
@@ -64,6 +64,14 @@ dotnet user-secrets set "Parameters:seed-test-user-password" "<test user's passw
 ```
 
 For the three passwords, use at least 8 characters with upper-case and lower-case letters, a digit and a symbol. SQL Server rejects weaker ones.
+
+To try payments between members, also store the secret key of a [Stripe sandbox](https://docs.stripe.com/sandboxes), which starts with `sk_test_`. Without it, members can't include money in what they agree:
+
+```pwsh
+dotnet user-secrets set "Parameters:stripe-test-secret-key" "<Stripe test secret key>" --project src/AppHost
+```
+
+Pay with the card number `4242 4242 4242 4242`, or `4000 0000 0000 0002` to see a card refused. Use any future expiry date and any CVC.
 
 ### 2. Start it
 
@@ -415,6 +423,7 @@ Keep passwords and client secrets in user secrets or your secret store, not in `
 | `IdentityServer:TokenLifetimes:*` | 3600, 300, 300 | Access token, identity token and authorization code lifetimes in seconds, for clients the server adds in Development. Set other clients' lifetimes in the console |
 | `Moderation:HistoryYears` | 6 | For the API: how long a closed report is kept, from 1 to 100 |
 | `AccountDeletion:ClientId` | `coopmarket-api` | For the API: the client that the sign-in server lets delete accounts |
+| `SharingPayments:StripeSecretKey` | none | For the API: lets members include money in what they agree. Only Stripe test keys (`sk_test_…`) work, because the site can't refund or pay out yet. Any other key leaves payments off |
 | `Suspension:HistoryYears` | 6 | For the API: how long a suspension is kept after it ended, from 1 to 100 |
 | `Seed:*` | | Accounts and clients to add. Development only, and usually set by the AppHost |
 

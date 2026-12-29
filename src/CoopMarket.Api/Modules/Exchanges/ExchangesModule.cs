@@ -18,6 +18,10 @@ internal static class ExchangesModule
         builder.Services.AddScoped<ListingUpdates>();
         builder.Services.AddScoped<Conversations>();
         builder.Services.AddScoped<IConversationDirectory>(services => services.GetRequiredService<Conversations>());
+        builder.Services.AddHttpClient<ISharingCheckout, StripeCheckout>();
+        builder.Services.AddScoped<SharingPayments>();
+        builder.Services.AddEveryMinute((services, token) =>
+            services.GetRequiredService<SharingPayments>().CheckDueAsync(token));
         builder.Services.AddScoped<Loans>();
         builder.Services.AddScoped<Claims>();
         builder.Services.AddScoped<IClaimDesk, ClaimDesk>();

@@ -1,0 +1,136 @@
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
+using CoopMarket.Api.Modules.Exchanges.Data;
+using CoopMarket.Api.Places;
+using Microsoft.EntityFrameworkCore;
+
+namespace CoopMarket.Api.Modules.Exchanges;
+
+internal sealed record PaymentResponse(int GrossCents, int? PlatformShareCents, int? NetCents, DateTimeOffset? PaidAtUtc, bool CheckoutOpen)
+{
+    public static PaymentResponse? From(SharingPayment? payment) => payment is null ? null :
+        new(payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc,
+            payment is { SessionId: not null, PaidAtUtc: null });
+}
+
+internal sealed record CheckoutResponse(string? Url);
+
+internal sealed class SharingPayments(
+    ExchangesDbContext db, ExchangeWriter writer, ISharingCheckout checkout, AlertSender<ExchangesDbContext> alerts, TimeProvider clock)
+{
+    public async Task<IResult> StartAsync(Exchange exchange, Guid termsId, CancellationToken token)
+    {
+        if (exchange.Status != ExchangeStatus.Agreed || exchange.AgreedId != termsId || exchange.Payment is not { } payment)
+            return Results.Conflict();
+        if (payment.PaidAtUtc is not null)
+            return Results.Ok(new CheckoutResponse(null));
+
+        DateOnly today = Ireland.Today(clock);
+        if (!await db.Messages.AnyAsync(m => m.Id == termsId && (m.ReturnBy == null || m.ReturnBy >= today), token))
+            return Results.Conflict();
+
+        if (payment.SessionId is not null)
+        {
+            CheckoutSession? existing = await CheckAsync(exchange, expire: false, token);
+            return existing is null ? Unavailable() : Results.Ok(new CheckoutResponse(existing.Url));
+        }
+
+        // Retries for the same version share a session. Never release its URL before the row is saved.
+        string key = $"sharing-{termsId:N}-{Convert.ToHexString(exchange.Version)}";
+        if (await checkout.CreateAsync(exchange.Id, payment.GrossCents, key, token) is not { Status: "open" } session)
+            return Unavailable();
+
+        bool saved = await writer.ChangeAsync(exchange.Id, current =>
+        {
+            if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId ||
+                current.Payment is not { PaidAtUtc: null } pending)
+                return false;
+            if (pending.SessionId is not null)
+                return pending.SessionId == session.Id;
+
+            pending.SessionId = session.Id;
+            pending.NextCheckAtUtc = clock.GetUtcNow().AddMinutes(1);
+            return true;
+        }, token);
+        return saved ? Results.Ok(new CheckoutResponse(session.Url)) : Results.Conflict();
+    }
+
+    public async Task<IResult> RefreshAsync(Exchange exchange, bool expire, CancellationToken token)
+    {
+        if (exchange.Payment is not { SessionId: not null, PaidAtUtc: null })
+            return Results.NoContent();
+
+        CheckoutSession? session = await CheckAsync(exchange, expire, token);
+        // Stripe doesn't expire a session that was paid in the meantime. Find out whether that is why.
+        if (session is null && expire)
+            session = await CheckAsync(exchange, expire: false, token);
+        return session is null || (expire && session.Status == "open") ? Unavailable() : Results.NoContent();
+    }
+
+    private async Task<CheckoutSession?> CheckAsync(Exchange exchange, bool expire, CancellationToken token)
+    {
+        SharingPayment payment = exchange.Payment!;
+        CheckoutSession? session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, expire, token);
+        if (session is null || session.Status == "open")
+            return session;
+
+        await writer.ChangeAsync(exchange.Id, current => Apply(current, session), token);
+        return session;
+    }
+
+    private bool Apply(Exchange current, CheckoutSession session)
+    {
+        if (current.Payment is not { PaidAtUtc: null } payment || payment.SessionId != session.Id)
+            return false;
+
+        if (session.Status == "paid")
+        {
+            payment.Complete(clock.GetUtcNow());
+            writer.AlertOther(current, current.Request.SeekerId, AlertKind.SharingPaymentReceived);
+            return true;
+        }
+
+        if (session.Status != "expired")
+            return false;
+        payment.SessionId = null;
+        payment.NextCheckAtUtc = null;
+        return true;
+    }
+
+    // A member can close the browser without returning from checkout. Check those sessions too.
+    public async Task CheckDueAsync(CancellationToken token)
+    {
+        if (!checkout.IsConfigured)
+            return;
+
+        DateTimeOffset now = clock.GetUtcNow();
+        List<Exchange> due = await db.Exchanges.Include(e => e.Request)
+            .Where(e => e.Payment!.NextCheckAtUtc <= now)
+            .OrderBy(e => e.Payment!.NextCheckAtUtc).ThenBy(e => e.Id).Take(25).ToListAsync(token);
+        if (due.Count == 0)
+            return;
+
+        foreach (Exchange exchange in due)
+        {
+            SharingPayment payment = exchange.Payment!;
+            CheckoutSession? session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, false, token);
+            if (session is { Status: "open" } && !exchange.IsBeforeHandover)
+                session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, true, token);
+            if (session is null || !Apply(exchange, session))
+                payment.NextCheckAtUtc = clock.GetUtcNow().AddMinutes(1);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A return from checkout or a change to the exchange won. Retry the unsaved batch next tick.
+            return;
+        }
+        await alerts.DeliverAsync(token);
+    }
+
+    private static IResult Unavailable() => Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+}

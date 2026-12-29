@@ -209,9 +209,11 @@ internal sealed record CaseResponse(
 
 /// <param name="AuthorName">Who wrote it, or null when they left.</param>
 /// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
+/// <param name="AmountCents">The money in the terms it proposes, in euro cents, or null.</param>
 internal sealed record ReadMessageResponse(
-    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted)
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted, int? AmountCents)
 {
     public static ReadMessageResponse From(ConversationMessage message, Dictionary<Guid, string> names) => new(
-        names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message.IsDeleted);
+        names.GetValueOrDefault(message.AuthorId), message.Text, message.InReturn, message.ReturnBy, message.SentAtUtc, message.IsDeleted,
+        message.AmountCents);
 }

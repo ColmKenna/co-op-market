@@ -6,7 +6,10 @@ internal sealed record MessageRequest(string? Text);
 
 /// <param name="InReturn">What the seeker gives in return.</param>
 /// <param name="ReturnBy">The day a lent item comes back, such as 2026-12-31. Ignored for produce.</param>
-internal sealed record ProposalRequest(string? InReturn, string? ReturnBy);
+/// <param name="Amount">Optional amount in euro, using a decimal point.</param>
+internal sealed record ProposalRequest(string? InReturn, string? ReturnBy, string? Amount = null);
+
+internal sealed record CheckoutRequest(Guid TermsId);
 
 /// <param name="Reason">Why. Needed once terms are agreed.</param>
 internal sealed record ClosingRequest(string? Reason);
@@ -44,7 +47,7 @@ internal sealed record LoanResponse(Guid Id, string ListingTitle, string? Member
 /// <param name="IsYours">Whether whoever asks proposed them.</param>
 /// <param name="InReturn">What the seeker gives in return.</param>
 /// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
-internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy);
+internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents);
 
 /// <param name="Id">The message.</param>
 /// <param name="IsYours">Whether whoever asks wrote it.</param>
@@ -54,7 +57,7 @@ internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, Dat
 /// <param name="SentAtUtc">When it was sent.</param>
 /// <param name="IsDeleted">Whether its author left, so that what it said is gone.</param>
 internal sealed record MessageResponse(
-    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);
+    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted, int? AmountCents = null);
 
 /// <param name="Status">How the exchange stands.</param>
 /// <param name="Agreed">The terms that apply, or null.</param>
@@ -84,4 +87,4 @@ internal sealed record ExchangeResponse(
     DateTimeOffset? ClosedAtUtc, string? CloseReason, bool YouConfirmed, bool OtherConfirmed, bool CanConfirm,
     DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
     IReadOnlyList<MessageResponse> Messages, IReadOnlyList<ClaimResponse> Claims, IReadOnlyList<ClaimKind> PossibleClaims,
-    bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan);
+    bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan, PaymentResponse? Payment, bool PaymentsEnabled);

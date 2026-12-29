@@ -57,9 +57,10 @@ internal sealed record ClaimCaseQuestionResponse(
 /// <param name="HandedOverAtUtc">When both had confirmed that it changed hands.</param>
 /// <param name="DueOn">The last day of the loan, with any extensions.</param>
 /// <param name="ReturnedAtUtc">When the owner confirmed that it is back, or null.</param>
+/// <param name="AmountCents">The money that they agreed, in euro cents, or null.</param>
 internal sealed record ClaimLoanResponse(
     ExchangeStatus Status, string? InReturn, DateOnly? ReturnBy, DateTimeOffset? AgreedAtUtc, DateTimeOffset? HandedOverAtUtc,
-    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc)
+    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc, int? AmountCents)
 {
     public static ClaimLoanResponse From(ClaimFile file)
     {
@@ -69,7 +70,7 @@ internal sealed record ClaimLoanResponse(
             : exchange.SeekerConfirmedAtUtc;
         return new ClaimLoanResponse(
             exchange.Status, file.Agreed?.InReturn, file.Agreed?.ReturnBy, exchange.AgreedAtUtc, handedOver, exchange.DueOn,
-            exchange.ReturnedAtUtc);
+            exchange.ReturnedAtUtc, file.Agreed?.AmountCents);
     }
 }
 

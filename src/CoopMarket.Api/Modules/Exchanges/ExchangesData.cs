@@ -82,7 +82,10 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
     {
         exchange.Status,
         AgreedTerms = messages.FirstOrDefault(message => message.Id == exchange.AgreedId) is { } terms
-            ? new { terms.InReturn, terms.ReturnBy }
+            ? new { terms.InReturn, terms.ReturnBy, terms.AmountCents }
+            : null,
+        Payment = exchange.Payment is { } payment
+            ? new { payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc }
             : null,
         AgreedAt = exchange.AgreedAtUtc,
         HandoverPlan = exchange.HandoverPlan is { } plan
@@ -105,6 +108,7 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
         SentAt = message.SentAtUtc,
         Text = message.IsDeleted ? "" : message.Text,
         ProposesInReturn = message.IsDeleted ? null : message.InReturn,
+        ProposesAmountCents = message.IsDeleted ? null : message.AmountCents,
         ProposesReturnBy = message.IsDeleted ? null : message.ReturnBy,
         Note = message.IsDeleted ? Deleted : null
     };

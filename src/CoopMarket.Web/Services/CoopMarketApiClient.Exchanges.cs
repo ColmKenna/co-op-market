@@ -43,10 +43,10 @@ public sealed partial class CoopMarketApiClient
 
     /// <summary>Proposes terms, in place of any that wait for an answer. Safe to repeat.</summary>
     public Task<ApiResult<Done>> ProposeTermsAsync(
-        Guid requestId, Guid messageId, string? inReturn, string? returnBy, CancellationToken cancellationToken) =>
+        Guid requestId, Guid messageId, string? inReturn, string? returnBy, string? amount, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PutAsJsonAsync(
-                $"/api/v1/exchanges/{requestId}/proposals/{messageId}", new { inReturn, returnBy }, token),
+                $"/api/v1/exchanges/{requestId}/proposals/{messageId}", new { inReturn, returnBy, amount }, token),
             Nothing, cancellationToken);
 
     public Task<ApiResult<Done>> AcceptTermsAsync(Guid requestId, Guid proposalId, CancellationToken cancellationToken) =>
@@ -54,6 +54,26 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.PostAsync(
                 $"/api/v1/exchanges/{requestId}/proposals/{proposalId}/acceptance", content: null, token),
             Nothing, cancellationToken);
+
+    /// <summary>Opens a page to pay what the member agreed to, or the one that is open already. Safe to repeat.</summary>
+    /// <param name="requestId">The request that led to the exchange.</param>
+    /// <param name="termsId">The agreed terms that the member saw.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    public Task<ApiResult<SharingCheckoutDto>> StartPaymentAsync(Guid requestId, Guid termsId, CancellationToken cancellationToken) =>
+        SendAsync<SharingCheckoutDto>(
+            token => httpClient.PostAsJsonAsync($"/api/v1/exchanges/{requestId}/payment", new { termsId }, token), cancellationToken);
+
+    /// <summary>Records the payment if it is complete. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> CheckPaymentAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/payment/check", content: null, token), Nothing,
+            cancellationToken);
+
+    /// <summary>Closes the payment page, so that nothing can be paid there any more. Safe to repeat.</summary>
+    public Task<ApiResult<Done>> StopPaymentAsync(Guid requestId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/exchanges/{requestId}/payment/expire", content: null, token), Nothing,
+            cancellationToken);
 
     /// <summary>Ends an exchange before anything changes hands.</summary>
     public Task<ApiResult<Done>> CloseExchangeAsync(Guid requestId, string? reason, CancellationToken cancellationToken) =>

@@ -18,5 +18,6 @@ internal sealed record ConversationParties(Guid Id, Guid SeekerId, Guid SharerId
 }
 
 /// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
+/// <param name="AmountCents">The money in the terms it proposes, in euro cents, or null.</param>
 internal sealed record ConversationMessage(
-    Guid AuthorId, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted);
+    Guid AuthorId, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted, int? AmountCents);

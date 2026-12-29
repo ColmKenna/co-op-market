@@ -19,6 +19,7 @@ internal static class AlertEmailContent
             AlertKind.ListingRemoved or
             AlertKind.MessageReceived or
             AlertKind.TermsProposed or
+            AlertKind.SharingPaymentReceived or
             AlertKind.TermsAgreed or
             AlertKind.ExchangeAbandoned or
             AlertKind.ExchangeCancelled or
@@ -131,6 +132,7 @@ internal static class AlertEmailContent
         AlertKind.ListingRemoved => $"{who} deleted a listing you asked for: {title}",
         AlertKind.MessageReceived => $"{who} wrote to you about: {title}",
         AlertKind.TermsProposed => $"{who} proposed terms for: {title}",
+        AlertKind.SharingPaymentReceived => $"{who} paid for {title}",
         AlertKind.TermsAgreed => $"{who} accepted your terms for: {title}",
         AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {title}",
         AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {title}",

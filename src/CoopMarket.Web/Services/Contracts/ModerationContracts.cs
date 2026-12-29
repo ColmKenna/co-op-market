@@ -140,5 +140,7 @@ public sealed record CaseDto(
 /// <summary>A message in a conversation that a moderator opened.</summary>
 /// <param name="AuthorName">Who wrote it, or null when they left.</param>
 /// <param name="IsDeleted">Whether the text is gone, because its author left.</param>
+/// <param name="AmountCents">The money in the terms it proposes, in euro cents, or null.</param>
 public sealed record ReadMessageDto(
-    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false);
+    string? AuthorName, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false,
+    int? AmountCents = null);

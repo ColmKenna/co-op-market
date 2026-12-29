@@ -196,7 +196,8 @@ public enum AlertKind
     RatingAsked = 71,
 
     /// <summary>A moderator removed a rating that the member wrote. It is about the case, and the title says which rating.</summary>
-    OwnRatingTakenDown = 72
+    OwnRatingTakenDown = 72,
+    SharingPaymentReceived = 73
 }
 
 /// <summary>Something a member should know about.</summary>

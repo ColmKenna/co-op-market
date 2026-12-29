@@ -9,7 +9,7 @@
     {
         <li>
             <div class="hint">@(message.AuthorName ?? "A former member"), @IrishTime.Describe(message.SentAtUtc)</div>
-            <p class="multiline">@(message.IsDeleted ? "Message deleted" : message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
+            <p class="multiline">@(message.IsDeleted ? "Message deleted" : message.InReturn is null ? message.Text : $"Proposed terms. In return: {message.InReturn}{(message.AmountCents is { } cents ? $". Money: {Euro.Describe(cents)}" : "")}{(message.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")}")</p>
         </li>
     }
 </ol>

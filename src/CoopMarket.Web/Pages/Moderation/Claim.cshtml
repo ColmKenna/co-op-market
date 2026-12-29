@@ -100,7 +100,7 @@
             @if (current.Loan.InReturn is { } inReturn)
             {
                 <dt>Agreed on @IrishTime.Describe(current.Loan.AgreedAtUtc!.Value)</dt>
-                <dd class="multiline">In return: @inReturn@(current.Loan.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")</dd>
+                <dd class="multiline">In return: @inReturn@(current.Loan.AmountCents is { } cents ? $". Money: {Euro.Describe(cents)}" : "")@(current.Loan.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")</dd>
             }
             @if (current.Loan.HandedOverAtUtc is { } handedOver)
             {

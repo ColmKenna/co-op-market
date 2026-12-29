@@ -66,13 +66,26 @@ public sealed record HandoverPlanDto(
 /// <param name="Id">The proposal, to accept it by.</param>
 /// <param name="IsYours">Whether the member proposed them.</param>
 /// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
-public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy);
+/// <param name="AmountCents">What the member who asked pays, in euro cents, or null when no money is involved.</param>
+public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents = null);
+
+/// <summary>The money in the agreed terms.</summary>
+/// <param name="PlatformShareCents">What the platform keeps, once it is paid.</param>
+/// <param name="NetCents">What the owner gets, once it is paid.</param>
+/// <param name="CheckoutOpen">Whether a payment page is open, so that it could still be paid there.</param>
+public sealed record SharingPaymentDto(
+    int GrossCents, int? PlatformShareCents = null, int? NetCents = null, DateTimeOffset? PaidAtUtc = null, bool CheckoutOpen = false);
+
+/// <param name="Url">Where to pay, or null when it is paid already.</param>
+public sealed record SharingCheckoutDto(string? Url);
 
 /// <param name="Text">Empty when the message only proposes terms.</param>
 /// <param name="InReturn">Part of the terms it proposes, or null when it proposes none.</param>
 /// <param name="IsDeleted">Whether its author left, so that what it said is gone.</param>
+/// <param name="AmountCents">The money in the terms it proposes, in euro cents, or null.</param>
 public sealed record MessageDto(
-    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false);
+    Guid Id, bool IsYours, string Text, string? InReturn, DateOnly? ReturnBy, DateTimeOffset SentAtUtc, bool IsDeleted = false,
+    int? AmountCents = null);
 
 /// <param name="Agreed">The terms that apply, or null.</param>
 /// <param name="Proposed">Terms that wait for an answer, or null.</param>
@@ -80,7 +93,7 @@ public sealed record MessageDto(
 /// <param name="Messages">Oldest first.</param>
 /// <param name="YouConfirmed">Whether the member said that it changed hands.</param>
 /// <param name="OtherConfirmed">Whether the other member said so.</param>
-/// <param name="CanConfirm">Whether they can say so. They can't once the agreed return date has passed.</param>
+/// <param name="CanConfirm">Whether they can say so. They can't until agreed money is paid, or once the agreed return date has passed.</param>
 /// <param name="DueOn">The last day of the loan, once it changed hands.</param>
 /// <param name="ReturnedAtUtc">When the owner confirmed that the item is back.</param>
 /// <param name="YourReview">What the member wrote about the other one.</param>
@@ -89,6 +102,8 @@ public sealed record MessageDto(
 /// <param name="IsOtherSuspended">Whether the other member of a running loan is suspended now.</param>
 /// <param name="AskedDueOn">The later due date that the borrower asks for, until the owner answers.</param>
 /// <param name="HandoverPlan">How they want to hand it over, or null.</param>
+/// <param name="Payment">The money in the agreed terms, or null when they include none.</param>
+/// <param name="PaymentsEnabled">Whether terms can include money.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
@@ -96,8 +111,18 @@ public sealed record ExchangeDto(
     DateTimeOffset? ReturnedAtUtc = null, ReviewDto? YourReview = null, ReviewDto? TheirReview = null,
     bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
     IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null,
-    HandoverPlanDto? HandoverPlan = null)
+    HandoverPlanDto? HandoverPlan = null, SharingPaymentDto? Payment = null, bool PaymentsEnabled = false)
 {
+    public bool IsPaid => Payment is { PaidAtUtc: not null };
+
+    /// <summary>Whether nothing can change hands yet, because the agreed money isn't paid.</summary>
+    public bool AwaitsPayment => Status == ExchangeStatus.Agreed && Payment is { PaidAtUtc: null };
+
+    /// <summary>Whether the proposed terms can't be accepted, because another amount is paid or could still be paid.</summary>
+    public bool IsProposalBlocked =>
+        Proposed is { } proposed && Payment is { } payment && (IsPaid || payment.CheckoutOpen) &&
+        proposed.AmountCents != payment.GrossCents;
+
     /// <summary>Whether the members can still agree other terms, or end it.</summary>
     public bool IsBeforeHandover => Status is ExchangeStatus.Arranging or ExchangeStatus.Agreed;
 

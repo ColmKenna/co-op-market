@@ -242,7 +242,7 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
     {
         Exchange? exchange = await db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
             .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
-        if (exchange is null || exchange.AgreedId != termsId)
+        if (exchange is null || exchange.AgreedId != termsId || exchange.AwaitingPayment)
             return new(HandoverState.Rejected, default, null);
         if (exchange.ConfirmedAtUtc(memberId) is not null)
             return new(HandoverState.AlreadyConfirmed, default, null); // the same click, sent twice
@@ -258,7 +258,7 @@ internal sealed class Loans(ExchangesDbContext db, ExchangeWriter exchanges, Lis
 
     private bool TryApplyHandover(Exchange current, Guid termsId, Guid memberId, DateOnly? returnBy, DateOnly today)
     {
-        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId)
+        if (current.Status != ExchangeStatus.Agreed || current.AgreedId != termsId || current.AwaitingPayment)
             return false;
 
         AlertKind alert = AlertKind.HandoverConfirmed;
