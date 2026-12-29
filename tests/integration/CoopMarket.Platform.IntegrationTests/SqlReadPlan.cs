@@ -14,6 +14,12 @@ internal sealed class SqlReadPlan(XDocument document)
         (string?)op.Attribute("PhysicalOp") is "Index Seek" or "Clustered Index Seek" &&
         (string?)op.Element(Ns + "IndexScan")?.Element(Ns + "Object")?.Attribute("Index") == $"[{index}]");
 
+    internal string Breakdown() => string.Join(", ", Operators.Select(op =>
+        $"{(string?)op.Element(Ns + "IndexScan")?.Element(Ns + "Object")?.Attribute("Table")} " +
+        $"{(string?)op.Attribute("PhysicalOp")}: " +
+        (op.Element(Ns + "RunTimeInformation")?.Elements(Ns + "RunTimeCountersPerThread")
+            .Sum(t => (long?)t.Attribute("ActualLogicalReads") ?? 0) ?? 0)));
+
     public long LogicalReads => document.Descendants(Ns + "RunTimeCountersPerThread")
         .Sum(counter => (long?)counter.Attribute("ActualLogicalReads") ?? 0);
 

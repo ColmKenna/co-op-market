@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CoopMarket.Platform.IntegrationTests;
 
 [Collection(SqlServerCollection.Name)]
-public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstractions.ITestOutputHelper output) : LadderTests(sqlServer)
 {
     private const string Path = "/api/v1/catalogue/products";
     private readonly Guid _item = Guid.NewGuid(), _image = Guid.NewGuid(), _root = Guid.NewGuid();
@@ -207,12 +207,12 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
         await WithAsync<CatalogueDbContext, int>(async db =>
         {
             Guid category = await db.Products.Where(p => p.Id == _item).Select(p => p.CategoryId).SingleAsync();
-            for (int i = 0; i < 53; i++)
+            for (int i = 0; i < 998; i++)
             {
                 var product = new Product
                 {
                     Id = Guid.NewGuid(), BusinessId = _business, SellerRole = CommerceRole.Wholesaler, CategoryId = category,
-                    Name = $"Box {i:D2}", Sku = $"pack-{i}", Description = new string('x', 1600), Unit = "each",
+                    Name = $"Box {i:D3}", Sku = $"pack-{i}", Description = new string('x', 1600), Unit = "each",
                     MinimumOrderQuantity = 1, Available = 20, UnitPrice = 10, State = ProductState.Active,
                     CreatedAtUtc = Clock.GetUtcNow()
                 };
@@ -223,24 +223,59 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer) : LadderTest
             return await db.SaveChangesAsync();
         });
 
+        // Compare the same retailer and county against the earlier full product and tier projection.
+        string connection = await WithAsync<CatalogueDbContext, string>(async db =>
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS catalogue.Products WITH FULLSCAN");
+            return db.Database.GetConnectionString()!;
+        });
+        using var baseline = new SqlCommandCounter(currentFlowOnly: true);
+        var all = await WithAsync<CatalogueDbContext, BuyerCatalogue.ProductCandidate[]>(db =>
+            BuyerCatalogue.Published(db).Where(p => p.Available > p.Reserved || !p.AutoHide)
+                .Where(p => db.DeliverySettings.Any(s => s.BusinessId == p.BusinessId && s.Fees.Any(f => f.County == "Cork")))
+                .Include(p => p.Tiers.Where(t => t.Role == null || t.Role == CommerceRole.Retailer))
+                .Select(p => new BuyerCatalogue.ProductCandidate(p, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First()))
+                .ToArrayAsync());
+        Assert.Equal(1000, all.Length);
+        var original = Assert.Single(baseline.CapturedCommands, c => c.CommandText.Contains("[catalogue].[Products]"));
+        var originalPlan = await SqlReadPlan.CaptureAsync(connection, original);
+
         using var counter = new SqlCommandCounter();
         using var response = await Bob.GetAsync($"{Path}?number=2&county=Cork");
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(55, result.GetProperty("total").GetInt32());
+        Assert.Equal(1000, result.GetProperty("total").GetInt32());
         Assert.True(result.GetProperty("hasMore").GetBoolean());
         var page = result.GetProperty("products").EnumerateArray().ToArray();
         Assert.Equal(24, page.Length);
-        Assert.Equal("Box 24", page[0].GetProperty("name").GetString());
+        Assert.Equal("Box 024", page[0].GetProperty("name").GetString());
         Assert.All(page, card => Assert.Equal(3m, card.GetProperty("unitPrice").GetDecimal()));
         var pageQuery = Assert.Single(counter.Commands, sql => sql.Contains("[catalogue].[Products]") && sql.Contains("OFFSET"));
         Assert.Contains("FETCH NEXT", pageQuery);
         Assert.Contains("OPENJSON", pageQuery);
         foreach (var column in new[] { "Description", "Sku", "Brand", "Specifications", "Highlights", "Tags", "Version" })
-            Assert.DoesNotContain($"[{column}]", pageQuery);
+            Assert.DoesNotContain($".[{column}]", pageQuery);
         Assert.Contains(counter.Commands, sql => sql.Contains("[catalogue].[Products]") && sql.Contains("COUNT(*)")
             && !sql.Contains("GROUP BY"));
-        Assert.Single(counter.Commands, sql => sql.Contains("[catalogue].[PriceTier]") && sql.Contains("[ProductId] IN"));
+        Assert.DoesNotContain("[Position]", pageQuery);
+        Assert.Single(counter.Commands, sql => sql.Contains("[catalogue].[PriceTier]") &&
+            sql.Contains("[ProductImages]") && sql.Contains("[Id] IN"));
+
+        // Category counts and seller visibility run in both versions. Compare just the changed reads.
+        var reads = counter.CapturedCommands.Where(c =>
+            c.CommandText.Contains("[catalogue].[Products]") && !c.CommandText.Contains("GROUP BY") ||
+            c.CommandText.Contains("[catalogue].[PriceTier]")).ToArray();
+        Assert.Equal(3, reads.Length);
+        long pagedReads = 0;
+        foreach (var command in reads)
+        {
+            var plan = await SqlReadPlan.CaptureAsync(connection, command);
+            output.WriteLine(plan.Breakdown());
+            pagedReads += plan.LogicalReads;
+        }
+        output.WriteLine($"Catalogue logical reads for 1,000 matches: full {originalPlan.LogicalReads}, paged {pagedReads}.");
+        Assert.True(pagedReads < originalPlan.LogicalReads,
+            $"Count, page and tiers took {pagedReads} reads against {originalPlan.LogicalReads} before paging.");
     }
 
     [Fact]

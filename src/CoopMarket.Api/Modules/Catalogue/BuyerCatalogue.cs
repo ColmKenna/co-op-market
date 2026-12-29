@@ -56,7 +56,7 @@ internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Sel
 internal static class BuyerCatalogue
 {
     private const int PageSize = 24;
-    private sealed record SellerKey(Guid BusinessId, int SellerRole, decimal? Rating);
+    private sealed record SellerKey(Guid BusinessId, int SellerRole, [property: Precision(9, 4)] decimal? Rating);
 
     internal sealed record CategoryPath(Guid Id, Category[] Chain);
     internal sealed record ProductGroup(Guid BusinessId, CommerceRole SellerRole, Guid CategoryId, int Count);
@@ -158,25 +158,37 @@ internal static class BuyerCatalogue
     private static async Task<ProductCandidate[]> ReadCandidatesAsync(
         IQueryable<Product> query, CatalogueDbContext db, CommerceRole role, CancellationToken token)
     {
-        var candidates = await query.Select(p => new ProductCandidate(new Product
+        var products = await query.Select(p => new Product
         {
             Id = p.Id, BusinessId = p.BusinessId, SellerRole = p.SellerRole, Name = p.Name, Unit = p.Unit,
             MinimumOrderQuantity = p.MinimumOrderQuantity, Available = p.Available, Reserved = p.Reserved,
             LowStockThreshold = p.LowStockThreshold, PublishedAtUtc = p.PublishedAtUtc,
             UnitPrice = p.UnitPrice, SaleFrom = p.SaleFrom, SaleUntil = p.SaleUntil, SalePrice = p.SalePrice,
             VatRate = p.VatRate, Description = "", Sku = ""
-        }, p.Images.OrderBy(i => i.Position).Select(i => i.Id).First())).ToArrayAsync(token);
+        }).ToArrayAsync(token);
 
-        var byId = candidates.ToDictionary(c => c.Product.Id, c => c.Product);
-        foreach (var ids in byId.Keys.Chunk(1000))
+        // A correlated image lookup in the page projection can run for every match before the sort.
+        // Fetch it with the tiers only after SQL Server has returned the ordered product IDs.
+        List<ProductCandidate> candidates = new(products.Length);
+        foreach (var batch in products.Chunk(1000))
         {
-            var tiers = await db.Set<PriceTier>().AsNoTracking()
-                .Where(t => ids.Contains(t.ProductId) && (t.Role == null || t.Role == role))
-                .ToArrayAsync(token);
-            foreach (var tier in tiers)
-                byId[tier.ProductId].Tiers.Add(tier);
+            Guid[] ids = [.. batch.Select(p => p.Id)];
+            var details = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id))
+                .Select(p => new
+                {
+                    p.Id,
+                    ImageId = p.Images.OrderBy(i => i.Position).Select(i => (Guid?)i.Id).FirstOrDefault(),
+                    Tiers = p.Tiers.Where(t => t.Role == null || t.Role == role).ToArray()
+                }).ToDictionaryAsync(p => p.Id, token);
+            foreach (var product in batch)
+            {
+                if (!details.TryGetValue(product.Id, out var item) || item.ImageId is not { } imageId)
+                    continue;
+                product.Tiers.AddRange(item.Tiers);
+                candidates.Add(new ProductCandidate(product, imageId));
+            }
         }
-        return candidates;
+        return [.. candidates];
     }
 
     private static IQueryable<Product> VisibleForRole(CatalogueDbContext db, CommerceRole role) =>
