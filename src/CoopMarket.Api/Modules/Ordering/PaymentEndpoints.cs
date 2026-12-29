@@ -62,7 +62,7 @@ internal static class PaymentEndpoints
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        return await orders.FindAsync(id, member.Id, token) is { } order &&
+        return await orders.FindDocumentAsync(id, member.Id, noteId, token) is { } order &&
                order.CreditNotes.SingleOrDefault(note => note.Id == noteId) is { } found
             ? Results.File(CreditNoteDocument.Create(order, found), InvoiceDocument.ContentType, CreditNoteDocument.FileName(found))
             : Results.NotFound();

@@ -66,9 +66,14 @@ internal sealed class Dashboards(
 
         IQueryable<Order> sold = db.Orders.AsNoTracking().Where(order => order.BusinessId == business.Id);
         IQueryable<Order> waiting = sold.Where(order => order.Status == OrderStatus.Placed);
-        int count = await waiting.CountAsync(token);
         OrderSummary[] oldest = await waiting.OrderBy(order => order.PlacedAtUtc).ThenBy(order => order.Number)
-            .Take(WaitingLimit).Select(Orders.Summarize(memberId)).ToArrayAsync(token);
+            .Take(WaitingLimit + 1).Select(Orders.Summarize(memberId)).ToArrayAsync(token);
+        int count = oldest.Length;
+        if (count > WaitingLimit)
+        {
+            oldest = oldest[..WaitingLimit];
+            count = await waiting.CountAsync(token);
+        }
 
         DateOnly today = Ireland.Today(clock);
         DateOnly month = today.AddDays(1 - today.Day);
@@ -93,13 +98,14 @@ internal sealed class Dashboards(
             return sold.Where(order => order.Status != OrderStatus.Cancelled && order.PlacedAtUtc >= from && order.PlacedAtUtc < until);
         }
 
-        async Task<decimal> EarnedAsync(IQueryable<Order> orders)
+        // Credit notes belong to the month of the order. Deduct their totals and add back any VAT.
+        Task<decimal> EarnedAsync(IQueryable<Order> orders)
         {
-            decimal net = await orders.SumAsync(order => order.Net, token);
-            // A credit note counts in the month of its order. It has no VAT lines when the seller isn't registered.
-            decimal credited = await orders.SelectMany(order => order.CreditNotes)
-                .Select(note => new { note.Total, Vat = note.Vats.Sum(vat => vat.Amount) }).SumAsync(note => note.Total - note.Vat, token);
-            return net - credited;
+            var credits = orders.SelectMany(order => order.CreditNotes);
+            return orders.Select(order => order.Net)
+                .Concat(credits.Select(note => -note.Total))
+                .Concat(credits.SelectMany(note => note.Vats).Select(vat => vat.Amount))
+                .SumAsync(token);
         }
     }
 
@@ -120,12 +126,18 @@ internal sealed class Dashboards(
                     : (OrderTask?)null
             })
             .Where(found => found.Task != null);
-        int count = await pending.CountAsync(token);
         var urgent = await pending.OrderBy(found => found.Task).ThenBy(found => found.Order.PlacedAtUtc)
-            .ThenBy(found => found.Order.Number).Take(PendingLimit)
+            .ThenBy(found => found.Order.Number).Take(PendingLimit + 1)
             .Select(found => new { found.Order.Id, found.Task }).ToArrayAsync(token);
+        int count = urgent.Length;
+        if (count > PendingLimit)
+        {
+            urgent = urgent[..PendingLimit];
+            count = await pending.CountAsync(token);
+        }
         Guid[] ids = [.. urgent.Select(found => found.Id)];
-        Dictionary<Guid, OrderSummary> orders = await db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id))
+        Dictionary<Guid, OrderSummary> orders = ids.Length == 0 ? []
+            : await db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id))
             .Select(Orders.Summarize(memberId)).ToDictionaryAsync(order => order.Id, token);
 
         OrderSummary? sent = await db.Orders.AsNoTracking()

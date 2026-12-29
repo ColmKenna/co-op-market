@@ -38,10 +38,14 @@ internal static class OrderEndpoints
         group.MapPut("/{id:guid}/status", MoveAsync).AllowWhileSuspended();
     }
 
+    private sealed record ListInput(
+        bool? Received, string? Search, OrderStatus? Status, InvoiceStatus? Invoice, string? From, string? To, int? Page);
+
     private static async Task<IResult> ListAsync(
-        bool? received, string? search, OrderStatus? status, InvoiceStatus? invoice, string? from, string? to, int? page,
+        [AsParameters] ListInput input,
         ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
     {
+        var (received, search, status, invoice, from, to, page) = input;
         Dictionary<string, string[]> errors = [];
         PageNumberValidation.AddErrorIfInvalid(page, errors);
         DateOnly? first = ParseDay("from", from), last = ParseDay("to", to);
@@ -136,9 +140,14 @@ internal static class OrderEndpoints
         DateOnly today = Ireland.Today(clock);
         Rating? rating = await ratings.FindOwnAsync(order.Id, isByBuyer: isYours, token);
         RatingSummary? buyerRating = isYours ? null : await ratings.SummarizeBuyerAsync(order.BuyerId, token);
+        return Results.Ok(Describe(order, isYours, today, rating, buyerRating, clock.GetUtcNow() - Payments.TimeToUndo));
+    }
+
+    private static object Describe(Order order, bool isYours, DateOnly today, Rating? rating, RatingSummary? buyerRating,
+        DateTimeOffset undoableSince)
+    {
         bool hasOtherLeft = (isYours ? order.SellerLeftAtUtc : order.BuyerLeftAtUtc) is not null;
-        DateTimeOffset undoableSince = clock.GetUtcNow() - Payments.TimeToUndo;
-        return Results.Ok(new
+        return new
         {
             order.Id, order.Number, IsYours = isYours, order.Status, order.PlacedAtUtc,
             order.BusinessId, order.SellerRole, BuyerId = isYours ? (Guid?)null : order.BuyerId,
@@ -181,7 +190,7 @@ internal static class OrderEndpoints
             }),
             CreditNotes = order.CreditNotes.OrderBy(note => note.Number)
                 .Select(note => new { note.Id, note.Number, note.IssuedOn, note.Total, note.Reason })
-        });
+        };
     }
 
     private static async Task<IResult> DownloadInvoiceAsync(
@@ -189,7 +198,7 @@ internal static class OrderEndpoints
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        return await orders.FindAsync(id, member.Id, token) is { } order
+        return await orders.FindDocumentAsync(id, member.Id, null, token) is { } order
             ? Results.File(InvoiceDocument.Create(order), InvoiceDocument.ContentType, InvoiceDocument.FileName(order))
             : Results.NotFound();
     }

@@ -55,18 +55,31 @@
                         <div class="actions">
                             <form method="post" asp-page-handler="Accept">
                                 <input type="hidden" name="affiliationId" value="@request.Id" />
-                                <button type="submit" class="btn btn-primary">Accept</button>
+                                <button type="submit" class="btn btn-primary">Accept<span class="sr-only"> @(request.SalespersonName ?? "a former member")</span></button>
                             </form>
                             <partial name="_ConfirmAction" model='new ConfirmAction(
                                 TriggerText: "Decline",
                                 Consequence: "This permanently declines the request and notifies the salesperson.",
                                 ConfirmText: "Confirm decline",
                                 Handler: "Decline",
-                                HiddenFields: new Dictionary<string, string?> { ["affiliationId"] = request.Id.ToString() })' />
+                                HiddenFields: new Dictionary<string, string?> { ["affiliationId"] = request.Id.ToString() }) { Context = request.SalespersonName ?? "a former member" }' />
                         </div>
                     </li>
                 }
             </ul>
+        }
+        @if (Model.PendingPage > 1 || affiliations.MorePending)
+        {
+            <nav class="pages" aria-label="Pages of pending affiliations">
+                @if (Model.PendingPage > 1)
+                {
+                    <a asp-page="/Commerce/Affiliations" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@(Model.PendingPage - 1)">Previous</a>
+                }
+                @if (affiliations.MorePending && Model.PendingPage < PageNumberClamp.LastPage)
+                {
+                    <a asp-page="/Commerce/Affiliations" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@(Model.PendingPage + 1)">Next</a>
+                }
+            </nav>
         }
     </section>
 
@@ -98,10 +111,23 @@
                             Consequence: "This permanently ends the affiliation and notifies the salesperson.",
                             ConfirmText: "Confirm end affiliation",
                             Handler: "End",
-                            HiddenFields: new Dictionary<string, string?> { ["affiliationId"] = item.Id.ToString() })' />
+                            HiddenFields: new Dictionary<string, string?> { ["affiliationId"] = item.Id.ToString() }) { Context = item.SalespersonName ?? "a former member" }' />
                     </li>
                 }
             </ul>
+        }
+        @if (Model.ActivePage > 1 || affiliations.MoreActive)
+        {
+            <nav class="pages" aria-label="Pages of active affiliations">
+                @if (Model.ActivePage > 1)
+                {
+                    <a asp-page="/Commerce/Affiliations" asp-route-activePage="@(Model.ActivePage - 1)" asp-route-pendingPage="@Model.PendingPage">Previous</a>
+                }
+                @if (affiliations.MoreActive && Model.ActivePage < PageNumberClamp.LastPage)
+                {
+                    <a asp-page="/Commerce/Affiliations" asp-route-activePage="@(Model.ActivePage + 1)" asp-route-pendingPage="@Model.PendingPage">Next</a>
+                }
+            </nav>
         }
     </section>
 }

@@ -78,13 +78,14 @@ internal sealed class Checkout(
     OrderingDbContext db, Carts carts, BuyerAccounts accounts, ICatalogueDirectory catalogue, ICommerceDirectory commerce,
     AlertSender<OrderingDbContext> alerts, TimeProvider clock)
 {
-    public async Task<CheckoutReview> ReviewAsync(Guid memberId, CommerceRole role, ReviewInput input, CancellationToken token)
+    public async Task<CheckoutReview> ReviewAsync(
+        Guid memberId, CommerceRole role, ReviewInput input, CancellationToken token, VisibleSeller? knownBuyer = null)
     {
         CartLine[] lines = await FindLinesAsync(memberId, role, token);
         Dictionary<Guid, ProductOffer> offers = lines.Length == 0
             ? []
             : await catalogue.FindOffersAsync(Quantities(lines), memberId, role, token);
-        return (await ReviewAsync(lines, offers, memberId, role, input, token)).Review;
+        return (await ReviewAsync(lines, offers, memberId, role, input, token, knownBuyer)).Review;
     }
 
     internal async Task<bool> NeedsDeliveryAsync(Guid memberId, CommerceRole role, Guid[]? collectFrom, CancellationToken token)
@@ -130,11 +131,12 @@ internal sealed class Checkout(
                 return PlaceResult.Changed;
 
             long firstNumber = await AllocateNumbersAsync(review.Sellers.Length, token);
+            var factory = new CheckoutOrders(memberId, role, buyer, input, contact, offers, clock);
             Order[] orders =
             [
-                .. review.Sellers.Select((seller, index) => Create(firstNumber + index,
-                    seller, contents.Known[seller.Cart.BusinessId], offers, ledgers[seller.Cart.BusinessId], memberId, role, buyer,
-                    input, contact, instructions.GetValueOrDefault(seller.Cart.BusinessId)))
+                .. review.Sellers.Select((seller, index) => factory.Create(firstNumber + index,
+                    seller, contents.Known[seller.Cart.BusinessId], ledgers[seller.Cart.BusinessId],
+                    instructions.GetValueOrDefault(seller.Cart.BusinessId)))
             ];
             foreach (Order order in orders)
             {
@@ -181,22 +183,23 @@ internal sealed class Checkout(
 
     private async Task<(CheckoutReview Review, CartContents Contents, VisibleSeller? Buyer)> ReviewAsync(
         CartLine[] lines, Dictionary<Guid, ProductOffer> offers, Guid memberId, CommerceRole role, ReviewInput input,
-        CancellationToken token)
+        CancellationToken token, VisibleSeller? knownBuyer = null)
     {
         CartContents contents = await carts.DescribeAsync(lines, offers, memberId, role, token);
         Guid[] sellerIds = [.. contents.Known.Keys];
         Dictionary<Guid, DeliveryOffer> deliveries = await catalogue.FindDeliveryAsync(sellerIds, token);
         Dictionary<Guid, decimal> owed = await accounts.FindOwedAsync(sellerIds, memberId, token);
         VisibleSeller? buyer = role is CommerceRole.Wholesaler or CommerceRole.Retailer
-            ? await FindOwnBusinessAsync(memberId, role, token)
+            ? knownBuyer ?? await FindOwnBusinessAsync(memberId, role, token)
             : null;
         bool needsProfile = role is CommerceRole.Wholesaler or CommerceRole.Retailer && buyer is null;
+        var pricing = new CheckoutPricing(role, input, offers, Ireland.Today(clock));
         SellerReview[] sellers =
         [
-            .. contents.Sellers.Select(seller => Review(
-                seller, contents.Known.GetValueOrDefault(seller.BusinessId), offers,
+            .. contents.Sellers.Select(seller => pricing.Review(
+                seller, contents.Known.GetValueOrDefault(seller.BusinessId),
                 deliveries.GetValueOrDefault(seller.BusinessId) ?? new DeliveryOffer(false, new Dictionary<string, decimal>()),
-                contents.Terms.GetValueOrDefault(seller.BusinessId), owed.GetValueOrDefault(seller.BusinessId), role, input))
+                contents.Terms.GetValueOrDefault(seller.BusinessId), owed.GetValueOrDefault(seller.BusinessId)))
         ];
         decimal? total = sellers.Length > 0 && sellers.All(seller => seller.Totals is not null)
             ? sellers.Sum(seller => seller.Totals!.Total)
@@ -206,35 +209,6 @@ internal sealed class Checkout(
             new CheckoutReview(
                 sellers, total, role == CommerceRole.Customer, needsProfile, canPlace ? Fingerprint(sellers, input) : null),
             contents, buyer);
-    }
-
-    private SellerReview Review(
-        CartSellerView cart, VisibleSeller? seller, Dictionary<Guid, ProductOffer> offers, DeliveryOffer delivery, TradeTerms? terms,
-        decimal owed, CommerceRole role, ReviewInput input)
-    {
-        bool collects = delivery.Collection && input.CollectFrom?.Contains(cart.BusinessId) == true;
-        string[] counties = [.. delivery.Fees.Keys.Order(StringComparer.Ordinal)];
-        decimal? fee = collects ? 0
-            : input.County is { } county && delivery.Fees.TryGetValue(county, out decimal amount) ? amount
-            : null;
-        if (seller is null || terms is null || cart.Lines.Any(line => line.Problem is not null))
-            return Answer(CheckoutProblem.Lines);
-        if (terms.Status == BuyerStatus.OnHold)
-            return Answer(CheckoutProblem.OnHold);
-        if (role == CommerceRole.Customer && seller.Phone is null)
-            return Answer(CheckoutProblem.NotForPrivateCustomers);
-        if (fee is not { } delivers)
-            return Answer(input.County is null && counties.Length > 0 ? CheckoutProblem.CountyNeeded : CheckoutProblem.NoDelivery);
-
-        OrderTotals totals = OrderTotals.Of(
-            cart.Lines.Select(line => (line.Total!.Value, offers[line.ProductId].VatRate)), role == CommerceRole.Customer, delivers);
-        DateOnly due = Ireland.Today(clock).AddDays((int)terms.Term);
-        return terms.CreditLimit is { } limit && owed + totals.Total > limit
-            ? Answer(CheckoutProblem.OverCreditLimit, totals, due, Math.Max(0, limit - owed))
-            : Answer(null, totals, due);
-
-        SellerReview Answer(CheckoutProblem? problem, OrderTotals? totals = null, DateOnly? due = null, decimal? creditLeft = null) =>
-            new(cart, seller?.Phone, delivery.Collection, collects, counties, totals, due, problem, creditLeft);
     }
 
     /// <summary>Changes when anything changes that the buyer would want to know before they pay for it.</summary>
@@ -290,75 +264,6 @@ internal sealed class Checkout(
             """).ToArrayAsync(token);
         return first.Single();
     }
-
-    private Order Create(
-        long number, SellerReview review, VisibleSeller seller, Dictionary<Guid, ProductOffer> offers, SellerLedger ledger, Guid memberId,
-        CommerceRole role, VisibleSeller? buyer, PlaceInput input, ContactInput contact, string? paymentInstructions)
-    {
-        OrderTotals totals = review.Totals!;
-        PaymentTerm term = review.Cart.Term!.Value;
-        var id = Guid.NewGuid();
-        return new Order
-        {
-            Id = id,
-            Number = number,
-            CheckoutId = input.CheckoutId,
-            BusinessId = seller.Id,
-            SellerRole = seller.Role,
-            BuyerId = memberId,
-            BuyerRole = role,
-            PlacedAtUtc = clock.GetUtcNow(),
-            Seller = Copy(seller, seller.Phone),
-            Buyer = buyer is not null
-                ? Copy(buyer, contact.Phone)
-                : new Party
-                {
-                    Name = contact.Name!, Phone = contact.Phone, AddressLine1 = contact.Line1, AddressLine2 = contact.Line2,
-                    Town = contact is { Town: { } town, County: { } county } ? $"{town}, Co. {county}" : contact.Town,
-                    Postcode = contact.Postcode
-                },
-            DeliverTo = review.Collects
-                ? null
-                : new DeliveryAddress
-                {
-                    Name = contact.Name!, Phone = contact.Phone!, Line1 = contact.Line1!, Line2 = contact.Line2, Town = contact.Town!,
-                    County = contact.County!, Postcode = contact.Postcode
-                },
-            Reference = input.Reference,
-            WishedOn = input.WishedOn,
-            Term = term,
-            PricesIncludeVat = role == CommerceRole.Customer,
-            Goods = totals.Goods,
-            DeliveryFee = totals.DeliveryFee,
-            Net = totals.Net,
-            Vat = totals.Vat,
-            Total = totals.Total,
-            Lines =
-            [
-                .. review.Cart.Lines.Select((line, index) => new OrderLine
-                {
-                    OrderId = id, Position = index, ProductId = line.ProductId, Name = line.Name, Sku = offers[line.ProductId].Sku,
-                    Unit = line.Unit, Quantity = line.Quantity, UnitPrice = line.UnitPrice!.Value,
-                    VatRate = offers[line.ProductId].VatRate, Total = line.Total!.Value,
-                    IsFinalSale = role == CommerceRole.Customer && line.IsFinalSale
-                })
-            ],
-            Vats = [.. totals.Vats.Select(vat => new OrderVat { OrderId = id, Rate = vat.Rate, Net = vat.Net, Amount = vat.Amount })],
-            Invoice = new Invoice
-            {
-                OrderId = id, BusinessId = seller.Id, BuyerId = memberId, Number = ++ledger.LastInvoice,
-                IssuedOn = Ireland.Today(clock), DueOn = Ireland.Today(clock).AddDays((int)term), LateAfter = Ireland.Today(clock).AddDays((int)term), Total = totals.Total,
-                PaymentInstructions = paymentInstructions,
-                Status = totals.Total == 0 ? InvoiceStatus.Paid : InvoiceStatus.Unpaid
-            }
-        };
-    }
-
-    private static Party Copy(VisibleSeller business, string? phone) => new()
-    {
-        Name = business.Name, AddressLine1 = business.AddressLine1, AddressLine2 = business.AddressLine2, Town = business.Place,
-        Postcode = business.Postcode, VatNumber = business.VatNumber, Email = business.ContactEmail, Phone = phone
-    };
 
     /// <summary>From the first order on, the seller finds the buyer in their list and can set terms for them.</summary>
     private async Task AddBuyerAccountsAsync(Guid[] businessIds, Guid memberId, CancellationToken token)

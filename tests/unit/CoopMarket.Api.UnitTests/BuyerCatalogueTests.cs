@@ -298,12 +298,12 @@ public sealed class BuyerCatalogueTests
     [InlineData("highest", new[] { "Expensive", "Mid", "Cheap" })]
     [InlineData("newest", new[] { "Mid", "Expensive", "Cheap" })]
     [InlineData("relevance", new[] { "Mid", "Mid-range", "Cheap" })]
-    public void Should_OrderCardsAccordingToSortOption_When_SortCardsCalled(string sort, string[] expectedNames)
+    public void Should_OrderCardsAccordingToSortOption_When_OrderingPage(string sort, string[] expectedNames)
     {
         DateTimeOffset t1 = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         DateTimeOffset t2 = t1.AddDays(1);
         DateTimeOffset t3 = t1.AddDays(2);
-        SearchCard[] cards = sort == "relevance"
+        BuyerCatalogue.PricedProduct[] cards = sort == "relevance"
             ?
             [
                 CreateCard("Cheap", 5m, t1),
@@ -317,8 +317,7 @@ public sealed class BuyerCatalogueTests
                 CreateCard("Mid", 10m, t3)
             ];
 
-        string[] ordered = BuyerCatalogue.SortCards(cards, sort, query: "Mid")
-            .ThenBy(c => c.Name)
+        string[] ordered = BuyerCatalogue.OrderPage(cards.AsQueryable(), EmptySearch with { Sort = sort, Q = "Mid" })
             .Select(c => c.Name)
             .ToArray();
 
@@ -326,32 +325,27 @@ public sealed class BuyerCatalogueTests
     }
 
     [Fact]
-    public void Should_PaginateAt24ItemsAndReportHasMore_When_BuildSearchResponseCalled()
+    public void Should_PaginateAt24Items_When_OrderingByPrice()
     {
-        DateTimeOffset now = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
-        SearchCard[] cards = Enumerable.Range(1, 30)
-            .Select(i => CreateCard($"Item {i:D2}", i, now))
-            .ToArray();
-        IOrderedEnumerable<SearchCard> sorted = BuyerCatalogue.SortCards(cards, "price", "");
+        var cards = Enumerable.Range(1, 30)
+            .Select(i => CreateCard($"Item {i:D2}", i, DateTimeOffset.UnixEpoch)).AsQueryable();
+        var input = EmptySearch with { Sort = "price" };
 
-        object page1 = BuyerCatalogue.BuildSearchResponse(sorted, cards.Length, number: 1, paths: [], counts: []);
-        object page2 = BuyerCatalogue.BuildSearchResponse(sorted, cards.Length, number: 2, paths: [], counts: []);
-
-        Assert.Equal(24, GetProperty<SearchCard[]>(page1, "Products").Length);
-        Assert.Equal(30, GetProperty<int>(page1, "Total"));
-        Assert.True(GetProperty<bool>(page1, "HasMore"));
-
-        SearchCard[] page2Products = GetProperty<SearchCard[]>(page2, "Products");
-        Assert.Equal(6, page2Products.Length);
-        Assert.Equal("Item 25", page2Products[0].Name);
-        Assert.False(GetProperty<bool>(page2, "HasMore"));
+        Assert.Equal(24, BuyerCatalogue.OrderPage(cards, input).Count());
+        var second = BuyerCatalogue.OrderPage(cards, input with { Number = 2 }).ToArray();
+        Assert.Equal(6, second.Length);
+        Assert.Equal("Item 25", second[0].Name);
     }
 
-    private static T GetProperty<T>(object instance, string name) =>
-        (T)instance.GetType().GetProperty(name)!.GetValue(instance)!;
-
-    private static SearchCard CreateCard(string name, decimal price, DateTimeOffset publishedAtUtc) =>
-        new(Guid.NewGuid(), name, Guid.NewGuid(), "Farm", CommerceRole.Wholesaler, null, price, "Excludes VAT", false, "box", 1, "In stock", publishedAtUtc);
+    private static BuyerCatalogue.PricedProduct CreateCard(string name, decimal price, DateTimeOffset publishedAtUtc) =>
+        new()
+        {
+            Product = new Product
+            {
+                Id = Guid.NewGuid(), Name = name, Sku = name, Unit = "box", Description = "", PublishedAtUtc = publishedAtUtc
+            },
+            Price = price
+        };
 
     private static VisibleSeller CreateSeller(Guid id, CommerceRole role, string name, bool noVat = false) =>
         new(id, role, name, "hello@example.ie", noVat, noVat ? null : "IE1234567T", "1 Main St", null, "Cork", null, DateTimeOffset.UnixEpoch, null);
@@ -385,7 +379,9 @@ public sealed class BuyerCatalogueTests
     {
         MethodInfo method = typeof(BuyerCatalogue).GetMethod("SearchAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         BuyerSellers visible = new(new StubCommerceDirectory(), new StubBuyerAccounts());
-        object?[] args = [input, context, db, visible, new StubRatings(), members, new FakeTimeProvider(), CancellationToken.None];
+        using var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        using var tree = new CategoryTreeCache(memory);
+        object?[] args = [input, context, db, visible, new StubRatings(), members, new FakeTimeProvider(), tree, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 

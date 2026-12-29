@@ -25,6 +25,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             request.HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
             request.HasIndex(r => new { r.ProductId, r.MemberId }).IsUnique();
             request.HasIndex(r => r.MemberId);
+            request.HasIndex(r => new { r.RequestedAtUtc, r.Id }).IncludeProperties(r => new { r.ProductId, r.MemberId });
         });
         model.Entity<ProductChange>(change =>
         {

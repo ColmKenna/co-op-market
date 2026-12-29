@@ -107,6 +107,40 @@ public sealed class AffiliationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pending_and_active_affiliations_page_independently()
+    {
+        using HttpClient wholesaler = await SignInAsync("w1", "Wally");
+        Guid businessId = await CreateBusinessAsync(wholesaler, "Wholesaler", "Shop", isComplete: true);
+        Guid owner = await MemberIdAsync(wholesaler);
+        await using var db = new CommerceDbContext(
+            new DbContextOptionsBuilder<CommerceDbContext>().UseSqlServer(_connectionString).Options);
+        var now = _clock.GetUtcNow();
+        foreach (var status in new[] { AffiliationStatus.Pending, AffiliationStatus.Accepted })
+        {
+            for (int i = 0; i < 21; i++)
+                db.Affiliations.Add(new Affiliation
+                {
+                    Id = Guid.NewGuid(), BusinessId = businessId, WholesalerMemberId = owner,
+                    SalespersonMemberId = Guid.NewGuid(), RequestedAtUtc = now.AddMinutes(-i), Status = status,
+                    DecidedAtUtc = status == AffiliationStatus.Accepted ? now : null
+                });
+        }
+        await db.SaveChangesAsync();
+
+        const string url = "/api/v1/commerce/me/affiliations";
+        JsonElement first = await wholesaler.GetFromJsonAsync<JsonElement>(url);
+        JsonElement second = await wholesaler.GetFromJsonAsync<JsonElement>(url + "?activePage=2");
+        Assert.True(first.GetProperty("moreActive").GetBoolean());
+        Assert.False(second.GetProperty("moreActive").GetBoolean());
+        Assert.True(second.GetProperty("morePending").GetBoolean());
+        Assert.Equal(20, first.GetProperty("active").GetArrayLength());
+        Assert.Equal(first.GetProperty("pending").GetRawText(), second.GetProperty("pending").GetRawText());
+        Guid last = Assert.Single(second.GetProperty("active").EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.DoesNotContain(first.GetProperty("active").EnumerateArray(), item => item.GetProperty("id").GetGuid() == last);
+        Assert.Equal(HttpStatusCode.BadRequest, (await wholesaler.GetAsync(url + "?pendingPage=0")).StatusCode);
+    }
+
+    [Fact]
     public async Task Should_HandleRequestIdempotencyConflictsAlertsAndTruncation()
     {
         string longName = new('E', 120);

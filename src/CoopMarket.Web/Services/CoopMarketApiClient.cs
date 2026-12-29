@@ -49,17 +49,31 @@ public sealed partial class CoopMarketApiClient(
         }
     }
 
-    private static async Task AddPhotosAsync(
+    private static void AddPhotos(
         MultipartFormDataContent form, IEnumerable<IFormFile> photos, CancellationToken cancellationToken)
     {
         foreach (IFormFile photo in photos)
         {
-            // In memory, because the call may be repeated and a stream can be read only once.
-            using var copy = new MemoryStream();
-            await photo.CopyToAsync(copy, cancellationToken);
-            var file = new ByteArrayContent(copy.ToArray());
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = new PhotoContent(photo);
             file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             form.Add(file, "photos", "photo");
+        }
+    }
+
+    // Open one file at a time, including on a resend. Multiple form files can share a backing stream.
+    private sealed class PhotoContent(IFormFile photo) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            photo.CopyToAsync(stream);
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken token) =>
+            photo.CopyToAsync(stream, token);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = photo.Length;
+            return true;
         }
     }
 

@@ -42,7 +42,14 @@ internal sealed class InventoryMutations(
         if (!await TrySaveAsync(token))
             return InventoryUpdateResult.Conflict();
 
-        await NotifyAfterSaveAsync(id, product, wasEmpty, crossed, token);
+        if (wasEmpty && product.Sellable > 0 && product.State == ProductState.Active)
+        {
+            // Complete the response before processing subscribers. The request scope stays alive
+            // until the callback returns. The minute job picks up interrupted work.
+            context.Response.OnCompleted(() => NotifyRestockAsync(id));
+        }
+        else if (crossed)
+            await alerts.DeliverAsync(token);
         return InventoryUpdateResult.NoContent();
     }
 
@@ -70,13 +77,9 @@ internal sealed class InventoryMutations(
         }
     }
 
-    private async Task NotifyAfterSaveAsync(
-        Guid productId, Product product, bool wasEmpty, bool crossed, CancellationToken token)
+    private async Task NotifyRestockAsync(Guid productId)
     {
-        bool availableAgain = wasEmpty && product.Sellable > 0 && product.State == ProductState.Active;
-        if (availableAgain)
-            await restock.QueueReadyAsync(productId, token);
-        if (crossed || availableAgain)
-            await alerts.DeliverAsync(token);
+        await restock.QueueReadyAsync(productId, CancellationToken.None);
+        await alerts.DeliverAsync(CancellationToken.None);
     }
 }

@@ -116,7 +116,7 @@ public sealed record CheckoutReviewDto(
 public sealed record ContactDto(
     string? Name, string? Phone, string? Line1, string? Line2, string? Town, string? County, string? Postcode);
 
-public sealed record CheckoutContactDto(ContactDto Contact, string[] Counties);
+public sealed record CheckoutContactDto(ContactDto Contact, string[] Counties, CheckoutReviewDto? Review = null);
 
 public sealed record PlaceOrderInput(
     Guid CheckoutId, string? Fingerprint, ContactDto Contact, Guid[] CollectFrom, string? Reference, DateOnly? WishedOn,

@@ -60,26 +60,41 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     public async Task<IActionResult> OnGetAsync(int? number, CancellationToken token)
     {
         Number = Math.Clamp(number ?? 1, 1, 1_000_000);
+        ReadFilters();
+        if (ModelState.IsValid && await SearchAsync(token) is { } failure)
+            return failure;
+        if (await LoadOptionsAsync(token) is { } refused)
+            return refused;
+        return ResolveCategory();
+    }
+
+    private void ReadFilters()
+    {
         foreach (var field in Fields)
             if (Request.Query[field].ToString().Trim() is { Length: > 0 } value)
                 _values[field] = value;
 
         // A malformed query value would fail API parameter binding before it can return field errors.
         CheckFilterFormats();
-        if (ModelState.IsValid)
-        {
-            var response = await api.SearchProductsAsync(Query(number: Number), token);
-            if (response.Status == HttpStatusCode.Forbidden)
-                return Forbid();
-            if (response.Status == HttpStatusCode.BadRequest)
-            {
-                ModelState.AddErrors(response);
-                if (ModelState.IsValid)
-                    ModelState.AddModelError("", "Check the prices, quantities and selected filters, then search again.");
-            }
-            Results = response.Value;
-        }
+    }
 
+    private async Task<IActionResult?> SearchAsync(CancellationToken token)
+    {
+        var response = await api.SearchProductsAsync(Query(number: Number), token);
+        if (response.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (response.Status == HttpStatusCode.BadRequest)
+        {
+            ModelState.AddErrors(response);
+            if (ModelState.IsValid)
+                ModelState.AddModelError("", "Check the prices, quantities and selected filters, then search again.");
+        }
+        Results = response.Value;
+        return null;
+    }
+
+    private async Task<IActionResult?> LoadOptionsAsync(CancellationToken token)
+    {
         SearchPageDto? options = Results;
         if (HasFilterErrors)
         {
@@ -91,6 +106,11 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         }
         Categories = options?.Categories ?? [];
         Counties = options?.Counties ?? [];
+        return null;
+    }
+
+    private IActionResult ResolveCategory()
+    {
         if (Results is not null && Guid.TryParse(Category, out var categoryId))
         {
             var categories = Categories.ToDictionary(c => c.Id);

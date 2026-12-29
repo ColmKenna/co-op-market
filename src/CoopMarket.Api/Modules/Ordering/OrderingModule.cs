@@ -15,8 +15,10 @@ internal static class OrderingModule
         builder.AddModuleDatabase<OrderingDbContext>(OrderingDbContext.Schema, bundleName: "ordering");
         builder.Services.AddScoped<Carts>();
         builder.Services.AddScoped<BuyerAccounts>();
+        builder.Services.AddScoped<SellerCredit>();
         builder.Services.AddScoped<Checkout>();
         builder.Services.AddScoped<Orders>();
+        builder.Services.AddScoped<OrderChanges>();
         builder.Services.AddEveryMinute(async (services, token) =>
         {
             await services.GetRequiredService<AlertSender<OrderingDbContext>>().DeliverAsync(token);
@@ -27,6 +29,7 @@ internal static class OrderingModule
         builder.Services.AddScoped<Payments>();
         builder.Services.AddScoped<LatePayments>();
         builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<LatePayments>().CheckAsync(token));
+        builder.Services.AddScoped<WithdrawalSettlement>();
         builder.Services.AddScoped<Aftercare>();
         builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<Aftercare>().CheckAsync(token));
         builder.Services.AddScoped<Ratings>();

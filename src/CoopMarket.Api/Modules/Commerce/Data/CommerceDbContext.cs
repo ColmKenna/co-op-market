@@ -32,6 +32,8 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             business.ToTable(table => table.HasCheckConstraint(
                 "CK_Businesses_VatOrNotRegistered", "([IsNotVatRegistered] = 0 OR [VatNumber] IS NULL)"));
             business.Property(x => x.Id).ValueGeneratedNever();
+            business.HasIndex(x => new { x.Name, x.Id }).HasFilter("[IsComplete] = 1 AND [IsHidden] = 0")
+                .IncludeProperties(x => new { x.OwnerMemberId, x.Place });
             business.HasIndex(x => x.OwnerMemberId).IsUnique();
             business.HasIndex(x => new { x.IsComplete, x.IsHidden }).HasFilter("[IsComplete] = 1 AND [IsHidden] = 0");
             business.Property(x => x.Name).HasMaxLength(Business.NameMaxLength);

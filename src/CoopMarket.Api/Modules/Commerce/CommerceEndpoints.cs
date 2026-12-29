@@ -118,21 +118,25 @@ internal static class CommerceEndpoints
     }
 
     private static async Task<IResult> GetSalespersonAffiliationsAsync(
-        ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
+        int? activePage, int? pendingPage, ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 
-        return Results.Ok(await affiliations.GetForSalespersonAsync(member.Id, cancellationToken));
+        if ((PageNumberValidation.Validate(activePage) ?? PageNumberValidation.Validate(pendingPage)) is { } invalid)
+            return invalid;
+        return Results.Ok(await affiliations.GetForSalespersonAsync(member.Id, cancellationToken, activePage ?? 1, pendingPage ?? 1));
     }
 
     private static async Task<IResult> GetWholesalerAffiliationsAsync(
-        ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
+        int? activePage, int? pendingPage, ClaimsPrincipal user, IMemberDirectory members, Affiliations affiliations, CancellationToken cancellationToken)
     {
         if (await members.FindAsync(user, cancellationToken) is not { } member)
             return Results.Forbid();
 
-        return Results.Ok(await affiliations.GetForWholesalerAsync(member.Id, cancellationToken));
+        if ((PageNumberValidation.Validate(activePage) ?? PageNumberValidation.Validate(pendingPage)) is { } invalid)
+            return invalid;
+        return Results.Ok(await affiliations.GetForWholesalerAsync(member.Id, cancellationToken, activePage ?? 1, pendingPage ?? 1));
     }
 
     private static async Task<IResult> RequestAffiliationAsync(

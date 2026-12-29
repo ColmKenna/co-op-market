@@ -2,13 +2,13 @@
 @using CoopMarket.Web.Pages.Shared
 @model CoopMarket.Web.Pages.Products.IndexModel
 @{
-    ViewData["Title"] = "My products";
+    ViewData["Title"] = Model.Business is null ? "My products" : $"Products of {Model.Catalogue?.Represents ?? "a wholesaler"}";
     ViewData["HasForm"] = true;
 }
 
 @if (Model.Business is null)
 {
-    <h1>My products</h1>
+    <h1>@ViewData["Title"]</h1>
     <p class="actions">
         <a asp-page="/Products/Delivery">Delivery and collection</a>
         <a asp-page="/Credit/Index">Buyers and credit</a>
@@ -16,7 +16,7 @@
 }
 else
 {
-    <h1>Products of @(Model.Catalogue?.Represents ?? "a wholesaler")</h1>
+    <h1>@ViewData["Title"]</h1>
     <p>You manage these for the wholesaler. Buyers see the wholesaler as the seller, and the wholesaler sees what you change.</p>
     <p><a asp-page="/Commerce/Wholesalers">Choose another wholesaler</a></p>
 }
@@ -137,13 +137,13 @@ else
         {
             <p>These products are for sale and at or below their low-stock threshold. <a asp-page="/Products/Index" asp-route-business="@Model.Business">Show all products</a></p>
         }
-        @if (catalogue.Products.Length == 0)
+        @if (catalogue.Products.Length == 0 && !Model.Low && Model.PageNumber == 1)
         {
             <p>Your catalogue is empty. Add your first product below.</p>
         }
         else if (!Model.Listed.Any())
         {
-            <p>Nothing is running low now.</p>
+            <p>@(Model.Low ? "Nothing is running low now." : "No products on this page.")</p>
         }
         else
         {
@@ -167,6 +167,19 @@ else
                     </li>
                 }
             </ul>
+        }
+        @if (Model.PageNumber > 1 || catalogue.HasMore)
+        {
+            <nav class="pages" aria-label="Product pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="./Index" asp-route-business="@Model.Business" asp-route-low="@Model.Low" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (catalogue.HasMore && Model.PageNumber < PageNumberClamp.LastPage)
+                {
+                    <a asp-page="./Index" asp-route-business="@Model.Business" asp-route-low="@Model.Low" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
         }
     </section>
     }

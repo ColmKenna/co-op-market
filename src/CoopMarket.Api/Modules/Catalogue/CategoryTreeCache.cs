@@ -13,16 +13,16 @@ internal sealed class CategoryTreeCache(IMemoryCache memory) : IDisposable
     private long _generation;
 
     internal async Task<FrozenDictionary<Guid, Category>> GetAsync(
-        CatalogueDbContext db, Guid categoryId, CancellationToken token)
+        CatalogueDbContext db, Guid? categoryId, CancellationToken token)
     {
-        if (memory.TryGetValue(this, out FrozenDictionary<Guid, Category>? tree) && tree!.ContainsKey(categoryId))
-            return tree;
+        if (memory.TryGetValue(this, out FrozenDictionary<Guid, Category>? tree) && (categoryId is null || tree!.ContainsKey(categoryId.Value)))
+            return tree!;
 
         await _loading.WaitAsync(token);
         try
         {
-            if (memory.TryGetValue(this, out tree) && tree!.ContainsKey(categoryId))
-                return tree;
+            if (memory.TryGetValue(this, out tree) && (categoryId is null || tree!.ContainsKey(categoryId.Value)))
+                return tree!;
 
             long generation = Volatile.Read(ref _generation);
             tree = (await db.Categories.AsNoTracking().ToArrayAsync(token)).ToFrozenDictionary(c => c.Id);
@@ -31,7 +31,7 @@ internal sealed class CategoryTreeCache(IMemoryCache memory) : IDisposable
                 if (_generation == generation)
                     memory.Set(this, tree, TimeSpan.FromMinutes(2));
             }
-            return tree;
+            return tree!;
         }
         finally
         {

@@ -80,7 +80,7 @@
                                 <input type="hidden" name="query" value="@Model.Query" />
                                 <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
                                 <div class="field">
-                                    <label for="note-@wholesaler.BusinessId">Note <span class="hint">(optional)</span></label>
+                                    <label for="note-@wholesaler.BusinessId">Note<span class="sr-only"> for @wholesaler.Name</span> <span class="hint">(optional)</span></label>
                                     <textarea id="note-@wholesaler.BusinessId"
                                               asp-validation-aria="false"
                                               name="note"
@@ -96,7 +96,7 @@
                                     }
                                 </div>
                                 <div>
-                                    <button type="submit" class="btn btn-primary">Ask to represent</button>
+                                    <button type="submit" class="btn btn-primary">Ask to represent<span class="sr-only"> @wholesaler.Name</span></button>
                                 </div>
                             </form>
                         }
@@ -110,18 +110,18 @@
             <nav class="pages" aria-label="Wholesaler pages">
                 @if (Model.PageNumber > 1)
                 {
-                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@Model.PendingPage" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
                 }
                 @if (results.HasMore)
                 {
-                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                    <a asp-page="/Commerce/Wholesalers" asp-route-query="@Model.Query" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@Model.PendingPage" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
                 }
             </nav>
         }
     }
 </section>
 
-@if (Model.Affiliations is { Pending.Count: > 0 } pendingAffiliations)
+@if (Model.Affiliations is { } pendingAffiliations && (pendingAffiliations.Pending.Count > 0 || Model.PendingPage > 1))
 {
     <section class="card">
         <h2>Pending requests</h2>
@@ -147,10 +147,23 @@
                             ["affiliationId"] = request.Id.ToString(),
                             ["query"] = Model.Query,
                             ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        })' />
+                        }) { Context = request.BusinessName }' />
                 </li>
             }
         </ul>
+        @if (Model.PendingPage > 1 || pendingAffiliations.MorePending)
+        {
+            <nav class="pages" aria-label="Pages of pending affiliations">
+                @if (Model.PendingPage > 1)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@(Model.PendingPage - 1)" asp-route-query="@Model.Query" asp-route-pageNumber="@Model.PageNumber">Previous</a>
+                }
+                @if (pendingAffiliations.MorePending && Model.PendingPage < PageNumberClamp.LastPage)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-activePage="@Model.ActivePage" asp-route-pendingPage="@(Model.PendingPage + 1)" asp-route-query="@Model.Query" asp-route-pageNumber="@Model.PageNumber">Next</a>
+                }
+            </nav>
+        }
     </section>
 }
 
@@ -188,10 +201,23 @@
                                 ["affiliationId"] = item.Id.ToString(),
                                 ["query"] = Model.Query,
                                 ["pageNumber"] = Model.PageNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                            })' />
+                            }) { Context = item.BusinessName }' />
                     </li>
                 }
             </ul>
+        }
+        @if (Model.ActivePage > 1 || activeAffiliations.MoreActive)
+        {
+            <nav class="pages" aria-label="Pages of active affiliations">
+                @if (Model.ActivePage > 1)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-activePage="@(Model.ActivePage - 1)" asp-route-pendingPage="@Model.PendingPage" asp-route-query="@Model.Query" asp-route-pageNumber="@Model.PageNumber">Previous</a>
+                }
+                @if (activeAffiliations.MoreActive && Model.ActivePage < PageNumberClamp.LastPage)
+                {
+                    <a asp-page="/Commerce/Wholesalers" asp-route-activePage="@(Model.ActivePage + 1)" asp-route-pendingPage="@Model.PendingPage" asp-route-query="@Model.Query" asp-route-pageNumber="@Model.PageNumber">Next</a>
+                }
+            </nav>
         }
     </section>
 }

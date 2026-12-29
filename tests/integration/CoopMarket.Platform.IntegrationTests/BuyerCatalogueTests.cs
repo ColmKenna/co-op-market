@@ -105,6 +105,7 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
 
         await StockAsync(5);
         await StockAsync(8);
+        await WaitForAsync(async () => (await AlertsAsync(Bob)).Length > 0);
         await DispatchAsync();
         Assert.Empty((await Bob.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
         Assert.Empty(await AlertsAsync(Carol));
@@ -126,6 +127,7 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
         settings.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.NoContent, (await Bob.PutAsync(url, null)).StatusCode);
         await StockAsync(6);
+        await WaitForAsync(async () => (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock") == 2);
         await DispatchAsync();
         Assert.Single(EmailSender.Sent);
         Assert.Equal(2, (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock"));
@@ -192,6 +194,8 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
         Assert.Equal("IE1234567T", profile.GetProperty("business").GetProperty("vatNumber").GetString());
         Assert.Equal(0m, profile.GetProperty("fees").GetProperty("Cork").GetDecimal());
         Assert.True(profile.GetProperty("collection").GetBoolean());
+        var combined = await Carol.GetFromJsonAsync<JsonElement>($"{seller}?page=1");
+        Assert.Empty(combined.GetProperty("reviews").GetProperty("ratings").EnumerateArray());
         await WithAsync<CommerceDbContext, int>(db => db.Businesses.Where(b => b.Id == _business)
             .ExecuteUpdateAsync(set => set.SetProperty(b => b.IsHidden, true)));
         Assert.Equal(0, await CountAsync(Carol));
@@ -276,6 +280,23 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
         output.WriteLine($"Catalogue logical reads for 1,000 matches: full {originalPlan.LogicalReads}, paged {pagedReads}.");
         Assert.True(pagedReads < originalPlan.LogicalReads,
             $"Count, page and tiers took {pagedReads} reads against {originalPlan.LogicalReads} before paging.");
+
+        var sellerPage = await Alice.GetFromJsonAsync<JsonElement>($"{CatalogueTests.Path}?page=1");
+        Assert.True(sellerPage.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(25, sellerPage.GetProperty("products").GetArrayLength());
+        Assert.False(sellerPage.GetProperty("products")[0].TryGetProperty("description", out _));
+        var low = await Alice.GetFromJsonAsync<JsonElement>($"{CatalogueTests.Path}?page=1&low=true");
+        Assert.Equal(2, low.GetProperty("products").GetArrayLength());
+        var edit = await Alice.GetFromJsonAsync<JsonElement>($"{CatalogueTests.Path}?page=1&edit={_item}");
+        Assert.Equal("Grown outdoors", Assert.Single(edit.GetProperty("products").EnumerateArray()).GetProperty("description").GetString());
+
+        using var priced = new SqlCommandCounter();
+        var last = await Bob.GetFromJsonAsync<JsonElement>($"{Path}?number=42&min=3&max=3&sort=highest");
+        Assert.Equal(998, last.GetProperty("total").GetInt32());
+        Assert.False(last.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(14, last.GetProperty("products").GetArrayLength());
+        Assert.Equal("Box 984", last.GetProperty("products")[0].GetProperty("name").GetString());
+        Assert.Contains(priced.Commands, sql => sql.Contains("[PriceTier]") && sql.Contains("FETCH NEXT"));
     }
 
     [Fact]
@@ -288,6 +309,8 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
         Assert.Equal(12.30m, customer.GetProperty("unitPrice").GetDecimal());
         Assert.False(customer.TryGetProperty("tiers", out _));
         Assert.False(customer.TryGetProperty("contactEmail", out _));
+        Assert.Single(await SearchAsync(Carol, "min=12.30&max=12.30&sort=highest"));
+        Assert.Empty(await SearchAsync(Carol, "max=12.29"));
         var all = await SearchAsync(Bob, "sort=price");
         Assert.Equal(2, all.Length);
         Assert.Equal(7m, all[0].GetProperty("unitPrice").GetDecimal());

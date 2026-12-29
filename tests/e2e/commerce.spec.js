@@ -408,6 +408,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByText('Give a credit note', { exact: true }).click();
   await page.getByLabel('Amount with VAT (€)').fill('10');
   await page.getByLabel('What is it for?').fill('One box was damaged.');
+  await page.getByLabel(/I have checked the amount/).check();
   await page.getByRole('button', { name: 'Give the credit note for good' }).click();
   await expect(page.getByText('€60.00 is left to pay.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Download credit note CN-000001 (PDF)' })).toBeVisible();
@@ -441,10 +442,12 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.getByRole('button', { name: 'Publish rating' }).click();
   await expect(page.getByText('Rated by sellers: 5.0 out of 5 (1 rating)')).toBeVisible();
   await buyer.getByRole('link', { name: 'Withdraw from contract here' }).click();
+  await buyer.getByLabel(/I have reviewed the selected products/).check();
   await buyer.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(buyer.getByText('Choose at least one product.')).toBeVisible();
   await expect(buyer.getByLabel(/Carrots, 7 × box/)).toHaveAccessibleDescription('Choose at least one product.');
   await buyer.getByLabel(/Carrots, 7 × box/).check();
+  await buyer.getByLabel(/I have reviewed the selected products/).check();
   await buyer.getByRole('button', { name: 'Confirm withdrawal' }).click();
   await expect(buyer.getByText('This invoice is void, so nothing has to be paid.')).toBeVisible();
   await expect(buyer.getByText('You changed your mind', { exact: true })).toBeVisible();

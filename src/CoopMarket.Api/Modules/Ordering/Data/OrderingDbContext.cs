@@ -42,6 +42,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
         {
             account.HasKey(a => new { a.BusinessId, a.BuyerId });
             account.HasIndex(a => a.BuyerId);
+            account.HasIndex(a => new { a.BusinessId, a.CreatedAtUtc, a.BuyerId }).IsDescending(false, true, false);
             account.HasIndex(a => a.AtRiskSinceUtc).HasFilter("[AtRiskSinceUtc] IS NOT NULL");
             account.Property(a => a.CreditLimit).HasPrecision(12, 2);
             account.ToTable(table => table.HasCheckConstraint("CK_BuyerAccounts_Limit",
@@ -88,6 +89,8 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
         model.Entity<Order>(order =>
         {
             order.Property(o => o.Number).HasDefaultValueSql($"NEXT VALUE FOR [{Schema}].[{OrderNumbers}]");
+            order.HasIndex(o => new { o.BusinessId, o.Status, o.PlacedAtUtc, o.Number });
+            order.HasIndex(o => new { o.BuyerId, o.Status, o.PlacedAtUtc, o.Number });
             order.HasIndex(o => o.Number).IsUnique();
             order.HasIndex(o => new { o.BuyerId, o.CheckoutId, o.BusinessId }).IsUnique();
             order.HasIndex(o => new { o.BuyerId, o.PlacedAtUtc });
@@ -178,6 +181,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
         {
             message.ToTable("DisputeMessages");
             message.HasKey(m => new { m.OrderId, m.Id });
+            message.HasIndex(m => new { m.OrderId, m.SentAtUtc }).IncludeProperties(m => m.IsFromBuyer);
             message.Property(m => m.Id).ValueGeneratedNever();
             message.Property(m => m.Text).HasMaxLength(DisputeMessage.TextLimit);
         });
@@ -192,9 +196,9 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             rating.ToTable(table => table.HasCheckConstraint("CK_Ratings_Stars", $"[Stars] BETWEEN 1 AND {Rating.Best}"));
             rating.Property(r => r.Id).ValueGeneratedNever();
             rating.HasIndex(r => new { r.OrderId, r.IsByBuyer }).IsUnique();
-            rating.HasIndex(r => new { r.BusinessId, r.SellerRole, r.Month })
+            rating.HasIndex(r => new { r.BusinessId, r.SellerRole, r.Month, r.Id }).IsDescending(false, false, true, false)
                 .HasFilter("[IsByBuyer] = 1 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
-            rating.HasIndex(r => new { r.BuyerId, r.Month })
+            rating.HasIndex(r => new { r.BuyerId, r.Month, r.Id }).IsDescending(false, true, false)
                 .HasFilter("[IsByBuyer] = 0 AND [RemovedAtUtc] IS NULL").IncludeProperties(r => r.Stars);
             rating.HasIndex(r => r.AuthorId);
             rating.Property(r => r.Text).HasMaxLength(Rating.TextLimit);

@@ -86,16 +86,29 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 
     private async Task<IActionResult> ShowAsync(bool isNew, CancellationToken token)
     {
-        ApiResult<CheckoutContactDto> contact = await api.GetCheckoutContactAsync(token);
-        if (contact.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (contact.Value is not { } known)
-            return Page();
-
-        Counties = known.Counties;
         if (isNew)
+        {
+            // The first review depends on the saved address. Subsequent posts already carry the county.
+            var contact = await api.GetCheckoutContactAsync(token);
+            if (contact.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            if (contact.Value is not { } known)
+                return Page();
+            Counties = known.Counties;
             (Name, Phone, Line1, Line2, Town, County, Postcode) = known.Contact;
-        Review = (await api.ReviewCheckoutAsync(Counties.Contains(County) ? County : null, CollectFrom, token)).Value;
+            Review = known.Review;
+        }
+        else
+            Counties = [.. CoopMarket.Modules.DeliveryRegions.Counties];
+
+        // Older APIs return just the contact on the first request.
+        if (Review is null)
+        {
+            var review = await api.ReviewCheckoutAsync(Counties.Contains(County) ? County : null, CollectFrom, token);
+            if (review.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            Review = review.Value;
+        }
         if (Review is { Sellers.Length: 0 })
         {
             // Perhaps they ordered it in another tab.

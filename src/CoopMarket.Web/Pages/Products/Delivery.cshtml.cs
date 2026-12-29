@@ -31,24 +31,13 @@ public sealed class DeliveryModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnPostAsync(CancellationToken token)
     {
-        if (ModelState.IsValid)
+        if (!ModelState.IsValid)
+            return Page();
+        var result = await api.SaveDeliveryAsync(new DeliveryDto(Version, Collection, Fees), token);
+        return this.FinishFormPost(result, new("Delivery and collection saved.",
+            "These settings changed. Review the current fees and try again.")
         {
-            var response = await api.SaveDeliveryAsync(new DeliveryDto(Version, Collection, Fees), token);
-            if (response.Status == HttpStatusCode.Forbidden)
-                return Forbid();
-            if (response.Status == HttpStatusCode.Conflict)
-            {
-                TempData["Warning"] = "These settings changed. Review the current fees and try again.";
-                return RedirectToPage();
-            }
-            if (response.Value is not null)
-            {
-                TempData["StatusMessage"] = "Delivery and collection saved.";
-                return RedirectToPage();
-            }
-            if (!ModelState.AddErrors(response))
-                ModelState.AddModelError("", "Unable to save delivery settings. Please try again.");
-        }
-        return Page();
+            FailureMessage = "Unable to save delivery settings. Please try again."
+        }) ?? Page();
     }
 }

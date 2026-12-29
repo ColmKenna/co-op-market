@@ -614,6 +614,29 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Contains(message, html);
     }
 
+    [Theory]
+    [InlineData("claims", "photos")]
+    [InlineData("moderation/claims", "photos")]
+    [InlineData("verifications", "pictures")]
+    public async Task Private_images_stream_without_browser_storage(string resource, string collection)
+    {
+        string path = $"/{resource}/{Guid.NewGuid()}/{collection}/{Guid.NewGuid()}";
+        byte[] image = [0xff, 0xd8, 0xff, 0xd9];
+        using var handler = new DelegateHandler(request =>
+        {
+            Assert.Equal("/api/v1" + path, request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new MemoryStream(image)) };
+        });
+        await using var factory = CreateWebFactory(handler);
+        using var client = CreateClient(factory, Alice);
+
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("image/jpeg", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(image, await response.Content.ReadAsByteArrayAsync());
+    }
+
     [Fact]
     public async Task Should_StreamListingPhotosWithPrivateCacheHeadersAndForwardRevalidation()
     {

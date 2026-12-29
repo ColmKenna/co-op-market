@@ -4,7 +4,10 @@ namespace CoopMarket.Web.Services;
 
 /// <param name="Represents">The wholesaler's name when a salesperson asks. Null for sellers themselves.</param>
 public sealed record SellerCatalogueDto(
-    bool Complete, SellerProductDto[] Products, CategoryDto[] Categories, string? Represents = null);
+    bool Complete, SellerProductDto[] Products, CategoryDto[] Categories, string? Represents = null)
+{
+    public bool HasMore { get; init; }
+}
 
 /// <param name="By">Null when they deleted their account.</param>
 public sealed record ProductChangeDto(ProductChangeKind Kind, string? By, DateTimeOffset AtUtc);
@@ -23,7 +26,7 @@ public enum ProductChangeKind
 }
 
 public sealed record SellerProductDto(Guid Id, string Name, string Sku, string Unit, int MinimumOrderQuantity,
-    Guid CategoryId, string State, bool PublishOnCompletion, string Description, string Version, Guid[] ImageIds, int Sellable, string StockStatus,
+    Guid CategoryId, string State, bool PublishOnCompletion, string? Description, string? Version, Guid[] ImageIds, int Sellable, string StockStatus,
     string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null,
     bool IsFinalSale = false);
 public sealed record CategoryDto(Guid Id, string Path, string? Name = null, Guid? ParentId = null, int Count = 0);
@@ -59,7 +62,10 @@ public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string C
     string? Phone = null);
 /// <param name="Rating">What buyers think of the seller, or null when nobody rated them yet.</param>
 public sealed record SellerProfileDto(
-    SellerDto Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummaryDto? Rating = null);
+    SellerDto Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummaryDto? Rating = null)
+{
+    public RatingPageDto? Reviews { get; init; }
+}
 
 public sealed record ProductDetailsDto(Guid Id, string Name, string Description, string? Brand, string? Highlights,
     string? Specifications, string Unit, int MinimumOrderQuantity, string StockStatus, Guid[] Images,

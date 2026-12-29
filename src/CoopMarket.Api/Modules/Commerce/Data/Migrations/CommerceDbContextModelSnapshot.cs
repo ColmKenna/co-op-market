@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227210434_AddPhone";
+    public override string LastMigrationId => "20261229181535_IndexVisibleBusinessNames";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -194,6 +194,11 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("IsComplete", "IsHidden")
                     .HasFilter("[IsComplete] = 1 AND [IsHidden] = 0");
+
+                var index = b.HasIndex("Name", "Id")
+                    .HasFilter("[IsComplete] = 1 AND [IsHidden] = 0");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "OwnerMemberId", "Place" });
 
                 b.ToTable("Businesses", "commerce", t =>
                     {

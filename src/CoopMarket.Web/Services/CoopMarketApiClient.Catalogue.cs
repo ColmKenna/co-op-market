@@ -18,6 +18,9 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<SellerProfileDto>> BrowseSellerAsync(Guid id, CommerceRole role, CancellationToken token) =>
         SendAsync<SellerProfileDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}", ct), token);
 
+    internal Task<ApiResult<SellerProfileDto>> GetStorefrontAsync(Guid id, CommerceRole role, int page, CancellationToken token) =>
+        SendAsync<SellerProfileDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}?page={page}", ct), token);
+
     /// <summary>What buyers think of a seller.</summary>
     public Task<ApiResult<RatingPageDto>> GetSellerRatingsAsync(Guid id, CommerceRole role, int page, CancellationToken token) =>
         SendAsync<RatingPageDto>(ct => httpClient.GetAsync($"/api/v1/catalogue/sellers/{id}/{role}/ratings?page={page}", ct), token);
@@ -55,6 +58,17 @@ public sealed partial class CoopMarketApiClient
         SendAsync<SellerCatalogueDto>(
             token => httpClient.GetAsync($"/api/v1/catalogue/me/products{For(business)}", token), cancellationToken);
 
+    internal Task<ApiResult<SellerCatalogueDto>> GetProductPageAsync(
+        Guid? business, Guid? edit, bool low, int page, CancellationToken token)
+    {
+        string url = $"/api/v1/catalogue/me/products?page={page}&low={low}";
+        if (business.HasValue)
+            url += $"&business={business}";
+        if (edit.HasValue)
+            url += $"&edit={edit}";
+        return SendAsync<SellerCatalogueDto>(ct => httpClient.GetAsync(url, ct), token);
+    }
+
     /// <summary>Who changed a product, the latest first.</summary>
     public Task<ApiResult<ProductChangeDto[]>> GetProductChangesAsync(Guid id, CancellationToken token) =>
         SendAsync<ProductChangeDto[]>(ct => httpClient.GetAsync($"/api/v1/catalogue/me/products/{id}/changes", ct), token);
@@ -76,7 +90,7 @@ public sealed partial class CoopMarketApiClient
         {
             using var form = new MultipartFormDataContent();
             form.Add(new StringContent(version), "version");
-            await AddPhotosAsync(form, photos, ct);
+            AddPhotos(form, photos, ct);
             return await httpClient.PostAsync($"/api/v1/catalogue/me/products/{id}/images", form, ct);
         }, Nothing, token);
 

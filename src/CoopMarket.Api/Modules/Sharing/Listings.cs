@@ -98,11 +98,6 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     Task IListingDirectory.EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
 
-    /// <returns>Who owns a hidden listing, or null when it isn't hidden.</returns>
-    public Task<Guid?> FindHiddenOwnerAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Listings.Where(listing => listing.Id == id && listing.IsHidden)
-            .Select(listing => (Guid?)listing.MemberId).SingleOrDefaultAsync(cancellationToken);
-
     /// <summary>One page of the member's listings, newest first, including any they marked unavailable.</summary>
     /// <param name="memberId">Whose listings to read.</param>
     /// <param name="page">Counted from 1.</param>
@@ -146,12 +141,14 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         return ToNearbyPage(found);
     }
 
-    public Task<bool> PhotoExistsAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
-        db.Photos.AnyAsync(photo => photo.Id == photoId && photo.ListingId == listingId, cancellationToken);
+    internal sealed record PhotoRead(Guid? HiddenOwner, byte[]? Content);
 
-    public Task<byte[]?> FindPhotoAsync(Guid listingId, Guid photoId, CancellationToken cancellationToken) =>
-        db.Photos.Where(photo => photo.Id == photoId && photo.ListingId == listingId)
-            .Select(photo => photo.Content).SingleOrDefaultAsync(cancellationToken);
+    public Task<PhotoRead?> FindPhotoAsync(Guid listingId, Guid photoId, bool metadataOnly, CancellationToken token) =>
+        (from photo in db.Photos
+         join listing in db.Listings on photo.ListingId equals listing.Id
+         where photo.Id == photoId && listing.Id == listingId
+         select new PhotoRead(listing.IsHidden ? listing.MemberId : null, metadataOnly ? null : photo.Content))
+        .SingleOrDefaultAsync(token);
 
     /// <summary>Publishes the listing. If one with this ID exists, nothing changes.</summary>
     public async Task PublishAsync(Listing listing, CancellationToken cancellationToken)

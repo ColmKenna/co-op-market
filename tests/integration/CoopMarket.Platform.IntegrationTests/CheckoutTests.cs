@@ -299,6 +299,10 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         Assert.Equal(HttpStatusCode.Conflict, await PlaceAsync(Bob, Guid.NewGuid(), review));
         await OpenBusinessAsync(Bob, "Bob's shop");
         JsonElement contact = (await Bob.GetFromJsonAsync<JsonElement>($"{Checkout}/contact")).GetProperty("contact");
+        var combined = await Bob.GetFromJsonAsync<JsonElement>($"{Checkout}/contact?includeReview=true");
+        Assert.Equal(contact.GetRawText(), combined.GetProperty("contact").GetRawText());
+        var expected = await ReviewAsync(Bob, "Cork");
+        Assert.Equal(expected.GetProperty("fingerprint").GetString(), combined.GetProperty("review").GetProperty("fingerprint").GetString());
         Assert.Equal("Cobh", contact.GetProperty("town").GetString());
         Assert.Equal("Cork", contact.GetProperty("county").GetString());
         Assert.Equal(HttpStatusCode.NoContent, await PlaceAsync(Bob, Guid.NewGuid(), await ReviewAsync(Bob, "Cork")));

@@ -23,9 +23,9 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
     {
         DateOnly today = Ireland.Today(clock), hold = today.AddDays(-DaysUntilHold);
         await RemindAsync(
-            db.Invoices.Where(invoice => invoice.LateAfter < today && invoice.OverdueAtUtc == null), isFirst: true, token);
+            db.Invoices.Where(invoice => invoice.LateAfter < today && invoice.OverdueAtUtc == null), MarkOverdue, token);
         await RemindAsync(
-            db.Invoices.Where(invoice => invoice.LateAfter <= hold && invoice.HoldSuggestedAtUtc == null), isFirst: false, token);
+            db.Invoices.Where(invoice => invoice.LateAfter <= hold && invoice.HoldSuggestedAtUtc == null), SuggestHold, token);
         await UpdateRiskAsync(null, null, token);
     }
 
@@ -53,7 +53,8 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
     internal static string Fit(string text, int limit = Alert.TitleMaxLength) =>
         text.Length <= limit ? text : text[..(limit - 1)] + "…";
 
-    private async Task RemindAsync(IQueryable<Invoice> late, bool isFirst, CancellationToken token)
+    private async Task RemindAsync(
+        IQueryable<Invoice> late, Func<Order, Guid?, bool> remind, CancellationToken token)
     {
         Guid[] ids = await late.Where(Invoice.IsStillOpen).Where(invoice => !invoice.IsDisputed)
             .OrderBy(invoice => invoice.LateAfter).ThenBy(invoice => invoice.OrderId)
@@ -69,25 +70,42 @@ internal sealed class LatePayments(OrderingDbContext db, ICommerceDirectory comm
                 db.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
                 // It may have been paid, or another copy of the API may have done this, since the search.
-                if (await db.LockForJobAsync(id, OrderJob.Reminder, token) is not { Invoice: { IsOpen: true, IsDisputed: false } invoice } order ||
-                    (isFirst ? invoice.OverdueAtUtc : invoice.HoldSuggestedAtUtc) is not null)
+                if (await db.LockForJobAsync(id, OrderJob.Reminder, token) is not { Invoice: { IsOpen: true, IsDisputed: false } } order)
                     return;
-                DateTimeOffset now = clock.GetUtcNow();
-                if (isFirst)
-                    invoice.OverdueAtUtc = now;
-                else
-                    invoice.HoldSuggestedAtUtc = now;
-                invoice.Settle(Ireland.Today(clock));
-                string left = InvoiceDocument.Money(invoice.Balance), number = InvoiceDocument.Number(invoice);
-                if (isFirst)
-                    Tell(order.BuyerId, order, AlertKind.PaymentOverdue, now, $"Your payment to {order.Seller.Name} is overdue: {left} for {number}");
-                if (owners.TryGetValue(order.BusinessId, out Guid owner))
-                    Tell(owner, order, isFirst ? AlertKind.PaymentOverdue : AlertKind.HoldSuggested, now, isFirst
-                        ? $"{order.Buyer.Name} has yet to pay {left} for {number}, which is overdue"
-                        : $"{order.Buyer.Name} is a week late with {left} for {number}. Consider putting this buyer on hold");
+                if (!remind(order, owners.TryGetValue(order.BusinessId, out Guid owner) ? owner : null))
+                    return;
                 await db.SaveChangesAsync(token);
                 await transaction.CommitAsync(token);
             });
+    }
+
+    private bool MarkOverdue(Order order, Guid? owner)
+    {
+        Invoice invoice = order.Invoice;
+        if (invoice.OverdueAtUtc is not null)
+            return false;
+        DateTimeOffset now = clock.GetUtcNow();
+        invoice.OverdueAtUtc = now;
+        invoice.Settle(Ireland.Today(clock));
+        string left = InvoiceDocument.Money(invoice.Balance), number = InvoiceDocument.Number(invoice);
+        Tell(order.BuyerId, order, AlertKind.PaymentOverdue, now, $"Your payment to {order.Seller.Name} is overdue: {left} for {number}");
+        if (owner.HasValue)
+            Tell(owner.Value, order, AlertKind.PaymentOverdue, now, $"{order.Buyer.Name} has yet to pay {left} for {number}, which is overdue");
+        return true;
+    }
+
+    private bool SuggestHold(Order order, Guid? owner)
+    {
+        Invoice invoice = order.Invoice;
+        if (invoice.HoldSuggestedAtUtc is not null)
+            return false;
+        DateTimeOffset now = clock.GetUtcNow();
+        invoice.HoldSuggestedAtUtc = now;
+        invoice.Settle(Ireland.Today(clock));
+        if (owner.HasValue)
+            Tell(owner.Value, order, AlertKind.HoldSuggested, now,
+                $"{order.Buyer.Name} is a week late with {InvoiceDocument.Money(invoice.Balance)} for {InvoiceDocument.Number(invoice)}. Consider putting this buyer on hold");
+        return true;
     }
 
     private void Tell(Guid memberId, Order order, AlertKind kind, DateTimeOffset now, string text) =>

@@ -81,3 +81,7 @@ else
         }
     }
 </section>
+@if (Model.IncludeSales)
+{
+    <partial name="_Sales" model="Model.Sales" />
+}

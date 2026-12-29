@@ -13,7 +13,7 @@ internal sealed class RestockNotifications(CatalogueDbContext db, ICommerceDirec
 {
     private const int BatchSize = 200;
 
-    private sealed record ReadyRestockRow(RestockRequest Request, string Name, Guid BusinessId);
+    private sealed record ReadyRestockRow(RestockRequest Request, string Name, Guid BusinessId, CommerceRole SellerRole);
 
     // Run after a stock increase and on the minute job so a pause, concurrent subscription or
     // interrupted response cannot leave an available product waiting indefinitely.
@@ -44,18 +44,24 @@ internal sealed class RestockNotifications(CatalogueDbContext db, ICommerceDirec
         if (productId is { } id)
             ready = ready.Where(r => r.ProductId == id);
 
-        Guid[] ids = await ready.Select(r => r.Product.BusinessId).Distinct().ToArrayAsync(token);
-        if (ids.Length == 0)
-            return [];
+        // Resolve seller visibility for at most one batch at a time. Hidden sellers retain
+        // their subscriptions, so keep looking if a whole batch belongs to hidden sellers.
+        var ordered = ready.AsNoTracking().OrderBy(r => r.RequestedAtUtc).ThenBy(r => r.Id);
+        for (int offset = 0; ; offset += BatchSize)
+        {
+            var page = offset == 0 ? ordered : ordered.Skip(offset);
+            var rows = await page.Take(BatchSize)
+                .Select(r => new ReadyRestockRow(r, r.Product.Name, r.Product.BusinessId, r.Product.SellerRole))
+                .ToArrayAsync(token);
+            if (rows.Length == 0)
+                return [];
 
-        List<VisibleSeller> visible = await commerce.VisibleSellersAsync(ids, token);
-        Guid[] wholesale = [.. visible.Where(s => s.Role == CommerceRole.Wholesaler).Select(s => s.Id)];
-        Guid[] retail = [.. visible.Where(s => s.Role == CommerceRole.Retailer).Select(s => s.Id)];
-        return await ready.Where(r =>
-                (r.Product.SellerRole == CommerceRole.Wholesaler && wholesale.Contains(r.Product.BusinessId)) ||
-                (r.Product.SellerRole == CommerceRole.Retailer && retail.Contains(r.Product.BusinessId)))
-            .OrderBy(r => r.RequestedAtUtc).ThenBy(r => r.Id).Take(BatchSize)
-            .Select(r => new ReadyRestockRow(r, r.Product.Name, r.Product.BusinessId)).ToArrayAsync(token);
+            var sellers = await commerce.VisibleSellersAsync([.. rows.Select(row => row.BusinessId).Distinct()], token);
+            var visible = sellers.Select(s => (s.Id, s.Role)).ToHashSet();
+            var batch = rows.Where(row => visible.Contains((row.BusinessId, row.SellerRole))).ToArray();
+            if (batch.Length > 0 || rows.Length < BatchSize || productId.HasValue)
+                return batch;
+        }
     }
 
     private async Task StageBatchAsync(ReadyRestockRow[] batch, CancellationToken token)

@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Ordering;
 
+internal enum OrderChange { Progress, Dispatch, Cancellation, Payment, Credit, Receipt, Message, Withdrawal }
+
 internal enum OrderJob { Reminder, Completion, Dispute }
 
 internal static class OrderQueries
@@ -28,25 +30,35 @@ internal static class OrderQueries
         return await query.SingleOrDefaultAsync(order => order.Id == id, token);
     }
 
-    /// <summary>With everything that an order page or an invoice shows. Only for reading.</summary>
+    /// <summary>Order details, including the credit note summaries but not their VAT breakdown.</summary>
     public static IQueryable<Order> WithInvoice(this IQueryable<Order> orders) =>
         orders.AsNoTracking().Include(order => order.Invoice).Include(order => order.Vats).Include(order => order.Lines)
             .Include(order => order.Steps).Include(order => order.Withdrawals).Include(order => order.Dispute)
             .ThenInclude(dispute => dispute!.Messages).Include(order => order.Payments).Include(order => order.CreditNotes)
-            .ThenInclude(note => note.Vats).AsSplitQuery();
+            .AsSplitQuery();
 
     /// <summary>
-    ///     Finds an order to change it, with everything on it. Two windows, or a button pressed twice, wait for each other
+    ///     Finds an order to change it, with only the data the operation needs. Two windows, or a button pressed twice, wait for each other
     ///     here until the caller's transaction ends.
     /// </summary>
     public static async Task<Order?> LockOrderAsync(
-        this OrderingDbContext db, Guid id, Expression<Func<Order, bool>> isAllowed, CancellationToken token)
+        this OrderingDbContext db, Guid id, Expression<Func<Order, bool>> isAllowed, OrderChange change, CancellationToken token)
     {
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM [ordering].[Orders] WITH (UPDLOCK) WHERE [Id] = {id}", token);
-        return await db.Orders.Include(order => order.Lines).Include(order => order.Vats).Include(order => order.Invoice)
-            .Include(order => order.Payments).Include(order => order.CreditNotes).ThenInclude(note => note.Vats)
-            .Include(order => order.Withdrawals).Include(order => order.Dispute).ThenInclude(dispute => dispute!.Messages)
-            .AsSplitQuery().Where(isAllowed).SingleOrDefaultAsync(order => order.Id == id, token);
+        IQueryable<Order> query = db.Orders.Include(order => order.Invoice);
+        if (change is OrderChange.Dispatch or OrderChange.Cancellation or OrderChange.Withdrawal)
+            query = query.Include(order => order.Lines);
+        if (change is OrderChange.Credit or OrderChange.Cancellation or OrderChange.Withdrawal)
+            query = query.Include(order => order.Vats).Include(order => order.CreditNotes).ThenInclude(note => note.Vats);
+        query = change switch
+        {
+            OrderChange.Payment => query.Include(order => order.Payments),
+            OrderChange.Withdrawal => query.Include(order => order.Withdrawals),
+            OrderChange.Receipt => query.Include(order => order.Dispute),
+            OrderChange.Message => query.Include(order => order.Dispute).ThenInclude(dispute => dispute!.Messages),
+            _ => query
+        };
+        return await query.AsSplitQuery().Where(isAllowed).SingleOrDefaultAsync(order => order.Id == id, token);
     }
 }
 
@@ -74,10 +86,22 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             order.Invoice.IsDisputed);
 
     /// <returns>An order that this member bought or sold. Nobody else learns that it exists.</returns>
-    public async Task<Order?> FindAsync(Guid id, Guid memberId, CancellationToken token)
+    public Task<Order?> FindAsync(Guid id, Guid memberId, CancellationToken token) =>
+        FindVisibleAsync(db.Orders.WithInvoice(), id, memberId, token);
+
+    public Task<Order?> FindDocumentAsync(Guid id, Guid memberId, Guid? noteId, CancellationToken token)
+    {
+        IQueryable<Order> query = db.Orders.AsNoTracking().Include(order => order.Invoice);
+        query = noteId is { } note
+            ? query.Include(order => order.CreditNotes.Where(n => n.Id == note)).ThenInclude(n => n.Vats)
+            : query.Include(order => order.Lines).Include(order => order.Vats);
+        return FindVisibleAsync(query.AsSplitQuery(), id, memberId, token);
+    }
+
+    private async Task<Order?> FindVisibleAsync(IQueryable<Order> query, Guid id, Guid memberId, CancellationToken token)
     {
         Guid? businessId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
-        return await db.Orders.WithInvoice().SingleOrDefaultAsync(
+        return await query.SingleOrDefaultAsync(
             order => order.Id == id && (order.BuyerId == memberId || order.BusinessId == businessId), token);
     }
 
@@ -100,6 +124,18 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             invoices = db.Invoices.Where(invoice => invoice.BuyerId == memberId);
         }
 
+        orders = ApplyFilters(orders, filter);
+        var (items, hasMore) = await orders.OrderByDescending(order => order.PlacedAtUtc).ThenByDescending(order => order.Number)
+            .Select(Summarize(memberId)).ToOffsetPageAsync(page, PageSize, token);
+
+        // Status tabs count all invoices, independently of the current order filters.
+        var counts = await invoices.GroupBy(invoice => invoice.Status).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+        return (items, hasMore, counts);
+    }
+
+    private static IQueryable<Order> ApplyFilters(IQueryable<Order> orders, OrderFilter filter)
+    {
         if (filter.Search is { } search)
         {
             long? number = long.TryParse(search, NumberStyles.None, CultureInfo.InvariantCulture, out long parsed) ? parsed : null;
@@ -124,13 +160,7 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
             orders = orders.Where(order => order.PlacedAtUtc < end);
         }
 
-        var (items, hasMore) = await orders.OrderByDescending(order => order.PlacedAtUtc).ThenByDescending(order => order.Number)
-            .Select(Summarize(memberId)).ToOffsetPageAsync(page, PageSize, token);
-
-        // Status tabs count all invoices, independently of the current order filters.
-        var counts = await invoices.GroupBy(invoice => invoice.Status).Select(group => new { group.Key, Count = group.Count() })
-            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
-        return (items, hasMore, counts);
+        return orders;
     }
 
     /// <returns>

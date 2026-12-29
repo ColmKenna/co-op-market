@@ -45,7 +45,7 @@ public sealed partial class CoopMarketApiClient
         MutateCartAsync(SendAsync<CartCopyDto>(ct => httpClient.PostAsync($"/api/v1/cart/orders/{orderId}", null, ct), token));
 
     public Task<ApiResult<CheckoutContactDto>> GetCheckoutContactAsync(CancellationToken token) =>
-        SendAsync<CheckoutContactDto>(ct => httpClient.GetAsync("/api/v1/checkout/contact", ct), token);
+        SendAsync<CheckoutContactDto>(ct => httpClient.GetAsync("/api/v1/checkout/contact?includeReview=true", ct), token);
 
     public Task<ApiResult<CheckoutReviewDto>> ReviewCheckoutAsync(string? county, Guid[] collectFrom, CancellationToken token) =>
         SendAsync<CheckoutReviewDto>(

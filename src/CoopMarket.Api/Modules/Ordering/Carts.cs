@@ -104,7 +104,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
         [
             .. lines.GroupBy(line => line.BusinessId).Select(group =>
             {
-                CartLineView[] views = [.. group.Select(line => Describe(line, offers.GetValueOrDefault(line.ProductId)))];
+                CartLineView[] views = [.. group.Select(line => CartRules.Describe(line, offers.GetValueOrDefault(line.ProductId)))];
                 VisibleSeller? seller = sellers.GetValueOrDefault(group.Key);
                 TradeTerms? agreed = terms.GetValueOrDefault(group.Key);
                 return new CartSellerView(
@@ -147,7 +147,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             List<ChangedCopy> changed = [];
             foreach (CartLine line in cart.Lines.OrderBy(line => line.AddedAtUtc).ThenBy(line => line.ProductId).ToArray())
             {
-                if (Fit(offers.GetValueOrDefault(line.ProductId), line.Quantity) is not { } quantity)
+                if (CartRules.Fit(offers.GetValueOrDefault(line.ProductId), line.Quantity) is not { } quantity)
                 {
                     leftOut.Add(line.Name);
                     db.CartLines.Remove(line);
@@ -196,8 +196,8 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
             {
                 ProductOffer? offer = offers.GetValueOrDefault(source.ProductId);
                 lines.TryGetValue(source.ProductId, out CartLine? line);
-                if (Fit(offer, wanted[source.ProductId]) is not { } quantity ||
-                    (role == CommerceRole.Customer && offer!.Seller.Phone is null) ||
+                if (CartRules.Fit(offer, wanted[source.ProductId]) is not { } quantity ||
+                    !CartRules.CanBuyFrom(role, offer!.Seller) ||
                     (line is null && cart.Lines.Count >= Cart.LineLimit))
                 {
                     leftOut.Add(source.Name);
@@ -232,12 +232,6 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
         });
     }
 
-    /// <returns>How many of these can be bought now, or null for none.</returns>
-    private static int? Fit(ProductOffer? offer, int quantity) =>
-        offer is null || offer.Sellable < offer.MinimumOrderQuantity
-            ? null
-            : Math.Clamp(quantity, offer.MinimumOrderQuantity, offer.Sellable);
-
     private bool CanReopen(Cart cart) =>
         IsOlderThan(cart, Cart.DaysToExpire) && !IsOlderThan(cart, Cart.DaysToExpire + Cart.DaysToReopen);
 
@@ -257,7 +251,7 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
                 return error;
             if (await commerce.FindBusinessAsync(memberId, token) is { } business && business.Id == offer.Seller.Id)
                 return "This is your own product, so you can't buy it.";
-            if (role == CommerceRole.Customer && offer.Seller.Phone is null)
+            if (!CartRules.CanBuyFrom(role, offer.Seller))
                 return "This seller doesn't take orders from private customers yet.";
 
             if (cart is null)
@@ -318,24 +312,6 @@ internal sealed class Carts(OrderingDbContext db, ICatalogueDirectory catalogue,
 
             return null;
         });
-
-    private static CartLineView Describe(CartLine line, ProductOffer? offer)
-    {
-        if (offer is null)
-            return new CartLineView(
-                line.ProductId, line.Name, line.Unit, null, line.Quantity, null, null, null, null, null, CartProblem.Withdrawn, null);
-
-        CartProblem? problem = offer.Sellable == 0 ? CartProblem.SoldOut
-            : line.Quantity > offer.Sellable ? CartProblem.ShortStock
-            : line.Quantity < offer.MinimumOrderQuantity ? CartProblem.BelowMinimum
-            : null;
-        decimal price = offer.Price.UnitPrice;
-        return new CartLineView(
-            line.ProductId, offer.Name, offer.Unit, offer.ImageId, line.Quantity, offer.MinimumOrderQuantity,
-            price, offer.Price.VatLabel, line.PriceSeen == price ? null : line.PriceSeen,
-            problem == CartProblem.SoldOut ? null : price * line.Quantity, problem,
-            problem == CartProblem.ShortStock ? offer.Sellable : null, offer.IsFinalSale);
-    }
 
     /// <param name="entered">What the buyer typed, which the seller's minimum applies to.</param>
     /// <param name="wanted">How many there would be in the cart.</param>

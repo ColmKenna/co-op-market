@@ -6,7 +6,7 @@
         : null;
 }
 <details class="prompt">
-    <summary class="@buttonClass">@Model.TriggerText</summary>
+    <summary class="@buttonClass">@Model.TriggerText@if (Model.Context is { Length: > 0 }) {<span class="sr-only"> @Model.Context</span>}</summary>
     <div class="prompt-panel">
         <p>@Model.Consequence</p>
         <p class="hint">Select &ldquo;@Model.TriggerText&rdquo; again to cancel.</p>
@@ -18,7 +18,7 @@
                     <input type="hidden" name="@field.Key" value="@field.Value" />
                 }
             }
-            <button type="submit" class="@buttonClass">@Model.ConfirmText</button>
+            <button type="submit" class="@buttonClass">@Model.ConfirmText@if (Model.Context is { Length: > 0 }) {<span class="sr-only"> @Model.Context</span>}</button>
         </form>
     </div>
 </details>

@@ -14,6 +14,7 @@ using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Photos;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -693,10 +694,13 @@ public sealed class CatalogueSellerMutationsTests
         await using CatalogueDbContext db = store.CreateContext();
         StockInput input = new(CurrentVersion, Available: 15, LowStockThreshold: 10, AutoHide: false);
 
-        IResult result = await InvokeInventoryUpdateAsync(ProductId, input, db);
+        var response = new CompletionFeature();
+        IResult result = await InvokeInventoryUpdateAsync(ProductId, input, db, response: response);
 
         Assert.IsType<NoContent>(result);
         Assert.Equal(1, store.SaveAttempts);
+        Assert.DoesNotContain(store.ExecutedQueries, sql => sql.Contains("[catalogue].[RestockRequests]", StringComparison.OrdinalIgnoreCase));
+        await response.CompleteAsync();
         Assert.Contains(store.ExecutedQueries, sql => sql.Contains("[catalogue].[RestockRequests]", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(store.ExecutedQueries, sql => sql.Contains("[catalogue].[OutgoingAlerts]", StringComparison.OrdinalIgnoreCase));
     }
@@ -936,12 +940,20 @@ public sealed class CatalogueSellerMutationsTests
         return (Task<IResult>)method.Invoke(null, args)!;
     }
 
+    private sealed class CompletionFeature : HttpResponseFeature
+    {
+        private Func<Task>? _complete;
+        public override void OnCompleted(Func<object, Task> callback, object state) => _complete = () => callback(state);
+        public Task CompleteAsync() => _complete!();
+    }
+
     private static Task<IResult> InvokeInventoryUpdateAsync(
         Guid id,
         StockInput input,
         CatalogueDbContext db,
         StubMemberDirectory? members = null,
-        SellerBusiness? business = null)
+        SellerBusiness? business = null,
+        CompletionFeature? response = null)
     {
         StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
         StubCommerceDirectory commerceDirectory = new(business ?? CreateBusiness());
@@ -955,10 +967,13 @@ public sealed class CatalogueSellerMutationsTests
             clock,
             NullLogger<RestockNotifications>.Instance);
         InventoryMutations mutations = new(changes, commerceDirectory, db, alerts, restock, clock);
+        var context = CreateHttpContext(CommerceRole.Wholesaler);
+        if (response is not null)
+            context.Features.Set<IHttpResponseFeature>(response);
         return InventoryEndpoints.UpdateAsync(
             id,
             input,
-            CreateHttpContext(CommerceRole.Wholesaler),
+            context,
             mutations,
             CancellationToken.None);
     }

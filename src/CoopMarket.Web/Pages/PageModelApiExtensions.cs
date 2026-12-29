@@ -36,6 +36,14 @@ internal sealed record MutationRedirectOptions<T>
     public MutationForbiddenBehavior ForbiddenBehavior { get; init; } = MutationForbiddenBehavior.RedirectToAccessDenied;
 }
 
+internal sealed record FormPostOptions(string SuccessMessage, string ConflictMessage, object? RouteValues = null)
+{
+    public string WarningKey { get; init; } = "Warning";
+    public object? ConflictRouteValues { get; init; }
+    public string? FailureMessage { get; init; }
+    public Action<bool>? SetFailed { get; init; }
+}
+
 internal static class PageModelApiExtensions
 {
     /// <summary>Sets the HTTP status code to 404 or 503 when an API resource could not be loaded.</summary>
@@ -130,6 +138,30 @@ internal static class PageModelApiExtensions
         options.SetApiFailed(!hasValidationErrors);
         await options.ReloadAsync();
         return page.Page();
+    }
+
+    /// <summary>Returns null when the caller should redisplay the form with validation errors.</summary>
+    public static IActionResult? FinishFormPost<T>(this PageModel page, ApiResult<T> result, FormPostOptions options)
+        where T : class
+    {
+        if (result.Status == HttpStatusCode.Forbidden)
+            return page.Forbid();
+        if (result.Status == HttpStatusCode.Conflict)
+        {
+            page.TempData[options.WarningKey] = options.ConflictMessage;
+            return page.RedirectToPage(options.ConflictRouteValues ?? options.RouteValues);
+        }
+        if (result.Value is not null)
+        {
+            page.TempData["StatusMessage"] = options.SuccessMessage;
+            return page.RedirectToPage(options.RouteValues);
+        }
+
+        bool failed = !page.ModelState.AddErrors(result);
+        options.SetFailed?.Invoke(failed);
+        if (failed && options.FailureMessage is { } message)
+            page.ModelState.AddModelError("", message);
+        return null;
     }
 
     private static IActionResult ForbiddenResult(PageModel page, MutationForbiddenBehavior behavior) =>

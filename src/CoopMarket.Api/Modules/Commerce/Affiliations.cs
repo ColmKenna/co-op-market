@@ -61,14 +61,26 @@ internal sealed class Affiliations(
         return (items, hasMore);
     }
 
-    public async Task<SalespersonAffiliationsSnapshot> GetForSalespersonAsync(
-        Guid salespersonMemberId, CancellationToken cancellationToken)
+    // Limit both lists before joining names. UNION ALL doesn't promise to preserve their order.
+    private static IQueryable<Affiliation> Pages(IQueryable<Affiliation> scoped, int activePage, int pendingPage)
     {
+        // Match Guid.CompareTo when reordering the two pages in memory, including the extra row.
+        var active = scoped.Where(item => item.Status == AffiliationStatus.Accepted)
+            .OrderByDescending(item => item.DecidedAtUtc).ThenBy(item => item.Id.ToString())
+            .Skip((activePage - 1) * PageSize).Take(PageSize + 1);
+        var pending = scoped.Where(item => item.Status == AffiliationStatus.Pending)
+            .OrderByDescending(item => item.RequestedAtUtc).ThenBy(item => item.Id.ToString())
+            .Skip((pendingPage - 1) * PageSize).Take(PageSize + 1);
+        return active.Concat(pending);
+    }
+
+    public async Task<SalespersonAffiliationsSnapshot> GetForSalespersonAsync(
+        Guid salespersonMemberId, CancellationToken cancellationToken, int activePage = 1, int pendingPage = 1)
+    {
+        var scoped = db.Affiliations.AsNoTracking().Where(item => item.SalespersonMemberId == salespersonMemberId);
         List<SalespersonAffiliationItem> items = await (
-                from affiliation in db.Affiliations.AsNoTracking()
+                from affiliation in Pages(scoped, activePage, pendingPage)
                 join business in db.Businesses.AsNoTracking() on affiliation.BusinessId equals business.Id
-                where affiliation.SalespersonMemberId == salespersonMemberId
-                      && (affiliation.Status == AffiliationStatus.Pending || affiliation.Status == AffiliationStatus.Accepted)
                 select new SalespersonAffiliationItem(
                     affiliation.Id,
                     business.Id,
@@ -93,21 +105,22 @@ internal sealed class Affiliations(
                 .ThenBy(item => item.Id)
         ];
 
-        return new SalespersonAffiliationsSnapshot(active, pending);
+        return new SalespersonAffiliationsSnapshot([.. active.Take(PageSize)], [.. pending.Take(PageSize)])
+        {
+            MoreActive = active.Length > PageSize, MorePending = pending.Length > PageSize
+        };
     }
 
     public async Task<WholesalerAffiliationsSnapshot> GetForWholesalerAsync(
-        Guid wholesalerMemberId, CancellationToken cancellationToken)
+        Guid wholesalerMemberId, CancellationToken cancellationToken, int activePage = 1, int pendingPage = 1)
     {
         var business = await db.Businesses.AsNoTracking()
             .Where(profile => profile.OwnerMemberId == wholesalerMemberId)
             .Select(profile => new { profile.Id, profile.Name, profile.IsComplete })
             .SingleOrDefaultAsync(cancellationToken);
 
-        List<WholesalerAffiliationRow> rows = await db.Affiliations.AsNoTracking()
-            .Where(affiliation =>
-                affiliation.WholesalerMemberId == wholesalerMemberId
-                && (affiliation.Status == AffiliationStatus.Pending || affiliation.Status == AffiliationStatus.Accepted))
+        var scoped = db.Affiliations.AsNoTracking().Where(item => item.WholesalerMemberId == wholesalerMemberId);
+        List<WholesalerAffiliationRow> rows = await Pages(scoped, activePage, pendingPage)
             .Select(affiliation => new WholesalerAffiliationRow(
                 affiliation.Id,
                 affiliation.SalespersonMemberId,
@@ -117,27 +130,21 @@ internal sealed class Affiliations(
                 affiliation.DecidedAtUtc))
             .ToListAsync(cancellationToken);
 
-        Guid[] salespersonIds = [.. rows.Select(row => row.SalespersonMemberId).Distinct()];
+        var pending = rows.Where(row => row.Status == AffiliationStatus.Pending)
+            .OrderByDescending(row => row.RequestedAtUtc).ThenBy(row => row.Id).ToArray();
+        var active = rows.Where(row => row.Status == AffiliationStatus.Accepted)
+            .OrderByDescending(row => row.DecidedAtUtc).ThenBy(row => row.Id).ToArray();
+        Guid[] salespersonIds = [.. pending.Take(PageSize).Concat(active.Take(PageSize))
+            .Select(row => row.SalespersonMemberId).Distinct()];
         Dictionary<Guid, string> names = salespersonIds.Length == 0
             ? []
             : await members.FindNamesAsync(salespersonIds, cancellationToken);
 
-        WholesalerAffiliationItem[] pending =
-        [
-            .. rows.Where(row => row.Status == AffiliationStatus.Pending)
-                .OrderByDescending(row => row.RequestedAtUtc)
-                .ThenBy(row => row.Id)
-                .Select(ToItem)
-        ];
-        WholesalerAffiliationItem[] active =
-        [
-            .. rows.Where(row => row.Status == AffiliationStatus.Accepted)
-                .OrderByDescending(row => row.DecidedAtUtc)
-                .ThenBy(row => row.Id)
-                .Select(ToItem)
-        ];
-
-        return new WholesalerAffiliationsSnapshot(business?.Id, business?.Name, business?.IsComplete ?? false, pending, active);
+        return new WholesalerAffiliationsSnapshot(business?.Id, business?.Name, business?.IsComplete ?? false,
+            [.. pending.Take(PageSize).Select(ToItem)], [.. active.Take(PageSize).Select(ToItem)])
+        {
+            MoreActive = active.Length > PageSize, MorePending = pending.Length > PageSize
+        };
 
         WholesalerAffiliationItem ToItem(WholesalerAffiliationRow row) => new(
             row.Id, row.SalespersonMemberId, names.GetValueOrDefault(row.SalespersonMemberId),
@@ -367,7 +374,11 @@ internal sealed record SalespersonAffiliationItem(
     DateTimeOffset RequestedAtUtc, DateTimeOffset? DecidedAtUtc);
 
 internal sealed record SalespersonAffiliationsSnapshot(
-    IReadOnlyList<SalespersonAffiliationItem> Active, IReadOnlyList<SalespersonAffiliationItem> Pending);
+    IReadOnlyList<SalespersonAffiliationItem> Active, IReadOnlyList<SalespersonAffiliationItem> Pending)
+{
+    public bool MoreActive { get; init; }
+    public bool MorePending { get; init; }
+}
 
 internal sealed record WholesalerAffiliationItem(
     Guid Id, Guid SalespersonMemberId, string? SalespersonName, AffiliationStatus Status, string? Note,
@@ -375,7 +386,11 @@ internal sealed record WholesalerAffiliationItem(
 
 internal sealed record WholesalerAffiliationsSnapshot(
     Guid? BusinessId, string? BusinessName, bool IsBusinessComplete,
-    IReadOnlyList<WholesalerAffiliationItem> Pending, IReadOnlyList<WholesalerAffiliationItem> Active);
+    IReadOnlyList<WholesalerAffiliationItem> Pending, IReadOnlyList<WholesalerAffiliationItem> Active)
+{
+    public bool MoreActive { get; init; }
+    public bool MorePending { get; init; }
+}
 
 internal enum AffiliationOutcomeKind
 {

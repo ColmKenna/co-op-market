@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228235930_IndexDocumentEmailQueue";
+    public override string LastMigrationId => "20261229181516_IndexCreditDashboardAndRatingPages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -101,6 +101,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("[AtRiskSinceUtc] IS NOT NULL");
 
                 b.HasIndex("BuyerId");
+
+                b.HasIndex("BusinessId", "CreatedAtUtc", "BuyerId")
+                    .IsDescending(false, true, false);
 
                 b.ToTable("BuyerAccounts", "ordering", t =>
                     {
@@ -312,6 +315,10 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("nvarchar(2000)");
 
                 b.HasKey("OrderId", "Id");
+
+                var index = b.HasIndex("OrderId", "SentAtUtc");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "IsFromBuyer" });
 
                 b.ToTable("DisputeMessages", "ordering");
             });
@@ -648,6 +655,10 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("BuyerId", "CheckoutId", "BusinessId")
                     .IsUnique();
 
+                b.HasIndex("BusinessId", "Status", "PlacedAtUtc", "Number");
+
+                b.HasIndex("BuyerId", "Status", "PlacedAtUtc", "Number");
+
                 b.ToTable("Orders", "ordering");
             });
 
@@ -835,15 +846,17 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AuthorId");
 
-                var index = b.HasIndex("BuyerId", "Month")
+                b.HasIndex("OrderId", "IsByBuyer")
+                    .IsUnique();
+
+                var index = b.HasIndex("BuyerId", "Month", "Id")
+                    .IsDescending(false, true, false)
                     .HasFilter("[IsByBuyer] = 0 AND [RemovedAtUtc] IS NULL");
 
                 SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "Stars" });
 
-                b.HasIndex("OrderId", "IsByBuyer")
-                    .IsUnique();
-
-                var index0 = b.HasIndex("BusinessId", "SellerRole", "Month")
+                var index0 = b.HasIndex("BusinessId", "SellerRole", "Month", "Id")
+                    .IsDescending(false, false, true, false)
                     .HasFilter("[IsByBuyer] = 1 AND [RemovedAtUtc] IS NULL");
 
                 SqlServerIndexBuilderExtensions.IncludeProperties(index0, new[] { "Stars" });

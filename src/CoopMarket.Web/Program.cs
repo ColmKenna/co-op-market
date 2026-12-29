@@ -125,14 +125,24 @@ static IResult StreamPhoto(HttpContext context, Guid photoId, StreamedResponse p
     return Results.Stream(photo.Content, photo.ContentType ?? "image/jpeg", entityTag: etag);
 }
 
+static IResult PrivatePhoto(HttpContext context, StreamedResponse photo)
+{
+    if (photo.Content is null)
+    {
+        photo.Dispose();
+        return Results.NotFound();
+    }
+
+    context.Response.RegisterForDispose(photo);
+    return Results.Stream(photo.Content, "image/jpeg");
+}
+
 // Evidence is never kept by the browser. The API records each view, and refuses everyone but administrators.
 app.MapGet("/verifications/{id:guid}/pictures/{pictureId:guid}", async (
     Guid id, Guid pictureId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    return (await api.GetEvidenceAsync(id, pictureId, cancellationToken)).Value is { } picture
-        ? Results.Bytes(picture, "image/jpeg")
-        : Results.NotFound();
+    return PrivatePhoto(context, await api.GetEvidenceAsync(id, pictureId, cancellationToken));
 });
 
 // The API refuses everyone but the two members of the loan.
@@ -140,9 +150,7 @@ app.MapGet("/claims/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    return (await api.GetClaimPhotoAsync(id, photoId, cancellationToken)).Value is { } photo
-        ? Results.Bytes(photo, "image/jpeg")
-        : Results.NotFound();
+    return PrivatePhoto(context, await api.GetClaimPhotoAsync(id, photoId, cancellationToken));
 });
 
 // Moderators have their own address, because a moderator can be a member of another claim.
@@ -150,9 +158,7 @@ app.MapGet("/moderation/claims/{id:guid}/photos/{photoId:guid}", async (
     Guid id, Guid photoId, CoopMarketApiClient api, HttpContext context, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    return (await api.GetClaimCasePhotoAsync(id, photoId, cancellationToken)).Value is { } photo
-        ? Results.Bytes(photo, "image/jpeg")
-        : Results.NotFound();
+    return PrivatePhoto(context, await api.GetClaimCasePhotoAsync(id, photoId, cancellationToken));
 });
 
 app.MapPost(BackChannelLogoutEndpoint.Path, BackChannelLogoutEndpoint.HandleAsync).AllowAnonymous();

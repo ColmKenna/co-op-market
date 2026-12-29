@@ -58,11 +58,7 @@ else if (role == CommerceRole.Wholesaler)
 }
 else if (role == CommerceRole.Retailer)
 {
-    <vc:retailer-home />
-    @if (!needsBusiness)
-    {
-        <vc:seller-sales />
-    }
+    <vc:retailer-home include-sales="@(!needsBusiness)" />
 }
 else
 {

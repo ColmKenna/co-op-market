@@ -20,15 +20,15 @@ public sealed class SellerModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnGetAsync(Guid id, CommerceRole role, CancellationToken token)
     {
-        var response = await api.BrowseSellerAsync(id, role, token);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
+        var response = await api.GetStorefrontAsync(id, role, PageNumber, token);
         if (response.Status == HttpStatusCode.NotFound)
             return NotFound();
         if (response.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Profile = response.Value;
-        PageNumber = PageNumberClamp.Clamp(PageNumber);
         if (Profile is not null)
-            Ratings = (await api.GetSellerRatingsAsync(id, role, PageNumber, token)).Value;
+            Ratings = Profile.Reviews ?? (await api.GetSellerRatingsAsync(id, role, PageNumber, token)).Value;
         return Page();
     }
 }

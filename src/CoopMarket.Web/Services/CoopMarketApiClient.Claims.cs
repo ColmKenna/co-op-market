@@ -6,10 +6,8 @@ public sealed partial class CoopMarketApiClient
         SendAsync<ClaimDto>(token => httpClient.GetAsync($"/api/v1/claims/{id}", token), cancellationToken);
 
     /// <returns>A JPEG file.</returns>
-    public Task<ApiResult<byte[]>> GetClaimPhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
-        SendAsync<byte[]>(
-            token => httpClient.GetAsync($"/api/v1/claims/{claimId}/photos/{photoId}", token),
-            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+    public Task<StreamedResponse> GetClaimPhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
+        StreamImageAsync($"/api/v1/claims/{claimId}/photos/{photoId}", null, cancellationToken);
 
     /// <summary>Says that a lent item came back damaged or not at all. Safe to repeat with the same ID.</summary>
     /// <param name="id">The new claim.</param>
@@ -29,7 +27,7 @@ public sealed partial class CoopMarketApiClient
                 form.Add(new StringContent(kind?.ToString() ?? ""), "kind");
                 form.Add(new StringContent(text ?? ""), "text");
                 form.Add(new StringContent(wanted ?? ""), "wanted");
-                await AddPhotosAsync(form, photos, token);
+                AddPhotos(form, photos, token);
                 return await httpClient.PutAsync($"/api/v1/exchanges/{requestId}/claims/{id}", form, token);
             },
             Nothing, cancellationToken);
@@ -53,7 +51,7 @@ public sealed partial class CoopMarketApiClient
             {
                 using var form = new MultipartFormDataContent();
                 form.Add(new StringContent(text ?? ""), "text");
-                await AddPhotosAsync(form, photos, token);
+                AddPhotos(form, photos, token);
                 return await httpClient.PutAsync($"/api/v1/claims/{id}/statements/{statementId}", form, token);
             },
             Nothing, cancellationToken);
@@ -74,10 +72,8 @@ public sealed partial class CoopMarketApiClient
         SendAsync<ClaimCaseDto>(token => httpClient.GetAsync($"/api/v1/moderation/claims/{id}", token), cancellationToken);
 
     /// <returns>A JPEG file, for a moderator.</returns>
-    public Task<ApiResult<byte[]>> GetClaimCasePhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
-        SendAsync<byte[]>(
-            token => httpClient.GetAsync($"/api/v1/moderation/claims/{claimId}/photos/{photoId}", token),
-            async (content, token) => await content.ReadAsByteArrayAsync(token), cancellationToken);
+    public Task<StreamedResponse> GetClaimCasePhotoAsync(Guid claimId, Guid photoId, CancellationToken cancellationToken) =>
+        StreamImageAsync($"/api/v1/moderation/claims/{claimId}/photos/{photoId}", null, cancellationToken);
 
     /// <summary>Reads what the two members of a claim wrote to each other. The API records each call for good.</summary>
     public Task<ApiResult<ReadMessageDto[]>> OpenClaimConversationAsync(Guid claimId, CancellationToken cancellationToken) =>

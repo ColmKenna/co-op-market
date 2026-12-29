@@ -6,7 +6,6 @@ using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Places;
 using CoopMarket.Api.Validation;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CoopMarket.Api.Modules.Ordering;
 
@@ -83,7 +82,7 @@ internal enum SettlementResult
 
 /// <summary>Lets a seller say what was paid, and take back some or all of an invoice.</summary>
 internal sealed class Payments(
-    OrderingDbContext db, ICommerceDirectory commerce, AlertSender<OrderingDbContext> alerts, LatePayments late, TimeProvider clock)
+    OrderingDbContext db, ICommerceDirectory commerce, OrderChanges changes, TimeProvider clock)
 {
     public static readonly TimeSpan TimeToUndo = TimeSpan.FromHours(24);
 
@@ -158,7 +157,7 @@ internal sealed class Payments(
             Tell(order, AlertKind.CreditNoteIssued,
                 $"{order.Seller.Name} gave you a credit note of {InvoiceDocument.Money(input.Amount.Value)} for {InvoiceDocument.Number(order.Invoice)}");
             return SettlementResult.Done;
-        }, token);
+        }, token, OrderChange.Credit);
 
     /// <summary>Takes back these lines, as part of the caller's transaction. The caller saves.</summary>
     /// <param name="order">Sold to a private customer, with its VAT, invoice and credit notes, and locked.</param>
@@ -219,27 +218,13 @@ internal sealed class Payments(
         ChangeAsync(orderId, memberId, order => Task.FromResult(change(order)), token);
 
     private async Task<SettlementResult> ChangeAsync(
-        Guid orderId, Guid memberId, Func<Order, Task<SettlementResult>> change, CancellationToken token)
+        Guid orderId, Guid memberId, Func<Order, Task<SettlementResult>> change, CancellationToken token,
+        OrderChange operation = OrderChange.Payment)
     {
         if (await commerce.FindBusinessAsync(memberId, token) is not { } business)
             return SettlementResult.NotFound;
-        SettlementResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            if (await db.LockOrderAsync(orderId, sold => sold.BusinessId == business.Id, token) is not { } order)
-                return SettlementResult.NotFound;
-            SettlementResult changed = await change(order);
-            if (changed != SettlementResult.Done)
-                return changed;
-            await db.SaveChangesAsync(token);
-            await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
-            await transaction.CommitAsync(token);
-            return SettlementResult.Done;
-        });
-        if (result == SettlementResult.Done)
-            await alerts.DeliverAsync(token);
-        return result;
+        return await changes.RunAsync(orderId, sold => sold.BusinessId == business.Id, operation,
+            (order, _) => change(order), SettlementResult.NotFound, SettlementResult.Done, token);
     }
 
     private void Tell(Order order, AlertKind kind, string text) => db.OutgoingAlerts.Add(new OutgoingAlert

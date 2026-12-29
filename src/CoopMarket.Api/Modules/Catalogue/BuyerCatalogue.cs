@@ -10,45 +10,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Catalogue;
 
-internal sealed record SearchInput(string? Q, decimal? Min, decimal? Max, int? Moq, int? Rating, Guid? Category,
-    string? Seller, string? Stock, string? County, string? Sort, int? Number)
-{
-    private static readonly string[] ValidSellers = ["Wholesaler", "Retailer"];
-    private static readonly string[] ValidStockValues = ["available", "out"];
-    private static readonly string[] ValidSorts = ["relevance", "price", "highest", "rating", "newest"];
-
-    public Dictionary<string, string[]> ValidationErrors()
-    {
-        Dictionary<string, string[]> errors = [];
-        if (Q?.Length > 160)
-            errors["q"] = ["Shorten your search to 160 characters or fewer."];
-        if (Min < 0)
-            errors["min"] = ["Enter a minimum price of €0 or more."];
-        if (Max < 0)
-            errors["max"] = ["Enter a maximum price of €0 or more."];
-        if (Min > Max && Max >= 0)
-        {
-            errors["min"] = ["Enter a minimum price no higher than the maximum price."];
-            errors["max"] = ["Enter a maximum price at least as high as the minimum price."];
-        }
-        if (Moq < 1)
-            errors["moq"] = ["Enter a whole number of 1 or more."];
-        if (Rating is < 1 or > 5)
-            errors["rating"] = ["Choose a rating from 1 to 5 stars."];
-        if (Seller is not null && !ValidSellers.Contains(Seller))
-            errors["seller"] = ["Choose Wholesaler, Retailer or All sellers."];
-        if (Stock is not null && !ValidStockValues.Contains(Stock))
-            errors["stock"] = ["Choose In stock, Out of stock or Any stock status."];
-        if (County is not null && County != "collection" && !DeliveryEndpoints.Counties.Contains(County))
-            errors["county"] = ["Choose a listed county, Collection or Any region."];
-        if (Sort is not null && !ValidSorts.Contains(Sort))
-            errors["sort"] = ["Choose a sort order from the list."];
-        if (Number is < 1 or > 1_000_000)
-            errors["number"] = ["Choose a page from 1 to 1,000,000."];
-        return errors;
-    }
-}
-
 internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
     decimal? Rating, decimal UnitPrice, string VatLabel, bool Sale, string Unit, int MinimumOrderQuantity,
     string StockStatus, DateTimeOffset? PublishedAtUtc);
@@ -56,7 +17,14 @@ internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Sel
 internal static class BuyerCatalogue
 {
     private const int PageSize = 24;
-    private sealed record SellerKey(Guid BusinessId, int SellerRole, [property: Precision(9, 4)] decimal? Rating);
+    private sealed record SellerKey(Guid BusinessId, int SellerRole, bool NoVat, [property: Precision(9, 4)] decimal? Rating);
+
+    internal sealed class PricedProduct
+    {
+        public required Product Product { get; init; }
+        public decimal? Rating { get; init; }
+        public decimal Price { get; init; }
+    }
 
     internal sealed record CategoryPath(Guid Id, Category[] Chain);
     internal sealed record ProductGroup(Guid BusinessId, CommerceRole SellerRole, Guid CategoryId, int Count);
@@ -92,15 +60,13 @@ internal static class BuyerCatalogue
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
-        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock, CategoryTreeCache tree, CancellationToken token)
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         if (input.ValidationErrors() is { Count: > 0 } errors)
             return Results.ValidationProblem(errors);
 
-        var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
-        var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
         var products = VisibleForRole(db, role);
         // Count before applying search filters. A product contributes once to every ancestor.
         var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
@@ -108,51 +74,84 @@ internal static class BuyerCatalogue
             .ToArrayAsync(token);
         var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
         var sellers = (await visible.FindAsync(idsToCheck, member.Id, token)).ToDictionary(s => (s.Id, s.Role));
+        var categories = await tree.GetAsync(db, input.Category, token);
+        if (groups.FirstOrDefault(g => !categories.ContainsKey(g.CategoryId)) is { } missing)
+            categories = await tree.GetAsync(db, missing.CategoryId, token);
+        var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
         var counts = CountByCategory(groups, sellers, categories);
 
         string query = input.Q?.Trim() ?? "";
         var filtered = ApplyFilters(products, input, query, paths, db);
         var ratingOf = await ratings.SummarizeSellersAsync([.. sellers.Keys.Select(key => key.Id).Distinct()], token);
-        var eligible = sellers.Keys.Select(key => new SellerKey(key.Id, (int)key.Role, ratingOf.GetValueOrDefault(key)?.Average))
+        var eligible = sellers.Keys.Select(key => new SellerKey(key.Id, (int)key.Role, sellers[key].IsNotVatRegistered,
+                ratingOf.GetValueOrDefault(key)?.Average))
             .Where(s => input.Rating is null || s.Rating >= input.Rating).ToArray();
         int number = input.Number ?? 1;
         if (eligible.Length == 0)
             return Results.Ok(SearchPage([], 0, number, paths, counts));
 
+        DateOnly today = Ireland.Today(clock);
+        var (page, total) = await PageAsync(db, filtered, eligible, input, role, today, token);
+        var candidates = await ReadCandidatesAsync(page, db, role, token);
+        var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, today);
+        return Results.Ok(SearchPage([.. matches], total, number, paths, counts));
+    }
+
+    private static async Task<(IQueryable<Product> Page, int Total)> PageAsync(
+        CatalogueDbContext db, IQueryable<Product> filtered, SellerKey[] eligible, SearchInput input,
+        CommerceRole role, DateOnly today, CancellationToken token)
+    {
         // Keep role and business together. Separate IN lists could expose a product in a hidden seller role.
         string json = JsonSerializer.Serialize(eligible);
         var keys = db.Database.SqlQuery<SellerKey>($"""
-            SELECT BusinessId, SellerRole, Rating FROM OPENJSON({json})
-            WITH (BusinessId uniqueidentifier, SellerRole int, Rating decimal(9,4))
+            SELECT BusinessId, SellerRole, NoVat, Rating FROM OPENJSON({json})
+            WITH (BusinessId uniqueidentifier, SellerRole int, NoVat bit, Rating decimal(9,4))
             """);
-        var visibleProducts = from p in filtered
-                              join s in keys on new { p.BusinessId, SellerRole = (int)p.SellerRole } equals new { s.BusinessId, s.SellerRole }
-                              select new { Product = p, s.Rating };
+        var visible = from p in filtered
+                      join s in keys on new { p.BusinessId, SellerRole = (int)p.SellerRole } equals new { s.BusinessId, s.SellerRole }
+                      select new { Product = p, s.Rating, s.NoVat };
 
-        bool needsPrices = input.Min.HasValue || input.Max.HasValue || input.Sort is "price" or "highest";
-        int total = 0;
-        if (!needsPrices)
+        // Mirror ProductPricing.Quote at the minimum quantity. Role schedules start at one
+        // and supersede all standard tiers. SQL Server ROUND rounds midpoints away from zero.
+        var priced = from row in visible
+                     let product = row.Product
+                     let tier = product.Tiers
+                         .Where(t => (t.Role == role || t.Role == null) && t.Quantity <= product.MinimumOrderQuantity)
+                         .OrderByDescending(t => t.Role != null).ThenByDescending(t => t.Quantity)
+                         .Select(t => (decimal?)t.Price).FirstOrDefault() ?? product.UnitPrice!.Value
+                     let price = product.SaleFrom <= today && product.SaleUntil >= today && product.SalePrice < tier
+                         ? product.SalePrice.Value : tier
+                     select new PricedProduct
+                     {
+                         Product = product, Rating = row.Rating,
+                         Price = role == CommerceRole.Customer && !row.NoVat
+                             ? Math.Round(price * (1m + product.VatRate / 100m), 2) : price
+                     };
+
+        if (input.Min is { } min)
+            priced = priced.Where(row => row.Price >= min);
+        if (input.Max is { } max)
+            priced = priced.Where(row => row.Price <= max);
+        int total = await priced.CountAsync(token);
+        return (OrderPage(priced, input), total);
+    }
+
+    internal static IQueryable<Product> OrderPage(IQueryable<PricedProduct> priced, SearchInput input)
+    {
+        string query = input.Q?.Trim() ?? "";
+        var ordered = input.Sort switch
         {
-            total = await visibleProducts.CountAsync(token);
-            var ordered = input.Sort switch
-            {
-                "newest" => visibleProducts.OrderByDescending(row => row.Product.PublishedAtUtc),
-                "rating" => visibleProducts.OrderByDescending(row => row.Rating),
-                _ => visibleProducts.OrderByDescending(row => row.Product.Name == query)
-                    .ThenByDescending(row => row.Product.Name.Contains(query))
-            };
-            // SQL Server orders uniqueidentifier differently from Guid.CompareTo.
-            visibleProducts = ordered.ThenBy(row => row.Product.Name).ThenBy(row => row.Product.Id.ToString())
-                .Skip((number - 1) * PageSize).Take(PageSize);
-        }
-
-        var candidates = await ReadCandidatesAsync(visibleProducts.Select(row => row.Product), db, role, token);
-        var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, Ireland.Today(clock));
-        if (!needsPrices)
-            return Results.Ok(SearchPage([.. matches], total, number, paths, counts));
-
-        // Price breaks, VAT and sales use the exact same calculation as product details and checkout.
-        return Results.Ok(BuildSearchResponse(SortCards(matches, input.Sort, query), matches.Count, number, paths, counts));
+            "price" => priced.OrderBy(row => row.Price),
+            "highest" => priced.OrderByDescending(row => row.Price),
+            "newest" => priced.OrderByDescending(row => row.Product.PublishedAtUtc),
+            "rating" => priced.OrderByDescending(row => row.Rating),
+            _ => priced.OrderByDescending(row => row.Product.Name == query)
+                .ThenByDescending(row => row.Product.Name.Contains(query))
+        };
+        // SQL Server orders uniqueidentifier differently from Guid.CompareTo.
+        var page = ordered.ThenBy(row => row.Product.Name).ThenBy(row => row.Product.Id.ToString())
+            .Skip(((input.Number ?? 1) - 1) * PageSize).Take(PageSize);
+        return page.Select(row => row.Product);
     }
 
     private static async Task<ProductCandidate[]> ReadCandidatesAsync(
@@ -197,7 +196,7 @@ internal static class BuyerCatalogue
     internal static Dictionary<Guid, int> CountByCategory(
         IEnumerable<ProductGroup> groups,
         IReadOnlyDictionary<(Guid, CommerceRole), VisibleSeller> sellers,
-        Dictionary<Guid, Category> categories)
+        IReadOnlyDictionary<Guid, Category> categories)
     {
         Dictionary<Guid, int> counts = [];
         foreach (var group in groups)
@@ -274,25 +273,6 @@ internal static class BuyerCatalogue
     private static bool MatchesPriceAndRating(decimal unitPrice, decimal? rating, SearchInput input) =>
         !(unitPrice < input.Min || unitPrice > input.Max) &&
         (input.Rating is not { } minimum || rating >= minimum);
-
-    internal static IOrderedEnumerable<SearchCard> SortCards(
-        IReadOnlyList<SearchCard> matches, string? sort, string query) => sort switch
-    {
-        "price" => matches.OrderBy(p => p.UnitPrice),
-        "highest" => matches.OrderByDescending(p => p.UnitPrice),
-        "rating" => matches.OrderByDescending(p => p.Rating),
-        "newest" => matches.OrderByDescending(p => p.PublishedAtUtc),
-        _ => matches.OrderByDescending(p => p.Name.Equals(query, StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(p => p.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-    };
-
-    internal static object BuildSearchResponse(
-        IOrderedEnumerable<SearchCard> sorted, int total, int number,
-        CategoryPath[] paths, Dictionary<Guid, int> counts)
-    {
-        var page = sorted.ThenBy(p => p.Name).ThenBy(p => p.Id).Skip((number - 1) * PageSize).Take(PageSize).ToArray();
-        return SearchPage(page, total, number, paths, counts);
-    }
 
     private static object SearchPage(SearchCard[] page, int total, int number, CategoryPath[] paths, Dictionary<Guid, int> counts)
     {

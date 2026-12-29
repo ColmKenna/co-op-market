@@ -10,6 +10,9 @@ namespace CoopMarket.Web.Pages.Commerce;
 [RequireCommerceRole(CommerceRole.Wholesaler)]
 public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
 {
+    [BindProperty(SupportsGet = true)] public int ActivePage { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int PendingPage { get; set; } = 1;
+
     public WholesalerAffiliationsDto? Affiliations { get; private set; }
     public bool ApiFailed { get; private set; }
 
@@ -58,7 +61,9 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)
     {
-        ApiResult<WholesalerAffiliationsDto> result = await apiClient.GetWholesalerAffiliationsAsync(cancellationToken);
+        ActivePage = PageNumberClamp.Clamp(ActivePage);
+        PendingPage = PageNumberClamp.Clamp(PendingPage);
+        ApiResult<WholesalerAffiliationsDto> result = await apiClient.GetWholesalerAffiliationsAsync(cancellationToken, ActivePage, PendingPage);
         if (result.Value is null)
         {
             ApiFailed = true;

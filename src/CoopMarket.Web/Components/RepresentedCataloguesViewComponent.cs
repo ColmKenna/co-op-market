@@ -7,7 +7,7 @@ namespace CoopMarket.Web.Components;
 public sealed class RepresentedCataloguesViewComponent(CoopMarketApiClient api) : ViewComponent
 {
     public async Task<IViewComponentResult> InvokeAsync() =>
-        (await api.GetSalespersonAffiliationsAsync(HttpContext.RequestAborted)).Value is { Active: { Count: > 0 } active }
-            ? View(active)
+        (await api.GetSalespersonAffiliationsAsync(HttpContext.RequestAborted)).Value is { Active.Count: > 0 } affiliations
+            ? View(affiliations)
             : Content("");
 }

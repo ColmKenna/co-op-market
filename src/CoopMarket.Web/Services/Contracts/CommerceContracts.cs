@@ -51,7 +51,11 @@ public sealed record SalespersonAffiliationDto(
     DateTimeOffset RequestedAtUtc, DateTimeOffset? DecidedAtUtc);
 
 public sealed record SalespersonAffiliationsDto(
-    IReadOnlyList<SalespersonAffiliationDto> Active, IReadOnlyList<SalespersonAffiliationDto> Pending);
+    IReadOnlyList<SalespersonAffiliationDto> Active, IReadOnlyList<SalespersonAffiliationDto> Pending)
+{
+    public bool MoreActive { get; init; }
+    public bool MorePending { get; init; }
+}
 
 public sealed record WholesalerAffiliationDto(
     Guid Id, Guid SalespersonMemberId, string? SalespersonName, AffiliationStatus Status, string? Note,
@@ -59,4 +63,8 @@ public sealed record WholesalerAffiliationDto(
 
 public sealed record WholesalerAffiliationsDto(
     Guid? BusinessId, string? BusinessName, bool IsBusinessComplete,
-    IReadOnlyList<WholesalerAffiliationDto> Pending, IReadOnlyList<WholesalerAffiliationDto> Active);
+    IReadOnlyList<WholesalerAffiliationDto> Pending, IReadOnlyList<WholesalerAffiliationDto> Active)
+{
+    public bool MoreActive { get; init; }
+    public bool MorePending { get; init; }
+}

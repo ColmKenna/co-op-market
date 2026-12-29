@@ -9,13 +9,7 @@ internal sealed record DeliveryInput(Guid Version, bool Collection, Dictionary<s
 
 internal static class DeliveryEndpoints
 {
-    internal static readonly string[] Counties =
-    [
-        "Antrim", "Armagh", "Carlow", "Cavan", "Clare", "Cork", "Derry", "Donegal", "Down", "Dublin",
-        "Fermanagh", "Galway", "Kerry", "Kildare", "Kilkenny", "Laois", "Leitrim", "Limerick", "Longford",
-        "Louth", "Mayo", "Meath", "Monaghan", "Offaly", "Roscommon", "Sligo", "Tipperary", "Tyrone",
-        "Waterford", "Westmeath", "Wexford", "Wicklow"
-    ];
+    internal static readonly string[] Counties = [.. CoopMarket.Modules.DeliveryRegions.Counties];
 
     internal static void Map(RouteGroupBuilder seller)
     {

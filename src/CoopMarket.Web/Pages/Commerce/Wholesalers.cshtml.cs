@@ -17,6 +17,9 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
 
     public WholesalerSearchDto? SearchResults { get; private set; }
+    [BindProperty(SupportsGet = true)] public int ActivePage { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int PendingPage { get; set; } = 1;
+
     public SalespersonAffiliationsDto? Affiliations { get; private set; }
     public Guid? FailedBusinessId { get; private set; }
     public string? FailedNote { get; private set; }
@@ -131,11 +134,13 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)
     {
+        ActivePage = PageNumberClamp.Clamp(ActivePage);
+        PendingPage = PageNumberClamp.Clamp(PendingPage);
         PageNumber = PageNumberClamp.Clamp(PageNumber);
         ModelState.Remove(nameof(PageNumber));
 
         Task<ApiResult<WholesalerSearchDto>> searchTask = apiClient.SearchWholesalersAsync(Query, PageNumber, cancellationToken);
-        Task<ApiResult<SalespersonAffiliationsDto>> affiliationsTask = apiClient.GetSalespersonAffiliationsAsync(cancellationToken);
+        Task<ApiResult<SalespersonAffiliationsDto>> affiliationsTask = apiClient.GetSalespersonAffiliationsAsync(cancellationToken, ActivePage, PendingPage);
         await Task.WhenAll(searchTask, affiliationsTask);
 
         ApiResult<WholesalerSearchDto> search = await searchTask;

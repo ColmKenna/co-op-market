@@ -71,24 +71,42 @@ internal static class CatalogueEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        Guid? business, HttpContext context, SellerCatalogues catalogues, CatalogueDbContext db, CancellationToken token)
+        Guid? business, Guid? edit, int? page, bool? low, HttpContext context, SellerCatalogues catalogues,
+        CatalogueDbContext db, CategoryTreeCache tree, CancellationToken token)
     {
         if (await catalogues.FindAsync(context, business, token) is not { } catalogue)
             return Results.Forbid();
 
         CommerceRole role = catalogue.SellerRole;
         Guid? businessId = catalogue.Business?.Id;
-        var products = await db.Products.AsNoTracking()
-            .Where(p => p.BusinessId == businessId && p.SellerRole == role)
-            .OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Sku)
-            .Select(p => new
+        const int pageSize = 25;
+        var query = db.Products.AsNoTracking().Where(p => p.BusinessId == businessId && p.SellerRole == role);
+        if (edit.HasValue)
+            query = query.Where(p => p.Id == edit);
+        else if (low == true)
+            query = query.Where(p => p.State == ProductState.Active && p.Available - p.Reserved <= p.LowStockThreshold);
+
+        var sorted = query.OrderByDescending(p => p.CreatedAtUtc).ThenBy(p => p.Sku);
+        // Keep the original full representation for API clients that did not request a list page.
+        bool summary = page.HasValue && !edit.HasValue;
+        int offset = (Math.Clamp(page ?? 1, 1, 1_000_000) - 1) * pageSize;
+        object[] products = summary
+            ? await sorted.Skip(offset).Take(pageSize + 1).Select(p => new
+            {
+                p.Id, p.Name, p.Sku, p.Unit, p.MinimumOrderQuantity, p.CategoryId, p.PublishOnCompletion,
+                State = p.State.ToString(), Sellable = p.Available - p.Reserved,
+                StockStatus = p.Available == p.Reserved ? "Out of stock" :
+                    p.Available - p.Reserved <= p.LowStockThreshold ? "Low stock" : "In stock",
+                ImageIds = p.Images.OrderBy(i => i.Position).Take(1).Select(i => i.Id).ToArray()
+            }).ToArrayAsync(token)
+            : await sorted.Select(p => new
             {
                 p.Id, p.Name, p.Sku, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Version, p.Sellable, p.StockStatus,
                 ImageIds = p.Images.OrderBy(i => i.Position).Select(i => i.Id).ToArray(), p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.CategoryId,
                 State = p.State.ToString(), p.PublishOnCompletion
             }).ToArrayAsync(token);
 
-        var categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, token);
+        var categories = await tree.GetAsync(db, null, token);
         string PathFor(Category category)
         {
             var names = new Stack<string>();
@@ -105,7 +123,8 @@ internal static class CatalogueEndpoints
         {
             complete = catalogue.Business?.IsComplete ?? false,
             represents = catalogue.IsOwner ? null : catalogue.Business?.Name,
-            products,
+            products = summary ? products.Take(pageSize) : products,
+            hasMore = summary && products.Length > pageSize,
             categories = categories.Values.Select(c => new { c.Id, Path = PathFor(c) }).OrderBy(c => c.Path)
         });
     }

@@ -47,31 +47,34 @@ public sealed class PricesModel(CoopMarketApiClient api) : PageModel
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(Guid id, bool add, CancellationToken token)
+    public Task<IActionResult> OnPostAsync(Guid id, bool add, CancellationToken token) =>
+        add ? AddRowAsync(id, token) : SaveAsync(id, token);
+
+    private Task<IActionResult> AddRowAsync(Guid id, CancellationToken token)
     {
-        if (add && Rows.Count < 100)
+        if (Rows.Count < 100)
             Rows.Add(new());
-        if (!add && ModelState.IsValid)
+        return ReloadAsync(id, token);
+    }
+
+    private async Task<IActionResult> SaveAsync(Guid id, CancellationToken token)
+    {
+        if (!ModelState.IsValid)
+            return await ReloadAsync(id, token);
+
+        var tiers = Rows.Where(r => r.Price.HasValue || r.Quantity.HasValue)
+            .Select(r => new PriceRowDto(r.Role, r.Quantity ?? 0, r.Price ?? 0)).ToArray();
+        var input = new PriceChangeDto(Version ?? "", UnitPrice ?? 0, VatRate, SalePrice, SaleFrom, SaleUntil, tiers);
+        var result = await api.SavePricesAsync(id, input, token);
+        return this.FinishFormPost(result, new("Prices saved.",
+            "The product changed elsewhere. Review the current prices before saving.", new { id })
         {
-            var tiers = Rows.Where(r => r.Price.HasValue || r.Quantity.HasValue)
-                .Select(r => new PriceRowDto(r.Role, r.Quantity ?? 0, r.Price ?? 0)).ToArray();
-            var input = new PriceChangeDto(Version ?? "", UnitPrice ?? 0, VatRate, SalePrice, SaleFrom, SaleUntil, tiers);
-            var result = await api.SavePricesAsync(id, input, token);
-            if (result.Value is not null)
-            {
-                TempData["StatusMessage"] = "Prices saved.";
-                return RedirectToPage(new { id });
-            }
-            if (result.Status == HttpStatusCode.Forbidden)
-                return Forbid();
-            if (result.Status == HttpStatusCode.Conflict)
-            {
-                TempData["Warning"] = "The product changed elsewhere. Review the current prices before saving.";
-                return RedirectToPage(new { id });
-            }
-            if (!ModelState.AddErrors(result))
-                ModelState.AddModelError("", "Unable to save prices. Please try again.");
-        }
+            FailureMessage = "Unable to save prices. Please try again."
+        }) ?? await ReloadAsync(id, token);
+    }
+
+    private async Task<IActionResult> ReloadAsync(Guid id, CancellationToken token)
+    {
         var current = await api.GetPricesAsync(id, token);
         if (current.Status == HttpStatusCode.Forbidden)
             return Forbid();

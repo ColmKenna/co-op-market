@@ -93,6 +93,7 @@ public sealed class RestockNotificationsTests
         await sut.QueueReadyAsync(null, CancellationToken.None);
 
         Assert.Equal(1, commerce.VisibleSellersCalls);
+        Assert.Single(store.ExecutedQueries, sql => sql.Contains("[catalogue].[RestockRequests]", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(store.ExecutedQueries, sql => sql.Contains("[p].[SellerRole]", StringComparison.OrdinalIgnoreCase));
         RestockRequest deleted = Assert.IsType<RestockRequest>(Assert.Single(store.SavedDeletedEntities));
         Assert.Equal(wholesaleRequest.Id, deleted.Id);
@@ -822,9 +823,7 @@ public sealed class RestockNotificationsTests
             }
 
             IEnumerable<RestockRequest> batch = FilterReadyRequests(command, sql);
-            HashSet<(Guid Id, CommerceRole Role)> visibleSet = [.. VisibleSellers.Select(s => (s.Id, s.Role))];
-            batch = batch.Where(r => visibleSet.Contains((r.Product.BusinessId, r.Product.SellerRole)))
-                .OrderBy(r => r.RequestedAtUtc).ThenBy(r => r.Id);
+            batch = batch.OrderBy(r => r.RequestedAtUtc).ThenBy(r => r.Id);
             if (TryGetTopLimit(command, sql) is { } limit)
                 batch = batch.Take(limit);
             return BuildEntityReader(sql, [.. batch], GetRestockRowColumn);

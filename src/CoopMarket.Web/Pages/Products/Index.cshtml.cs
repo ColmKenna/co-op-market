@@ -35,6 +35,8 @@ public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession co
     /// <summary>Whether to list only what is for sale and running out.</summary>
     [BindProperty(SupportsGet = true)] public bool Low { get; set; }
 
+    [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
+
     public IEnumerable<SellerProductDto> Listed =>
         Catalogue!.Products.Where(product => !Low || (product.State == "Active" && product.StockStatus != "In stock"));
 
@@ -69,7 +71,8 @@ public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession co
 
     private async Task<IActionResult> LoadAsync(bool populate, CancellationToken token)
     {
-        ApiResult<SellerCatalogueDto> result = await api.GetProductsAsync(Business, token);
+        PageNumber = PageNumberClamp.Clamp(PageNumber);
+        var result = await api.GetProductPageAsync(Business, Edit, Low, PageNumber, token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Catalogue = result.Value;
@@ -107,17 +110,8 @@ public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession co
         var result = Edit is { } id
             ? await api.EditProductAsync(id, input, token)
             : await api.CreateDraftAsync(Business, input, token);
-        if (result.Value is not null)
-        {
-            TempData["StatusMessage"] = Edit is null ? "Product saved as a draft." : "Product updated.";
-            return RedirectToPage(new { edit = Edit, business = Business });
-        }
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.Conflict)
-            return Stale();
-        SaveFailed = !ModelState.AddErrors(result);
-        return await LoadAsync(false, token);
+        string message = Edit is null ? "Product saved as a draft." : "Product updated.";
+        return this.FinishFormPost(result, Options(message, Edit)) ?? await LoadAsync(false, token);
     }
 
     public async Task<IActionResult> OnPostChangeAsync(string action, Guid? imageId, bool confirm, CancellationToken token)
@@ -142,22 +136,15 @@ public sealed class IndexModel(CoopMarketApiClient api, ActiveCommerceSession co
 
     private async Task<IActionResult> FinishAsync(ApiResult<Done> result, bool deleted, CancellationToken token)
     {
-        if (result.Value is not null)
-        {
-            TempData["StatusMessage"] = deleted ? "Product deleted." : "Product updated.";
-            return RedirectToPage(new { edit = deleted ? null : Edit, business = Business });
-        }
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.Conflict)
-            return Stale();
-        SaveFailed = !ModelState.AddErrors(result);
-        return await LoadAsync(true, token);
+        string message = deleted ? "Product deleted." : "Product updated.";
+        return this.FinishFormPost(result, Options(message, deleted ? null : Edit)) ?? await LoadAsync(true, token);
     }
 
-    private IActionResult Stale()
-    {
-        TempData["ProductWarning"] = "The product changed elsewhere. Review the latest details and try again.";
-        return RedirectToPage(new { edit = Edit, business = Business });
-    }
+    private FormPostOptions Options(string message, Guid? edit) =>
+        new(message, "The product changed elsewhere. Review the latest details and try again.", new { edit, business = Business })
+        {
+            WarningKey = "ProductWarning",
+            ConflictRouteValues = new { edit = Edit, business = Business },
+            SetFailed = failed => SaveFailed = failed
+        };
 }

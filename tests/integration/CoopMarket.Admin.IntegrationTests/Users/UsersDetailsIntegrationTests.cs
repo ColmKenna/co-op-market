@@ -252,6 +252,23 @@ public class UsersDetailsIntegrationTests(AdminPageFactory<IUserDetailsService> 
     }
 
     [Fact]
+    public async Task Should_RequireSeparateConfirmationsForAuthenticatorResetAndAccessRevocation()
+    {
+        var user = SampleUser();
+        user.TwoFactorEnabled = true;
+        using var client = CreateClient(MockService(user));
+        using var response = await client.GetAsync("/Admin/Users/Details?id=test-user");
+        IDocument document = await GetDocumentAsync(response);
+
+        foreach (string handler in new[] { "ResetTwoFactor", "RevokeUserAccess" })
+        {
+            var checkbox = document.QuerySelector($"form[action*='handler={handler}'] label input[type='checkbox'][required]");
+            Assert.NotNull(checkbox);
+            Assert.False(checkbox.HasAttribute("checked"));
+        }
+    }
+
+    [Fact]
     public async Task Should_RenderEnabledRevokeAccessButton_When_GetWithViewingOther()
     {
         using HttpClient httpClient = CreateClient(MockService(SampleUser(isCurrentUser: false)));

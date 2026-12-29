@@ -73,7 +73,7 @@ internal sealed class Ratings(OrderingDbContext db, ICommerceDirectory commerce,
         if (order is null)
             return RatingResult.NotFound;
         bool isByBuyer = order.BuyerId == memberId;
-        if (await IsSentBeforeAsync() is { } before)
+        if (await PreviousAsync(orderId, isByBuyer, ratingId, input, token) is { } before)
             return before;
         if (order.RateUntil is not { } until || Ireland.Today(clock) > until ||
             (isByBuyer ? order.SellerLeftAtUtc : order.BuyerLeftAtUtc) is not null)
@@ -87,6 +87,12 @@ internal sealed class Ratings(OrderingDbContext db, ICommerceDirectory commerce,
             Month = new DateOnly(completed.Year, completed.Month, 1), Stars = input.Stars!.Value, Text = input.CleanText,
             Topics = input.CleanTopics, CreatedAtUtc = clock.GetUtcNow()
         });
+        return await PublishAsync(orderId, isByBuyer, ratingId, input, token);
+    }
+
+    private async Task<RatingResult> PublishAsync(
+        Guid orderId, bool isByBuyer, Guid ratingId, RatingInput input, CancellationToken token)
+    {
         try
         {
             await db.SaveChangesAsync(token);
@@ -97,17 +103,20 @@ internal sealed class Ratings(OrderingDbContext db, ICommerceDirectory commerce,
         {
             // The form was sent twice.
             db.ChangeTracker.Clear();
-            return await IsSentBeforeAsync() ?? RatingResult.NotNow;
+            return await PreviousAsync(orderId, isByBuyer, ratingId, input, token) ?? RatingResult.NotNow;
         }
+    }
 
-        async Task<RatingResult?> IsSentBeforeAsync() =>
-            await db.Ratings.AsNoTracking()
-                    .SingleOrDefaultAsync(rating => rating.OrderId == orderId && rating.IsByBuyer == isByBuyer, token) is not { } known
-                ? null
-                : known.Id == ratingId && known.Stars == input.Stars && known.Text == input.CleanText &&
-                  known.Topics.SequenceEqual(input.CleanTopics)
-                    ? RatingResult.Done
-                    : RatingResult.NotNow;
+    private async Task<RatingResult?> PreviousAsync(
+        Guid orderId, bool isByBuyer, Guid ratingId, RatingInput input, CancellationToken token)
+    {
+        if (await FindOwnAsync(orderId, isByBuyer, token) is not { } known)
+            return null;
+
+        return known.Id == ratingId && known.Stars == input.Stars && known.Text == input.CleanText &&
+               known.Topics.SequenceEqual(input.CleanTopics)
+            ? RatingResult.Done
+            : RatingResult.NotNow;
     }
 
     /// <returns>What this side wrote about the other after an order, also when a moderator removed it since.</returns>

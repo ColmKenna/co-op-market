@@ -149,7 +149,7 @@ public sealed class ProductDetailsTests
         MethodInfo method = typeof(ProductDetails).GetMethod("GetSellerAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         BuyerSellers sellers = new(new StubCommerceDirectory(), new StubBuyerAccounts());
         using var provider = new ServiceCollection().BuildServiceProvider();
-        object?[] args = [id, role, context, db, sellers, provider.GetRequiredService<IServiceScopeFactory>(), members, CancellationToken.None];
+        object?[] args = [id, role, null, context, db, sellers, provider.GetRequiredService<IServiceScopeFactory>(), members, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 

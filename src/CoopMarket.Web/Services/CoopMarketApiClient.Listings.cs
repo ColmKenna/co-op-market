@@ -62,7 +62,7 @@ public sealed partial class CoopMarketApiClient
                              ("useBy", input.UseBy), ("place", input.Place)
                          ]))
                     form.Add(new StringContent(value ?? ""), name);
-                await AddPhotosAsync(form, input.Photos, token);
+                AddPhotos(form, input.Photos, token);
                 return await httpClient.PutAsync(address, form, token);
             },
             Nothing, cancellationToken);

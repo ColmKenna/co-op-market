@@ -25,26 +25,37 @@ internal static class CheckoutEndpoints
 
     /// <summary>What to fill in on the checkout page: what they saved last time, or else the address of their business.</summary>
     private static Task<IResult> FindContactAsync(
-        HttpContext context, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db, CancellationToken token) =>
+        bool? includeReview, HttpContext context, IMemberDirectory members, ICommerceDirectory commerce,
+        OrderingDbContext db, Checkout checkout, CancellationToken token) =>
         CartEndpoints.AsBuyerAsync(context, members, async (member, role) =>
         {
-            if (await db.SavedAddresses.AsNoTracking()
-                    .SingleOrDefaultAsync(address => address.MemberId == member && address.Role == role, token) is { } saved)
-                return Answer(new ContactInput(
-                    saved.Name, saved.Phone, saved.Line1, saved.Line2, saved.Town, saved.County, saved.Postcode));
-            if (role is CommerceRole.Wholesaler or CommerceRole.Retailer &&
-                await commerce.FindBusinessAsync(member, token) is { } business &&
-                (await commerce.VisibleSellersAsync([business.Id], token)).FirstOrDefault() is { } own)
-            {
-                (string town, string? county) = Split(own.Place);
-                return Answer(new ContactInput(
-                    own.Name, own.Phone, own.AddressLine1, own.AddressLine2, town, county, own.Postcode));
-            }
+            var saved = await db.SavedAddresses.AsNoTracking()
+                .SingleOrDefaultAsync(address => address.MemberId == member && address.Role == role, token);
+            VisibleSeller? own = null;
+            if (saved is null && role is CommerceRole.Wholesaler or CommerceRole.Retailer &&
+                await commerce.FindBusinessAsync(member, token) is { } business)
+                own = (await commerce.VisibleSellersAsync([business.Id], token)).FirstOrDefault();
 
-            return Answer(new ContactInput(null, null, null, null, null, null, null));
+            ContactInput contact = Contact(saved, own);
+            if (includeReview != true)
+                return Results.Ok(new { Contact = contact, DeliveryEndpoints.Counties });
 
-            static IResult Answer(ContactInput contact) => Results.Ok(new { Contact = contact, DeliveryEndpoints.Counties });
+            string? county = DeliveryEndpoints.Counties.Contains(contact.County) ? contact.County : null;
+            var review = await checkout.ReviewAsync(member, role, new ReviewInput(county, null), token,
+                own?.Role == role ? own : null);
+            return Results.Ok(new { Contact = contact, DeliveryEndpoints.Counties, Review = review });
         }, token);
+
+    private static ContactInput Contact(SavedAddress? saved, VisibleSeller? own)
+    {
+        if (saved is not null)
+            return new ContactInput(saved.Name, saved.Phone, saved.Line1, saved.Line2, saved.Town, saved.County, saved.Postcode);
+        if (own is null)
+            return new ContactInput(null, null, null, null, null, null, null);
+
+        (string town, string? county) = Split(own.Place);
+        return new ContactInput(own.Name, own.Phone, own.AddressLine1, own.AddressLine2, town, county, own.Postcode);
+    }
 
     private static Task<IResult> ReviewAsync(
         ReviewInput input, HttpContext context, IMemberDirectory members, Checkout checkout, CancellationToken token) =>

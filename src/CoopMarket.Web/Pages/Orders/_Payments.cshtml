@@ -142,6 +142,7 @@
                             <textarea asp-for="CreditReason" rows="2" maxlength="500" required aria-describedby="creditreason-error"></textarea>
                             <span id="creditreason-error" asp-validation-for="CreditReason"></span>
                         </div>
+                        <label class="choice"><input type="checkbox" required /> <span>I have checked the amount and reason. This credit note cannot be undone.</span></label>
                         <button type="submit" class="btn btn-secondary">Give the credit note for good</button>
                     </form>
                 </div>

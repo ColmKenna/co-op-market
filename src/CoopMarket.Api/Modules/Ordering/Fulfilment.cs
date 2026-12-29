@@ -5,7 +5,6 @@ using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Places;
 using CoopMarket.Api.Validation;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CoopMarket.Api.Modules.Ordering;
@@ -56,21 +55,21 @@ internal enum ProgressResult
 /// <summary>Lets a seller move an order they received on, step by step, or cancel it before it is sent.</summary>
 internal sealed class Fulfilment(
     OrderingDbContext db, ICatalogueDirectory catalogue, ICommerceDirectory commerce, Payments payments,
-    AlertSender<OrderingDbContext> alerts, LatePayments late, TimeProvider clock)
+    OrderChanges changes, TimeProvider clock)
 {
     /// <param name="input">Validated.</param>
     public async Task<ProgressResult> MoveAsync(Guid orderId, Guid memberId, ProgressInput input, CancellationToken token)
     {
         if (await commerce.FindBusinessAsync(memberId, token) is not { } business)
             return ProgressResult.NotFound;
-        ProgressResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        OrderChange operation = input.Status switch
         {
-            db.ChangeTracker.Clear();
-            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            // The lock also makes sure that the stock changes once.
-            if (await db.LockOrderAsync(orderId, sold => sold.BusinessId == business.Id, token) is not { } order)
-                return ProgressResult.NotFound;
-
+            OrderStatus.Dispatched => OrderChange.Dispatch,
+            OrderStatus.Cancelled => OrderChange.Cancellation,
+            _ => OrderChange.Progress
+        };
+        return await changes.RunAsync(orderId, sold => sold.BusinessId == business.Id, operation, async (order, transaction) =>
+        {
             bool isRepeated = order.Status == input.Status;
             if (!isRepeated && !CanMove(order.Status, input.Status))
                 return ProgressResult.NotNow;
@@ -81,14 +80,8 @@ internal sealed class Fulfilment(
                     ContactRules.Clean(input.Tracking));
             if (!isRepeated)
                 await ApplyAsync(order, input, transaction, token);
-            await db.SaveChangesAsync(token);
-            await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
-            await transaction.CommitAsync(token);
             return ProgressResult.Done;
-        });
-        if (result == ProgressResult.Done)
-            await alerts.DeliverAsync(token);
-        return result;
+        }, ProgressResult.NotFound, ProgressResult.Done, token);
     }
 
     internal static bool CanMove(OrderStatus from, OrderStatus to) => (from, to) is

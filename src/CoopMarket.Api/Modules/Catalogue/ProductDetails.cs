@@ -23,7 +23,7 @@ internal static class ProductDetails
         BuyerSellers Sellers, IServiceScopeFactory Scopes, IMemberDirectory Members, TimeProvider Clock, CategoryTreeCache Categories);
 
     internal sealed record SellerProfile(
-        VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummary? Rating);
+        VisibleSeller Business, bool Collection, Dictionary<string, decimal> Fees, RatingSummary? Rating, RatingPage? Reviews = null);
 
     private static async Task<IResult> GetAsync(
         Guid id, int? quantity, [AsParameters] DetailsServices services, CancellationToken token)
@@ -80,14 +80,16 @@ internal static class ProductDetails
             .Select(c => new { c.Id, c.Name, Path = c.Name })
     };
 
-    private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, HttpContext context, CatalogueDbContext db,
+    private static async Task<IResult> GetSellerAsync(Guid id, CommerceRole role, int? page, HttpContext context, CatalogueDbContext db,
         BuyerSellers sellers, IServiceScopeFactory scopes, IMemberDirectory members, CancellationToken token)
     {
         if (await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
         if (!await BuyerCatalogue.Published(db).AnyAsync(p => p.BusinessId == id && p.SellerRole == role, token))
             return Results.NotFound();
-        var profile = await ProfileAsync(id, role, member.Id, db, sellers, scopes, token);
+        if (PageNumberValidation.Validate(page) is { } invalidPage)
+            return invalidPage;
+        var profile = await ProfileAsync(id, role, member.Id, db, sellers, scopes, token, page);
         return profile is null ? Results.NotFound() : Results.Ok(profile);
     }
 
@@ -105,27 +107,33 @@ internal static class ProductDetails
         return Results.Ok(await ratings.FindAboutSellerAsync(id, role, page ?? 1, token));
     }
     private static async Task<SellerProfile?> ProfileAsync(Guid id, CommerceRole role, Guid buyerId, CatalogueDbContext db,
-        BuyerSellers sellers, IServiceScopeFactory scopes, CancellationToken token)
+        BuyerSellers sellers, IServiceScopeFactory scopes, CancellationToken token, int? page = null)
     {
         var visible = sellers.FindAsync([id], buyerId, token);
         var settings = db.DeliverySettings.AsNoTracking().Include(s => s.Fees)
             .SingleOrDefaultAsync(s => s.BusinessId == id, token);
-        var rating = ReadRatingAsync(scopes, id, role, token);
+        var rating = ReadRatingAsync(scopes, id, role, page, token);
         await Task.WhenAll(visible, settings, rating);
         var seller = (await visible).SingleOrDefault(s => s.Role == role);
         if (seller is null)
             return null;
         var delivery = await settings;
+        var (summary, reviews) = await rating;
         return new SellerProfile(seller, delivery?.Collection ?? false,
-            delivery?.Fees.OrderBy(f => f.County).ToDictionary(f => f.County, f => f.Amount) ?? [], await rating);
+            delivery?.Fees.OrderBy(f => f.County).ToDictionary(f => f.County, f => f.Amount) ?? [], summary, reviews);
     }
 
-    private static async Task<RatingSummary?> ReadRatingAsync(
-        IServiceScopeFactory scopes, Guid id, CommerceRole role, CancellationToken token)
+    private static async Task<(RatingSummary?, RatingPage?)> ReadRatingAsync(
+        IServiceScopeFactory scopes, Guid id, CommerceRole role, int? page, CancellationToken token)
     {
         // BuyerSellers uses the request's OrderingDbContext for blocks while we read ratings.
         await using var scope = scopes.CreateAsyncScope();
         var ratings = scope.ServiceProvider.GetRequiredService<IRatings>();
-        return (await ratings.SummarizeSellersAsync([id], token)).GetValueOrDefault((id, role));
+        if (page is { } number)
+        {
+            var reviews = await ratings.FindAboutSellerAsync(id, role, number, token);
+            return (reviews.Summary, reviews);
+        }
+        return ((await ratings.SummarizeSellersAsync([id], token)).GetValueOrDefault((id, role)), null);
     }
 }

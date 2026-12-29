@@ -36,25 +36,14 @@ public sealed class InventoryModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnPostAsync(Guid id, CancellationToken token)
     {
-        if (ModelState.IsValid)
+        if (!ModelState.IsValid)
+            return await OnGetAsync(id, token);
+        var input = new StockInput(Version ?? "", Available, LowStockThreshold, AutoHide);
+        var result = await api.SaveInventoryAsync(id, input, token);
+        return this.FinishFormPost(result, new("Inventory updated.",
+            "Stock or product details changed. Review the current values and try again.", new { id })
         {
-            var input = new StockInput(Version ?? "", Available, LowStockThreshold, AutoHide);
-            var result = await api.SaveInventoryAsync(id, input, token);
-            if (result.Value is not null)
-            {
-                TempData["StatusMessage"] = "Inventory updated.";
-                return RedirectToPage(new { id });
-            }
-            if (result.Status == HttpStatusCode.Forbidden)
-                return Forbid();
-            if (result.Status == HttpStatusCode.Conflict)
-            {
-                TempData["Warning"] = "Stock or product details changed. Review the current values and try again.";
-                return RedirectToPage(new { id });
-            }
-            if (!ModelState.AddErrors(result))
-                ModelState.AddModelError("", "Unable to update inventory. Please try again.");
-        }
-        return await OnGetAsync(id, token);
+            FailureMessage = "Unable to update inventory. Please try again."
+        }) ?? await OnGetAsync(id, token);
     }
 }

@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Linq.Expressions;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
-using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Places;
@@ -23,7 +22,7 @@ internal enum AftercareResult
 
 /// <summary>What happens after an order was sent: the buyer confirms it, disputes it, or changes their mind.</summary>
 internal sealed class Aftercare(
-    OrderingDbContext db, ICommerceDirectory commerce, ICatalogueDirectory catalogue, Payments payments, LatePayments late,
+    OrderingDbContext db, ICommerceDirectory commerce, WithdrawalSettlement withdrawals, OrderChanges changes,
     AlertSender<OrderingDbContext> alerts, TimeProvider clock)
 {
     private const int BatchSize = 200;
@@ -85,7 +84,7 @@ internal sealed class Aftercare(
             else
                 await TellSellerAsync(order, AlertKind.DisputeMessage, $"{order.Buyer.Name} wrote to you about order {order.Number}", token);
             return AftercareResult.Done;
-        }, token);
+        }, token, operation: OrderChange.Message);
     }
 
     public Task<AftercareResult> CloseAsync(Guid orderId, Guid memberId, CancellationToken token) =>
@@ -112,38 +111,12 @@ internal sealed class Aftercare(
             if (!order.CanWithdraw(Today) || lines.Length != positions.Distinct().Count() || !lines.All(line => line.CanWithdraw))
                 return AftercareResult.NotNow;
 
-            DateTimeOffset now = clock.GetUtcNow();
-            order.Withdrawals.Add(new Withdrawal { Id = withdrawalId, OrderId = order.Id, AtUtc = now });
-            foreach (OrderLine line in lines)
-                line.WithdrawalId = withdrawalId;
-            bool isAll = order.Lines.All(line => line.WithdrawalId is not null);
-            bool isUnsent = order.Status is OrderStatus.Placed or OrderStatus.Processing;
-            const string reason = "The buyer changed their mind.";
-            if (isAll && isUnsent)
-            {
-                order.Status = OrderStatus.Cancelled;
-                order.Steps.Add(new OrderStep { OrderId = order.Id, Status = OrderStatus.Cancelled, AtUtc = now });
-                order.CancelReason = reason;
-                await payments.VoidAsync(order, reason, token);
-            }
-            else
-            {
-                await payments.CreditLinesAsync(order, lines, isAll, $"{reason} It is about: {string.Join(", ", lines.Select(line => line.Name))}", token);
-            }
-
-            if (isUnsent)
-                await catalogue.ReleaseAsync(
-                    transaction.GetDbTransaction(), lines.ToDictionary(line => line.ProductId, line => line.Quantity), hasLeft: false,
-                    token);
-            db.DocumentEmails.Add(new DocumentEmail
-            {
-                Id = Guid.NewGuid(), OrderId = order.Id, Kind = DocumentKind.Withdrawal, WithdrawalId = withdrawalId, DueAtUtc = now
-            });
+            bool isAll = await withdrawals.ApplyAsync(order, withdrawalId, lines, transaction, token);
             await TellSellerAsync(order, AlertKind.PurchaseWithdrawn, isAll
                 ? $"{order.Buyer.Name} changed their mind about order {order.Number}. See what to do"
                 : $"{order.Buyer.Name} changed their mind about a part of order {order.Number}. See what to do", token);
             return AftercareResult.Done;
-        }, token);
+        }, token, operation: OrderChange.Withdrawal);
 
     /// <summary>Completes orders that nobody objected to, and closes disputes that nobody writes about. Safe to repeat.</summary>
     public async Task CheckAsync(CancellationToken token)
@@ -180,27 +153,33 @@ internal sealed class Aftercare(
             }, token, OrderJob.Completion);
 
         foreach (var row in silent)
-            await ChangeAsync(row.Id, _ => true, async (order, _) =>
-            {
-                // Someone may have written since the search.
-                if (order.Dispute is not { IsOpen: true } dispute || dispute.LastMessageAtUtc >= warnBefore)
-                    return AftercareResult.NotNow;
-                if (dispute.WarnedAtUtc is null)
-                {
-                    dispute.WarnedAtUtc = clock.GetUtcNow();
-                    await TellBothAsync(order, AlertKind.DisputeClosing,
-                        $"The dispute about order {order.Number} closes in {DaysOfWarning} days, unless one of you writes", token, owners);
-                    return AftercareResult.Done;
-                }
-
-                if (dispute.WarnedAtUtc >= warnedBefore || dispute.LastMessageAtUtc >= closeBefore)
-                    return AftercareResult.NotNow;
-                await CloseAsync(order, dispute, isByBuyer: false, token, owners);
-                await TellBothAsync(order, AlertKind.DisputeClosed,
-                    $"The dispute about order {order.Number} closed, because nobody wrote for {DaysOfSilence} days", token, owners);
-                return AftercareResult.Done;
-            }, token, OrderJob.Dispute);
+            await ChangeAsync(row.Id, _ => true,
+                (order, _) => CheckDisputeAsync(order, warnBefore, warnedBefore, closeBefore, owners, token),
+                token, OrderJob.Dispute);
         await alerts.DrainAsync(token);
+    }
+
+    private async Task<AftercareResult> CheckDisputeAsync(
+        Order order, DateTimeOffset warnBefore, DateTimeOffset warnedBefore, DateTimeOffset closeBefore,
+        Dictionary<Guid, Guid> owners, CancellationToken token)
+    {
+        // Someone may have written since the search.
+        if (order.Dispute is not { IsOpen: true } dispute || dispute.LastMessageAtUtc >= warnBefore)
+            return AftercareResult.NotNow;
+        if (dispute.WarnedAtUtc is null)
+        {
+            dispute.WarnedAtUtc = clock.GetUtcNow();
+            await TellBothAsync(order, AlertKind.DisputeClosing,
+                $"The dispute about order {order.Number} closes in {DaysOfWarning} days, unless one of you writes", token, owners);
+            return AftercareResult.Done;
+        }
+
+        if (dispute.WarnedAtUtc >= warnedBefore || dispute.LastMessageAtUtc >= closeBefore)
+            return AftercareResult.NotNow;
+        await CloseAsync(order, dispute, isByBuyer: false, token, owners);
+        await TellBothAsync(order, AlertKind.DisputeClosed,
+            $"The dispute about order {order.Number} closed, because nobody wrote for {DaysOfSilence} days", token, owners);
+        return AftercareResult.Done;
     }
 
     /// <summary>Finishes the order, and asks both sides how it went.</summary>
@@ -223,32 +202,10 @@ internal sealed class Aftercare(
         order.Invoice.EndDispute(Ireland.Day(dispute.OpenedAtUtc), Today);
     }
 
-    private async Task<AftercareResult> ChangeAsync(
+    private Task<AftercareResult> ChangeAsync(
         Guid orderId, Expression<Func<Order, bool>> isAllowed, Func<Order, IDbContextTransaction, Task<AftercareResult>> change,
-        CancellationToken token, OrderJob? job = null)
-    {
-        AftercareResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            db.ChangeTracker.Clear();
-            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(token);
-            var order = job.HasValue
-                ? await db.LockForJobAsync(orderId, job.Value, token)
-                : await db.LockOrderAsync(orderId, isAllowed, token);
-            if (order is null)
-                return AftercareResult.NotFound;
-            AftercareResult changed = await change(order, transaction);
-            if (changed != AftercareResult.Done)
-                return changed;
-            await db.SaveChangesAsync(token);
-            if (job is null || (job == OrderJob.Dispute && order.Dispute is { IsOpen: false }))
-                await late.UpdateRiskAsync(order.BusinessId, order.BuyerId, token);
-            await transaction.CommitAsync(token);
-            return AftercareResult.Done;
-        });
-        if (job is null && result == AftercareResult.Done)
-            await alerts.DeliverAsync(token);
-        return result;
-    }
+        CancellationToken token, OrderJob? job = null, OrderChange operation = OrderChange.Receipt) =>
+        changes.RunAsync(orderId, isAllowed, operation, change, AftercareResult.NotFound, AftercareResult.Done, token, job);
 
     private async Task TellBothAsync(Order order, AlertKind kind, string text, CancellationToken token, Dictionary<Guid, Guid> owners)
     {

@@ -17,4 +17,7 @@ public sealed record ConfirmAction(
     string? Page = null,
     IReadOnlyDictionary<string, string>? RouteValues = null,
     IReadOnlyDictionary<string, string?>? HiddenFields = null,
-    bool IsPrimary = false);
+    bool IsPrimary = false)
+{
+    public string? Context { get; init; }
+}

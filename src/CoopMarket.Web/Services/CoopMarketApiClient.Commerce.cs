@@ -50,13 +50,18 @@ public sealed partial class CoopMarketApiClient
         return SendAsync<WholesalerSearchDto>(token => httpClient.GetAsync(address, token), cancellationToken);
     }
 
-    public Task<ApiResult<SalespersonAffiliationsDto>> GetSalespersonAffiliationsAsync(CancellationToken cancellationToken) =>
-        SendAsync<SalespersonAffiliationsDto>(
-            token => httpClient.GetAsync("/api/v1/commerce/me/wholesalers", token), cancellationToken);
+    private static string AffiliationPages(int activePage, int pendingPage) =>
+        activePage == 1 && pendingPage == 1 ? "" : $"?activePage={activePage}&pendingPage={pendingPage}";
 
-    public Task<ApiResult<WholesalerAffiliationsDto>> GetWholesalerAffiliationsAsync(CancellationToken cancellationToken) =>
+    public Task<ApiResult<SalespersonAffiliationsDto>> GetSalespersonAffiliationsAsync(
+        CancellationToken cancellationToken, int activePage = 1, int pendingPage = 1) =>
+        SendAsync<SalespersonAffiliationsDto>(
+            token => httpClient.GetAsync("/api/v1/commerce/me/wholesalers" + AffiliationPages(activePage, pendingPage), token), cancellationToken);
+
+    public Task<ApiResult<WholesalerAffiliationsDto>> GetWholesalerAffiliationsAsync(
+        CancellationToken cancellationToken, int activePage = 1, int pendingPage = 1) =>
         SendAsync<WholesalerAffiliationsDto>(
-            token => httpClient.GetAsync("/api/v1/commerce/me/affiliations", token), cancellationToken);
+            token => httpClient.GetAsync("/api/v1/commerce/me/affiliations" + AffiliationPages(activePage, pendingPage), token), cancellationToken);
 
     public Task<ApiResult<Done>> RequestAffiliationAsync(
         Guid id, Guid businessId, string? note, CancellationToken cancellationToken) =>

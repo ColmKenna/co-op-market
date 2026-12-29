@@ -62,6 +62,7 @@
                 @if (Model.Account.TwoFactorEnabled && !Model.Account.IsCurrentUser)
                 {
                     <form method="post" asp-page-handler="ResetTwoFactor" asp-route-id="@Model.Id" class="inline-action-form">
+                        <label><input type="checkbox" required /> I understand this disables two-factor sign-in and resets the authenticator key.</label>
                         <button type="submit" class="btn-secondary">Turn Off Two-Factor</button>
                     </form>
                 }
@@ -178,6 +179,10 @@
             </p>
 
             <form method="post" asp-page-handler="RevokeUserAccess" asp-route-id="@Model.Id">
+                @if (!Model.Account.IsCurrentUser)
+                {
+                    <label><input type="checkbox" required /> I understand this permanently removes all grants and ends this user's sessions.</label>
+                }
                 <button type="submit" class="btn-danger" disabled="@Model.Account.IsCurrentUser">
                     Revoke All Access & End Sessions
                 </button>

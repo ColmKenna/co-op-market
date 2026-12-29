@@ -146,26 +146,20 @@ internal static class SharingEndpoints
         Guid id, Guid photoId, ClaimsPrincipal user, Listings listings, IMemberDirectory members, HttpContext context,
         CancellationToken cancellationToken)
     {
-        Guid? hiddenOwner = await listings.FindHiddenOwnerAsync(id, cancellationToken);
-        if (hiddenOwner is { } owner && !await SeesHiddenAsync(owner, user, members, cancellationToken))
+        var etag = new EntityTagHeaderValue($"\"{photoId:N}\"");
+        bool unchanged = MatchesIfNoneMatch(context.Request, etag);
+        var found = await listings.FindPhotoAsync(id, photoId, unchanged, cancellationToken);
+        if (found is null || found.HiddenOwner is { } owner && !await SeesHiddenAsync(owner, user, members, cancellationToken))
             return Results.NotFound();
 
-        string cacheControl = hiddenOwner is null ? PhotoCacheControl : "no-store";
-        var etag = new EntityTagHeaderValue($"\"{photoId:N}\"");
-        if (MatchesIfNoneMatch(context.Request, etag))
+        context.Response.Headers.CacheControl = found.HiddenOwner is null ? PhotoCacheControl : "no-store";
+        if (unchanged)
         {
-            if (!await listings.PhotoExistsAsync(id, photoId, cancellationToken))
-                return Results.NotFound();
-
-            context.Response.Headers.CacheControl = cacheControl;
             context.Response.Headers.ETag = etag.ToString();
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
 
-        if (await listings.FindPhotoAsync(id, photoId, cancellationToken) is not { } photo)
-            return Results.NotFound();
-
-        context.Response.Headers.CacheControl = cacheControl;
+        byte[] photo = found.Content!;
         return Results.Bytes(photo, "image/jpeg", entityTag: etag);
     }
 
