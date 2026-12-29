@@ -15,6 +15,8 @@ internal static class CatalogueModule
         builder.Services.AddSingleton<CategoryTreeCache>();
         builder.Services.AddScoped<SellerCatalogues>();
         builder.Services.AddScoped<ProductChanges>();
+        builder.Services.AddScoped<ProductMutations>();
+        builder.Services.AddScoped<InventoryMutations>();
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
         builder.Services.AddScoped<BuyerSellers>();
         builder.Services.AddScoped<RestockNotifications>();
