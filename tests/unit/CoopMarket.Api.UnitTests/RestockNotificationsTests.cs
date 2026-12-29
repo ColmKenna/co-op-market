@@ -123,6 +123,8 @@ public sealed class RestockNotificationsTests
         await sut.QueueReadyAsync(null, CancellationToken.None);
 
         Assert.Equal(1, commerce.VisibleSellersCalls);
+        Assert.Equal(0, accounts.FindBlockedCalls);
+        Assert.Equal(0, store.SaveAttempts);
         Assert.Empty(store.SavedDeletedEntities);
         Assert.Empty(store.SavedAddedEntities);
     }
