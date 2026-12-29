@@ -36,9 +36,9 @@ public sealed class SuspensionLifecycleTests
         StubCommerceDirectory commerce = new(callLog);
         StubMemberExchanges exchanges = new(callLog);
         StubEscalations escalations = new(callLog);
-        Suspensions suspensions = CreateSuspensions(db, alertsDb, listings, commerce, exchanges, escalations);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, commerce, exchanges, escalations);
 
-        await suspensions.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         Assert.Equal(["listings:hidden:True", "commerce:hidden:True", "exchanges:suspend", "escalations:settle"], callLog);
         Assert.Equal([(MemberId, SuspensionId)], exchanges.SuspendCalls);
@@ -59,7 +59,7 @@ public sealed class SuspensionLifecycleTests
         ended.End("admin-2", BaseTime.AddSeconds(-20));
         ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
             .EnqueueReader(SuspensionsTable(ended)) // ApplyAsync: MustApply query
-            .EnqueueReader(EmptySuspensionsTable()) // FindRunningAsync: no other running suspension
+            .EnqueueReader(ScalarBoolTable(false)) // Running().AnyAsync: no other running suspension
             .EnqueueNonQuery(affectedRows: 0) // KeepTimeAsync: delete old suspensions
             .EnqueueReader(EmptyOutgoingAlertsTable()); // AlertSender.DeliverAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
@@ -67,9 +67,9 @@ public sealed class SuspensionLifecycleTests
         List<string> callLog = [];
         StubListingDirectory listings = new(callLog);
         StubCommerceDirectory commerce = new(callLog);
-        Suspensions suspensions = CreateSuspensions(db, alertsDb, listings, commerce);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, commerce);
 
-        await suspensions.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         Assert.Equal(["listings:hidden:False", "commerce:hidden:False"], callLog);
     }
@@ -92,9 +92,9 @@ public sealed class SuspensionLifecycleTests
             .EnqueueReader(EmptyOutgoingAlertsTable()); // AlertSender.DeliverAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        Suspensions suspensions = CreateSuspensions(db, alertsDb);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb);
 
-        await suspensions.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         Assert.Contains(commands.NonQueryCommands, sql => sql.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) && sql.Contains("MustApply", StringComparison.OrdinalIgnoreCase));
     }
@@ -116,9 +116,9 @@ public sealed class SuspensionLifecycleTests
             .EnqueueReader(EmptyOutgoingAlertsTable()); // AlertSender.DeliverAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        Suspensions suspensions = CreateSuspensions(db, alertsDb);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb);
 
-        await suspensions.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         Assert.DoesNotContain(commands.NonQueryCommands, sql => sql.Contains("UPDATE", StringComparison.OrdinalIgnoreCase) && sql.Contains("MustApply", StringComparison.OrdinalIgnoreCase));
     }
@@ -153,10 +153,10 @@ public sealed class SuspensionLifecycleTests
         StubMemberExchanges exchanges = new(onSuspend: (memberId, _, _) =>
             memberId == MemberId ? throw new InvalidOperationException("exchanges failed") : Task.CompletedTask);
         StubEscalations escalations = new();
-        RecordingLogger<Suspensions> logger = new();
-        Suspensions suspensions = CreateSuspensions(db, alertsDb, exchanges: exchanges, escalations: escalations, logger: logger);
+        RecordingLogger<SuspensionEffectApplier> logger = new();
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, exchanges: exchanges, escalations: escalations, logger: logger);
 
-        await suspensions.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
@@ -187,34 +187,39 @@ public sealed class SuspensionLifecycleTests
             ct.ThrowIfCancellationRequested();
             return Task.CompletedTask;
         });
-        RecordingLogger<Suspensions> logger = new();
-        Suspensions suspensions = CreateSuspensions(db, alertsDb, listings: listings, logger: logger);
+        RecordingLogger<SuspensionEffectApplier> logger = new();
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings: listings, logger: logger);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => suspensions.KeepTimeAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => housekeeping.KeepTimeAsync(cts.Token));
 
         Assert.Empty(logger.Entries);
     }
 
-    private static Suspensions CreateSuspensions(
+    private static SuspensionHousekeeping CreateHousekeeping(
         MembersDbContext db,
         AlertsDbContext alertsDb,
         StubListingDirectory? listings = null,
         StubCommerceDirectory? commerce = null,
         StubMemberExchanges? exchanges = null,
         StubEscalations? escalations = null,
-        RecordingLogger<Suspensions>? logger = null)
+        RecordingLogger<SuspensionEffectApplier>? logger = null)
     {
+        FakeTimeProvider clock = new(BaseTime);
         MemberVisibility visibility = new(listings ?? new StubListingDirectory(), commerce ?? new StubCommerceDirectory());
-        AlertSender<MembersDbContext> alerts = new(
-            db, CreateAlertInbox(alertsDb), new RecordingLogger<AlertSender<MembersDbContext>>());
-        return new Suspensions(
+        SuspensionEffectApplier effects = new(
             db,
             visibility,
             exchanges ?? new StubMemberExchanges(),
             escalations ?? new StubEscalations(),
+            clock,
+            logger ?? new RecordingLogger<SuspensionEffectApplier>());
+        AlertSender<MembersDbContext> alerts = new(
+            db, CreateAlertInbox(alertsDb), new RecordingLogger<AlertSender<MembersDbContext>>());
+        return new SuspensionHousekeeping(
+            db,
+            effects,
             alerts,
             Options.Create(new SuspensionOptions { ContactEmail = "help@coopmarket.test", HistoryYears = 6 }),
-            new FakeTimeProvider(BaseTime),
-            logger ?? new RecordingLogger<Suspensions>());
+            clock);
     }
 }

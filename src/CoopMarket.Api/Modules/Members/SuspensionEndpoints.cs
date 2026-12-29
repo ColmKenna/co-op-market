@@ -3,8 +3,6 @@ using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Pagination;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Members;
 
@@ -27,40 +25,8 @@ internal static class SuspensionEndpoints
     }
 
     private static async Task<IResult> GetOwnAsync(
-        ClaimsPrincipal user, MembersDbContext db, IOptions<SuspensionOptions> options, CancellationToken cancellationToken)
-    {
-        if (user.FindFirstValue("sub") is not { Length: > 0 } accountId)
-            return Results.Ok(new OwnSuspensionResponse(null, null));
-
-        var standing = await db.Members.AsNoTracking()
-            .Where(member => member.AccountId == accountId)
-            .Select(member => new
-            {
-                Suspension = db.Suspensions
-                    .Where(suspension => suspension.MemberId == member.Id
-                                         && suspension.EndedAtUtc == null
-                                         && !db.Departures.Any(departure =>
-                                             departure.MemberId == member.Id && departure.ConfirmedAtUtc != null))
-                    .Select(suspension => new { suspension.Reason, suspension.StartedAtUtc })
-                    .FirstOrDefault(),
-                Pause = db.Departures
-                    .Where(departure => departure.AccountId == member.AccountId
-                                        && departure.ConfirmedAtUtc != null
-                                        && departure.FinishedAtUtc == null
-                                        && departure.DeleteAtUtc != null)
-                    .Select(departure => new { departure.StartedAtUtc, departure.DeleteAtUtc })
-                    .FirstOrDefault()
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-
-        SuspensionNotice? current = standing?.Suspension is { } running
-            ? new SuspensionNotice(running.Reason, running.StartedAtUtc, options.Value.ContactEmail)
-            : null;
-        PauseNotice? paused = standing?.Pause is { DeleteAtUtc: { } deleteAtUtc } pause
-            ? new PauseNotice(pause.StartedAtUtc, deleteAtUtc)
-            : null;
-        return Results.Ok(new OwnSuspensionResponse(current, paused));
-    }
+        ClaimsPrincipal user, MemberStandingReader standing, CancellationToken cancellationToken) =>
+        Results.Ok(await standing.FindOwnAsync(user.FindFirstValue("sub"), cancellationToken));
 
     private static async Task<IResult> GetRunningAsync(int? page, Suspensions suspensions, CancellationToken cancellationToken)
     {
@@ -90,25 +56,24 @@ internal static class SuspensionEndpoints
     }
 
     private static async Task<IResult> StartAsync(
-        Guid id, SuspendRequest form, ClaimsPrincipal user, IMemberDirectory members, Suspensions suspensions,
-        IEscalations escalations, TimeProvider clock, CancellationToken cancellationToken)
+        Guid id, SuspendRequest form, [AsParameters] StartSuspensionServices services, CancellationToken cancellationToken)
     {
-        if (!user.TryGetAccountId(out string? accountId))
+        if (!services.User.TryGetAccountId(out string? accountId))
             return Results.Forbid();
 
         Dictionary<string, string[]> errors = ValidateSuspension(form, out string reason, out string? note);
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
-        if (await members.FindAsync(form.MemberId, cancellationToken) is not { } member)
+        if (await services.Members.FindAsync(form.MemberId, cancellationToken) is not { } member)
             return Results.NotFound();
-        MemberSummary? administrator = await members.FindAsync(user, cancellationToken);
+        MemberSummary? administrator = await services.Members.FindAsync(services.User, cancellationToken);
         if (administrator?.Id == member.Id)
             return Results.Forbid();
-        if (!await IsAllowedForCaseAsync(form.CaseId, member, administrator?.Id, escalations, cancellationToken))
+        if (!await IsAllowedForCaseAsync(form.CaseId, member, administrator?.Id, services.Escalations, cancellationToken))
             return Results.Conflict();
 
-        return ApiResults.NoContentOrConflict(await suspensions.StartAsync(
+        return ApiResults.NoContentOrConflict(await services.Suspensions.StartAsync(
             new Suspension
             {
                 Id = id,
@@ -117,7 +82,7 @@ internal static class SuspensionEndpoints
                 PrivateNote = note,
                 CaseId = form.CaseId,
                 StartedBy = accountId,
-                StartedAtUtc = clock.GetUtcNow()
+                StartedAtUtc = services.Clock.GetUtcNow()
             },
             cancellationToken));
     }
@@ -150,6 +115,9 @@ internal static class SuspensionEndpoints
         caseId is not { } id || member.IsSuspended ||
         await escalations.IsWaitingAsync(id, member.Id, administratorId, cancellationToken);
 }
+
+internal sealed record StartSuspensionServices(
+    ClaimsPrincipal User, IMemberDirectory Members, Suspensions Suspensions, IEscalations Escalations, TimeProvider Clock);
 
 /// <param name="MemberId">Whom to suspend.</param>
 /// <param name="Reason">Why. The member reads it.</param>

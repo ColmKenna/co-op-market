@@ -152,21 +152,22 @@ public sealed class SuspensionEndpointsTests
         IMemberDirectory directory = members ?? new StubMemberDirectory();
         IEscalations caseEscalations = escalations ?? new StubEscalations();
         FakeTimeProvider clock = new(BaseTime);
+        StartSuspensionServices services = new(caller, directory, suspensions, caseEscalations, clock);
 
         return await (Task<IResult>)StartMethod.Invoke(
             null,
-            [SuspensionId, form, caller, directory, suspensions, caseEscalations, clock, CancellationToken.None])!;
+            [SuspensionId, form, services, CancellationToken.None])!;
     }
 
     private static Suspensions CreateSuspensions(MembersDbContext db, AlertsDbContext alertsDb)
     {
+        FakeTimeProvider clock = new(BaseTime);
         MemberVisibility visibility = new(new StubListingDirectory(), new StubCommerceDirectory());
+        SuspensionEffectApplier effects = new(
+            db, visibility, new StubMemberExchanges(), new StubEscalations(), clock,
+            new RecordingLogger<SuspensionEffectApplier>());
         AlertSender<MembersDbContext> alerts = new(
             db, CreateAlertInbox(alertsDb), new RecordingLogger<AlertSender<MembersDbContext>>());
-        return new Suspensions(
-            db, visibility, new StubMemberExchanges(), new StubEscalations(), alerts,
-            Options.Create(new SuspensionOptions { ContactEmail = "help@coopmarket.test" }),
-            new FakeTimeProvider(BaseTime),
-            new RecordingLogger<Suspensions>());
+        return new Suspensions(db, effects, alerts, clock);
     }
 }

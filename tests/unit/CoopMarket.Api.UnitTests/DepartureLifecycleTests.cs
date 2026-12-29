@@ -19,8 +19,7 @@ public sealed class DepartureLifecycleTests
         ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
             .EnqueueReader(EmptyDeparturesTable());
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
-        await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        Departures departures = CreateDepartures(db, alertsDb);
+        Departures departures = CreateDepartures(db);
 
         ReopenResult result = await departures.ReopenAsync("alice", CancellationToken.None);
 
@@ -43,8 +42,7 @@ public sealed class DepartureLifecycleTests
             .EnqueueReader(DeparturesTable(expiredPause))
             .EnqueueNonQuery(affectedRows: 0);
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
-        await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        Departures departures = CreateDepartures(db, alertsDb);
+        Departures departures = CreateDepartures(db);
 
         ReopenResult result = await departures.ReopenAsync("alice", CancellationToken.None);
 
@@ -66,8 +64,7 @@ public sealed class DepartureLifecycleTests
         ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
             .EnqueueReader(DeparturesTable(immediateDeletion));
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
-        await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        Departures departures = CreateDepartures(db, alertsDb);
+        Departures departures = CreateDepartures(db);
 
         DepartureResult result = await departures.StartPauseAsync("alice", CancellationToken.None);
 
@@ -85,9 +82,9 @@ public sealed class DepartureLifecycleTests
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
         StubApiEmailSender emailSender = new(isConfigured: false);
-        Departures departures = CreateDepartures(db, alertsDb, emailSender: emailSender);
+        DepartureHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, emailSender: emailSender);
 
-        await departures.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         Assert.Empty(emailSender.SentMessages);
         // 3 commands total: purge + unconfirmed + due; warning query is skipped when unconfigured.
@@ -109,12 +106,12 @@ public sealed class DepartureLifecycleTests
             .EnqueueReader(EmptyDeparturesTable()); // EraseDueAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        RecordingLogger<Departures> logger = new();
+        RecordingLogger<DepartureHousekeeping> logger = new();
         StubOrderingDirectory ordering = new(
             onHasUnfinished: (_, _) => throw new InvalidOperationException("ordering unavailable"));
-        Departures departures = CreateDepartures(db, alertsDb, ordering: ordering, logger: logger);
+        DepartureHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, ordering: ordering, logger: logger);
 
-        await departures.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
@@ -137,12 +134,12 @@ public sealed class DepartureLifecycleTests
             .EnqueueReader(EmptyDeparturesTable()); // EraseDueAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        RecordingLogger<Departures> logger = new();
+        RecordingLogger<DepartureHousekeeping> logger = new();
         StubOrderingDirectory ordering = new(
             onHasUnfinished: (_, _) => throw new InvalidOperationException("ordering unavailable"));
-        Departures departures = CreateDepartures(db, alertsDb, ordering: ordering, logger: logger);
+        DepartureHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, ordering: ordering, logger: logger);
 
-        await departures.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
@@ -166,11 +163,11 @@ public sealed class DepartureLifecycleTests
             .EnqueueReader(DeparturesTable(overdueDue)); // EraseDueAsync
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        RecordingLogger<Departures> logger = new();
+        RecordingLogger<DepartureHousekeeping> logger = new();
         StubListingDirectory listings = new(onErase: (_, _) => throw new InvalidOperationException("sharing down"));
-        Departures departures = CreateDepartures(db, alertsDb, listings: listings, logger: logger);
+        DepartureHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings: listings, logger: logger);
 
-        await departures.KeepTimeAsync(CancellationToken.None);
+        await housekeeping.KeepTimeAsync(CancellationToken.None);
 
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
@@ -185,23 +182,32 @@ public sealed class DepartureLifecycleTests
             .EnqueueNonQuery(affectedRows: 0);
         await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
-        RecordingLogger<Departures> logger = new();
-        Departures departures = CreateDepartures(db, alertsDb, logger: logger);
+        RecordingLogger<DepartureHousekeeping> logger = new();
+        DepartureHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, logger: logger);
         using CancellationTokenSource cts = new();
         await cts.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => departures.KeepTimeAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => housekeeping.KeepTimeAsync(cts.Token));
 
         Assert.Empty(logger.Entries);
     }
 
-    private static Departures CreateDepartures(
+    private static Departures CreateDepartures(MembersDbContext db)
+    {
+        MemberVisibility visibility = new(new StubListingDirectory(), new StubCommerceDirectory());
+        FakeTimeProvider clock = new(BaseTime);
+        DepartureConfirmation confirmation = new(
+            db, new StubMemberExchanges(), new StubOrderingDirectory(), visibility, clock);
+        return new Departures(db, confirmation, visibility, clock);
+    }
+
+    private static DepartureHousekeeping CreateHousekeeping(
         MembersDbContext db,
         AlertsDbContext alertsDb,
         StubListingDirectory? listings = null,
         StubOrderingDirectory? ordering = null,
         StubApiEmailSender? emailSender = null,
-        RecordingLogger<Departures>? logger = null)
+        RecordingLogger<DepartureHousekeeping>? logger = null)
     {
         StubListingDirectory listingDirectory = listings ?? new StubListingDirectory();
         StubCommerceDirectory commerceDirectory = new();
@@ -209,6 +215,7 @@ public sealed class DepartureLifecycleTests
         StubOrderingDirectory orderingDirectory = ordering ?? new StubOrderingDirectory();
         MemberVisibility visibility = new(listingDirectory, commerceDirectory);
         FakeTimeProvider clock = new(BaseTime);
+        DepartureConfirmation confirmation = new(db, exchanges, orderingDirectory, visibility, clock);
         DepartureWarningSender warnings = new(
             db,
             new StubAccountDetails(),
@@ -225,14 +232,12 @@ public sealed class DepartureLifecycleTests
             CreateAlertInbox(alertsDb),
             new StubSignInAccounts(),
             clock);
-        return new Departures(
+        return new DepartureHousekeeping(
             db,
-            exchanges,
-            orderingDirectory,
-            visibility,
+            confirmation,
             warnings,
             eraser,
             clock,
-            logger ?? new RecordingLogger<Departures>());
+            logger ?? new RecordingLogger<DepartureHousekeeping>());
     }
 }

@@ -1,11 +1,8 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
-using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
-using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Pagination;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Members;
 
@@ -22,29 +19,24 @@ internal sealed record RunningSuspension(Guid MemberId, string MemberName, DateT
 
 /// <summary>Who may not take part, and why.</summary>
 internal sealed class Suspensions(
-    MembersDbContext db, MemberVisibility visibility, IMemberExchanges exchanges,
-    IEscalations escalations, AlertSender<MembersDbContext> alerts, IOptions<SuspensionOptions> options,
-    TimeProvider clock, ILogger<Suspensions> logger)
+    MembersDbContext db,
+    SuspensionEffectApplier effects,
+    AlertSender<MembersDbContext> alerts,
+    TimeProvider clock)
 {
     public const int PageSize = 20;
 
-    /// <summary>
-    ///     How long the effects are repeated after a change. Something that the member or somebody else sent at the same
-    ///     moment is caught that way.
-    /// </summary>
-    private static readonly TimeSpan SettlesAfter = TimeSpan.FromMinutes(1);
-
     /// <returns>The suspension that keeps the member from taking part now, or null.</returns>
     public Task<Suspension?> FindRunningAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.Suspensions.AsNoTracking().SingleOrDefaultAsync(
-            suspension => suspension.MemberId == memberId && suspension.EndedAtUtc == null, cancellationToken);
+        db.Suspensions.AsNoTracking()
+            .Running()
+            .SingleOrDefaultAsync(suspension => suspension.MemberId == memberId, cancellationToken);
 
     /// <summary>One page of the members who are suspended now, latest first.</summary>
     public Task<(IReadOnlyList<RunningSuspension> Running, bool HasMore)> FindRunningAsync(
         int page, CancellationToken cancellationToken) =>
-        (from suspension in db.Suspensions
+        (from suspension in db.Suspensions.Running()
          join member in db.Members on suspension.MemberId equals member.Id
-         where suspension.EndedAtUtc == null
          orderby suspension.StartedAtUtc descending, suspension.Id
          select new RunningSuspension(member.Id, member.DisplayName, suspension.StartedAtUtc))
             .ToOffsetPageAsync(page, PageSize, cancellationToken);
@@ -71,7 +63,7 @@ internal sealed class Suspensions(
                 sent => sent.Id == suspension.Id && sent.MemberId == suspension.MemberId, cancellationToken);
         }
 
-        await ApplyAsync(cancellationToken);
+        await effects.ApplyAsync(cancellationToken);
         await alerts.DeliverAsync(cancellationToken);
         return true;
     }
@@ -80,7 +72,7 @@ internal sealed class Suspensions(
     /// <returns>Whether it ended now. It doesn't when it had ended before.</returns>
     public async Task<bool> EndAsync(Guid id, string accountId, CancellationToken cancellationToken)
     {
-        if (await db.Suspensions.SingleOrDefaultAsync(running => running.Id == id && running.EndedAtUtc == null, cancellationToken)
+        if (await db.Suspensions.Running().SingleOrDefaultAsync(running => running.Id == id, cancellationToken)
             is not { } suspension)
             return false;
 
@@ -97,46 +89,9 @@ internal sealed class Suspensions(
             return false;
         }
 
-        await ApplyAsync(cancellationToken);
+        await effects.ApplyAsync(cancellationToken);
         await alerts.DeliverAsync(cancellationToken);
         return true;
-    }
-
-    /// <summary>Finishes what is waiting, forgets old suspensions, and delivers any alerts that are still waiting.</summary>
-    public async Task KeepTimeAsync(CancellationToken cancellationToken)
-    {
-        await ApplyAsync(cancellationToken);
-        DateTimeOffset cutoff = clock.GetUtcNow().AddYears(-options.Value.HistoryYears);
-        await db.Suspensions.Where(suspension => suspension.EndedAtUtc < cutoff && !suspension.MustApply)
-            .ExecuteDeleteAsync(cancellationToken);
-        await alerts.DeliverAsync(cancellationToken);
-    }
-
-    /// <summary>A failure is only logged, because the job that runs every minute tries again.</summary>
-    private async Task ApplyAsync(CancellationToken cancellationToken)
-    {
-        List<Suspension> waiting = await db.Suspensions.AsNoTracking().Where(suspension => suspension.MustApply)
-            .ToListAsync(cancellationToken);
-        foreach (Suspension suspension in waiting)
-            try
-            {
-                if (suspension.EndedAtUtc is null)
-                {
-                    await visibility.SetHiddenAsync(suspension.MemberId, isHidden: true, cancellationToken);
-                    await exchanges.SuspendAsync(suspension.MemberId, suspension.Id, cancellationToken);
-                    await escalations.SettleForSuspendedAsync(suspension.MemberId, suspension.StartedBy, cancellationToken);
-                }
-                else if (await FindRunningAsync(suspension.MemberId, cancellationToken) is null)
-                    await visibility.SetHiddenAsync(suspension.MemberId, isHidden: false, cancellationToken);
-
-                if (clock.GetUtcNow() >= (suspension.EndedAtUtc ?? suspension.StartedAtUtc) + SettlesAfter)
-                    await db.Suspensions.Where(done => done.Id == suspension.Id && done.EndedAtUtc == suspension.EndedAtUtc)
-                        .ExecuteUpdateAsync(update => update.SetProperty(done => done.MustApply, false), cancellationToken);
-            }
-            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
-            {
-                logger.LogError(error, "Suspension {SuspensionId} is waiting to take full effect", suspension.Id);
-            }
     }
 
     private void Alert(Guid memberId, AlertKind kind) =>

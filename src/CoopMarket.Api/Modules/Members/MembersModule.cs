@@ -38,8 +38,13 @@ internal static class MembersModule
             .Validate(options => options.HistoryYears is >= 1 and <= 100, "Suspension:HistoryYears must be from 1 to 100.")
             .ValidateOnStart();
         builder.Services.AddScoped<MemberVisibility>();
+        builder.Services.AddScoped<MemberStandingReader>();
+        builder.Services.AddScoped<DepartureConfirmation>();
         builder.Services.AddScoped<DepartureWarningSender>();
         builder.Services.AddScoped<MemberEraser>();
+        builder.Services.AddScoped<DepartureHousekeeping>();
+        builder.Services.AddScoped<SuspensionEffectApplier>();
+        builder.Services.AddScoped<SuspensionHousekeeping>();
         builder.Services.AddScoped<Suspensions>();
         builder.Services.AddScoped<Departures>();
         builder.Services.AddSingleton<ExportTurns>();
@@ -50,9 +55,9 @@ internal static class MembersModule
         builder.Services.AddEveryMinute((services, cancellationToken) =>
             services.GetRequiredService<Verifications>().KeepTimeAsync(cancellationToken));
         builder.Services.AddEveryMinute((services, cancellationToken) =>
-            services.GetRequiredService<Suspensions>().KeepTimeAsync(cancellationToken));
+            services.GetRequiredService<SuspensionHousekeeping>().KeepTimeAsync(cancellationToken));
         builder.Services.AddEveryMinute((services, cancellationToken) =>
-            services.GetRequiredService<Departures>().KeepTimeAsync(cancellationToken));
+            services.GetRequiredService<DepartureHousekeeping>().KeepTimeAsync(cancellationToken));
         return builder;
     }
 }
