@@ -33,14 +33,25 @@ internal sealed class DepartureWarningSender(
              """);
     }
 
-    public async Task SendWarningAsync(Departure departure, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task SendWarningsAsync(
+        IReadOnlyList<Departure> warnings, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        EmailRecipients recipients = await EmailRecipients.LoadAsync(
+            accountDetails, warnings.Select(item => item.AccountId), cancellationToken);
+        await using IApiEmailSession session = emailSender.OpenSession();
+        foreach (Departure departure in warnings)
+            await SendWarningAsync(departure, recipients, session, now, cancellationToken);
+    }
+
+    private async Task SendWarningAsync(
+        Departure departure, EmailRecipients recipients, IApiEmailSession session, DateTimeOffset now, CancellationToken cancellationToken)
     {
         try
         {
-            AccountDetails details = await accountDetails.GetAsync(departure.AccountId, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(details.Email))
-                await emailSender.SendAsync(
-                    FormatMessage(details.Email, departure.DeleteAtUtc!.Value, emailOptions.Value.WebsiteUrl),
+            string? email = recipients.EmailFor(departure.AccountId);
+            if (!string.IsNullOrWhiteSpace(email))
+                await session.SendAsync(
+                    FormatMessage(email, departure.DeleteAtUtc!.Value, emailOptions.Value.WebsiteUrl),
                     cancellationToken);
 
             await db.Departures

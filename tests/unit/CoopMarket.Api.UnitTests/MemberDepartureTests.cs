@@ -103,7 +103,7 @@ public sealed class MemberDepartureTests
             logger);
         Departure departure = CreatePausedDeparture("account-1", new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
 
-        await sender.SendWarningAsync(departure, BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
 
         Assert.Equal(["account-1"], accountDetails.RequestedAccountIds);
         ApiEmailMessage sent = Assert.Single(emailSender.SentMessages);
@@ -132,7 +132,7 @@ public sealed class MemberDepartureTests
             new RecordingLogger<DepartureWarningSender>());
         Departure departure = CreatePausedDeparture("account-blank", BaseTime.AddDays(10));
 
-        await sender.SendWarningAsync(departure, BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
 
         Assert.Empty(emailSender.SentMessages);
         Assert.Equal(1, dbInterceptor.DatabaseAttempts);
@@ -154,7 +154,7 @@ public sealed class MemberDepartureTests
             logger);
         Departure departure = CreatePausedDeparture("account-err", BaseTime.AddDays(10));
 
-        await sender.SendWarningAsync(departure, BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
 
         Assert.Equal(0, dbInterceptor.DatabaseAttempts);
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
@@ -188,7 +188,7 @@ public sealed class MemberDepartureTests
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            sender.SendWarningAsync(departure, BaseTime, cts.Token));
+            sender.SendWarningsAsync([departure], BaseTime, cts.Token));
 
         Assert.Empty(emailSender.SentMessages);
         Assert.Empty(logger.Entries);

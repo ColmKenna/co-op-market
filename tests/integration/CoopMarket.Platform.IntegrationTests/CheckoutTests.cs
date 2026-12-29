@@ -17,6 +17,32 @@ namespace CoopMarket.Platform.IntegrationTests;
 public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlServer)
 {
     [Fact]
+    public async Task Should_LoadInvoiceDetailsOnceForFiftyQueuedDocuments()
+    {
+        Guid order = await OrderAsync(Carrots, 5);
+        await WithAsync<OrderingDbContext, int>(async db =>
+        {
+            // The checkout already queued the first copy.
+            for (int i = 1; i < 50; i++)
+                db.DocumentEmails.Add(new DocumentEmail
+                {
+                    Id = Guid.NewGuid(), OrderId = order, Kind = DocumentKind.Invoice, DueAtUtc = Clock.GetUtcNow()
+                });
+            return await db.SaveChangesAsync();
+        });
+
+        using var commands = new SqlCommandCounter(currentFlowOnly: true);
+        ApiEmailMessage[] sent = await SendDocumentsAsync();
+
+        Assert.Equal(50, sent.Length);
+        Assert.All(sent, message => Assert.Equal("bob@example.com", message.To));
+        Assert.Single(commands.Commands, sql => sql.Contains("[OrderLines]"));
+        Assert.Single(commands.Commands, sql => sql.Contains("[OrderVats]"));
+        Assert.DoesNotContain(commands.Commands, sql =>
+            sql.Contains("[CreditNotes]") || sql.Contains("[Payments]") || sql.Contains("[Withdrawals]"));
+    }
+
+    [Fact]
     public async Task Should_PlaceOneOrderWithEachSeller()
     {
         Assert.Null(await AddAsync(Bob, Carrots, 10));

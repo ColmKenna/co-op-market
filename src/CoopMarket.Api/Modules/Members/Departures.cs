@@ -198,8 +198,8 @@ internal sealed class Departures(
                                 && departure.DeleteAtUtc <= warningCutoff
                                 && departure.DeleteAtUtc > now)
             .ToListAsync(cancellationToken);
-        foreach (Departure departure in dueWarnings)
-            await warnings.SendWarningAsync(departure, now, cancellationToken);
+        if (dueWarnings.Count > 0)
+            await warnings.SendWarningsAsync(dueWarnings, now, cancellationToken);
     }
 
     private async Task ConfirmInterruptedAsync(

@@ -235,7 +235,7 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
         model.Entity<DocumentEmail>(email =>
         {
             email.Property(e => e.Id).ValueGeneratedNever();
-            email.HasIndex(e => e.DueAtUtc);
+            email.HasIndex(e => new { e.DueAtUtc, e.Id });
             email.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId);
         });
     }

@@ -33,7 +33,8 @@ internal sealed class AlertEmailDispatcher(
         if (waiting.Count == 0)
             return;
 
-        BatchLookupContext context = await LoadBatchContextAsync(waiting, cancellationToken);
+        await using IApiEmailSession session = emailSender.OpenSession();
+        BatchLookupContext context = await LoadBatchContextAsync(waiting, session, cancellationToken);
         foreach (QueuedAlertEmail item in waiting)
             await ProcessItemAsync(item, context, now, cancellationToken);
 
@@ -89,7 +90,7 @@ internal sealed class AlertEmailDispatcher(
             .ToListAsync(cancellationToken);
 
     private async Task<BatchLookupContext> LoadBatchContextAsync(
-        List<QueuedAlertEmail> waiting, CancellationToken cancellationToken)
+        List<QueuedAlertEmail> waiting, IApiEmailSession session, CancellationToken cancellationToken)
     {
         Guid[] recipientIds = [.. waiting.Select(item => item.MemberId).Distinct()];
         Guid[] nameIds = [.. waiting.Select(item => item.ActorId).OfType<Guid>().Distinct()];
@@ -102,11 +103,15 @@ internal sealed class AlertEmailDispatcher(
             ? await members.FindNamesAsync(nameIds, cancellationToken)
             : [];
 
+        var deliverable = waiting
+            .Where(item => !IsOptedOut(item.Kind, item.MemberId, preferences) && accountIds.ContainsKey(item.MemberId))
+            .Select(item => accountIds[item.MemberId]);
         return new BatchLookupContext(
             preferences,
             accountIds,
             actorNames,
-            new Dictionary<string, AccountDetails?>(StringComparer.Ordinal),
+            await EmailRecipients.LoadAsync(accountDetails, deliverable, cancellationToken),
+            session,
             emailOptions.Value.WebsiteUrl);
     }
 
@@ -121,8 +126,7 @@ internal sealed class AlertEmailDispatcher(
 
         try
         {
-            AccountDetails? details = await GetOrFetchAccountAsync(accountId, context.AccountCache, cancellationToken);
-            await TryDeliverItemAsync(item, details, context, cancellationToken);
+            await TryDeliverItemAsync(item, context.Recipients.EmailFor(accountId), context, cancellationToken);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
@@ -130,22 +134,10 @@ internal sealed class AlertEmailDispatcher(
         }
     }
 
-    private async Task<AccountDetails?> GetOrFetchAccountAsync(
-        string accountId, Dictionary<string, AccountDetails?> accountCache, CancellationToken cancellationToken)
-    {
-        if (!accountCache.TryGetValue(accountId, out AccountDetails? details))
-        {
-            details = await accountDetails.GetAsync(accountId, cancellationToken);
-            accountCache[accountId] = details;
-        }
-
-        return details;
-    }
-
     private async Task TryDeliverItemAsync(
-        QueuedAlertEmail item, AccountDetails? details, BatchLookupContext context, CancellationToken cancellationToken)
+        QueuedAlertEmail item, string? email, BatchLookupContext context, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(details?.Email))
+        if (string.IsNullOrWhiteSpace(email))
         {
             db.EmailQueue.Remove(item);
             return;
@@ -154,7 +146,7 @@ internal sealed class AlertEmailDispatcher(
         string? actorName = item.ActorId is { } actor ? context.ActorNames.GetValueOrDefault(actor) : null;
         AlertEmailContentData content = AlertEmailContent.Format(
             item.Kind, item.SubjectId, item.Title, actorName, context.WebsiteUrl);
-        await emailSender.SendAsync(new ApiEmailMessage(details.Email, content.Subject, content.Body), cancellationToken);
+        await context.Session.SendAsync(new ApiEmailMessage(email, content.Subject, content.Body), cancellationToken);
         db.EmailQueue.Remove(item);
     }
 
@@ -180,6 +172,7 @@ internal sealed class AlertEmailDispatcher(
         Dictionary<Guid, AlertEmailPreference> Preferences,
         Dictionary<Guid, string> AccountIds,
         Dictionary<Guid, string> ActorNames,
-        Dictionary<string, AccountDetails?> AccountCache,
+        EmailRecipients Recipients,
+        IApiEmailSession Session,
         string WebsiteUrl);
 }

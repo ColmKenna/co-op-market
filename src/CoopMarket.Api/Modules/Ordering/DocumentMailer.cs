@@ -27,6 +27,14 @@ internal sealed class DocumentMailer(
         DateTimeOffset now = clock.GetUtcNow();
         DocumentEmail[] waiting = await db.DocumentEmails.AsNoTracking().Where(email => email.DueAtUtc <= now)
             .OrderBy(email => email.DueAtUtc).ThenBy(email => email.Id).Take(BatchSize).ToArrayAsync(token);
+        if (waiting.Length == 0)
+            return;
+
+        var orders = await LoadOrdersAsync(waiting, token);
+        Guid[] buyers = [.. orders.Values.Select(order => order.BuyerId).Distinct()];
+        Dictionary<Guid, string> accountIds = await members.FindAccountIdsAsync(buyers, token);
+        EmailRecipients recipients = await EmailRecipients.LoadAsync(accounts, accountIds.Values, token);
+        await using IApiEmailSession session = sender.OpenSession();
         foreach (DocumentEmail item in waiting)
         {
             int attempt = item.Attempts + 1;
@@ -40,7 +48,9 @@ internal sealed class DocumentMailer(
 
             try
             {
-                await SendAsync(item, token);
+                Order order = orders[(item.Kind, item.OrderId)];
+                if (accountIds.TryGetValue(order.BuyerId, out string? accountId))
+                    await SendAsync(item, order, recipients.EmailFor(accountId), session, token);
                 await email.ExecuteDeleteAsync(token);
             }
             catch (Exception error) when (!token.IsCancellationRequested)
@@ -62,18 +72,35 @@ internal sealed class DocumentMailer(
         return wait < LongestWait ? wait : LongestWait;
     }
 
-    private async Task SendAsync(DocumentEmail item, CancellationToken token)
+    private async Task<Dictionary<(DocumentKind, Guid), Order>> LoadOrdersAsync(DocumentEmail[] waiting, CancellationToken token)
     {
-        Order order = await db.Orders.WithInvoice().SingleAsync(sold => sold.Id == item.OrderId, token);
-        // Nobody to write to when the buyer left in the meantime.
-        if (!(await members.FindAccountIdsAsync([order.BuyerId], token)).TryGetValue(order.BuyerId, out string? accountId))
-            return;
-        string? email = (await accounts.GetAsync(accountId, token)).Email;
+        Dictionary<(DocumentKind, Guid), Order> orders = [];
+        foreach (var group in waiting.GroupBy(item => item.Kind))
+        {
+            Guid[] ids = [.. group.Select(item => item.OrderId).Distinct()];
+            var query = db.Orders.AsNoTracking().AsSplitQuery().Where(order => ids.Contains(order.Id));
+            IQueryable<Order> documents = group.Key switch
+            {
+                DocumentKind.Invoice => query.Include(o => o.Invoice).Include(o => o.Lines).Include(o => o.Vats),
+                DocumentKind.Receipt => query.Include(o => o.Invoice).Include(o => o.Payments),
+                DocumentKind.CreditNote => query.Include(o => o.Invoice).Include(o => o.CreditNotes).ThenInclude(n => n.Vats),
+                DocumentKind.Withdrawal => query.Include(o => o.Withdrawals).Include(o => o.Lines).Include(o => o.Steps),
+                _ => query
+            };
+            foreach (Order order in await documents.ToArrayAsync(token))
+                orders.Add((group.Key, order.Id), order);
+        }
+
+        return orders;
+    }
+
+    private async Task SendAsync(DocumentEmail item, Order order, string? email, IApiEmailSession session, CancellationToken token)
+    {
         if (string.IsNullOrWhiteSpace(email))
             return;
         if (Write(order, item, options.Value.WebsiteUrl) is not { } written)
             return;
-        await sender.SendAsync(
+        await session.SendAsync(
             new ApiEmailMessage(
                 email, written.Subject, written.Body,
                 written.Pdf is null ? null : new ApiEmailAttachment(written.FileName, InvoiceDocument.ContentType, written.Pdf)),

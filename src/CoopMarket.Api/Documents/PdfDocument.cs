@@ -21,6 +21,7 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
     private static readonly SKColor Faint = new(0x55, 0x60, 0x6b);
 
     private readonly SKPaint _paint = new() { IsAntialias = true, Color = Ink };
+    private readonly Dictionary<(float Size, bool Bold), SKFont> _fonts = [];
     private SKCanvas? _canvas;
     private int _page;
 
@@ -64,7 +65,7 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
 
     public void Text(string text, float size = TextSize, bool isBold = false)
     {
-        foreach (string line in Wrap(text, Width, size, isBold))
+        foreach (string line in Wrap(text, Width, Font(size, isBold)))
         {
             Reserve(size * LineSpacing);
             Write(line, 0, Width, Top, size, isBold);
@@ -87,8 +88,8 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
         [
             .. cells.Select(cell => (cell, (List<(string, bool)>)
             [
-                .. Wrap(cell.Text, cell.Width, TextSize, cell.IsBold).Select(line => (line, false)),
-                .. cell.Note is { } note ? Wrap(note, cell.Width, TextSize, false).Select(line => (line, true)) : []
+                .. Wrap(cell.Text, cell.Width, Font(TextSize, cell.IsBold)).Select(line => (line, false)),
+                .. cell.Note is { } note ? Wrap(note, cell.Width, Font(TextSize, false)).Select(line => (line, true)) : []
             ]))
         ];
         float height = wrapped.Max(cell => cell.Lines.Count) * TextSize * LineSpacing;
@@ -102,7 +103,19 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
         Top += height;
     }
 
-    public void Dispose() => _paint.Dispose();
+    public void Dispose()
+    {
+        foreach (SKFont font in _fonts.Values)
+            font.Dispose();
+        _paint.Dispose();
+    }
+
+    private SKFont Font(float size, bool isBold)
+    {
+        if (!_fonts.TryGetValue((size, isBold), out SKFont? font))
+            _fonts[(size, isBold)] = font = CreateFont(size, isBold);
+        return font;
+    }
 
     private void StartPage()
     {
@@ -122,7 +135,7 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
     private void Write(
         string text, float left, float width, float top, float size, bool isBold = false, bool isRight = false, bool isFaint = false)
     {
-        using SKFont font = CreateFont(size, isBold);
+        SKFont font = Font(size, isBold);
         _paint.Color = isFaint ? Faint : Ink;
         float x = Margin + left + (isRight ? width : 0);
         _canvas!.DrawText(text, x, top + size, isRight ? SKTextAlign.Right : SKTextAlign.Left, font, _paint);
@@ -132,6 +145,11 @@ internal sealed class PdfDocument(SKDocument document, string footer, int? pageC
     internal static List<string> Wrap(string text, float width, float size, bool isBold)
     {
         using SKFont font = CreateFont(size, isBold);
+        return Wrap(text, width, font);
+    }
+
+    private static List<string> Wrap(string text, float width, SKFont font)
+    {
         List<string> lines = [];
         foreach (string paragraph in text.ReplaceLineEndings("\n").Split('\n'))
         {

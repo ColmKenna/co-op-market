@@ -45,7 +45,7 @@ internal sealed class AlertsDbContext(DbContextOptions<AlertsDbContext> options)
             email.Property(x => x.Title).HasMaxLength(Alert.TitleMaxLength);
             email.HasIndex(x => x.AlertId).IsUnique();
             email.HasIndex(x => x.MemberId);
-            email.HasIndex(x => x.DueAtUtc);
+            email.HasIndex(x => new { x.DueAtUtc, x.CreatedAtUtc, x.Id });
         });
     }
 }
