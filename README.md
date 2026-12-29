@@ -73,7 +73,7 @@ dotnet user-secrets set "Parameters:stripe-test-secret-key" "<Stripe test secret
 
 Pay with the card number `4242 4242 4242 4242`, or `4000 0000 0000 0002` to see a card refused. Use any future expiry date and any CVC.
 
-To try payouts too, [turn on Connect](https://docs.stripe.com/connect) for the sandbox. The API opens an Accounts v2 account with an Express dashboard for each member, and the platform covers its fees and losses. Stripe may ask you to agree to that first. A member then sets up payouts under **Account settings**, with [Stripe's test details](https://docs.stripe.com/connect/testing). The API asks Stripe how payments and payouts stand, so you don't need webhooks.
+To try payouts too, [turn on Connect](https://docs.stripe.com/connect) for the sandbox. The API opens an Accounts v2 account with an Express dashboard for each member, and the platform covers its fees and losses. Stripe may ask you to agree to that first. A member then sets up payouts under **Account settings**, with [Stripe's test details](https://docs.stripe.com/connect/testing). The API asks Stripe how payments, refunds and payouts stand, so you don't need webhooks.
 
 ### 2. Start it
 
@@ -425,7 +425,7 @@ Keep passwords and client secrets in user secrets or your secret store, not in `
 | `IdentityServer:TokenLifetimes:*` | 3600, 300, 300 | Access token, identity token and authorization code lifetimes in seconds, for clients the server adds in Development. Set other clients' lifetimes in the console |
 | `Moderation:HistoryYears` | 6 | For the API: how long a closed report is kept, from 1 to 100 |
 | `AccountDeletion:ClientId` | `coopmarket-api` | For the API: the client that the sign-in server lets delete accounts |
-| `SharingPayments:StripeSecretKey` | none | For the API: lets members include money in what they agree. Only Stripe test keys (`sk_test_…`) work, because the site can't refund yet. Any other key leaves payments and payouts off |
+| `SharingPayments:StripeSecretKey` | none | For the API: lets members include money in what they agree. Only Stripe test keys (`sk_test_…`) work, until the site is ready to take real money. Any other key leaves payments, payouts and refunds off |
 | `Suspension:HistoryYears` | 6 | For the API: how long a suspension is kept after it ended, from 1 to 100 |
 | `Seed:*` | | Accounts and clients to add. Development only, and usually set by the AppHost |
 

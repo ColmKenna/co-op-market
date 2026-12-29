@@ -26,11 +26,12 @@ internal sealed class Payouts(
     private static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
 
     /// <summary>
-    ///     Money that belongs to the sharer and that we still hold. It is theirs once it changed hands. Until then the seeker
-    ///     can get it back, and Stripe only returns a transfer while the sharer still has the money there.
+    ///     Money that belongs to the sharer and that we still hold, or may have sent. It is theirs once it changed hands. Until
+    ///     then the seeker can get it back, and Stripe only returns a transfer while the sharer still has the money there.
     /// </summary>
     public static readonly Expression<Func<Exchange, bool>> IsWaiting = exchange =>
         exchange.Payment!.PaidAtUtc != null && exchange.Payment.TransferId == null &&
+        (exchange.Payment.NextTransferAtUtc != null || exchange.Payment.NetCents > (exchange.Payment.RefundCents ?? 0)) &&
         (exchange.Status == ExchangeStatus.OnLoan || exchange.Status == ExchangeStatus.Completed ||
          exchange.Status == ExchangeStatus.NotReturned);
 
@@ -38,7 +39,7 @@ internal sealed class Payouts(
     {
         PayoutAccount? account = await FindAsync(memberId, cancellationToken);
         long waiting = await db.Exchanges.Where(exchange => exchange.Request.SharerId == memberId).Where(IsWaiting)
-            .SumAsync(exchange => (long)exchange.Payment!.NetCents!, cancellationToken);
+            .SumAsync(exchange => (long)exchange.Payment!.NetCents! - (exchange.Payment.RefundCents ?? 0), cancellationToken);
         return new(provider.IsConfigured, account?.Status ?? PayoutStatus.NotStarted, waiting, account?.FailedAtUtc);
     }
 
@@ -133,7 +134,7 @@ internal sealed class Payouts(
     private async Task PassOnAsync(Guid exchangeId, PayoutAccount account, CancellationToken cancellationToken)
     {
         PayoutTransfer? transfer = null;
-        bool wasTried = false, isReady = account.Status == PayoutStatus.Ready;
+        bool wasTried = false;
         DateTimeOffset now = clock.GetUtcNow();
         // Saved first, so that if we never hear back, the next try knows that the money may be gone.
         bool isOurs = await writer.ChangeAsync(
@@ -144,7 +145,12 @@ internal sealed class Payouts(
                     return false;
 
                 wasTried = payment.NextTransferAtUtc is not null;
-                transfer = new(exchangeId, payment.NetCents!.Value, payment.SessionId!, account.AccountId);
+                // A refund since the last try makes their part smaller. First find out whether they got the old one.
+                if ((wasTried ? payment.TransferCents : payment.ShareCents) is not { } cents || cents <= 0)
+                    return false;
+
+                transfer = new(exchangeId, cents, payment.SessionId!, account.AccountId);
+                payment.TransferCents = cents;
                 payment.NextTransferAtUtc = now + RetryAfter;
                 return true;
             },
@@ -152,25 +158,20 @@ internal sealed class Payouts(
         if (!isOurs)
             return;
 
+        // Stripe repeats its answer to a key, also when it was no. The next try needs another one.
         TransferResult result = wasTried
             ? await provider.FindTransferAsync(transfer!, cancellationToken)
-            : new(TransferOutcome.NotSent);
-        if (result.Outcome == TransferOutcome.NotSent && isReady)
-        {
-            // Stripe repeats its answer to a key, also when it was no. The next try needs another one.
-            string key = $"sharing-transfer-{exchangeId:N}-{now.ToUnixTimeSeconds()}";
-            result = await provider.SendTransferAsync(transfer!, key, cancellationToken);
-            if (result.Outcome == TransferOutcome.NotSent)
-            {
-                logger.LogError("Stripe refused the transfer for {ExchangeId}", exchangeId);
-                // Most likely, Stripe now needs something from the sharer. This tells them.
-                await CheckAsync(account, cancellationToken);
-                return;
-            }
-        }
-
+            : await provider.SendTransferAsync(
+                transfer!, $"sharing-transfer-{exchangeId:N}-{now.ToUnixTimeSeconds()}", cancellationToken);
         if (result.Outcome == TransferOutcome.Unknown)
             return;
+        if (result.Outcome == TransferOutcome.NotSent && !wasTried)
+        {
+            logger.LogError("Stripe refused the transfer for {ExchangeId}", exchangeId);
+            // Most likely, Stripe now needs something from the sharer. This tells them.
+            await CheckAsync(account, cancellationToken);
+            return;
+        }
 
         await writer.ChangeAsync(
             exchangeId,
@@ -182,7 +183,7 @@ internal sealed class Payouts(
                 if (result.Id is { } id)
                     payment.PassOn(id, clock.GetUtcNow());
                 else
-                    payment.NextTransferAtUtc = null;
+                    payment.NextTransferAtUtc = null; // so that the next run sends what is theirs by then
                 return true;
             },
             cancellationToken);

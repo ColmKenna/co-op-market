@@ -20,6 +20,9 @@ public sealed class ActivityModel(
     public bool CanModerate { get; private set; }
     public bool IsAdministrator { get; private set; }
 
+    /// <summary>Whether a moderator has to step in, so that a member gets their money back.</summary>
+    public bool HasFailedRefunds { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         if (!User.TryGetDisplayName(out string displayName))
@@ -41,6 +44,8 @@ public sealed class ActivityModel(
         AccountDto? account = (await accountTask).Value;
         CanModerate = account is { CanModerate: true };
         IsAdministrator = account is { IsAdministrator: true };
+        HasFailedRefunds = CanModerate &&
+                           (await apiClient.GetFailedRefundsAsync(page: 1, cancellationToken)).Value is { Refunds.Count: > 0 };
         return Page();
     }
 
@@ -73,6 +78,7 @@ public sealed class ActivityModel(
             AlertKind.SharingPaymentReceived => $"{who} paid for {alert.Title}",
             AlertKind.PayoutSetupNeeded => $"{who} paid for {alert.Title}. Set up payouts to get the money",
             AlertKind.PayoutFailed => "We can't get your money to your bank account. Check your payout details",
+            AlertKind.RefundStarted => $"A refund is on its way for {alert.Title}",
             AlertKind.TermsAgreed => $"{who} accepted your terms for: {alert.Title}",
             AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {alert.Title}",
             AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {alert.Title}",

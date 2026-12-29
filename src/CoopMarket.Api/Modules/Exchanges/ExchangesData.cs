@@ -15,7 +15,7 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
     public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
     {
         IQueryable<ListingRequest> own = db.Requests.Where(request => request.SeekerId == member.Id || request.SharerId == member.Id);
-        List<ListingRequest> requests = await own.AsNoTracking().Include(request => request.Exchange)
+        List<ListingRequest> requests = await own.AsNoTracking().Include(request => request.Exchange!.Refunds)
             .OrderBy(request => request.CreatedAtUtc).ToListAsync(cancellationToken);
         ILookup<Guid, ExchangeMessage> messages = requests.Count == 0
             ? Enumerable.Empty<ExchangeMessage>().ToLookup(message => message.ExchangeId)
@@ -91,7 +91,15 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
             ? new { terms.InReturn, terms.ReturnBy, terms.AmountCents }
             : null,
         Payment = exchange.Payment is { } payment
-            ? new { payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc, PassedOnAt = payment.TransferredAtUtc }
+            ? new
+            {
+                payment.GrossCents, payment.PlatformShareCents, NetCents = payment.ShareCents, payment.PaidAtUtc,
+                PassedOnAt = payment.TransferredAtUtc,
+                Refunds = exchange.Refunds.OrderBy(refund => refund.AskedAtUtc).Select(refund => new
+                {
+                    refund.Cents, refund.Status, StartedAt = refund.AskedAtUtc, RefundedAt = refund.RefundedAtUtc
+                }).ToArray()
+            }
             : null,
         AgreedAt = exchange.AgreedAtUtc,
         HandoverPlan = exchange.HandoverPlan is { } plan

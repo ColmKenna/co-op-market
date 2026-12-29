@@ -14,9 +14,9 @@ internal sealed class Conversations(
     /// <summary>The newest messages that one answer holds.</summary>
     public const int MaxMessages = 500;
 
-    /// <returns>The exchange with its request, or null.</returns>
+    /// <returns>The exchange with its request and refunds, or null.</returns>
     public Task<Exchange?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        db.Exchanges.AsNoTracking().Include(exchange => exchange.Request)
+        db.Exchanges.AsNoTracking().Include(exchange => exchange.Request).Include(exchange => exchange.Refunds)
             .SingleOrDefaultAsync(exchange => exchange.Id == id, cancellationToken);
 
     /// <returns>The newest messages, oldest first.</returns>

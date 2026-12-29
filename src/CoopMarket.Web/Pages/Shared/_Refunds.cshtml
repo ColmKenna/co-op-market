@@ -1,0 +1,13 @@
+@using CoopMarket.Web.Services
+@model IReadOnlyList<SharingRefundDto>
+@foreach (SharingRefundDto refund in Model)
+{
+    string amount = Euro.Describe(refund.Cents);
+    <p>@(refund.Status switch
+    {
+        RefundStatus.Refunded => $"{amount} was refunded on {IrishTime.Describe(refund.RefundedAtUtc!.Value)}.",
+        RefundStatus.Failed => $"The refund of {amount} didn't go through. A moderator will sort it out.",
+        RefundStatus.Settled => $"Stripe couldn't refund {amount}, so a moderator settled it another way.",
+        _ => $"{amount} is being refunded."
+    })</p>
+}

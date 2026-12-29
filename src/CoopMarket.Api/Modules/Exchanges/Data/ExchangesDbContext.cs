@@ -19,6 +19,7 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
     public DbSet<ClaimQuestion> ClaimQuestions => Set<ClaimQuestion>();
     public DbSet<ClaimPhoto> ClaimPhotos => Set<ClaimPhoto>();
     public DbSet<PayoutAccount> PayoutAccounts => Set<PayoutAccount>();
+    public DbSet<SharingRefund> Refunds => Set<SharingRefund>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -79,6 +80,17 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
             account.Property(x => x.Version).IsRowVersion();
             account.HasIndex(x => x.AccountId).IsUnique();
             account.HasIndex(x => x.NextCheckAtUtc).HasFilter("[NextCheckAtUtc] IS NOT NULL");
+        });
+
+        modelBuilder.Entity<SharingRefund>(refund =>
+        {
+            refund.Property(x => x.Id).ValueGeneratedNever();
+            refund.Property(x => x.StripeId).HasMaxLength(255);
+            refund.Property(x => x.SettledBy).HasMaxLength(AccountIdMaxLength);
+            refund.Property(x => x.Version).IsRowVersion();
+            refund.HasOne(x => x.Exchange).WithMany(x => x.Refunds).HasForeignKey(x => x.ExchangeId);
+            refund.HasIndex(x => x.NextStepAtUtc).HasFilter("[NextStepAtUtc] IS NOT NULL");
+            refund.HasIndex(x => x.FailedAtUtc).HasFilter("[FailedAtUtc] IS NOT NULL AND [SettledAtUtc] IS NULL");
         });
 
         modelBuilder.Entity<Review>(review =>

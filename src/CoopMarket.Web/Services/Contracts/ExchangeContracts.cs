@@ -71,12 +71,49 @@ public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? 
 
 /// <summary>The money in the agreed terms.</summary>
 /// <param name="PlatformShareCents">What the platform keeps, once it is paid.</param>
-/// <param name="NetCents">What the owner gets, once it is paid.</param>
+/// <param name="NetCents">What the owner gets, once it is paid, without what goes back.</param>
 /// <param name="CheckoutOpen">Whether a payment page is open, so that it could still be paid there.</param>
 /// <param name="PassedOnAtUtc">When the owner's part went to their account at Stripe, or null while it waits.</param>
+/// <param name="Refunds">What goes back to whoever paid, oldest first.</param>
 public sealed record SharingPaymentDto(
     int GrossCents, int? PlatformShareCents = null, int? NetCents = null, DateTimeOffset? PaidAtUtc = null, bool CheckoutOpen = false,
-    DateTimeOffset? PassedOnAtUtc = null);
+    DateTimeOffset? PassedOnAtUtc = null, IReadOnlyList<SharingRefundDto>? Refunds = null)
+{
+    /// <summary>What can still go back.</summary>
+    public int RefundableCents => PaidAtUtc is null ? 0 : GrossCents - (Refunds?.Sum(refund => refund.Cents) ?? 0);
+}
+
+/// <param name="RefundedAtUtc">When Stripe confirmed it, or null.</param>
+public sealed record SharingRefundDto(int Cents, RefundStatus Status, DateTimeOffset? RefundedAtUtc = null);
+
+/// <summary>How a refund stands.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RefundStatus>))]
+public enum RefundStatus
+{
+    Started,
+    Refunded,
+
+    /// <summary>It waits for a moderator.</summary>
+    Failed,
+
+    /// <summary>It failed, and a moderator dealt with it another way.</summary>
+    Settled
+}
+
+/// <summary>A refund that failed, for a moderator.</summary>
+/// <param name="ExchangeId">What the payment is called at Stripe.</param>
+/// <param name="OwnerName">Who was paid, or null when they left.</param>
+/// <param name="PayerName">Who should get the money back, or null when they left.</param>
+/// <param name="IsShareGone">Whether Stripe couldn't take the money back from the owner. Otherwise it couldn't refund the payer.</param>
+public sealed record FailedRefundDto(
+    Guid Id, Guid ExchangeId, string ListingTitle, string? OwnerName, string? PayerName, int Cents, bool IsShareGone,
+    DateTimeOffset FailedAtUtc)
+{
+    public string Owner => OwnerName ?? "A former member";
+    public string Payer => PayerName ?? "A former member";
+}
+
+public sealed record FailedRefundsDto(IReadOnlyList<FailedRefundDto> Refunds, bool HasMore);
 
 /// <summary>Whether a member can get the money that others pay them.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PayoutStatus>))]

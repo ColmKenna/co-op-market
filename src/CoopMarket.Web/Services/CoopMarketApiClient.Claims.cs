@@ -88,13 +88,29 @@ public sealed partial class CoopMarketApiClient
                 $"/api/v1/moderation/claims/{id}/questions/{questionId}", new { of = of?.ToString(), text }, token),
             Nothing, cancellationToken);
 
+    /// <param name="refund">How much the borrower gets back, in euro, or nothing.</param>
     /// <param name="steps">What <see cref="ClaimCaseDto.Steps" /> was when the moderator looked.</param>
     public Task<ApiResult<Done>> DecideClaimAsync(
-        Guid id, ClaimDecision? decision, string? reason, int steps, CancellationToken cancellationToken) =>
+        Guid id, ClaimDecision? decision, string? reason, string? refund, int steps, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PostAsJsonAsync(
-                $"/api/v1/moderation/claims/{id}/decision", new { decision = decision?.ToString(), reason, steps }, token),
+                $"/api/v1/moderation/claims/{id}/decision", new { decision = decision?.ToString(), reason, refund, steps }, token),
             Nothing, cancellationToken);
+
+    /// <returns>The refunds that failed and that nobody dealt with, oldest first.</returns>
+    public Task<ApiResult<FailedRefundsDto>> GetFailedRefundsAsync(int page, CancellationToken cancellationToken) =>
+        SendAsync<FailedRefundsDto>(token => httpClient.GetAsync($"/api/v1/moderation/refunds?page={page}", token), cancellationToken);
+
+    /// <summary>Asks Stripe again for a refund that failed.</summary>
+    public Task<ApiResult<Done>> RetryRefundAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/moderation/refunds/{id}/retry", content: null, token), Nothing, cancellationToken);
+
+    /// <summary>Says that a failed refund was dealt with another way.</summary>
+    public Task<ApiResult<Done>> SettleRefundAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/moderation/refunds/{id}/settlement", content: null, token), Nothing,
+            cancellationToken);
 
     public Task<ApiResult<Done>> WithdrawClaimAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.PostAsync($"/api/v1/claims/{id}/withdrawal", content: null, token), Nothing, cancellationToken);

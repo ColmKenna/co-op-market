@@ -1,12 +1,9 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using Microsoft.Extensions.Options;
-using Polly;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
@@ -65,17 +62,15 @@ internal interface IPayoutProvider
 ///     their bank. Until that account is ready, the money stays with Stripe in our own balance.
 /// </summary>
 internal sealed class StripePayouts(
-    HttpClient http, IConfiguration configuration, IOptions<ApiEmailOptions> site, ILogger<StripePayouts> logger) : IPayoutProvider
+    StripeApi stripe, IOptions<ApiEmailOptions> site, ILogger<StripePayouts> logger) : IPayoutProvider
 {
-    private const string ApiVersion = "2026-12-16.endive";
     private const string Accounts = "v2/core/accounts";
 
-    private readonly string? _secret = StripeKey.Find(configuration);
-    public bool IsConfigured => _secret is not null;
+    public bool IsConfigured => stripe.IsConfigured;
 
     public async Task<string?> CreateAccountAsync(Guid memberId, string email, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = Post(Accounts, JsonContent.Create(new
+        using HttpRequestMessage request = StripeApi.Post(Accounts, JsonContent.Create(new
         {
             contact_email = email,
             dashboard = "express",
@@ -86,7 +81,7 @@ internal sealed class StripePayouts(
             },
             defaults = new { responsibilities = new { fees_collector = "application", losses_collector = "application" } }
         }), $"payout-account-{memberId:N}");
-        return (await SendAsync<Account>(request, cancellationToken)).Body?.Id is { Length: > 0 and <= 255 } id ? id : null;
+        return (await stripe.SendAsync<Account>(request, cancellationToken)).Body?.Id is { Length: > 0 and <= 255 } id ? id : null;
     }
 
     public async Task<string?> CreateLinkAsync(string accountId, bool isReady, CancellationToken cancellationToken)
@@ -106,9 +101,9 @@ internal sealed class StripePayouts(
                     return_url = $"{page}?handler=Return"
                 }
             };
-        using HttpRequestMessage request = Post(
+        using HttpRequestMessage request = StripeApi.Post(
             "v2/core/account_links", JsonContent.Create(new { account = accountId, use_case = useCase }), Guid.NewGuid().ToString());
-        string? url = (await SendAsync<Link>(request, cancellationToken)).Body?.Url;
+        string? url = (await stripe.SendAsync<Link>(request, cancellationToken)).Body?.Url;
         return Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) &&
                uri is { Scheme: "https", IsDefaultPort: true, UserInfo: "" } && uri.Host.EndsWith(".stripe.com", StringComparison.Ordinal)
             ? url
@@ -117,9 +112,9 @@ internal sealed class StripePayouts(
 
     public async Task<PayoutStatus?> ReadStatusAsync(string accountId, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = Get(
+        using HttpRequestMessage request = StripeApi.Get(
             $"{Accounts}/{Uri.EscapeDataString(accountId)}?include%5B0%5D=configuration.recipient");
-        return (await SendAsync<Account>(request, cancellationToken)).Body is { } account && account.Id == accountId
+        return (await stripe.SendAsync<Account>(request, cancellationToken)).Body is { } account && account.Id == accountId
             ? Describe(account.Configuration?.Recipient?.Capabilities?.StripeBalance)
             : null;
     }
@@ -144,17 +139,17 @@ internal sealed class StripePayouts(
 
     public async Task<BankPayout?> FindLatestPayoutAsync(string accountId, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = Get("v1/payouts?limit=1");
+        using HttpRequestMessage request = StripeApi.Get("v1/payouts?limit=1");
         request.Headers.Add("Stripe-Account", accountId);
-        return (await SendAsync<Page<Payout>>(request, cancellationToken)).Body?.Data is [{ Id: { Length: > 0 and <= 255 } id } payout, ..]
+        return (await stripe.SendAsync<StripePage<Payout>>(request, cancellationToken)).Body?.Data is [{ Id: { Length: > 0 and <= 255 } id } payout, ..]
             ? new BankPayout(id, payout.Status == "failed")
             : null;
     }
 
     public async Task<TransferResult> FindTransferAsync(PayoutTransfer transfer, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = Get($"v1/transfers?limit=1&transfer_group={GroupOf(transfer)}");
-        return (await SendAsync<Page<Transfer>>(request, cancellationToken)).Body?.Data switch
+        using HttpRequestMessage request = StripeApi.Get($"v1/transfers?limit=1&transfer_group={GroupOf(transfer)}");
+        return (await stripe.SendAsync<StripePage<Transfer>>(request, cancellationToken)).Body?.Data switch
         {
             null => new(TransferOutcome.Unknown),
             [] => new(TransferOutcome.NotSent),
@@ -164,13 +159,11 @@ internal sealed class StripePayouts(
 
     public async Task<TransferResult> SendTransferAsync(PayoutTransfer transfer, string key, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage read = Get(
-            $"v1/checkout/sessions/{Uri.EscapeDataString(transfer.SessionId)}?expand%5B%5D=payment_intent");
         // Without the charge, Stripe would take the money from what others paid, or refuse until this payment settles.
-        if ((await SendAsync<Session>(read, cancellationToken)).Body is not { PaymentStatus: "paid", PaymentIntent.LatestCharge: { Length: > 0 } charge })
+        if (await stripe.FindChargeAsync(transfer.SessionId, cancellationToken) is not { } charge)
             return new(TransferOutcome.Unknown);
 
-        using HttpRequestMessage request = Post("v1/transfers", new FormUrlEncodedContent(new Dictionary<string, string>
+        using HttpRequestMessage request = StripeApi.Post("v1/transfers", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["amount"] = transfer.Cents.ToString(CultureInfo.InvariantCulture),
             ["currency"] = "eur",
@@ -178,16 +171,16 @@ internal sealed class StripePayouts(
             ["source_transaction"] = charge,
             ["transfer_group"] = GroupOf(transfer)
         }), key);
-        Reply<Transfer> reply = await SendAsync<Transfer>(request, cancellationToken);
+        StripeReply<Transfer> reply = await stripe.SendAsync<Transfer>(request, cancellationToken);
         return reply.Body is { } sent ? Check(sent, transfer) : new(reply.WasRefused ? TransferOutcome.NotSent : TransferOutcome.Unknown);
     }
 
     public async Task<bool> CloseAccountAsync(string accountId, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = Post(
+        using HttpRequestMessage request = StripeApi.Post(
             $"{Accounts}/{Uri.EscapeDataString(accountId)}/close",
             JsonContent.Create(new { applied_configurations = new[] { "recipient" } }), Guid.NewGuid().ToString());
-        Reply<Account> reply = await SendAsync<Account>(request, cancellationToken);
+        StripeReply<Account> reply = await stripe.SendAsync<Account>(request, cancellationToken);
         return reply.Body is { Closed: true } || reply.Status == HttpStatusCode.NotFound;
     }
 
@@ -203,82 +196,11 @@ internal sealed class StripePayouts(
         return new(TransferOutcome.Unknown);
     }
 
-    private static HttpRequestMessage Get(string path) => new(HttpMethod.Get, "https://api.stripe.com/" + path);
-
-    private static HttpRequestMessage Post(string path, HttpContent content, string key)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, "https://api.stripe.com/" + path) { Content = content };
-        request.Headers.Add("Idempotency-Key", key);
-        return request;
-    }
-
-    private async Task<Reply<T>> SendAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken) where T : class
-    {
-        if (!IsConfigured)
-            return new(null, null);
-
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _secret);
-        request.Headers.Add("Stripe-Version", ApiVersion);
-        try
-        {
-            using HttpResponseMessage response = await http.SendAsync(request, cancellationToken);
-            if (response.IsSuccessStatusCode)
-                return new(response.StatusCode, await response.Content.ReadFromJsonAsync<T>(cancellationToken));
-
-            logger.LogWarning(
-                "Stripe answered {Status} ({Code}) to {Method} {Path}", (int)response.StatusCode,
-                await ReadErrorCodeAsync(response, cancellationToken), request.Method, request.RequestUri!.AbsolutePath);
-            return new(response.StatusCode, null);
-        }
-        catch (Exception error) when (error is HttpRequestException or JsonException or ExecutionRejectedException or OperationCanceledException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            logger.LogWarning(
-                "Stripe can't be used for {Method} {Path} ({ErrorType})", request.Method, request.RequestUri!.AbsolutePath, error.GetType().Name);
-            return new(null, null);
-        }
-    }
-
-    /// <summary>Only the code, because the message can hold what a member typed.</summary>
-    private static async Task<string?> ReadErrorCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return (await response.Content.ReadFromJsonAsync<Failure>(cancellationToken))?.Error?.Code;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <param name="Status">Null when there was no answer.</param>
-    /// <param name="Body">Null unless Stripe did what we asked.</param>
-    private sealed record Reply<T>(HttpStatusCode? Status, T? Body) where T : class
-    {
-        /// <summary>Whether Stripe did nothing. After a conflict, a time-out or an error of its own, it may have.</summary>
-        public bool WasRefused =>
-            Status is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError
-                and not (HttpStatusCode.RequestTimeout or HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests);
-    }
-
-    private sealed record Failure(FailureDetail? Error);
-
-    private sealed record FailureDetail(string? Code);
-
-    private sealed record Page<T>(T[]? Data);
-
     private sealed record Link(string? Url);
 
     private sealed record Payout(string? Id, string? Status);
 
     private sealed record Transfer(string? Id, int? Amount, string? Currency, string? Destination, bool? Livemode);
-
-    private sealed record Session(
-        [property: JsonPropertyName("payment_status")] string? PaymentStatus,
-        [property: JsonPropertyName("payment_intent")] Intent? PaymentIntent);
-
-    private sealed record Intent([property: JsonPropertyName("latest_charge")] string? LatestCharge);
 
     private sealed record Account(string? Id, bool? Closed, AccountConfiguration? Configuration);
 

@@ -33,12 +33,19 @@ internal sealed class ClaimDesk(ExchangesDbContext db, Claims claims, Conversati
         return wanted.Skip((page - 1) * PageSize).Take(PageSize + 1);
     }
 
-    public async Task<ClaimFile?> FindAsync(Guid id, CancellationToken cancellationToken) =>
-        await claims.FindAsync(id, cancellationToken) is { } claim
-            ? new ClaimFile(
-                claim, await conversations.FindMessageAsync(claim.Exchange.AgreedId, cancellationToken),
-                await claims.FindPhotoIdsAsync([claim], cancellationToken))
-            : null;
+    public async Task<ClaimFile?> FindAsync(Guid id, CancellationToken cancellationToken)
+    {
+        if (await claims.FindAsync(id, cancellationToken) is not { } claim)
+            return null;
+
+        // Few loans have any.
+        if (claim.Exchange.Payment is { RefundCents: not null })
+            claim.Exchange.Refunds.AddRange(
+                await db.Refunds.AsNoTracking().Where(refund => refund.ExchangeId == claim.ExchangeId).ToListAsync(cancellationToken));
+        return new ClaimFile(
+            claim, await conversations.FindMessageAsync(claim.Exchange.AgreedId, cancellationToken),
+            await claims.FindPhotoIdsAsync([claim], cancellationToken));
+    }
 
     public Task<ClaimParties?> FindPartiesAsync(Guid id, CancellationToken cancellationToken) =>
         claims.FindPartiesAsync(id, cancellationToken);
@@ -76,13 +83,15 @@ internal sealed class ClaimDesk(ExchangesDbContext db, Claims claims, Conversati
     }
 
     public Task<bool> DecideAsync(
-        Guid id, ClaimDecision decision, string reason, int steps, string accountId, CancellationToken cancellationToken) =>
+        Guid id, ClaimDecision decision, string reason, int? refundCents, int steps, string accountId,
+        CancellationToken cancellationToken) =>
         claims.ChangeAsync(
             id,
             claim =>
             {
                 DateTimeOffset now = clock.GetUtcNow();
-                if (claim.Steps != steps || now < claim.DecidableAtUtc)
+                if (claim.Steps != steps || now < claim.DecidableAtUtc ||
+                    (refundCents is { } cents && !claim.Exchange.Refund(claim.Id, cents, now)))
                     return false;
 
                 claim.Decide(decision, reason, accountId, now);

@@ -16,6 +16,7 @@
 {
     <p><a asp-page="/Moderation/Index">Reports to review</a></p>
     <p><a asp-page="/Moderation/Claims">Claims to review</a></p>
+    <p><a asp-page="/Moderation/Refunds">Refunds that failed</a>@if (Model.HasFailedRefunds) {<strong class="overdue"> Someone is waiting for their money</strong>}</p>
 }
 @if (Model.IsAdministrator)
 {

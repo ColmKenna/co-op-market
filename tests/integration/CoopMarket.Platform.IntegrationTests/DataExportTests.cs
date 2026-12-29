@@ -46,6 +46,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["exchanges.Messages"] = "All, of both members, unless their author left",
         ["exchanges.OutgoingAlerts"] = "None. Delivered within a minute",
         ["exchanges.PayoutAccounts"] = "All, without when we ask Stripe about it",
+        ["exchanges.Refunds"] = "All, without when we ask Stripe about it or which moderator dealt with it",
         ["exchanges.Requests"] = "All",
         ["exchanges.Reviews"] = "All, by and about the member",
         ["members.Blocks"] = "Whom the member blocked, but not who blocked them",
@@ -170,6 +171,9 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         JsonElement request = Assert.Single(data.GetProperty("requests").EnumerateArray());
         Assert.Equal(("You", "Bobby"), (request.GetProperty("offeredBy").GetString(), request.GetProperty("askedBy").GetString()));
         Assert.Equal("Completed", request.GetProperty("exchange").GetProperty("status").GetString());
+        JsonElement payment = request.GetProperty("exchange").GetProperty("payment");
+        Assert.Equal(750, payment.GetProperty("netCents").GetInt32());
+        Assert.Equal(500, Assert.Single(payment.GetProperty("refunds").EnumerateArray()).GetProperty("cents").GetInt32());
         Assert.Equal(
             [("You", "See you & your van"), ("Bobby", "I will bring it back")],
             request.GetProperty("messages").EnumerateArray().Where(message => message.GetProperty("text").GetString() != "")
@@ -341,12 +345,16 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
     private async Task ArrangeWhatOthersDidAsync(Guid alice, Guid bob, Guid carol, Guid dan)
     {
         DateTimeOffset now = Clock.GetUtcNow();
-        await WithAsync<ExchangesDbContext, int>(db =>
+        await WithAsync<ExchangesDbContext, int>(async db =>
         {
+            Exchange exchange = await db.Exchanges.SingleAsync(loan => loan.Id == RequestId);
+            exchange.Payment = new SharingPayment { GrossCents = 1250 };
+            exchange.Payment.Complete(now);
+            exchange.Refund(ClaimId, 500, now);
             db.PayoutAccounts.AddRange(
                 new PayoutAccount { MemberId = alice, AccountId = "acct_alice", CreatedAtUtc = now },
                 new PayoutAccount { MemberId = dan, AccountId = "acct_dan", CreatedAtUtc = now });
-            return db.SaveChangesAsync();
+            return await db.SaveChangesAsync();
         });
         await WithAsync<CommerceDbContext, int>(db =>
         {

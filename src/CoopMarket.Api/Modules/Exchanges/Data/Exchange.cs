@@ -48,6 +48,9 @@ internal sealed class Exchange
     public SharingPayment? Payment { get; set; }
     public bool AwaitingPayment => Payment is { PaidAtUtc: null };
 
+    /// <summary>What goes back to the seeker. Only loaded where it is needed.</summary>
+    public List<SharingRefund> Refunds { get; init; } = [];
+
     public DateTimeOffset? AgreedAtUtc { get; set; }
     public Guid? ClosedById { get; set; }
     public DateTimeOffset? ClosedAtUtc { get; set; }
@@ -207,6 +210,23 @@ internal sealed class Exchange
         ClosedAtUtc = now;
         CloseReason = reason;
         MustUpdateListing = true;
+        if (Payment is { RefundableCents: > 0 and var paid })
+            Refund(Id, paid, now);
+    }
+
+    /// <summary>Starts to give money back to the seeker. The sharer gets that much less.</summary>
+    /// <param name="id">Why: this exchange, because it was cancelled, or the claim that was decided.</param>
+    /// <param name="cents">How much.</param>
+    /// <param name="now">The time.</param>
+    /// <returns>Whether that much was paid and isn't on its way back yet.</returns>
+    public bool Refund(Guid id, int cents, DateTimeOffset now)
+    {
+        if (Payment is not { } payment || cents > payment.RefundableCents)
+            return false;
+
+        payment.RefundCents = (payment.RefundCents ?? 0) + cents;
+        Refunds.Add(new SharingRefund { Id = id, ExchangeId = Id, Cents = cents, AskedAtUtc = now, NextStepAtUtc = now });
+        return true;
     }
 }
 

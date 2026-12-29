@@ -130,6 +130,7 @@ app.MapAlertsEndpoints();
 app.MapReportEndpoints();
 app.MapModerationEndpoints();
 app.MapClaimCaseEndpoints();
+app.MapRefundEndpoints();
 app.MapCommerceEndpoints();
 app.MapCatalogueEndpoints();
 app.MapCartEndpoints();

@@ -10,8 +10,23 @@ internal sealed class SharingPayment
     public int? PlatformShareCents { get; private set; }
     public int? NetCents { get; private set; }
 
-    /// <summary>The transfer of <see cref="NetCents" /> to the sharer's account at Stripe, or null while we still hold it.</summary>
+    /// <summary>How much goes back to the seeker in all, or null for nothing.</summary>
+    public int? RefundCents { get; set; }
+
+    /// <summary>What can still go back to the seeker.</summary>
+    public int RefundableCents => PaidAtUtc is null ? 0 : GrossCents - (RefundCents ?? 0);
+
+    /// <summary>What the sharer gets once refunds are taken off, or null until it is paid.</summary>
+    public int? ShareCents => NetCents - (RefundCents ?? 0);
+
+    /// <summary>The transfer of the sharer's part to their account at Stripe, or null while we still hold it.</summary>
     public string? TransferId { get; private set; }
+
+    /// <summary>How much the last transfer was for, also when it isn't known whether it was sent.</summary>
+    public int? TransferCents { get; set; }
+
+    /// <summary>What the sharer got and has to give back, because of a refund after the transfer.</summary>
+    public int OverpaidCents => TransferId is null ? 0 : TransferCents - ShareCents ?? 0;
 
     public DateTimeOffset? TransferredAtUtc { get; private set; }
 

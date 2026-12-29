@@ -203,7 +203,10 @@ public enum AlertKind
     PayoutSetupNeeded = 74,
 
     /// <summary>The member's money can't get to their bank account. It is about the member.</summary>
-    PayoutFailed = 75
+    PayoutFailed = 75,
+
+    /// <summary>What was paid is on its way back to the seeker. Both members are told.</summary>
+    RefundStarted = 76
 }
 
 /// <summary>Something a member should know about.</summary>

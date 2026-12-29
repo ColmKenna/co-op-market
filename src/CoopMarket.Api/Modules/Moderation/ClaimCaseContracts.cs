@@ -20,7 +20,8 @@ internal sealed record ClaimQuestionRequest(ClaimParty? Of, string? Text);
 /// <param name="Decision">Who is at fault.</param>
 /// <param name="Reason">Why. Both members read it.</param>
 /// <param name="Steps">What <see cref="ClaimCaseResponse.Steps" /> was when the moderator looked, so that nothing new goes unread.</param>
-internal sealed record ClaimDecisionRequest(ClaimDecision? Decision, string? Reason, int Steps);
+/// <param name="Refund">How much of what the borrower paid goes back to them, in euro, using a decimal point. Optional.</param>
+internal sealed record ClaimDecisionRequest(ClaimDecision? Decision, string? Reason, int Steps, string? Refund = null);
 
 /// <param name="OwnerName">Who raised it, or null when they left.</param>
 /// <param name="BorrowerName">Who borrowed the item, or null when they left.</param>
@@ -58,9 +59,10 @@ internal sealed record ClaimCaseQuestionResponse(
 /// <param name="DueOn">The last day of the loan, with any extensions.</param>
 /// <param name="ReturnedAtUtc">When the owner confirmed that it is back, or null.</param>
 /// <param name="AmountCents">The money that they agreed, in euro cents, or null.</param>
+/// <param name="Payment">What became of that money, or null.</param>
 internal sealed record ClaimLoanResponse(
     ExchangeStatus Status, string? InReturn, DateOnly? ReturnBy, DateTimeOffset? AgreedAtUtc, DateTimeOffset? HandedOverAtUtc,
-    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc, int? AmountCents)
+    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc, int? AmountCents, PaymentResponse? Payment)
 {
     public static ClaimLoanResponse From(ClaimFile file)
     {
@@ -70,7 +72,7 @@ internal sealed record ClaimLoanResponse(
             : exchange.SeekerConfirmedAtUtc;
         return new ClaimLoanResponse(
             exchange.Status, file.Agreed?.InReturn, file.Agreed?.ReturnBy, exchange.AgreedAtUtc, handedOver, exchange.DueOn,
-            exchange.ReturnedAtUtc, file.Agreed?.AmountCents);
+            exchange.ReturnedAtUtc, file.Agreed?.AmountCents, PaymentResponse.From(exchange));
     }
 }
 

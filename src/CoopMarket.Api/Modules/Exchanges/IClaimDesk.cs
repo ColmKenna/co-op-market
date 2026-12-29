@@ -29,12 +29,16 @@ internal interface IClaimDesk
     /// <param name="id">The claim.</param>
     /// <param name="decision">Who is at fault.</param>
     /// <param name="reason">Why, for both members.</param>
+    /// <param name="refundCents">How much of what the borrower paid goes back to them, or null for nothing.</param>
     /// <param name="steps">How much had happened when the moderator looked.</param>
     /// <param name="accountId">The moderator's account.</param>
     /// <param name="cancellationToken">Stops the change.</param>
-    /// <returns>Whether it counts. It doesn't when it is too early, or when the claim changed or closed meanwhile.</returns>
+    /// <returns>
+    ///     Whether it counts. It doesn't when it is too early, when the claim changed or closed meanwhile, or when less was
+    ///     paid than should go back.
+    /// </returns>
     Task<bool> DecideAsync(
-        Guid id, ClaimDecision decision, string reason, int steps, string accountId, CancellationToken cancellationToken);
+        Guid id, ClaimDecision decision, string reason, int? refundCents, int steps, string accountId, CancellationToken cancellationToken);
 }
 
 /// <param name="Claim">The claim with its statements, questions, exchange and request.</param>
@@ -50,7 +54,8 @@ internal sealed record ClaimFile(Claim Claim, ExchangeMessage? Agreed, ILookup<G
 /// <param name="SharerId">Who lent the item.</param>
 /// <param name="SeekerId">Who borrowed it.</param>
 /// <param name="IsOpen">Whether the claim is still open.</param>
-internal sealed record ClaimParties(Guid Id, Guid ExchangeId, Guid SharerId, Guid SeekerId, bool IsOpen)
+/// <param name="RefundableCents">How much of what the borrower paid can still go back to them.</param>
+internal sealed record ClaimParties(Guid Id, Guid ExchangeId, Guid SharerId, Guid SeekerId, bool IsOpen, int RefundableCents)
 {
     public bool IsParty(Guid memberId) => memberId == SeekerId || memberId == SharerId;
 }

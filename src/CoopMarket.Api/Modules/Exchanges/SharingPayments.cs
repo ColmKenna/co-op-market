@@ -6,14 +6,25 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
+/// <param name="NetCents">What the sharer gets, without what goes back to the seeker.</param>
 /// <param name="PassedOnAtUtc">When the sharer's part went to their account at Stripe, or null while we still hold it.</param>
+/// <param name="Refunds">What goes back to the seeker, oldest first.</param>
 internal sealed record PaymentResponse(
-    int GrossCents, int? PlatformShareCents, int? NetCents, DateTimeOffset? PaidAtUtc, bool CheckoutOpen, DateTimeOffset? PassedOnAtUtc)
+    int GrossCents, int? PlatformShareCents, int? NetCents, DateTimeOffset? PaidAtUtc, bool CheckoutOpen, DateTimeOffset? PassedOnAtUtc,
+    IReadOnlyList<RefundResponse> Refunds)
 {
-    public static PaymentResponse? From(SharingPayment? payment) => payment is null ? null :
-        new(payment.GrossCents, payment.PlatformShareCents, payment.NetCents, payment.PaidAtUtc,
-            payment is { SessionId: not null, PaidAtUtc: null }, payment.TransferredAtUtc);
+    /// <param name="exchange">With its refunds.</param>
+    public static PaymentResponse? From(Exchange exchange) => exchange.Payment is not { } payment ? null :
+        new(payment.GrossCents, payment.PlatformShareCents, payment.ShareCents, payment.PaidAtUtc,
+            payment is { SessionId: not null, PaidAtUtc: null }, payment.TransferredAtUtc,
+            [
+                .. exchange.Refunds.OrderBy(refund => refund.AskedAtUtc)
+                    .Select(refund => new RefundResponse(refund.Cents, refund.Status, refund.RefundedAtUtc))
+            ]);
 }
+
+/// <param name="RefundedAtUtc">When Stripe confirmed it, or null.</param>
+internal sealed record RefundResponse(int Cents, RefundStatus Status, DateTimeOffset? RefundedAtUtc);
 
 internal sealed record CheckoutResponse(string? Url);
 
@@ -98,11 +109,13 @@ internal sealed class SharingPayments(
 
         if (session.Status == "paid")
         {
-            payment.Complete(clock.GetUtcNow());
-            // What was paid after they cancelled goes back to the seeker.
-            writer.AlertOther(
-                current, current.Request.SeekerId,
-                canBePaid || current.Status == ExchangeStatus.Cancelled ? AlertKind.SharingPaymentReceived : AlertKind.PayoutSetupNeeded);
+            DateTimeOffset now = clock.GetUtcNow();
+            payment.Complete(now);
+            if (current.Status == ExchangeStatus.Cancelled)
+                current.Refund(current.Id, payment.RefundableCents, now); // they cancelled while it was being paid
+            else
+                writer.AlertOther(
+                    current, current.Request.SeekerId, canBePaid ? AlertKind.SharingPaymentReceived : AlertKind.PayoutSetupNeeded);
             return true;
         }
 

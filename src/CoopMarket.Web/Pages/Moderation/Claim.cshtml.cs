@@ -28,6 +28,9 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
     [BindProperty] public ClaimDecision? Decision { get; set; }
     [BindProperty] public string? Reason { get; set; }
 
+    /// <summary>How much the borrower gets back, in euro.</summary>
+    [BindProperty] public string? Refund { get; set; }
+
     public string Status => ClaimsModel.Describe(Current!.Claim, clock);
 
     public bool CanDecide => ClaimsModel.CanDecide(Current!.Claim, clock);
@@ -83,7 +86,7 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
     /// <param name="steps">How much had happened when the moderator looked.</param>
     /// <param name="cancellationToken">Stops the call.</param>
     public async Task<IActionResult> OnPostDecideAsync(Guid id, int steps, CancellationToken cancellationToken) =>
-        await FinishAsync(id, await apiClient.DecideClaimAsync(id, Decision, Reason, steps, cancellationToken), cancellationToken);
+        await FinishAsync(id, await apiClient.DecideClaimAsync(id, Decision, Reason, Refund, steps, cancellationToken), cancellationToken);
 
     private Task<IActionResult> FinishAsync<T>(Guid id, ApiResult<T> result, CancellationToken cancellationToken)
         where T : class =>

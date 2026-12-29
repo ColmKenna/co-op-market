@@ -305,7 +305,7 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
         return await StatusOfAsync(client.DeleteAsync("/api/v1/members/me"));
     }
 
-    private enum Fault
+    internal enum Fault
     {
         None,
         Refused,
@@ -316,7 +316,7 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
     }
 
     /// <summary>Stands in for Stripe. The job calls it from another thread than the test.</summary>
-    private sealed class Provider : IPayoutProvider
+    internal sealed class Provider : IPayoutProvider
     {
         private int _tries;
         private int _closings;

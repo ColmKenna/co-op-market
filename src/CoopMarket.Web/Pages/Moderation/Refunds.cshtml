@@ -1,0 +1,67 @@
+@page "/moderation/refunds"
+@using CoopMarket.Web.Services
+@model RefundsModel
+@{
+    ViewData["Title"] = "Refunds that failed";
+}
+
+<h1>@ViewData["Title"]</h1>
+@if (Model.HasChanged)
+{
+    <div class="alert alert-error" role="alert">Something changed before your click, so nothing was done. This is how the refunds stand now.</div>
+}
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+@if (Model.Queue is { } queue)
+{
+    <section class="card">
+        @if (queue.Refunds.Count == 0)
+        {
+            <p>@(Model.PageNumber > 1 ? "There is nothing more." : "Every refund went through, or is on its way.")</p>
+        }
+        else
+        {
+            <p>If you try one again and it fails, it is back here within a few minutes.</p>
+        }
+        <ul class="activity">
+            @foreach (FailedRefundDto refund in queue.Refunds)
+            {
+                string amount = Euro.Describe(refund.Cents);
+                <li>
+                    <strong>@amount for @refund.Payer</strong>
+                    <div>They paid @refund.Owner for: @refund.ListingTitle</div>
+                    <div>@(refund.IsShareGone
+                        ? $"Stripe couldn't take it back from {refund.Owner}. It has probably gone to their bank already."
+                        : "Stripe couldn't send it back to their card.")</div>
+                    <div class="hint">Failed on @IrishTime.Describe(refund.FailedAtUtc). Stripe knows this payment as @refund.ExchangeId</div>
+                    <div class="actions">
+                        <form method="post" asp-page-handler="Retry" asp-route-id="@refund.Id">
+                            <button type="submit" class="btn btn-primary">Try again<span class="sr-only"> to refund @amount to @refund.Payer</span></button>
+                        </form>
+                        <partial name="_ConfirmAction" model='new ConfirmAction(
+                            TriggerText: "Settled another way",
+                            Consequence: $"Only do this once {refund.Payer} has their {amount}. Both members then see that a moderator settled it, and it can\u0027t be undone.",
+                            ConfirmText: "Confirm that it is settled",
+                            Handler: "Settle",
+                            RouteValues: new Dictionary<string, string> { ["id"] = refund.Id.ToString() }) { Context = $"for {refund.Payer}" }' />
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || queue.HasMore)
+        {
+            <nav class="pages" aria-label="Refund pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Moderation/Refunds" asp-route-pageNumber="@(Model.PageNumber - 1)">Previous</a>
+                }
+                @if (queue.HasMore)
+                {
+                    <a asp-page="/Moderation/Refunds" asp-route-pageNumber="@(Model.PageNumber + 1)">Next</a>
+                }
+            </nav>
+        }
+    </section>
+}

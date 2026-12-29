@@ -253,7 +253,7 @@ internal static class ConversationEndpoints
         // Only while the owner still has money to get from this.
         PayoutStatus? payoutStatus =
             isOwner && paymentsEnabled && exchange.Status is not (ExchangeStatus.Cancelled or ExchangeStatus.Abandoned) &&
-            (exchange.Payment is { TransferId: null } || (exchange.Payment is null && proposed is { AmountCents: not null }))
+            (exchange.Payment is { TransferId: null, ShareCents: not 0 } || (exchange.Payment is null && proposed is { AmountCents: not null }))
                 ? await payouts.GetStatusAsync(member.Id, cancellationToken)
                 : null;
         IReadOnlyList<ClaimKind> possibleClaims =
@@ -269,7 +269,7 @@ internal static class ConversationEndpoints
             [.. messages.Select(message => MapMessage(message, member.Id))],
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims, isOwner && Claims.CanGiveUp(exchange, raised), exchange.AskedDueOn,
-            MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange.Payment), paymentsEnabled,
+            MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange), paymentsEnabled,
             payoutStatus);
     }
 

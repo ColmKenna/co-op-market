@@ -22,10 +22,16 @@ internal static class ExchangesModule
         builder.Services.AddScoped<SharingPayments>();
         builder.Services.AddEveryMinute((services, token) =>
             services.GetRequiredService<SharingPayments>().CheckDueAsync(token));
-        builder.Services.AddHttpClient<IPayoutProvider, StripePayouts>();
+        builder.Services.AddHttpClient<StripeApi>();
+        builder.Services.AddScoped<IPayoutProvider, StripePayouts>();
         builder.Services.AddScoped<Payouts>();
         builder.Services.AddEveryMinute((services, token) =>
             services.GetRequiredService<Payouts>().KeepTimeAsync(token));
+        builder.Services.AddScoped<IRefundProvider, StripeRefunds>();
+        builder.Services.AddScoped<SharingRefunds>();
+        builder.Services.AddScoped<IRefundDesk>(services => services.GetRequiredService<SharingRefunds>());
+        builder.Services.AddEveryMinute((services, token) =>
+            services.GetRequiredService<SharingRefunds>().KeepTimeAsync(token));
         builder.Services.AddScoped<Loans>();
         builder.Services.AddScoped<Claims>();
         builder.Services.AddScoped<IClaimDesk, ClaimDesk>();

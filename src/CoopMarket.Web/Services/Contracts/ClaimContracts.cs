@@ -99,9 +99,10 @@ public sealed record ClaimCaseQuestionDto(
 /// <param name="ReturnBy">The return date that the members agreed first.</param>
 /// <param name="DueOn">The last day of the loan, with any extensions.</param>
 /// <param name="AmountCents">The money that the members agreed, in euro cents, or null.</param>
+/// <param name="Payment">What became of that money, or null.</param>
 public sealed record ClaimLoanDto(
     ExchangeStatus Status, string? InReturn, DateOnly? ReturnBy, DateTimeOffset? AgreedAtUtc, DateTimeOffset? HandedOverAtUtc,
-    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc, int? AmountCents = null);
+    DateOnly? DueOn, DateTimeOffset? ReturnedAtUtc, int? AmountCents = null, SharingPaymentDto? Payment = null);
 
 public sealed record ClaimReadingDto(string AccountId, DateTimeOffset AtUtc);
 

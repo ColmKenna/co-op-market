@@ -136,17 +136,25 @@ internal static class ClaimCaseEndpoints
         CancellationToken cancellationToken) =>
         AsModeratorAsync(
             id, user, desk, members,
-            async (_, accountId) =>
+            async (claim, accountId) =>
             {
                 string reason = form.Reason?.Trim() ?? "";
+                int? refund = null;
                 var errors = new Dictionary<string, string[]>();
                 if (form.Decision is not { } decision || !Enum.IsDefined(decision))
                     errors["decision"] = ["Choose what you decide."];
                 if (reason.Length is 0 or > Claim.ReasonMaxLength)
                     errors["reason"] = [$"Give the reason, in up to {Claim.ReasonMaxLength} characters."];
+                if (!string.IsNullOrWhiteSpace(form.Refund))
+                {
+                    refund = ConversationEndpoints.ParseAmount(form.Refund);
+                    if (refund is null || refund > claim.RefundableCents)
+                        errors["refund"] = ["Enter an amount such as 12.50, up to what can still be refunded, or leave it blank."];
+                }
                 return errors.Count > 0
                     ? Results.ValidationProblem(errors)
-                    : ApiResults.NoContentOrConflict(await desk.DecideAsync(id, form.Decision!.Value, reason, form.Steps, accountId, cancellationToken));
+                    : ApiResults.NoContentOrConflict(await desk.DecideAsync(
+                        id, form.Decision!.Value, reason, refund, form.Steps, accountId, cancellationToken));
             },
             cancellationToken);
 

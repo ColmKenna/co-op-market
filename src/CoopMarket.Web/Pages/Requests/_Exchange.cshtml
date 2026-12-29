@@ -163,15 +163,19 @@
         @if (payment.PaidAtUtc is { } paidAt)
         {
             <p><strong>@(request.IsYours ? "You" : who) paid @due.</strong> We received it on @IrishTime.Describe(paidAt).</p>
-            @if (exchange.Status == ExchangeStatus.Cancelled)
+            @if (payment.Refunds is { Count: > 0 } refunds)
             {
-                <p>This was cancelled, but we can't refund payments yet.</p>
+                <partial name="_Refunds" model="refunds" />
+                @if (request.IsYours && refunds.Any(refund => refund.Status is RefundStatus.Started or RefundStatus.Refunded))
+                {
+                    <p>It goes to the card that you paid with. Your bank can take 5 to 10 working days to show it.</p>
+                }
             }
-            else if (isAgreed && request.IsYours)
+            @if (isAgreed && request.IsYours)
             {
                 <p>@who gets it once both of you confirm that it changed hands.</p>
             }
-            else if (!request.IsYours && payment.NetCents is { } net)
+            else if (!request.IsYours && exchange.Status != ExchangeStatus.Cancelled && payment.NetCents is > 0 and var net)
             {
                 <p>Your share is @Euro.Describe(net). @(isAgreed
                     ? "You get it once both of you confirm that it changed hands."
@@ -481,7 +485,7 @@
         <p>@(isAgreed && !isProduce ? $"This ends the arrangement for both of you, and {(request.IsYours ? "the listing" : "your listing")} is offered to others again." : "This ends the arrangement for both of you.")</p>
         @if (exchange.IsPaid)
         {
-            <p><strong>@due is already paid, and we can't refund it yet.</strong></p>
+            <p>@(request.IsYours ? "You get" : $"{who} gets") back the @due that @(request.IsYours ? "you" : "they") paid.</p>
         }
         <details open="@IsWrong("reason")">
             <summary>@(isAgreed ? "Cancel what you agreed" : "End it without agreeing")</summary>

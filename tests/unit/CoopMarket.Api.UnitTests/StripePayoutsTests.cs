@@ -1,9 +1,7 @@
 using System.Net;
-using System.Text;
 using CoopMarket.Api.Email;
 using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -23,11 +21,11 @@ public sealed class StripePayoutsTests
     [Fact]
     public async Task Should_OpenAnAccountThatOnlyReceivesTransfers()
     {
-        using var stripe = new Stripe { Answers = { [Accounts] = """{"id":"acct_1"}""" } };
+        using var stripe = new StripeStub { Answers = { [Accounts] = """{"id":"acct_1"}""" } };
         var member = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
         Assert.Equal(AccountId, await Create(stripe).CreateAccountAsync(member, "alice@example.com", CancellationToken.None));
-        Call call = Assert.Single(stripe.Calls);
+        StripeCall call = Assert.Single(stripe.Calls);
         Assert.Equal(("POST", Accounts), (call.Method, call.Address));
         Assert.Equal(("Bearer sk_test_1", "2026-12-16.endive"), (call.Authorization, call.Version));
         Assert.Equal("payout-account-44444444444444444444444444444444", call.Key);
@@ -43,7 +41,7 @@ public sealed class StripePayoutsTests
     public async Task Should_LinkToWhatTheMemberNeeds(bool isReady, string useCase)
     {
         const string url = "https://accounts.stripe.com/r/acct_1#alu_test_1";
-        using var stripe = new Stripe { Answers = { ["/v2/core/account_links"] = $$"""{"url":"{{url}}"}""" } };
+        using var stripe = new StripeStub { Answers = { ["/v2/core/account_links"] = $$"""{"url":"{{url}}"}""" } };
 
         Assert.Equal(url, await Create(stripe).CreateLinkAsync(AccountId, isReady, CancellationToken.None));
         Assert.Equal($$"""{"account":"acct_1","use_case":{{useCase}}}""", Assert.Single(stripe.Calls).Body);
@@ -56,7 +54,7 @@ public sealed class StripePayoutsTests
     [InlineData("http://accounts.stripe.com/r")]
     public async Task Should_NotSendAnyoneToAnotherSite(string url)
     {
-        using var stripe = new Stripe { Answers = { ["/v2/core/account_links"] = $$"""{"url":"{{url}}"}""" } };
+        using var stripe = new StripeStub { Answers = { ["/v2/core/account_links"] = $$"""{"url":"{{url}}"}""" } };
         Assert.Null(await Create(stripe).CreateLinkAsync(AccountId, isReady: false, CancellationToken.None));
     }
 
@@ -76,7 +74,7 @@ public sealed class StripePayoutsTests
     {
         string balance = $"\"stripe_transfers\":{Capability(transfers, transfersNeed)}" +
                          (payouts is null ? "" : $",\"payouts\":{Capability(payouts, payoutsNeed)}");
-        using var stripe = new Stripe
+        using var stripe = new StripeStub
         {
             Answers =
             {
@@ -99,7 +97,7 @@ public sealed class StripePayoutsTests
     [InlineData("""{"data":[{"id":"po_1","status":"paid"}]}""", "po_1", false)]
     public async Task Should_FindTheLastPaymentToTheMembersBank(string answer, string? id, bool hasFailed)
     {
-        using var stripe = new Stripe { Answers = { ["/v1/payouts"] = answer } };
+        using var stripe = new StripeStub { Answers = { ["/v1/payouts"] = answer } };
 
         Assert.Equal(
             id is null ? null : new BankPayout(id, hasFailed),
@@ -110,7 +108,7 @@ public sealed class StripePayoutsTests
     [Fact]
     public async Task Should_TransferTheMoneyFromTheSeekersOwnPayment()
     {
-        using var stripe = new Stripe { Answers = { [Session] = Paid, ["/v1/transfers"] = Sent } };
+        using var stripe = new StripeStub { Answers = { [Session] = Paid, ["/v1/transfers"] = Sent } };
 
         Assert.Equal(new TransferResult(TransferOutcome.Sent, "tr_1"), await SendAsync(stripe));
         Assert.Equal(["GET", "POST"], stripe.Calls.Select(call => call.Method));
@@ -127,7 +125,7 @@ public sealed class StripePayoutsTests
     [InlineData("\"ch_1\"", "null")]
     public async Task Should_NotTransferAnything_Without_APaidCharge(string part, string changed)
     {
-        using var stripe = new Stripe { Answers = { [Session] = Paid.Replace(part, changed), ["/v1/transfers"] = Sent } };
+        using var stripe = new StripeStub { Answers = { [Session] = Paid.Replace(part, changed), ["/v1/transfers"] = Sent } };
 
         Assert.Equal(TransferOutcome.Unknown, (await SendAsync(stripe)).Outcome);
         Assert.Equal(["GET"], stripe.Calls.Select(call => call.Method));
@@ -142,7 +140,7 @@ public sealed class StripePayoutsTests
     [InlineData(null, "Unknown")]
     public async Task Should_SayThatNothingMoved_OnlyWhen_StripeRefused(HttpStatusCode? status, string expected)
     {
-        using var stripe = new Stripe
+        using var stripe = new StripeStub
         {
             Answers = { [Session] = Paid, ["/v1/transfers"] = """{"error":{"code":"transfers_not_allowed"}}""" },
             Statuses = { ["/v1/transfers"] = status }
@@ -157,7 +155,7 @@ public sealed class StripePayoutsTests
     [InlineData("false", "true")]
     public async Task Should_NotTakeAnotherTransferForThisOne(string part, string changed)
     {
-        using var stripe = new Stripe { Answers = { [Session] = Paid, ["/v1/transfers"] = Sent.Replace(part, changed) } };
+        using var stripe = new StripeStub { Answers = { [Session] = Paid, ["/v1/transfers"] = Sent.Replace(part, changed) } };
         Assert.Equal(new TransferResult(TransferOutcome.Unknown), await SendAsync(stripe));
     }
 
@@ -167,7 +165,7 @@ public sealed class StripePayoutsTests
     [InlineData("[]", HttpStatusCode.BadRequest, "Unknown")]
     public async Task Should_LookForAnEarlierTransfer(string found, HttpStatusCode status, string expected)
     {
-        using var stripe = new Stripe
+        using var stripe = new StripeStub
         {
             Answers = { ["/v1/transfers"] = $$"""{"data":{{found}}}""" }, Statuses = { ["/v1/transfers"] = status }
         };
@@ -184,7 +182,7 @@ public sealed class StripePayoutsTests
     public async Task Should_CloseAnEmptyAccount(HttpStatusCode status, string answer, bool expected)
     {
         const string address = $"{Accounts}/acct_1/close";
-        using var stripe = new Stripe { Answers = { [address] = answer }, Statuses = { [address] = status } };
+        using var stripe = new StripeStub { Answers = { [address] = answer }, Statuses = { [address] = status } };
 
         Assert.Equal(expected, await Create(stripe).CloseAccountAsync(AccountId, CancellationToken.None));
         Assert.Equal("""{"applied_configurations":["recipient"]}""", Assert.Single(stripe.Calls).Body);
@@ -195,7 +193,7 @@ public sealed class StripePayoutsTests
     [InlineData("sk_live_1")]
     public async Task Should_StayOff_Without_ATestKey(string? key)
     {
-        using var stripe = new Stripe();
+        using var stripe = new StripeStub();
         StripePayouts payouts = Create(stripe, key);
 
         Assert.False(payouts.IsConfigured);
@@ -204,44 +202,11 @@ public sealed class StripePayoutsTests
         Assert.Empty(stripe.Calls);
     }
 
-    private static Task<TransferResult> SendAsync(Stripe stripe) =>
+    private static Task<TransferResult> SendAsync(StripeStub stripe) =>
         Create(stripe).SendTransferAsync(Transfer, "key-1", CancellationToken.None);
 
-    private static StripePayouts Create(Stripe stripe, string? key = "sk_test_1") => new(
-        new HttpClient(stripe),
-        new ConfigurationBuilder().AddInMemoryCollection([new("SharingPayments:StripeSecretKey", key)]).Build(),
+    private static StripePayouts Create(StripeStub stripe, string? key = "sk_test_1") => new(
+        stripe.Open(key),
         Options.Create(new ApiEmailOptions { WebsiteUrl = "https://market.example/" }),
         NullLogger<StripePayouts>.Instance);
-
-    private sealed record Call(
-        string Method, string Address, string Query, string? Authorization, string? Version, string? Key, string? Account,
-        string? ContentType, string Body);
-
-    /// <summary>Answers by address, and fails to connect when the status for one is null.</summary>
-    private sealed class Stripe : HttpMessageHandler
-    {
-        public Dictionary<string, string> Answers { get; } = [];
-        public Dictionary<string, HttpStatusCode?> Statuses { get; } = [];
-        public List<Call> Calls { get; } = [];
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Uri uri = request.RequestUri!;
-            Assert.Equal("https://api.stripe.com", uri.GetLeftPart(UriPartial.Authority));
-            Calls.Add(new Call(
-                request.Method.Method, uri.AbsolutePath, uri.Query, request.Headers.Authorization?.ToString(),
-                Header("Stripe-Version"), Header("Idempotency-Key"), Header("Stripe-Account"),
-                request.Content?.Headers.ContentType?.ToString(),
-                request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken)));
-            return (Statuses.TryGetValue(uri.AbsolutePath, out HttpStatusCode? status) ? status : HttpStatusCode.OK) is { } answered
-                ? new HttpResponseMessage(answered)
-                {
-                    Content = new StringContent(Answers[uri.AbsolutePath], Encoding.UTF8, "application/json")
-                }
-                : throw new HttpRequestException();
-
-            string? Header(string name) =>
-                request.Headers.TryGetValues(name, out IEnumerable<string>? values) ? values.Single() : null;
-        }
-    }
 }

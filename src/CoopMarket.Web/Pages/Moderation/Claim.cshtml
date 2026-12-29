@@ -102,6 +102,14 @@
                 <dt>Agreed on @IrishTime.Describe(current.Loan.AgreedAtUtc!.Value)</dt>
                 <dd class="multiline">In return: @inReturn@(current.Loan.AmountCents is { } cents ? $". Money: {Euro.Describe(cents)}" : "")@(current.Loan.ReturnBy is { } day ? $". Back by {IrishTime.Describe(day)}" : "")</dd>
             }
+            @if (current.Loan.Payment is { PaidAtUtc: { } paidAt } payment)
+            {
+                <dt>Paid by @claim.Borrower</dt>
+                <dd>
+                    @Euro.Describe(payment.GrossCents) on @IrishTime.Describe(paidAt)
+                    <partial name="_Refunds" model="payment.Refunds ?? []" />
+                </dd>
+            }
             @if (current.Loan.HandedOverAtUtc is { } handedOver)
             {
                 <dt>Changed hands</dt>
@@ -170,7 +178,8 @@
             }
             else
             {
-                <p>This closes the claim for good and tells both members. coop-market can't make anyone pay.</p>
+                int refundable = current.Loan.Payment?.RefundableCents ?? 0;
+                <p>This closes the claim for good and tells both members. coop-market can't make anyone pay@(refundable > 0 ? $", but it can refund what {claim.Borrower} paid for this loan" : "").</p>
                 <form method="post" asp-page-handler="Decide" asp-route-id="@claim.Id" class="form-stack">
                     <input type="hidden" name="steps" value="@current.Steps" />
                     <fieldset class="field" aria-describedby="decision-error">
@@ -180,6 +189,15 @@
                         <label class="choice"><input type="radio" name="decision" value="Nobody" required checked="@(Model.Decision == ClaimDecision.Nobody)" /> Nobody, for example after normal wear or without enough evidence</label>
                         <span id="decision-error" asp-validation-for="Decision"></span>
                     </fieldset>
+                    @if (refundable > 0)
+                    {
+                        <div class="field">
+                            <label for="refund">How much does @claim.Borrower get back, in euro? (optional)</label>
+                            <input id="refund" name="refund" type="text" inputmode="decimal" value="@Model.Refund" aria-describedby="refund-hint refund-error" />
+                            <span id="refund-hint" class="hint">Up to @Euro.Describe(refundable). It goes back to their card, and @claim.Owner gets that much less. Leave it blank for no refund.</span>
+                            <span id="refund-error" asp-validation-for="Refund"></span>
+                        </div>
+                    }
                     <div class="field">
                         <label for="reason">Why?</label>
                         <textarea id="reason" name="reason" rows="4" maxlength="1000" required aria-describedby="reason-hint reason-error">@Model.Reason</textarea>
@@ -189,7 +207,7 @@
                     <div>
                         <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
                             TriggerText: "Close the claim",
-                            Consequence: "This permanently closes the claim, notifies both members, and records a two-year dispute mark on the profile of whoever is found at fault.",
+                            Consequence: "This permanently closes the claim, notifies both members, and records a two-year dispute mark on the profile of whoever is found at fault." + (refundable > 0 ? " If you entered a refund, it starts now." : ""),
                             ConfirmText: "Confirm and close the claim",
                             IsPrimary: true)' />
                     </div>

@@ -104,15 +104,15 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Equal(isFixed, amount.Contains("readonly"));
     }
 
-    [Fact]
-    public async Task Should_WarnThatCancellingDoesNotRefund_When_ItIsPaid()
+    [Theory]
+    [InlineData(true, "You get back the €1,250.00 that you paid.")]
+    [InlineData(false, "Ally gets back the €1,250.00 that they paid.")]
+    public async Task Should_SayWhatGoesBack_Before_TheyCancel(bool isYours, string text)
     {
-        using StubApi paid = PaidExchangeApi(isYours: true, Paid);
-        Assert.Contains("€1,250.00 is already paid, and we can't refund it yet.", await GetPaymentPageAsync(paid));
-        using StubApi unpaid = PaidExchangeApi(isYours: true, Unpaid);
-        Assert.DoesNotContain("refund", await GetPaymentPageAsync(unpaid));
-        using StubApi cancelled = PaidExchangeApi(isYours: true, Paid, status: "Cancelled");
-        Assert.Contains("This was cancelled, but we can't refund payments yet.", await GetPaymentPageAsync(cancelled));
+        using StubApi paid = PaidExchangeApi(isYours, Paid);
+        Assert.Contains(text, await GetPaymentPageAsync(paid));
+        using StubApi unpaid = PaidExchangeApi(isYours, Unpaid);
+        Assert.DoesNotContain("back the €", await GetPaymentPageAsync(unpaid));
     }
 
     [Theory]

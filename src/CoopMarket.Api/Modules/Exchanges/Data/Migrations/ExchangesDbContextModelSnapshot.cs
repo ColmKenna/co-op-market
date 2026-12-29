@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229202412_AddPayouts";
+    public override string LastMigrationId => "20261229211559_AddRefunds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -509,6 +509,62 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Reviews", "exchanges");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.SharingRefund", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AskedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Cents")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("ExchangeId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("FailedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsShareGone")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("NextStepAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("RefundedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("SettledAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("SettledBy")
+                    .HasMaxLength(450)
+                    .HasColumnType("nvarchar(450)");
+
+                b.Property<string>("StripeId")
+                    .HasMaxLength(255)
+                    .HasColumnType("nvarchar(255)");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ExchangeId");
+
+                b.HasIndex("FailedAtUtc")
+                    .HasFilter("[FailedAtUtc] IS NOT NULL AND [SettledAtUtc] IS NULL");
+
+                b.HasIndex("NextStepAtUtc")
+                    .HasFilter("[NextStepAtUtc] IS NOT NULL");
+
+                b.ToTable("Refunds", "exchanges");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", "Exchange")
@@ -614,9 +670,15 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                         b1.Property<int?>("PlatformShareCents")
                             .HasColumnType("int");
 
+                        b1.Property<int?>("RefundCents")
+                            .HasColumnType("int");
+
                         b1.Property<string>("SessionId")
                             .HasMaxLength(255)
                             .HasColumnType("nvarchar(255)");
+
+                        b1.Property<int?>("TransferCents")
+                            .HasColumnType("int");
 
                         b1.Property<string>("TransferId")
                             .HasMaxLength(255)
@@ -668,6 +730,17 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.SharingRefund", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Exchanges.Data.Exchange", "Exchange")
+                    .WithMany("Refunds")
+                    .HasForeignKey("ExchangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Exchange");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Claim", b =>
             {
                 b.Navigation("Questions");
@@ -678,6 +751,11 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ClaimStatement", b =>
             {
                 b.Navigation("Photos");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.Exchange", b =>
+            {
+                b.Navigation("Refunds");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Exchanges.Data.ListingRequest", b =>

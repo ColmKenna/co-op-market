@@ -22,6 +22,7 @@ internal static class AlertEmailContent
             AlertKind.SharingPaymentReceived or
             AlertKind.PayoutSetupNeeded or
             AlertKind.PayoutFailed or
+            AlertKind.RefundStarted or
             AlertKind.TermsAgreed or
             AlertKind.ExchangeAbandoned or
             AlertKind.ExchangeCancelled or
@@ -137,6 +138,7 @@ internal static class AlertEmailContent
         AlertKind.SharingPaymentReceived => $"{who} paid for {title}",
         AlertKind.PayoutSetupNeeded => $"{who} paid for {title}. Set up payouts to get the money",
         AlertKind.PayoutFailed => "We can't get your money to your bank account. Check your payout details",
+        AlertKind.RefundStarted => $"A refund is on its way for {title}",
         AlertKind.TermsAgreed => $"{who} accepted your terms for: {title}",
         AlertKind.ExchangeAbandoned => $"{who} decided not to go ahead with: {title}",
         AlertKind.ExchangeCancelled => $"{who} cancelled what you agreed about: {title}",

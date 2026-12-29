@@ -27,7 +27,10 @@ internal sealed partial class Claims(ExchangesDbContext db, ExchangeWriter excha
         db.Claims.AsNoTracking().Where(claim => claim.Id == id)
             .Select(claim => new ClaimParties(
                 claim.Id, claim.ExchangeId, claim.Exchange.Request.SharerId, claim.Exchange.Request.SeekerId,
-                claim.ClosedAtUtc == null))
+                claim.ClosedAtUtc == null,
+                claim.Exchange.Payment!.PaidAtUtc == null
+                    ? 0
+                    : claim.Exchange.Payment.GrossCents - (claim.Exchange.Payment.RefundCents ?? 0)))
             .SingleOrDefaultAsync(cancellationToken);
 
     /// <returns>Who a moderator's question on a claim was put to, or null.</returns>
