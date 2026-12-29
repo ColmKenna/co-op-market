@@ -47,11 +47,14 @@ public sealed class AffiliationsModel(CoopMarketApiClient apiClient) : PageModel
         ApiResult<Done> result, string successMessage, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            successMessage,
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            conflictMessage: "That affiliation has already changed.",
-            notFoundMessage: "That affiliation has already changed.");
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = successMessage,
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                ConflictMessage = "That affiliation has already changed.",
+                NotFoundMessage = "That affiliation has already changed."
+            });
 
     private async Task LoadPageAsync(CancellationToken cancellationToken)
     {

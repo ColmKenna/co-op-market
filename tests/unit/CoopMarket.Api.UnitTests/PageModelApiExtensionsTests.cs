@@ -100,11 +100,14 @@ public sealed class PageModelApiExtensionsTests
 
         IActionResult action = await page.FinishMutationAsync(
             result,
-            () => page.RedirectToPage("/Target"),
-            () =>
+            new MutationReloadOptions
             {
-                reloaded = true;
-                return Task.FromResult<IActionResult>(page.Page());
+                OnSuccess = () => page.RedirectToPage("/Target"),
+                ReloadAsync = () =>
+                {
+                    reloaded = true;
+                    return Task.FromResult<IActionResult>(page.Page());
+                }
             });
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(action);
@@ -120,8 +123,11 @@ public sealed class PageModelApiExtensionsTests
 
         IActionResult action = await page.FinishMutationAsync(
             result,
-            () => page.RedirectToPage("/Target"),
-            () => Task.FromResult<IActionResult>(page.Page()));
+            new MutationReloadOptions
+            {
+                OnSuccess = () => page.RedirectToPage("/Target"),
+                ReloadAsync = () => Task.FromResult<IActionResult>(page.Page())
+            });
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(action);
         Assert.Equal("/Account/AccessDenied", redirect.PageName);
@@ -138,14 +144,17 @@ public sealed class PageModelApiExtensionsTests
 
         Assert.IsType<PageResult>(await conflictPage.FinishMutationAsync(
             conflictResult,
-            () => conflictPage.RedirectToPage("/Target"),
-            () => Task.FromResult<IActionResult>(conflictPage.Page()),
-            (isConflict, apiFailed) =>
+            new MutationReloadOptions
             {
-                observedConflict = isConflict;
-                observedApiFailed = apiFailed;
-            },
-            clearModelState: true));
+                OnSuccess = () => conflictPage.RedirectToPage("/Target"),
+                ReloadAsync = () => Task.FromResult<IActionResult>(conflictPage.Page()),
+                OnFailure = (isConflict, apiFailed) =>
+                {
+                    observedConflict = isConflict;
+                    observedApiFailed = apiFailed;
+                },
+                ClearModelState = true
+            }));
 
         Assert.True(observedConflict);
         Assert.False(observedApiFailed);
@@ -160,9 +169,12 @@ public sealed class PageModelApiExtensionsTests
 
         Assert.IsType<PageResult>(await validationPage.FinishMutationAsync(
             badRequest,
-            () => validationPage.RedirectToPage("/Target"),
-            () => Task.FromResult<IActionResult>(validationPage.Page()),
-            (_, apiFailed) => validationApiFailed = apiFailed));
+            new MutationReloadOptions
+            {
+                OnSuccess = () => validationPage.RedirectToPage("/Target"),
+                ReloadAsync = () => Task.FromResult<IActionResult>(validationPage.Page()),
+                OnFailure = (_, apiFailed) => validationApiFailed = apiFailed
+            }));
 
         Assert.False(validationApiFailed);
         Assert.True(validationPage.ModelState.ContainsKey("Text"));
@@ -175,10 +187,13 @@ public sealed class PageModelApiExtensionsTests
         var okResult = new ApiResult<Done>(HttpStatusCode.NoContent, new Done(), null);
         RedirectToPageResult okRedirect = Assert.IsType<RedirectToPageResult>(await okPage.FinishMutationAsync(
             okResult,
-            "Saved.",
-            () => Task.CompletedTask,
-            _ => { },
-            routeValues: new { pageNumber = 2 }));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Saved.",
+                ReloadAsync = () => Task.CompletedTask,
+                SetApiFailed = _ => { },
+                RouteValues = new { pageNumber = 2 }
+            }));
         Assert.Equal("Saved.", okPage.TempData["StatusMessage"]);
         Assert.Equal(2, okRedirect.RouteValues!["pageNumber"]);
 
@@ -186,10 +201,13 @@ public sealed class PageModelApiExtensionsTests
         var conflictResult = new ApiResult<Done>(HttpStatusCode.Conflict, null, null);
         Assert.IsType<RedirectToPageResult>(await conflictPage.FinishMutationAsync(
             conflictResult,
-            "Saved.",
-            () => Task.CompletedTask,
-            _ => { },
-            conflictMessage: "Already changed."));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Saved.",
+                ReloadAsync = () => Task.CompletedTask,
+                SetApiFailed = _ => { },
+                ConflictMessage = "Already changed."
+            }));
         Assert.Equal("Already changed.", conflictPage.TempData["ErrorMessage"]);
 
         StubPageModel failPage = CreatePageModel();
@@ -199,14 +217,17 @@ public sealed class PageModelApiExtensionsTests
         var failResult = new ApiResult<Done>(HttpStatusCode.ServiceUnavailable, null, null);
         Assert.IsType<PageResult>(await failPage.FinishMutationAsync(
             failResult,
-            "Saved.",
-            () =>
+            new MutationRedirectOptions<Done>
             {
-                reloadCalled = true;
-                return Task.CompletedTask;
-            },
-            failed => apiFailed = failed,
-            beforeReload: () => beforeReloadCalled = true));
+                SuccessMessage = "Saved.",
+                ReloadAsync = () =>
+                {
+                    reloadCalled = true;
+                    return Task.CompletedTask;
+                },
+                SetApiFailed = failed => apiFailed = failed,
+                BeforeReload = () => beforeReloadCalled = true
+            }));
         Assert.True(beforeReloadCalled);
         Assert.True(reloadCalled);
         Assert.True(apiFailed);

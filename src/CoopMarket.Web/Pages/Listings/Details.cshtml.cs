@@ -109,13 +109,16 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         Guid id, ApiResult<Done> result, IActionResult next, CancellationToken cancellationToken) =>
         this.FinishMutationAsync(
             result,
-            () => next,
-            async () =>
+            new MutationReloadOptions
             {
-                await OnGetAsync(id, cancellationToken);
-                return Page();
-            },
-            // After a conflict, the page shows that the listing is promised to someone or on loan.
-            (_, apiFailed) => ApiFailed |= apiFailed,
-            addValidationErrors: false);
+                OnSuccess = () => next,
+                ReloadAsync = async () =>
+                {
+                    await OnGetAsync(id, cancellationToken);
+                    return Page();
+                },
+                // After a conflict, the page shows that the listing is promised to someone or on loan.
+                OnFailure = (_, apiFailed) => ApiFailed |= apiFailed,
+                AddValidationErrors = false
+            });
 }

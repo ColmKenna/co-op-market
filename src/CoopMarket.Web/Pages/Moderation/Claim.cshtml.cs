@@ -89,12 +89,15 @@ public sealed class ClaimModel(CoopMarketApiClient apiClient, TimeProvider clock
         where T : class =>
         this.FinishMutationAsync(
             result,
-            () => RedirectToPage(new { id }),
-            () => OnGetAsync(id, cancellationToken),
-            (isConflict, apiFailed) =>
+            new MutationReloadOptions
             {
-                HasChanged = isConflict;
-                ApiFailed |= apiFailed;
-            },
-            clearModelState: true);
+                OnSuccess = () => RedirectToPage(new { id }),
+                ReloadAsync = () => OnGetAsync(id, cancellationToken),
+                OnFailure = (isConflict, apiFailed) =>
+                {
+                    HasChanged = isConflict;
+                    ApiFailed |= apiFailed;
+                },
+                ClearModelState = true
+            });
 }

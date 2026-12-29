@@ -54,13 +54,16 @@ public sealed class MemberModel(CoopMarketApiClient apiClient, MemberStanding st
 
         return this.FinishMutationAsync(
             result,
-            () => RedirectToPage(new { Id }),
-            () => OnGetAsync(cancellationToken),
-            (isConflict, apiFailed) =>
+            new MutationReloadOptions
             {
-                WasTooLate = isConflict;
-                ApiFailed |= apiFailed;
-            },
-            clearModelState: true);
+                OnSuccess = () => RedirectToPage(new { Id }),
+                ReloadAsync = () => OnGetAsync(cancellationToken),
+                OnFailure = (isConflict, apiFailed) =>
+                {
+                    WasTooLate = isConflict;
+                    ApiFailed |= apiFailed;
+                },
+                ClearModelState = true
+            });
     }
 }

@@ -49,14 +49,17 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
         return await this.FinishMutationAsync(
             result,
-            "Affiliation request sent.",
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
-            conflictMessage: "You already have a waiting request or an active affiliation with this wholesaler.",
-            notFoundMessage: "That wholesaler is no longer available.",
-            beforeReload: () => RestoreSearchState(query, pageNumber),
-            handleValidationErrors: r => TryAddRequestValidationErrors(r, businessId, note));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Affiliation request sent.",
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                RouteValues = new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
+                ConflictMessage = "You already have a waiting request or an active affiliation with this wholesaler.",
+                NotFoundMessage = "That wholesaler is no longer available.",
+                BeforeReload = () => RestoreSearchState(query, pageNumber),
+                HandleValidationErrors = r => TryAddRequestValidationErrors(r, businessId, note)
+            });
     }
 
     private bool TryAddRequestValidationErrors(ApiResult<Done> result, Guid businessId, string? note)
@@ -99,13 +102,16 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
         return await this.FinishMutationAsync(
             result,
-            "Affiliation ended.",
-            () => LoadPageAsync(cancellationToken),
-            failed => ApiFailed = failed,
-            routeValues: new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
-            conflictMessage: "That affiliation has already changed.",
-            notFoundMessage: "That affiliation has already changed.",
-            beforeReload: () => RestoreSearchState(query, pageNumber));
+            new MutationRedirectOptions<Done>
+            {
+                SuccessMessage = "Affiliation ended.",
+                ReloadAsync = () => LoadPageAsync(cancellationToken),
+                SetApiFailed = failed => ApiFailed = failed,
+                RouteValues = new { query, pageNumber = PageNumberClamp.Clamp(pageNumber) },
+                ConflictMessage = "That affiliation has already changed.",
+                NotFoundMessage = "That affiliation has already changed.",
+                BeforeReload = () => RestoreSearchState(query, pageNumber)
+            });
     }
 
     private void RestoreSearchState(string? query, int pageNumber)
