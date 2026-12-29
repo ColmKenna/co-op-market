@@ -39,9 +39,11 @@ public sealed class AftercareTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         Guid id = await OrderAsync(Carrots, 5);
         await SendAsync(id);
         await MoveAsync(Alice, id, new { status = "Delivered" });
-        await GoToAsync(new DateTimeOffset(2026, 7, 15, 22, 59, 0, TimeSpan.Zero));
+        // Move the clock without also waking the hosted worker. Only the two measured checks should compete.
+        Clock.AdjustTime(new DateTimeOffset(2026, 7, 15, 22, 59, 0, TimeSpan.Zero));
+        await CheckAsync();
         Assert.Equal("Delivered", await StatusAsync(id));
-        Clock.Advance(new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero) - Clock.GetUtcNow());
+        Clock.AdjustTime(new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero));
         using (var sql = new SqlCommandCounter(currentFlowOnly: true))
         {
             await Task.WhenAll(CheckAsync(), CheckAsync());
