@@ -944,8 +944,7 @@ public sealed class RestockNotificationsTests
                 InterceptionResult.Suppress();
 
             public override ValueTask<InterceptionResult> ConnectionClosingAsync(
-                DbConnection connection, ConnectionEventData eventData, InterceptionResult result,
-                CancellationToken cancellationToken = default) =>
+                DbConnection connection, ConnectionEventData eventData, InterceptionResult result) =>
                 ValueTask.FromResult(InterceptionResult.Suppress());
         }
 
