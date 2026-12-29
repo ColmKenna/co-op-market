@@ -17,7 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CoopMarket.Platform.IntegrationTests;
 
 [Collection(SqlServerCollection.Name)]
-public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer, Xunit.Abstractions.ITestOutputHelper output) : LadderTests(sqlServer)
 {
     [Fact]
     public async Task Should_Deliver200AlertsInAtMost6SqlRoundTrips_AndDeleteOutboxInOneQuery()
@@ -580,22 +580,60 @@ public sealed class BatchDeliveryAndMutationTests(SqlServerFixture sqlServer) : 
             return db.Database.GetConnectionString()!;
         });
 
-        using var counter = new SqlCommandCounter();
-        var summary = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
-            inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
-        Assert.Equal(500, summary.Count);
-        Assert.Equal(Enumerable.Range(0, 5).Select(i => $"Item {i}"), summary.Recent.Select(a => a.Title));
-        Assert.All(summary.Recent, a => Assert.Null(a.ActorId));
-        var query = Assert.Single(counter.CapturedCommands, c => c.CommandText.Contains("[alerts].[Alerts]"));
-        var plan = await SqlReadPlan.CaptureAsync(connection, query);
-        Assert.True(plan.Seeks("IX_Alerts_Recent"));
-        Assert.False(plan.Sorts);
+        using (var counter = new SqlCommandCounter(currentFlowOnly: true))
+        {
+            var summary = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
+                inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
+            Assert.Equal(500, summary.Count);
+            Assert.Equal(Enumerable.Range(0, 5).Select(i => $"Item {i}"), summary.Recent.Select(a => a.Title));
+            Assert.All(summary.Recent, a => Assert.Null(a.ActorId));
+            var query = Assert.Single(counter.CapturedCommands, c => c.CommandText.Contains("[alerts].[Alerts]"));
+            var plan = await SqlReadPlan.CaptureAsync(connection, query);
+            Assert.True(plan.Seeks("IX_Alerts_Recent"));
+            Assert.False(plan.Sorts);
+            output.WriteLine($"Alert summary logical reads for 1,000 alerts: {plan.LogicalReads}.");
+        }
+        await MeasureSummaryAsync(memberId);
         await WithAsync<AlertsDbContext, int>(db => db.Alerts.ExecuteUpdateAsync(u => u.SetProperty(a => a.IsSeen, true)));
         var seen = await WithAsync<AlertInbox, (int Count, Alert[] Recent)>(
             inbox => inbox.GetUnseenSummaryAsync(memberId, 5, default));
         Assert.Equal(0, seen.Count);
         Assert.Equal(5, seen.Recent.Length);
     }
+
+    // Report timings separately from the deterministic round-trip and plan checks.
+    private Task MeasureSummaryAsync(Guid memberId) => WithAsync<IServiceProvider, int>(async services =>
+    {
+        var db = services.GetRequiredService<AlertsDbContext>();
+        var inbox = services.GetRequiredService<AlertInbox>();
+        async Task SeparateAsync()
+        {
+            await db.Alerts.CountAsync(a => a.MemberId == memberId && !a.IsSeen);
+            await db.Alerts.AsNoTracking().Where(a => a.MemberId == memberId)
+                .OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.Id).Take(5).ToListAsync();
+        }
+
+        Task CombinedAsync() => inbox.GetUnseenSummaryAsync(memberId, 5, default);
+        await SeparateAsync();
+        await CombinedAsync();
+        double[] separate = new double[40], combined = new double[40];
+        for (int i = 0; i < separate.Length; i++)
+        {
+            separate[i] = await TimeAsync(SeparateAsync);
+            combined[i] = await TimeAsync(CombinedAsync);
+        }
+
+        output.WriteLine($"Alert summary p95, 40 warmed samples in ms: separate {separate.Order().ElementAt(37):F2}, " +
+                         $"combined {combined.Order().ElementAt(37):F2}.");
+        return 0;
+
+        static async Task<double> TimeAsync(Func<Task> read)
+        {
+            long start = Stopwatch.GetTimestamp();
+            await read();
+            return Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+    });
 
     [Fact]
     public async Task Should_UseIndexSeeksOnAlertsIndexes_When_QueryingPopulatedAlertsTable()
