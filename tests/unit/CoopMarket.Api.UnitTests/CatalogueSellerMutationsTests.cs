@@ -274,6 +274,98 @@ public sealed class CatalogueSellerMutationsTests
         Assert.IsType<Conflict>(result);
     }
 
+    [Fact]
+    public async Task Should_ReturnForbid_When_CatalogueEditProductDoesNotExist()
+    {
+        StubCatalogueDatabase store = new() { Products = [], Categories = [CreateCategory()] };
+        await using CatalogueDbContext db = store.CreateContext();
+
+        IResult result = await InvokeCatalogueEditAsync(
+            ProductId,
+            CreateDraftRequest() with { Version = CurrentVersion },
+            db);
+
+        Assert.IsType<ForbidHttpResult>(result);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
+    public async Task Should_ReturnForbid_When_CatalogueCreateIsUnauthorized()
+    {
+        StubCatalogueDatabase store = new() { Categories = [CreateCategory()] };
+        await using CatalogueDbContext db = store.CreateContext();
+
+        IResult result = await InvokeCatalogueCreateAsync(
+            CreateDraftRequest(),
+            db,
+            members: new StubMemberDirectory(null));
+
+        Assert.IsType<ForbidHttpResult>(result);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
+    public async Task Should_EnsureBusiness_When_SellerHasNoBusinessYet()
+    {
+        SellerBusiness ensured = CreateBusiness(isComplete: false);
+        StubCommerceDirectory commerce = new(business: null, ensuredBusiness: ensured);
+        StubCatalogueDatabase store = new() { Categories = [CreateCategory()] };
+        await using CatalogueDbContext db = store.CreateContext();
+
+        IResult result = await InvokeCatalogueCreateAsync(
+            CreateDraftRequest(),
+            db,
+            commerce: commerce);
+
+        Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
+        Assert.Equal(1, commerce.EnsureBusinessCalls);
+        Product addedProduct = Assert.Single(store.SavedAddedEntities.OfType<Product>());
+        Assert.Equal(ensured.Id, addedProduct.BusinessId);
+    }
+
+    [Fact]
+    public async Task Should_RethrowDuplicateIndexKey_When_CatalogueSaveExceedsThreeAttempts()
+    {
+        StubCatalogueDatabase store = new()
+        {
+            Categories = [CreateCategory()],
+            SaveResults = new Queue<Exception?>([
+                new DbUpdateException("Duplicate index 1", CreateSqlException(SqlErrorChecks.DuplicateIndexKey)),
+                new DbUpdateException("Duplicate index 2", CreateSqlException(SqlErrorChecks.DuplicateIndexKey)),
+                new DbUpdateException("Duplicate index 3", CreateSqlException(SqlErrorChecks.DuplicateIndexKey))
+            ])
+        };
+        await using CatalogueDbContext db = store.CreateContext();
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => InvokeCatalogueCreateAsync(CreateDraftRequest(), db));
+
+        Assert.Equal(3, store.SaveAttempts);
+    }
+
+    [Fact]
+    public async Task Should_ReturnValidationProblem_When_DraftOptionalFieldsExceedLimits()
+    {
+        StubCatalogueDatabase store = new() { Categories = [CreateCategory()] };
+        await using CatalogueDbContext db = store.CreateContext();
+        DraftRequest invalid = CreateDraftRequest() with
+        {
+            Brand = new string('b', Product.BrandLimit + 1),
+            Tags = new string('t', Product.TagsLimit + 1),
+            Highlights = new string('h', Product.HighlightsLimit + 1),
+            Specifications = new string('s', Product.SpecificationsLimit + 1),
+            NewCategory = new string('c', Category.NameLimit + 1)
+        };
+
+        IResult result = await InvokeCatalogueCreateAsync(invalid, db);
+
+        IDictionary<string, string[]> errors = AssertValidationProblem(result);
+        Assert.Equal([$"Use up to {Product.BrandLimit} characters."], Assert.Contains("brand", errors));
+        Assert.Equal([$"Use up to {Product.TagsLimit} characters."], Assert.Contains("tags", errors));
+        Assert.Equal([$"Use up to {Product.HighlightsLimit} characters."], Assert.Contains("highlights", errors));
+        Assert.Equal([$"Use up to {Product.SpecificationsLimit} characters."], Assert.Contains("specifications", errors));
+        Assert.Equal([$"Use up to {Category.NameLimit} characters."], Assert.Contains("newCategory", errors));
+    }
+
     // ------------------------------------------------------------------
     // ProductChanges.ChangeAsync action branches
     // ------------------------------------------------------------------
@@ -560,6 +652,55 @@ public sealed class CatalogueSellerMutationsTests
         Assert.Equal(1, members.FindByAccountCalls);
     }
 
+    [Fact]
+    public async Task Should_ReturnForbid_When_InventoryUpdateIsUnauthorized()
+    {
+        Product product = CreateProduct(available: 25, reserved: 5, lowStockThreshold: 10);
+        StubCatalogueDatabase store = new() { Products = [product] };
+        await using CatalogueDbContext db = store.CreateContext();
+
+        IResult result = await InvokeInventoryUpdateAsync(
+            ProductId,
+            new StockInput(CurrentVersion, 20, 10, false),
+            db,
+            members: new StubMemberDirectory(null));
+
+        Assert.IsType<ForbidHttpResult>(result);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
+    public async Task Should_ReturnValidationProblem_When_InventoryInputIsInvalid()
+    {
+        Product product = CreateProduct(available: 10, reserved: 5, lowStockThreshold: 10);
+        StubCatalogueDatabase store = new() { Products = [product] };
+        await using CatalogueDbContext db = store.CreateContext();
+        StockInput invalid = new(CurrentVersion, Available: 3, LowStockThreshold: 0, AutoHide: false);
+
+        IResult result = await InvokeInventoryUpdateAsync(ProductId, invalid, db);
+
+        IDictionary<string, string[]> errors = AssertValidationProblem(result);
+        Assert.Contains("reserved", errors.Keys);
+        Assert.Contains("lowStockThreshold", errors.Keys);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
+    public async Task Should_QueueRestockAndDeliverAlerts_When_EmptyActiveProductBecomesAvailable()
+    {
+        Product product = CreateProduct(state: ProductState.Active, available: 5, reserved: 5, lowStockThreshold: 10);
+        StubCatalogueDatabase store = new() { Products = [product] };
+        await using CatalogueDbContext db = store.CreateContext();
+        StockInput input = new(CurrentVersion, Available: 15, LowStockThreshold: 10, AutoHide: false);
+
+        IResult result = await InvokeInventoryUpdateAsync(ProductId, input, db);
+
+        Assert.IsType<NoContent>(result);
+        Assert.Equal(1, store.SaveAttempts);
+        Assert.Contains(store.ExecutedQueries, sql => sql.Contains("[catalogue].[RestockRequests]", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(store.ExecutedQueries, sql => sql.Contains("[catalogue].[OutgoingAlerts]", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Theory]
     [InlineData(null, false)]
     [InlineData("", false)]
@@ -677,12 +818,14 @@ public sealed class CatalogueSellerMutationsTests
     private static async Task<IResult> InvokeCatalogueCreateAsync(
         DraftRequest input,
         CatalogueDbContext db,
-        SellerBusiness? business = null)
+        SellerBusiness? business = null,
+        StubMemberDirectory? members = null,
+        StubCommerceDirectory? commerce = null)
     {
         MethodInfo method = typeof(CatalogueEndpoints).GetMethod("CreateAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        StubMemberDirectory members = new(new MemberSummary(MemberId, "Alice", null));
-        StubCommerceDirectory commerce = new(business ?? CreateBusiness());
-        SellerCatalogues catalogues = new(members, commerce);
+        StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
+        StubCommerceDirectory commerceDirectory = commerce ?? new StubCommerceDirectory(business ?? CreateBusiness());
+        SellerCatalogues catalogues = new(memberDirectory, commerceDirectory);
         FakeTimeProvider clock = new(Now);
         ProductChanges changes = new(db, catalogues, clock);
         using var memory = new MemoryCache(new MemoryCacheOptions());
@@ -694,7 +837,7 @@ public sealed class CatalogueSellerMutationsTests
             CreateHttpContext(CommerceRole.Wholesaler),
             catalogues,
             changes,
-            commerce,
+            commerceDirectory,
             db,
             categories,
             clock,
@@ -707,12 +850,14 @@ public sealed class CatalogueSellerMutationsTests
         Guid id,
         DraftRequest input,
         CatalogueDbContext db,
-        SellerBusiness? business = null)
+        SellerBusiness? business = null,
+        StubMemberDirectory? members = null,
+        StubCommerceDirectory? commerce = null)
     {
         MethodInfo method = typeof(CatalogueEndpoints).GetMethod("EditAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        StubMemberDirectory members = new(new MemberSummary(MemberId, "Alice", null));
-        StubCommerceDirectory commerce = new(business ?? CreateBusiness());
-        SellerCatalogues catalogues = new(members, commerce);
+        StubMemberDirectory memberDirectory = members ?? new StubMemberDirectory(new MemberSummary(MemberId, "Alice", null));
+        StubCommerceDirectory commerceDirectory = commerce ?? new StubCommerceDirectory(business ?? CreateBusiness());
+        SellerCatalogues catalogues = new(memberDirectory, commerceDirectory);
         FakeTimeProvider clock = new(Now);
         ProductChanges changes = new(db, catalogues, clock);
         using var memory = new MemoryCache(new MemoryCacheOptions());
@@ -724,7 +869,7 @@ public sealed class CatalogueSellerMutationsTests
             CreateHttpContext(CommerceRole.Wholesaler),
             catalogues,
             changes,
-            commerce,
+            commerceDirectory,
             db,
             categories,
             clock,
@@ -980,8 +1125,10 @@ public sealed class CatalogueSellerMutationsTests
         }
     }
 
-    private sealed class StubCommerceDirectory(SellerBusiness? business) : ICommerceDirectory
+    private sealed class StubCommerceDirectory(SellerBusiness? business, SellerBusiness? ensuredBusiness = null) : ICommerceDirectory
     {
+        public int EnsureBusinessCalls { get; private set; }
+
         public Task<HeldRoles> GetHeldRolesAsync(Guid memberId, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
 
@@ -999,8 +1146,11 @@ public sealed class CatalogueSellerMutationsTests
         public Task<SellerBusiness?> FindRepresentedAsync(Guid businessId, Guid salespersonId, CancellationToken token) =>
             Task.FromResult<SellerBusiness?>(null);
 
-        public Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token) =>
-            Task.FromResult(business ?? throw new InvalidOperationException("No stub business configured."));
+        public Task<SellerBusiness> EnsureBusinessAsync(Guid memberId, CancellationToken token)
+        {
+            EnsureBusinessCalls++;
+            return Task.FromResult(business ?? ensuredBusiness ?? throw new InvalidOperationException("No stub business configured."));
+        }
 
         public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
@@ -1035,6 +1185,7 @@ public sealed class CatalogueSellerMutationsTests
         public int SaveAttempts { get; private set; }
         public List<object> SavedAddedEntities { get; } = [];
         public List<object> SavedDeletedEntities { get; } = [];
+        public List<string> ExecutedQueries { get; } = [];
 
         public CatalogueDbContext CreateContext()
         {
@@ -1051,6 +1202,7 @@ public sealed class CatalogueSellerMutationsTests
         private DbDataReader ExecuteQuery(DbCommand command)
         {
             string sql = command.CommandText;
+            ExecutedQueries.Add(sql);
             if (sql.Contains("WHEN EXISTS", StringComparison.OrdinalIgnoreCase))
             {
                 bool exists = sql.Contains("[catalogue].[Categories]", StringComparison.OrdinalIgnoreCase)
