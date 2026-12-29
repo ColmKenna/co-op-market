@@ -230,6 +230,7 @@ public sealed class OrdersPageModelCharacterizationTests
         model.MessageId = ExistingMessageId;
         model.RatingId = ExistingRatingId;
         model.ModelState.SetModelValue(nameof(DetailsModel.Reason), "stale", "stale");
+        model.ModelState.MarkFieldValid(nameof(DetailsModel.Reason));
 
         Assert.IsType<PageResult>(await model.OnPostCancelAsync(OrderId, CancellationToken.None));
         Assert.True(model.WasRefused);
