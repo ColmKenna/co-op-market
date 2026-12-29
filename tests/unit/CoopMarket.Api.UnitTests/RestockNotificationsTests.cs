@@ -27,7 +27,7 @@ namespace CoopMarket.Api.UnitTests;
 public sealed class RestockNotificationsTests
 {
     private const string UnusedSqlServer = "Server=127.0.0.1,1;Database=Unused;Connect Timeout=1";
-    private static readonly Type EndpointHost = typeof(RestockNotifications);
+    private static readonly Type EndpointHost = typeof(RestockEndpoints);
     private static readonly DateTimeOffset Now = new(2026, 7, 15, 10, 30, 0, TimeSpan.Zero);
     private static readonly Guid MemberId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid SecondMemberId = Guid.Parse("11111111-1111-1111-1111-111111111112");
