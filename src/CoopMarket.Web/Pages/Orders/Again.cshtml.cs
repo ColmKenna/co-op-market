@@ -19,29 +19,28 @@ public sealed class AgainModel(CoopMarketApiClient api) : PageModel
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
-        ApiResult<OrderDto> result = await api.GetOrderAsync(id, token);
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.NotFound || result.Value is { IsYours: false })
-            return NotFound();
-        Order = result.Value;
+        (OrderDto? order, IActionResult? failure) = await this.LoadOwnedOrderAsync(api, id, token);
+        if (failure is not null)
+            return failure;
+        Order = order;
         return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(Guid id, CancellationToken token)
     {
         ApiResult<CartCopyDto> result = await api.CopyOrderToCartAsync(id, token);
-        if (result.Status == HttpStatusCode.Forbidden)
-            return Forbid();
-        if (result.Status == HttpStatusCode.NotFound)
-            return NotFound();
-        if (result.Value is null)
+        if (result.Value is not null)
         {
-            HasFailed = true;
-            return await OnGetAsync(id, token);
+            TempData.Tell(result.Value);
+            return RedirectToPage("/Cart");
         }
 
-        TempData.Tell(result.Value);
-        return RedirectToPage("/Cart");
+        if (result.Status is HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Status is HttpStatusCode.NotFound)
+            return NotFound();
+
+        HasFailed = true;
+        return await OnGetAsync(id, token);
     }
 }
