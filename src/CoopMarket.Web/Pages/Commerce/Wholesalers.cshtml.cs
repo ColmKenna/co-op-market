@@ -34,15 +34,8 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
-        if (!User.TryGetDisplayName(out string displayName))
-            return RedirectToPage("/Index");
-
-        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        if (profile.Value is null)
-        {
-            ApiFailed = true;
-            return Page();
-        }
+        if (await this.EnsureOwnProfileOrFailAsync(apiClient, failed => ApiFailed = failed, cancellationToken) is { } failure)
+            return failure;
 
         await LoadPageAsync(cancellationToken);
         return Page();

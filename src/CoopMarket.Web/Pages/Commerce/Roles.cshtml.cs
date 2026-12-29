@@ -30,15 +30,8 @@ public sealed class RolesModel(CoopMarketApiClient apiClient, ActiveCommerceSess
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         // An account without a public name has no member profile yet.
-        if (!User.TryGetDisplayName(out string displayName))
-            return RedirectToPage("/Index");
-
-        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
-        if (profile.Value is null)
-        {
-            ApiFailed = true;
-            return Page();
-        }
+        if (await this.EnsureOwnProfileOrFailAsync(apiClient, failed => ApiFailed = failed, cancellationToken) is { } failure)
+            return failure;
 
         await LoadCommerceAsync(cancellationToken);
         if (ExistingRoles.Count > 0)

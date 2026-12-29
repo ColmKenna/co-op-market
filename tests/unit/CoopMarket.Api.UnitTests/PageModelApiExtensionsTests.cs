@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Claims;
+using System.Text;
 using CoopMarket.Web.Pages;
 using CoopMarket.Web.Services;
 using Microsoft.AspNetCore.Http;
@@ -12,6 +14,58 @@ namespace CoopMarket.Api.UnitTests;
 
 public sealed class PageModelApiExtensionsTests
 {
+    [Fact]
+    public async Task Should_RedirectToIndex_When_OwnProfileGuardHasNoDisplayName()
+    {
+        StubPageModel page = CreatePageModel();
+        bool apiFailed = false;
+        using var handler = new StubHandler(_ => throw new InvalidOperationException("Should not call API"));
+        CoopMarketApiClient apiClient = CreateApiClient(handler);
+
+        IActionResult? action = await page.EnsureOwnProfileOrFailAsync(
+            apiClient, failed => apiFailed = failed, CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(action);
+        Assert.Equal("/Index", redirect.PageName);
+        Assert.False(apiFailed);
+    }
+
+    [Fact]
+    public async Task Should_SetApiFailedAndReturnPage_When_OwnProfileGuardApiCallFails()
+    {
+        StubPageModel page = CreatePageModel(nickname: "Ally");
+        bool apiFailed = false;
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        CoopMarketApiClient apiClient = CreateApiClient(handler);
+
+        IActionResult? action = await page.EnsureOwnProfileOrFailAsync(
+            apiClient, failed => apiFailed = failed, CancellationToken.None);
+
+        Assert.IsType<PageResult>(action);
+        Assert.True(apiFailed);
+    }
+
+    [Fact]
+    public async Task Should_ReturnNull_When_OwnProfileGuardSucceeds()
+    {
+        StubPageModel page = CreatePageModel(nickname: "Ally");
+        bool apiFailed = false;
+        using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """{"id":"11111111-1111-1111-1111-111111111111","displayName":"Ally","joinedAtUtc":"2026-01-01T00:00:00Z","area":"Cork","isYou":true,"distanceKm":null}""",
+                Encoding.UTF8,
+                "application/json")
+        });
+        CoopMarketApiClient apiClient = CreateApiClient(handler);
+
+        IActionResult? action = await page.EnsureOwnProfileOrFailAsync(
+            apiClient, failed => apiFailed = failed, CancellationToken.None);
+
+        Assert.Null(action);
+        Assert.False(apiFailed);
+    }
+
     [Fact]
     public void Should_Set404AndReturnFalse_When_MissingStatusIsNotFound()
     {
@@ -158,9 +212,12 @@ public sealed class PageModelApiExtensionsTests
         Assert.True(apiFailed);
     }
 
-    private static StubPageModel CreatePageModel()
+    private static StubPageModel CreatePageModel(string? nickname = null)
     {
         var httpContext = new DefaultHttpContext();
+        if (nickname is not null)
+            httpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("nickname", nickname)], "Test"));
+
         var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
         var page = new StubPageModel
         {
@@ -171,6 +228,15 @@ public sealed class PageModelApiExtensionsTests
             TempData = new TempDataDictionary(httpContext, new InMemoryTempDataProvider())
         };
         return page;
+    }
+
+    private static CoopMarketApiClient CreateApiClient(HttpMessageHandler handler) =>
+        new(new HttpClient(handler) { BaseAddress = new Uri("https://coopmarket.test") });
+
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     private sealed class StubPageModel : PageModel;

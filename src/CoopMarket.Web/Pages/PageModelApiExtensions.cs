@@ -19,6 +19,29 @@ internal static class PageModelApiExtensions
     }
 
     /// <summary>
+    /// Ensures the signed-in member has a display name and an own profile record, returning a redirect to
+    /// <c>/Index</c> or a failed page result when either check fails, or <see langword="null"/> when ready.
+    /// </summary>
+    public static async Task<IActionResult?> EnsureOwnProfileOrFailAsync(
+        this PageModel page,
+        CoopMarketApiClient apiClient,
+        Action<bool> setApiFailed,
+        CancellationToken cancellationToken)
+    {
+        if (!page.User.TryGetDisplayName(out string displayName))
+            return page.RedirectToPage("/Index");
+
+        ApiResult<MemberDto> profile = await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
+        if (profile.Value is null)
+        {
+            setApiFailed(true);
+            return page.Page();
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Handles a POST mutation result: redirects on success or 403 Forbidden, otherwise reloads the page,
     /// adds any validation errors, and reports conflict and unexpected API failure flags.
     /// </summary>
