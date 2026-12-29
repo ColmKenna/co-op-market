@@ -695,9 +695,9 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
     }
 
     private Task RunDepartureJobAsync() =>
-        WithAsync<Departures, int>(async departures =>
+        WithAsync<DepartureHousekeeping, int>(async housekeeping =>
         {
-            await departures.KeepTimeAsync(CancellationToken.None);
+            await housekeeping.KeepTimeAsync(CancellationToken.None);
             return 0;
         });
 
