@@ -14,21 +14,24 @@ namespace CoopMarket.Api.Modules.Sharing;
 /// <param name="IsHidden">Whether its owner is suspended, so that nobody else may see it.</param>
 internal sealed record ListingDetails(
     Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
-    string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
+    string? AvailabilityDescription, string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan,
+    DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
     bool IsHidden);
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
-/// <param name="Kind">Whether it is lent or given away.</param>
+/// <param name="Kind">What the member offers.</param>
 /// <param name="Title">What it is.</param>
 /// <param name="Quantity">How much produce there is.</param>
 /// <param name="UseBy">The last day the produce is good.</param>
+/// <param name="AvailabilityDescription">When the member can help.</param>
 /// <param name="Area">Roughly where it is.</param>
-/// <param name="PhotoId">Its first photo.</param>
+/// <param name="PhotoId">Its first photo, if any.</param>
 /// <param name="IsOnLoan">Whether someone has it, so that nobody can ask for it.</param>
 /// <param name="DistanceKm">To the whole kilometre, because both ends are only the middle of a town or village.</param>
 internal sealed record NearbyListing(
-    Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
+    Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy,
+    string? AvailabilityDescription, string Area, Guid? PhotoId,
     bool IsOnLoan, int DistanceKm);
 
 /// <summary>Criteria for searching nearby listings.</summary>
@@ -45,9 +48,9 @@ internal sealed record NearbySearchQuery(
 /// <param name="IsAvailable">Whether its owner offers it and it isn't promised to anyone.</param>
 /// <param name="IsOnLoan">Whether someone has it.</param>
 /// <param name="UseBy">The last day the produce is good, or null for an item.</param>
-/// <param name="PhotoId">Its first photo.</param>
+/// <param name="PhotoId">Its first photo, if any.</param>
 internal sealed record ListingSummary(
-    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, DateOnly? UseBy, Guid PhotoId);
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, DateOnly? UseBy, Guid? PhotoId);
 
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
@@ -66,7 +69,8 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     async Task<ListingOffer?> IListingDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
         await FindAsync(id, cancellationToken) is { IsHidden: false } listing
             ? new ListingOffer(
-                listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.IsAvailable && !(listing.UseBy < Today))
+                listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description,
+                listing.Kind != ListingKind.TimeOrSkills && listing.IsAvailable && !(listing.UseBy < Today))
             : null;
 
     async Task<bool> IListingDirectory.ReserveAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
@@ -106,7 +110,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     /// <returns>One page, and whether another one follows.</returns>
     public Task<(IReadOnlyList<ListingSummary> Listings, bool HasMore)> FindByMemberAsync(
         Guid memberId, int page, bool includeHidden, CancellationToken cancellationToken) =>
-        db.Listings
+        db.Listings.AsNoTracking()
             .Where(listing => listing.MemberId == memberId && (includeHidden || !listing.IsHidden))
             .OrderByDescending(listing => listing.PublishedAtUtc)
             .ThenBy(listing => listing.Id)
@@ -118,7 +122,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 listing.IsAvailable && listing.PromisedTo == null,
                 listing.IsOnLoan,
                 listing.UseBy,
-                listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First()))
+                listing.Photos.OrderBy(photo => photo.Position).Select(photo => (Guid?)photo.Id).FirstOrDefault()))
             .ToOffsetPageAsync(page, MemberPageSize, cancellationToken);
 
     /// <summary>
@@ -234,7 +238,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
             ? db.Listings
             : db.Listings.Where(listing => !hiddenOwners.Contains(listing.MemberId));
 
-        return source.Where(listing =>
+        return source.AsNoTracking().Where(listing =>
             listing.IsAvailable && !listing.IsHidden &&
             listing.Area.Latitude >= bounds.MinLatitude && listing.Area.Latitude <= bounds.MaxLatitude &&
             listing.Area.Longitude >= bounds.MinLongitude && listing.Area.Longitude <= bounds.MaxLongitude &&
@@ -271,8 +275,9 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
                 near.Listing.Title,
                 near.Listing.Quantity,
                 near.Listing.UseBy,
+                near.Listing.AvailabilityDescription,
                 near.Listing.Area.Name,
-                near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).First(),
+                near.Listing.Photos.OrderBy(photo => photo.Position).Select(photo => (Guid?)photo.Id).FirstOrDefault(),
                 near.Listing.IsOnLoan,
                 near.DistanceKm));
 
@@ -280,15 +285,16 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         (
             [
                 .. found.Take(NearbyPageSize).Select(near => new NearbyListing(
-                    near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.Area, near.PhotoId,
+                    near.Id, near.MemberId, near.Kind, near.Title, near.Quantity, near.UseBy, near.AvailabilityDescription, near.Area, near.PhotoId,
                     near.IsOnLoan, (int)Math.Round(near.DistanceKm)))
             ],
             found.Count > NearbyPageSize);
 
     private static IQueryable<ListingDetails> Details(IQueryable<Listing> listings) =>
-        listings.Select(listing => new ListingDetails(
+        listings.AsNoTracking().Select(listing => new ListingDetails(
             listing.Id, listing.MemberId, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
-            listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null, listing.PromisedTo != null, listing.IsOnLoan, listing.PublishedAtUtc,
+            listing.AvailabilityDescription, listing.Area.Name, listing.IsAvailable && listing.PromisedTo == null,
+            listing.PromisedTo != null, listing.IsOnLoan, listing.PublishedAtUtc,
             listing.Photos.OrderBy(photo => photo.Position).Select(photo => photo.Id).ToList(), listing.IsHidden));
 
     private sealed class NearbyDistance
@@ -298,6 +304,7 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
     }
 
     private sealed record NearbyRow(
-        Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, Guid PhotoId,
+        Guid Id, Guid MemberId, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy,
+        string? AvailabilityDescription, string Area, Guid? PhotoId,
         bool IsOnLoan, double DistanceKm);
 }

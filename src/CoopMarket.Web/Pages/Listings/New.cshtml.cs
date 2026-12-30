@@ -17,7 +17,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient, TimeProvider clock) 
 
     [BindProperty(SupportsGet = true)] public ListingKind Kind { get; set; }
 
-    public override ListingKind OfferedKind => Kind == ListingKind.Produce ? ListingKind.Produce : ListingKind.Item;
+    public override ListingKind OfferedKind => Enum.IsDefined(Kind) ? Kind : ListingKind.Item;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {

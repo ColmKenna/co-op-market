@@ -330,6 +330,83 @@ public sealed class ListingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Should_FindTimeOrSkillsNearbyUntilTheOwnerWithdrawsTheOffer()
+    {
+        using HttpResponseMessage published = await SendAsync(
+            _alice, "Bike repairs", "I can fix punctures.", "Cobh, Co. Cork", [],
+            others: [("kind", "TimeOrSkills"), ("availabilityDescription", "  Saturday mornings  ")]);
+        Assert.Equal(HttpStatusCode.NoContent, published.StatusCode);
+
+        JsonElement nearby = Assert.Single(await SearchAsync(_bob, "&kind=TimeOrSkills&availableOnly=true"));
+        Assert.Equal(_id, nearby.GetProperty("id").GetGuid());
+        Assert.Equal("TimeOrSkills", nearby.GetProperty("kind").GetString());
+        Assert.Equal("Saturday mornings", nearby.GetProperty("availabilityDescription").GetString());
+        Assert.Equal(14, nearby.GetProperty("distanceKm").GetInt32());
+        Assert.Equal(JsonValueKind.Null, nearby.GetProperty("photoId").ValueKind);
+        Assert.Empty(await SearchAsync(_bob, "&kind=Item"));
+        JsonElement far = await _bob.GetFromJsonAsync<JsonElement>("/api/v1/listings/nearby?place=Dublin&radiusKm=25");
+        Assert.Empty(far.GetProperty("listings").EnumerateArray());
+
+        string path = $"/api/v1/listings/{_id}";
+        JsonElement offer = await _bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("I can fix punctures.", offer.GetProperty("description").GetString());
+        Assert.Equal("Saturday mornings", offer.GetProperty("availabilityDescription").GetString());
+        Assert.Empty(offer.GetProperty("photoIds").EnumerateArray());
+        using HttpResponseMessage request = await _bob.PutAsJsonAsync($"/api/v1/requests/{Guid.NewGuid()}",
+            new { listingId = _id, purpose = "A repair", timing = "Saturday" });
+        Assert.Equal(HttpStatusCode.Conflict, request.StatusCode);
+
+        using HttpResponseMessage refused = await _bob.PutAsJsonAsync($"{path}/availability", new { isAvailable = false });
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Single(await SearchAsync(_bob, ""));
+
+        using HttpResponseMessage withdrawn = await _alice.PutAsJsonAsync($"{path}/availability", new { isAvailable = false });
+        Assert.Equal(HttpStatusCode.NoContent, withdrawn.StatusCode);
+        Assert.Empty(await SearchAsync(_bob, ""));
+        Assert.Empty(await SearchAsync(_bob, "&kind=TimeOrSkills"));
+        using HttpClient visitor = ClientFor(null);
+        JsonElement oldLink = await visitor.GetFromJsonAsync<JsonElement>(path);
+        Assert.False(oldLink.GetProperty("isAvailable").GetBoolean());
+        Assert.DoesNotContain("Saturday mornings", oldLink.GetRawText());
+        JsonElement ownOffer = await _alice.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Saturday mornings", ownOffer.GetProperty("availabilityDescription").GetString());
+
+        JsonElement profile = await _alice.GetFromJsonAsync<JsonElement>(
+            $"/api/v1/listings?memberId={offer.GetProperty("memberId").GetGuid()}");
+        JsonElement summary = Assert.Single(profile.GetProperty("listings").EnumerateArray());
+        Assert.False(summary.GetProperty("isAvailable").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, summary.GetProperty("photoId").ValueKind);
+
+        using HttpResponseMessage restored = await _alice.PutAsJsonAsync($"{path}/availability", new { isAvailable = true });
+        Assert.Equal(HttpStatusCode.NoContent, restored.StatusCode);
+        JsonElement visible = Assert.Single(await SearchAsync(visitor, ""));
+        Assert.Equal("Saturday mornings", visible.GetProperty("availabilityDescription").GetString());
+    }
+
+    [Fact]
+    public async Task Should_RequireAvailabilityWhenEditingAnOfferAndAllowRemovingItsLastPhoto()
+    {
+        using HttpResponseMessage published = await SendAsync(
+            _alice, "Garden help", "Weeding", "Cork", [Photo(SKColors.Green)],
+            others: [("kind", "TimeOrSkills"), ("availabilityDescription", "Weekends")]);
+        Assert.Equal(HttpStatusCode.NoContent, published.StatusCode);
+        Assert.Single(await PhotoIdsAsync());
+
+        using HttpResponseMessage invalid = await SendAsync(_alice, "Garden help", "Weeding", "Cork", [], address: "/details");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        JsonElement problem = await invalid.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("availabilityDescription", Assert.Single(problem.GetProperty("errors").EnumerateObject()).Name);
+        Assert.Single(await PhotoIdsAsync());
+
+        using HttpResponseMessage saved = await SendAsync(_alice, "Garden help", "Weeding", "Cork", [], address: "/details",
+            others: [("availabilityDescription", "Monday afternoons")]);
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        JsonElement result = Assert.Single(await SearchAsync(_bob, ""));
+        Assert.Equal("Monday afternoons", result.GetProperty("availabilityDescription").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("photoId").ValueKind);
+    }
+
+    [Fact]
     public async Task Should_ShowTheNewDetailsAtOnce_When_TheOwnerEdits()
     {
         await PublishAsync(_alice, photos: [Photo(SKColors.Red), Photo(SKColors.Blue)]);

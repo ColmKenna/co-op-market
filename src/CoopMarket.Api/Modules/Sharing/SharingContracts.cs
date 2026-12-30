@@ -11,10 +11,11 @@ internal sealed record SetAvailabilityRequest(bool IsAvailable);
 /// <summary>What a member types about a listing, whether it is new or not.</summary>
 internal sealed record ListingForm(
     [FromForm] string? Title, [FromForm] string? Description, [FromForm] string? Quantity, [FromForm] string? UseBy,
-    [FromForm] string? Place, IFormFileCollection Photos);
+    [FromForm] string? AvailabilityDescription, [FromForm] string? Place, IFormFileCollection Photos);
 
 internal sealed record CheckedForm(
-    string Title, string Description, string? Quantity, DateOnly? UseBy, Area Area, IReadOnlyList<byte[]> Photos)
+    string Title, string Description, string? Quantity, DateOnly? UseBy, string? AvailabilityDescription,
+    Area Area, IReadOnlyList<byte[]> Photos)
 {
     public Listing ToListing(Guid id, Guid memberId, ListingKind kind, DateTimeOffset publishedAtUtc) =>
         new()
@@ -26,6 +27,7 @@ internal sealed record CheckedForm(
             Description = Description,
             Quantity = Quantity,
             UseBy = UseBy,
+            AvailabilityDescription = AvailabilityDescription,
             Area = Area,
             PublishedAtUtc = publishedAtUtc,
             Photos = [.. Photos.Select((content, index) => new ListingPhoto { Position = index, Content = content })]
@@ -37,12 +39,13 @@ internal sealed record CheckedForm(
         edited.Description = Description;
         edited.Quantity = Quantity;
         edited.UseBy = UseBy;
+        edited.AvailabilityDescription = AvailabilityDescription;
         edited.Area = Area;
     }
 }
 
 internal sealed record ListingSummaryResponse(
-    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, bool HasExpired, Guid PhotoId);
+    Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, bool HasExpired, Guid? PhotoId);
 
 internal sealed record MemberListingsResponse(IReadOnlyList<ListingSummaryResponse> Listings, bool HasMore)
 {
@@ -58,8 +61,9 @@ internal sealed record MemberListingsResponse(IReadOnlyList<ListingSummaryRespon
 }
 
 internal sealed record NearbyListingResponse(
-    Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string Area, int DistanceKm, Guid PhotoId,
-    bool IsOnLoan, string MemberName, ReviewSummary? Reviews, VerificationSummary? Verification);
+    Guid Id, ListingKind Kind, string Title, string? Quantity, DateOnly? UseBy, string? AvailabilityDescription,
+    string Area, int DistanceKm, Guid? PhotoId, bool IsOnLoan, string MemberName,
+    ReviewSummary? Reviews, VerificationSummary? Verification);
 
 internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingResponse> Listings, bool HasMore)
 {
@@ -70,9 +74,9 @@ internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingR
             place,
             [
                 .. found.Where(listing => names.ContainsKey(listing.MemberId)).Select(listing => new NearbyListingResponse(
-                    listing.Id, listing.Kind, listing.Title, listing.Quantity, listing.UseBy, listing.Area, listing.DistanceKm,
-                    listing.PhotoId, listing.IsOnLoan, names[listing.MemberId], reviews.GetValueOrDefault(listing.MemberId),
-                    verified.GetValueOrDefault(listing.MemberId)))
+                    listing.Id, listing.Kind, listing.Title, listing.Quantity, listing.UseBy, listing.AvailabilityDescription,
+                    listing.Area, listing.DistanceKm, listing.PhotoId, listing.IsOnLoan, names[listing.MemberId],
+                    reviews.GetValueOrDefault(listing.MemberId), verified.GetValueOrDefault(listing.MemberId)))
             ],
             hasMore);
 }
@@ -84,19 +88,22 @@ internal sealed record NearbyResponse(string Place, IReadOnlyList<NearbyListingR
 /// <param name="Verification">What was checked about its owner, or null.</param>
 /// <param name="VouchCount">How many members vouch for its owner.</param>
 internal sealed record ListingResponse(
-    Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
-    bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds,
-    Guid MemberId, string MemberName, bool IsYours, int? DistanceKm, ReviewSummary? Reviews,
-    VerificationSummary? Verification, int VouchCount)
+    Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy,
+    string? AvailabilityDescription, string Area, bool IsAvailable, bool IsPromised, bool IsOnLoan, bool HasExpired,
+    DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
+    int? DistanceKm, ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount)
 {
     public static ListingResponse From(
         ListingDetails listing, MemberSummary member, MemberSummary? viewer, DateOnly today, bool isBlocked,
-        Dictionary<Guid, ReviewSummary> reviews, Dictionary<Guid, VerificationSummary> verified, int vouchCount) =>
-        new(
-            listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy, listing.Area,
-            listing.IsAvailable && !isBlocked, listing.IsPromised, listing.IsOnLoan, listing.UseBy < today, listing.PublishedAtUtc,
-            listing.PhotoIds, member.Id, member.DisplayName,
-            viewer?.Id == member.Id, member.DistanceKmFrom(viewer),
-            reviews.GetValueOrDefault(member.Id),
-            verified.GetValueOrDefault(member.Id), vouchCount);
+        Dictionary<Guid, ReviewSummary> reviews, Dictionary<Guid, VerificationSummary> verified, int vouchCount)
+    {
+        bool isYours = viewer?.Id == member.Id;
+        bool isAvailable = listing.IsAvailable && !isBlocked;
+        return new ListingResponse(
+            listing.Id, listing.Kind, listing.Title, listing.Description, listing.Quantity, listing.UseBy,
+            isAvailable || isYours ? listing.AvailabilityDescription : null, listing.Area, isAvailable,
+            listing.IsPromised, listing.IsOnLoan, listing.UseBy < today, listing.PublishedAtUtc,
+            listing.PhotoIds, member.Id, member.DisplayName, isYours, member.DistanceKmFrom(viewer),
+            reviews.GetValueOrDefault(member.Id), verified.GetValueOrDefault(member.Id), vouchCount);
+    }
 }

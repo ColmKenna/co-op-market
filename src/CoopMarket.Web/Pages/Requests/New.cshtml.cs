@@ -33,7 +33,7 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
     public bool HasOverdue => Loans.Any(loan => loan.IsOverdue);
 
     /// <summary>Whether the member can still ask for the listing.</summary>
-    public bool IsAvailable => Listing is { IsAvailable: true, HasExpired: false };
+    public bool IsAvailable => Listing is { Kind: not ListingKind.TimeOrSkills, IsAvailable: true, HasExpired: false };
 
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -44,7 +44,9 @@ public sealed class NewModel(CoopMarketApiClient apiClient) : PageModel
         Id = Guid.NewGuid();
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
         await LoadAsync(cancellationToken);
-        return Listing is { IsYours: true } ? RedirectToPage("/Listings/Details", new { id = ListingId }) : Page();
+        return Listing is { IsYours: true } or { Kind: ListingKind.TimeOrSkills }
+            ? RedirectToPage("/Listings/Details", new { id = ListingId })
+            : Page();
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)

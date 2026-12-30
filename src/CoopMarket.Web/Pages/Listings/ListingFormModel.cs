@@ -17,6 +17,7 @@ public abstract class ListingFormModel(CoopMarketApiClient apiClient, TimeProvid
     [BindProperty] public string? Description { get; set; }
     [BindProperty] public string? Quantity { get; set; }
     [BindProperty] public string? UseBy { get; set; }
+    [BindProperty] public string? AvailabilityDescription { get; set; }
     [BindProperty] public string? Place { get; set; }
     [BindProperty] public List<IFormFile> Photos { get; set; } = [];
 
@@ -27,6 +28,7 @@ public abstract class ListingFormModel(CoopMarketApiClient apiClient, TimeProvid
     public ListingDto? Existing { get; protected set; }
 
     public abstract ListingKind OfferedKind { get; }
+    public bool OffersHelp => OfferedKind == ListingKind.TimeOrSkills;
     public IReadOnlyList<string> Places { get; private set; } = [];
     public bool ApiFailed { get; protected set; }
 
@@ -40,7 +42,7 @@ public abstract class ListingFormModel(CoopMarketApiClient apiClient, TimeProvid
         today: _today,
         contextHint: "The last day it will be good. People can't find it after that.");
 
-    protected ListingInput Input => new(Title, Description, Quantity, UseBy, Place, Photos, KeepPhotos);
+    protected ListingInput Input => new(Title, Description, Quantity, UseBy, Place, Photos, KeepPhotos, AvailabilityDescription);
 
     protected async Task LoadPlacesAsync(CancellationToken cancellationToken)
     {

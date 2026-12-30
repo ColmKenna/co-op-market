@@ -175,7 +175,7 @@ internal static class SharingEndpoints
         if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
             return Results.Forbid(); // uploading may take a while, so the suspension could be newer than the call
         if (!Enum.TryParse(kind ?? nameof(ListingKind.Item), ignoreCase: true, out ListingKind parsed) || !Enum.IsDefined(parsed))
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = ["Choose Item or Produce."] });
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = [ListingFormValidator.InvalidKind] });
 
         (CheckedForm? details, Dictionary<string, string[]> errors) =
             await ListingFormValidator.CheckAsync(form, parsed, keptPhotos: 0, listings.Today, places, cleaner, cancellationToken);

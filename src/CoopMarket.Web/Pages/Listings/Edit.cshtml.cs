@@ -25,6 +25,7 @@ public sealed class EditModel(CoopMarketApiClient apiClient, TimeProvider clock)
             Description = Existing.Description;
             Quantity = Existing.Quantity;
             UseBy = Existing.UseBy?.ToString("O");
+            AvailabilityDescription = Existing.AvailabilityDescription;
             Place = Existing.Area;
             KeepPhotos = [.. Existing.PhotoIds];
         }

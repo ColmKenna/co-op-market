@@ -10,7 +10,9 @@ The sign-in server runs **Duende IdentityServer 8** and **ASP.NET Core Identity*
 - sign-in, registration, password reset, two-factor sign-in and external providers;
 - an admin console at `/Admin` for clients, APIs, scopes, users, roles, sessions and audit logs.
 
-The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Both are new. So far a member has a profile, can set the town or village nearest to them, and can list items to lend or surplus produce to share, with photos. Anyone can browse those listings by distance, without an account. A member can ask for a listing, its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. If the terms include money, whoever asked pays it by card before anything changes hands. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
+The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.Api`) for them. Members can set their nearest town or village, lend items, share surplus produce or offer time and skills. Anyone can browse nearby listings by distance and filter by kind. To offer help, choose **Offer time or skills** on the home page and describe what you can do, when you're usually free and where you can help. Photos are optional. **Withdraw offer** removes it from search immediately. You can offer it again from your profile.
+
+A member can ask to borrow an item or collect produce. Its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. If the terms include money, whoever asked pays it by card before anything changes hands. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).

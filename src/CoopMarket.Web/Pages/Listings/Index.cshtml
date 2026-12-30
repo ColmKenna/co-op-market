@@ -38,6 +38,7 @@
                 <option value="">Everything</option>
                 <option value="@ListingKind.Item" selected="@(Model.Kind == ListingKind.Item)">Items to borrow</option>
                 <option value="@ListingKind.Produce" selected="@(Model.Kind == ListingKind.Produce)">Produce to collect</option>
+                <option value="@ListingKind.TimeOrSkills" selected="@(Model.Kind == ListingKind.TimeOrSkills)">Time or skills</option>
             </select>
         </div>
         <button type="submit" class="btn btn-primary">Search</button>
@@ -58,7 +59,10 @@
             @foreach (var listing in found.Listings)
             {
                 <li>
-                    <img src="/listings/@listing.Id/photos/@listing.PhotoId" alt="" loading="lazy" />
+                    @if (listing.PhotoId is { } photoId)
+                    {
+                        <img src="/listings/@listing.Id/photos/@photoId" alt="" loading="lazy" />
+                    }
                     <div>
                         <a asp-page="/Listings/Details" asp-route-id="@listing.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@listing.Title</a>
                         @if (listing.IsOnLoan)
@@ -70,7 +74,11 @@
                         {
                             <div class="hint">@listing.Quantity, use by @useBy.ToString("d MMMM", CultureInfo.InvariantCulture)</div>
                         }
-                        <div class="hint">@(listing.Kind == ListingKind.Produce ? "Shared" : "Lent") by @listing.MemberName. @(TrustSignals.DescribeBriefly(listing.Verification) is { } verified ? verified + ". " : "")@(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet")</div>
+                        @if (listing.Kind == ListingKind.TimeOrSkills)
+                        {
+                            <div><strong>Time or skills</strong> · @listing.AvailabilityDescription</div>
+                        }
+                        <div class="hint">@(listing.Kind == ListingKind.Item ? "Lent" : "Shared") by @listing.MemberName. @(TrustSignals.DescribeBriefly(listing.Verification) is { } verified ? verified + ". " : "")@(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet")</div>
                     </div>
                 </li>
             }
@@ -96,7 +104,14 @@ else if (Model.Found is { } nothing)
         <h2>It's quiet around @nothing.Place</h2>
         @if (Model.WiderRadius is > 0 and var wider)
         {
-            <p>There is nothing @(Model.Kind == ListingKind.Item ? "to borrow " : Model.Kind == ListingKind.Produce ? "to collect " : "")within @Model.Radius km at the moment.</p>
+            @if (Model.Kind == ListingKind.TimeOrSkills)
+            {
+                <p>Nobody is offering time or skills within @Model.Radius km at the moment.</p>
+            }
+            else
+            {
+                <p>There is nothing @(Model.Kind == ListingKind.Item ? "to borrow " : Model.Kind == ListingKind.Produce ? "to collect " : "")within @Model.Radius km at the moment.</p>
+            }
             <a class="btn btn-secondary" asp-page="/Listings/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider" asp-route-kind="@Model.Kind" asp-route-availableOnly="@(Model.AvailableOnly ? "true" : null)">@(wider == CoopMarket.Web.Pages.Listings.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
         }
         else

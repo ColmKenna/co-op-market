@@ -23,6 +23,7 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
             listing.Property(x => x.Title).HasMaxLength(Listing.TitleMaxLength);
             listing.Property(x => x.Description).HasMaxLength(Listing.DescriptionMaxLength);
             listing.Property(x => x.Quantity).HasMaxLength(Listing.QuantityMaxLength);
+            listing.Property(x => x.AvailabilityDescription).HasMaxLength(Listing.AvailabilityDescriptionMaxLength);
             listing.ComplexProperty(x => x.Area, area => area.Property(x => x.Name).HasMaxLength(Area.NameMaxLength));
             listing.HasMany(x => x.Photos).WithOne().HasForeignKey(x => x.ListingId);
             listing.HasIndex(x => new { x.MemberId, x.PublishedAtUtc });
@@ -36,6 +37,7 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
                     x.Title,
                     x.Quantity,
                     x.UseBy,
+                    x.AvailabilityDescription,
                     x.Area.Name,
                     x.PromisedTo,
                     x.IsOnLoan,

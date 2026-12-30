@@ -26,6 +26,7 @@ public sealed class ListingFormValidatorTests
             description: "  Works well with two batteries.  ",
             quantity: "ignored for items",
             useBy: "not-a-date",
+            availabilityDescription: "ignored for items",
             place: "  cork  ",
             photos: CreatePhotoCollection(CreatePhotoFile("drill.jpg", ValidJpeg)));
 
@@ -38,6 +39,7 @@ public sealed class ListingFormValidatorTests
         Assert.Equal("Works well with two batteries.", details.Description);
         Assert.Null(details.Quantity);
         Assert.Null(details.UseBy);
+        Assert.Null(details.AvailabilityDescription);
         Assert.Equal("Cork", details.Area.Name);
         Assert.Single(details.Photos);
         Assert.NotEmpty(details.Photos[0]);
@@ -64,6 +66,37 @@ public sealed class ListingFormValidatorTests
         Assert.Equal(today.AddDays(3), details.UseBy);
         Assert.Equal("Galway", details.Area.Name);
         Assert.Single(details.Photos);
+    }
+
+    [Fact]
+    public async Task Should_AllowTimeOrSkillsWithoutPhotosAndIgnoreProduceFields()
+    {
+        string availability = new('a', Listing.AvailabilityDescriptionMaxLength);
+        ListingForm form = CreateForm(quantity: "ignored", useBy: "not-a-date", availabilityDescription: $"  {availability}  ");
+
+        (CheckedForm? details, Dictionary<string, string[]> errors) =
+            await CheckAsync(form, ListingKind.TimeOrSkills, keptPhotos: 0);
+
+        Assert.Empty(errors);
+        Assert.NotNull(details);
+        Assert.Equal(availability, details.AvailabilityDescription);
+        Assert.Null(details.Quantity);
+        Assert.Null(details.UseBy);
+        Assert.Empty(details.Photos);
+    }
+
+    [Fact]
+    public async Task Should_RequireGeneralAvailabilityWithinTheLimitForTimeOrSkills()
+    {
+        foreach (string? availability in new[] { null, "   ", new string('a', Listing.AvailabilityDescriptionMaxLength + 1) })
+        {
+            ListingForm form = CreateForm(availabilityDescription: availability);
+            (CheckedForm? details, Dictionary<string, string[]> errors) =
+                await CheckAsync(form, ListingKind.TimeOrSkills, keptPhotos: 0);
+
+            Assert.Null(details);
+            Assert.Equal("availabilityDescription", Assert.Single(errors).Key);
+        }
     }
 
     [Theory]
@@ -317,9 +350,10 @@ public sealed class ListingFormValidatorTests
         string? description = "Sturdy stainless steel fork.",
         string? quantity = null,
         string? useBy = null,
+        string? availabilityDescription = null,
         string? place = "Cork",
         IFormFileCollection? photos = null) =>
-        new(title, description, quantity, useBy, place, photos ?? CreatePhotoCollection());
+        new(title, description, quantity, useBy, availabilityDescription, place, photos ?? CreatePhotoCollection());
 
     private static FormFileCollection CreatePhotoCollection(params IFormFile[] files)
     {

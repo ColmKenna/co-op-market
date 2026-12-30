@@ -10,6 +10,8 @@ internal sealed record NearbyListingsQuery(string? Place, int RadiusKm, ListingK
 
 internal static class ListingFormValidator
 {
+    public const string InvalidKind = "Choose Item, Produce or TimeOrSkills.";
+
     public static (Area? Centre, Dictionary<string, string[]> Errors) CheckNearby(
         NearbyListingsQuery query, PlaceDirectory places)
     {
@@ -20,7 +22,7 @@ internal static class ListingFormValidator
         if (query.RadiusKm is < 1 or > SharingEndpoints.MaxRadiusKm)
             errors["radiusKm"] = [$"Choose a distance of 1 to {SharingEndpoints.MaxRadiusKm} km."];
         if (query.Kind is { } wanted && !Enum.IsDefined(wanted))
-            errors["kind"] = ["Choose Item or Produce."];
+            errors["kind"] = [InvalidKind];
         PageNumberValidation.AddErrorIfInvalid(query.Page, errors);
         return (centre, errors);
     }
@@ -35,14 +37,19 @@ internal static class ListingFormValidator
         (string? quantity, DateOnly? useBy) = kind == ListingKind.Produce
             ? CheckProduceFields(form, today, errors)
             : (null, null);
-        CheckPhotos(form.Photos, keptPhotos, errors);
+        bool offersHelp = kind == ListingKind.TimeOrSkills;
+        string? availability = offersHelp ? form.AvailabilityDescription?.Trim() : null;
+        if (offersHelp && (string.IsNullOrEmpty(availability) || availability.Length > Listing.AvailabilityDescriptionMaxLength))
+            errors["availabilityDescription"] = [$"Say when you can help, in up to {Listing.AvailabilityDescriptionMaxLength} characters."];
+
+        CheckPhotos(form.Photos, keptPhotos, offersHelp, errors);
         if (errors.Count > 0)
             return (null, errors);
 
         IReadOnlyList<byte[]>? photos = await CleanPhotosAsync(form.Photos, cleaner, errors, cancellationToken);
         return photos is null
             ? (null, errors)
-            : (new CheckedForm(title, description, quantity, useBy, area!, photos), errors);
+            : (new CheckedForm(title, description, quantity, useBy, availability, area!, photos), errors);
     }
 
     private static (string Title, string Description, Area? Area) CheckCoreFields(
@@ -73,10 +80,11 @@ internal static class ListingFormValidator
         return (quantity, null);
     }
 
-    private static void CheckPhotos(IFormFileCollection photos, int keptPhotos, Dictionary<string, string[]> errors)
+    private static void CheckPhotos(IFormFileCollection photos, int keptPhotos, bool optional, Dictionary<string, string[]> errors)
     {
-        if (keptPhotos + photos.Count is 0 or > Listing.MaxPhotos)
-            errors["photos"] = [$"Have 1 to {Listing.MaxPhotos} photos."];
+        int count = keptPhotos + photos.Count;
+        if ((!optional && count == 0) || count > Listing.MaxPhotos)
+            errors["photos"] = [optional ? $"Have up to {Listing.MaxPhotos} photos." : $"Have 1 to {Listing.MaxPhotos} photos."];
         else if (photos.Any(photo => photo.Length > PhotoCleaner.MaxUploadBytes))
             errors["photos"] = [$"Each photo can be up to {PhotoCleaner.MaxUploadBytes / 1024 / 1024} MB."];
     }

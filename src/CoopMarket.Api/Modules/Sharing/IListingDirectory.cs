@@ -32,8 +32,8 @@ internal interface IListingDirectory
 
 /// <param name="Id">The listing.</param>
 /// <param name="MemberId">Who offers it.</param>
-/// <param name="Kind">Whether it is lent or given away.</param>
+/// <param name="Kind">What the member offers.</param>
 /// <param name="Title">What it is.</param>
 /// <param name="Description">What its owner wrote about it.</param>
-/// <param name="CanBeAskedFor">Whether it is available, and not past its date.</param>
+/// <param name="CanBeAskedFor">Whether the listing is available to borrow or collect.</param>
 internal sealed record ListingOffer(Guid Id, Guid MemberId, ListingKind Kind, string Title, string Description, bool CanBeAskedFor);

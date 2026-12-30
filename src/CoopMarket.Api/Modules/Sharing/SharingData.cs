@@ -22,7 +22,8 @@ internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
         [
             new ExportSection("listings", "Your listings", listings.Select(listing => new
             {
-                listing.Title, listing.Kind, listing.Description, listing.Quantity, listing.UseBy, TownOrVillage = listing.Area.Name,
+                listing.Title, listing.Kind, listing.Description, listing.Quantity, listing.UseBy,
+                listing.AvailabilityDescription, TownOrVillage = listing.Area.Name,
                 listing.IsAvailable, listing.IsOnLoan, PublishedAt = listing.PublishedAtUtc,
                 Photos = photos[listing.Id].Select(id => new ExportPhoto(id, token => ReadAsync(id, token))).ToArray()
             }).ToArray())

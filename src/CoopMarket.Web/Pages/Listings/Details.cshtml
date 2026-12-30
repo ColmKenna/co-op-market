@@ -17,35 +17,55 @@
         <partial name="_ApiFailed" />
     }
     bool isProduce = listing.Kind == ListingKind.Produce;
+    bool offersHelp = listing.Kind == ListingKind.TimeOrSkills;
+    string attribution = listing.Kind == ListingKind.Item ? "Lent" : "Shared";
     <section class="card">
         <h1>@listing.Title</h1>
-        <p>
-            @(listing.IsOnLoan ? "On loan"
-                : listing.IsPromised ? "Promised to someone"
-                : !listing.IsAvailable ? "Not available at the moment"
-                : listing.HasExpired ? "Past its date"
-                : isProduce ? "Available to collect" : "Available to borrow").
-            Pickup near @listing.Area.
-        </p>
+        @if (offersHelp)
+        {
+            <p>Time or skills near @listing.Area.</p>
+            @if (listing.AvailabilityDescription is { } availability)
+            {
+                <p><strong>General availability</strong> · @availability</p>
+            }
+            @if (!listing.IsAvailable)
+            {
+                <p>@(listing.IsYours ? "Offer withdrawn." : "Not available at the moment.")</p>
+            }
+        }
+        else
+        {
+            <p>
+                @(listing.IsOnLoan ? "On loan"
+                    : listing.IsPromised ? "Promised to someone"
+                    : !listing.IsAvailable ? "Not available at the moment"
+                    : listing.HasExpired ? "Past its date"
+                    : isProduce ? "Available to collect" : "Available to borrow").
+                Pickup near @listing.Area.
+            </p>
+        }
         @if (listing.UseBy is { } useBy)
         {
             <p>@listing.Quantity. Use by @useBy.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).</p>
         }
-        <div class="photos">
-            @for (int i = 0; i < listing.PhotoIds.Count; i++)
-            {
-                <img src="/listings/@listing.Id/photos/@listing.PhotoIds[i]" alt="Photo @(i + 1) of @listing.PhotoIds.Count: @listing.Title" />
-            }
-        </div>
+        @if (listing.PhotoIds.Count > 0)
+        {
+            <div class="photos">
+                @for (int i = 0; i < listing.PhotoIds.Count; i++)
+                {
+                    <img src="/listings/@listing.Id/photos/@listing.PhotoIds[i]" alt="Photo @(i + 1) of @listing.PhotoIds.Count: @listing.Title" />
+                }
+            </div>
+        }
         <p class="multiline">@listing.Description</p>
         <p>
             @if (User.Identity?.IsAuthenticated == true)
             {
-                <text>@(isProduce ? "Shared" : "Lent") by <a asp-page="/Members/Profile" asp-route-id="@listing.MemberId">@listing.MemberName</a>.</text>
+                <text>@attribution by <a asp-page="/Members/Profile" asp-route-id="@listing.MemberId">@listing.MemberName</a>.</text>
             }
             else
             {
-                <text>@(isProduce ? "Shared" : "Lent") by @listing.MemberName. @TrustSignals.Describe(listing.Verification) @(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) + "." : "No reviews yet.")</text>
+                <text>@attribution by @listing.MemberName. @TrustSignals.Describe(listing.Verification) @(listing.Reviews is { } reviews ? TrustSignals.Describe(reviews) + "." : "No reviews yet.")</text>
             }
             Listed on @listing.PublishedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture).
         </p>
@@ -63,7 +83,7 @@
         {
             <p><a class="btn btn-primary" asp-page="/Requests/New" asp-route-listing="@listing.Id">@(isProduce ? "Ask for some" : "Ask to borrow")</a></p>
         }
-        @if (listing.IsAvailable && !listing.HasExpired && User.Identity?.IsAuthenticated != true)
+        @if (!offersHelp && listing.IsAvailable && !listing.HasExpired && User.Identity?.IsAuthenticated != true)
         {
             <details class="prompt">
                 <summary class="btn btn-primary">@(isProduce ? "Ask for some" : "Ask to borrow")</summary>
@@ -113,6 +133,8 @@
         <section class="card">
             <h2>Your listing</h2>
             <p>@(Model.IsSuspended ? "Nobody else can see it while your account is suspended."
+                   : offersHelp && listing.IsAvailable ? "Withdrawing your offer removes it from search immediately. It stays on your profile."
+                   : offersHelp ? "Your offer no longer appears in search. You can edit it here before you offer it again."
                    : !listing.IsAvailable ? "People browsing don't see it, but it stays on your profile. Mark it available when you have it again."
                    : listing.HasExpired ? "People browsing don't see it any more, because it is past its date. If it is still good, edit the date."
                    : "If you can't offer it for a while, mark it unavailable. It stays on your profile.")</p>
@@ -121,7 +143,9 @@
                 <p><a class="btn btn-secondary" asp-page="/Listings/Edit" asp-route-id="@listing.Id">Edit</a></p>
                 <form method="post" asp-page-handler="Availability" asp-route-id="@listing.Id">
                     <input type="hidden" name="isAvailable" value="@(listing.IsAvailable ? "false" : "true")" />
-                    <button type="submit" class="btn btn-secondary">@(listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>
+                    <button type="submit" class="btn btn-secondary">@(offersHelp
+                        ? listing.IsAvailable ? "Withdraw offer" : "Offer again"
+                        : listing.IsAvailable ? "Mark unavailable" : "Mark available")</button>
                 </form>
             }
             <details>

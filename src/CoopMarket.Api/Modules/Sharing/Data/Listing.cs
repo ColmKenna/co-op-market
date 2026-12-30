@@ -12,7 +12,10 @@ public enum ListingKind
     Item = 0,
 
     /// <summary>Surplus food to give away.</summary>
-    Produce = 1
+    Produce = 1,
+
+    /// <summary>Help a member offers in their own time.</summary>
+    TimeOrSkills = 2
 }
 
 /// <summary>Something a member offers to others.</summary>
@@ -21,6 +24,7 @@ internal sealed class Listing
     public const int TitleMaxLength = 100;
     public const int DescriptionMaxLength = 2000;
     public const int QuantityMaxLength = 50;
+    public const int AvailabilityDescriptionMaxLength = 200;
     public const int MaxPhotos = 5;
 
     /// <summary>Chosen by the caller, so that sending the same listing twice makes one.</summary>
@@ -37,7 +41,10 @@ internal sealed class Listing
     /// <summary>The last day the produce is good, in Ireland. Null for an item.</summary>
     public DateOnly? UseBy { get; set; }
 
-    /// <summary>Roughly where to collect it.</summary>
+    /// <summary>When the member can help, in their own words. Only for time or skills.</summary>
+    public string? AvailabilityDescription { get; set; }
+
+    /// <summary>Roughly where to collect something or find help.</summary>
     public required Area Area { get; set; }
 
     /// <summary>What the member chose. The listing is offered only while it isn't promised as well.</summary>

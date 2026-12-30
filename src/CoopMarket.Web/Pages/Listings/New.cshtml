@@ -2,8 +2,12 @@
 @using CoopMarket.Web.Services
 @model NewModel
 @{
-    bool isProduce = Model.OfferedKind == ListingKind.Produce;
-    ViewData["Title"] = isProduce ? "Share produce" : "Lend an item";
+    ViewData["Title"] = Model.OfferedKind switch
+    {
+        ListingKind.TimeOrSkills => "Offer time or skills",
+        ListingKind.Produce => "Share produce",
+        _ => "Lend an item"
+    };
     ViewData["HasForm"] = true;
 }
 
@@ -14,7 +18,11 @@
 
 <section class="card">
     <h1>@ViewData["Title"]</h1>
-    @if (isProduce)
+    @if (Model.OffersHelp)
+    {
+        <p>Let neighbours and local project organisers know how you can help and when you're usually free.</p>
+    }
+    else if (Model.OfferedKind == ListingKind.Produce)
     {
         <p>For home-grown food you have too much of. Nobody has to give it back. To lend something instead, <a asp-page="/Listings/New" asp-route-kind="@ListingKind.Item">lend an item</a>.</p>
     }
@@ -22,12 +30,18 @@
     {
         <p>For something you want back. To give away home-grown food, <a asp-page="/Listings/New" asp-route-kind="@ListingKind.Produce">share produce</a>.</p>
     }
-    <partial name="_ValidationAlert" model="@("Your listing isn't published yet. Correct the fields below, and choose your photos again.")" />
+    @if (!Model.OffersHelp)
+    {
+        <p>To volunteer your help, <a asp-page="/Listings/New" asp-route-kind="@ListingKind.TimeOrSkills">offer time or skills</a>.</p>
+    }
+    <partial name="_ValidationAlert" model="@(Model.OffersHelp && Model.Photos.Count == 0
+        ? "Your offer isn't published yet. Correct the fields below."
+        : "Your listing isn't published yet. Correct the fields below, and choose your photos again.")" />
     <form method="post" enctype="multipart/form-data" class="form-stack">
         <input type="hidden" name="id" value="@Model.Id" />
         <input type="hidden" name="kind" value="@Model.OfferedKind" />
         <partial name="_ListingFields" model="Model" />
-        <p class="hint">Anyone can see your listing, its pickup area and your public name, even without an account.</p>
+        <p class="hint">Anyone can see your listing, @(Model.OffersHelp ? "your general availability and area" : "its pickup area") and your public name, even without an account.</p>
         <div><button type="submit" class="btn btn-primary">Publish</button></div>
     </form>
     <partial name="_PlaceOptions" model="Model.Places" />

@@ -54,8 +54,13 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
         // An account without a public name has no profile to ask from.
         if (User.HasDisplayName() && !Listing.IsYours)
         {
-            await LoadViewerEligibilityAsync(id, Listing, suspensionTask, cancellationToken);
-            return;
+            if (Listing.Kind != ListingKind.TimeOrSkills)
+            {
+                await LoadViewerEligibilityAsync(id, Listing, suspensionTask, cancellationToken);
+                return;
+            }
+
+            AskForLocation = await apiClient.ShouldAskForLocationAsync(Listing.DistanceKm, cancellationToken);
         }
 
         IsSuspended = await suspensionTask is not null;

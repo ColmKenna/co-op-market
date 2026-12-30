@@ -59,7 +59,7 @@ public sealed partial class CoopMarketApiClient
                 foreach ((string name, string? value) in others.Select(field => (field.Name, (string?)field.Value)).Concat(
                          [
                              ("title", input.Title), ("description", input.Description), ("quantity", input.Quantity),
-                             ("useBy", input.UseBy), ("place", input.Place)
+                             ("useBy", input.UseBy), ("place", input.Place), ("availabilityDescription", input.AvailabilityDescription)
                          ]))
                     form.Add(new StringContent(value ?? ""), name);
                 AddPhotos(form, input.Photos, token);
