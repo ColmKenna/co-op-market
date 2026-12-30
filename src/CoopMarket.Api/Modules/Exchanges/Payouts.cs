@@ -31,7 +31,8 @@ internal sealed class Payouts(
     /// </summary>
     public static readonly Expression<Func<Exchange, bool>> IsWaiting = exchange =>
         exchange.Payment!.PaidAtUtc != null && exchange.Payment.TransferId == null &&
-        (exchange.Payment.NextTransferAtUtc != null || exchange.Payment.NetCents > (exchange.Payment.RefundCents ?? 0)) &&
+        (exchange.Payment.NextTransferAtUtc != null ||
+         exchange.Payment.NetCents > (exchange.Payment.RefundCents ?? 0) - (exchange.Payment.PlatformRefundCents ?? 0)) &&
         (exchange.Status == ExchangeStatus.OnLoan || exchange.Status == ExchangeStatus.Completed ||
          exchange.Status == ExchangeStatus.NotReturned);
 
@@ -39,7 +40,10 @@ internal sealed class Payouts(
     {
         PayoutAccount? account = await FindAsync(memberId, cancellationToken);
         long waiting = await db.Exchanges.Where(exchange => exchange.Request.SharerId == memberId).Where(IsWaiting)
-            .SumAsync(exchange => (long)exchange.Payment!.NetCents! - (exchange.Payment.RefundCents ?? 0), cancellationToken);
+            .SumAsync(
+                exchange => (long)exchange.Payment!.NetCents! - (exchange.Payment.RefundCents ?? 0) +
+                            (exchange.Payment.PlatformRefundCents ?? 0),
+                cancellationToken);
         return new(provider.IsConfigured, account?.Status ?? PayoutStatus.NotStarted, waiting, account?.FailedAtUtc);
     }
 

@@ -7,6 +7,7 @@ using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -16,10 +17,11 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
 {
     private readonly SharingPaymentTests.Checkout _checkout = new();
     private readonly Provider _provider = new();
+    private readonly SharingPaymentOptions _options = new();
     private string Path => $"/api/v1/exchanges/{RequestId}";
 
     protected override void ConfigureTestServices(IServiceCollection services) =>
-        services.AddSingleton<ISharingCheckout>(_checkout).AddSingleton<IPayoutProvider>(_provider);
+        services.AddSingleton<ISharingCheckout>(_checkout).AddSingleton<IPayoutProvider>(_provider).AddSingleton(Options.Create(_options));
 
     public override async Task InitializeAsync()
     {
@@ -84,6 +86,43 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
         await WaitForTransferAsync();
         Assert.Single(await AlertsAsync(Alice), alert => Read(alert) == ("SharingPaymentReceived", RequestId, "Ladder", "Bobby"));
         Assert.DoesNotContain(await AlertsAsync(Alice), alert => Read(alert).Item1 == "PayoutSetupNeeded");
+    }
+
+    [Fact]
+    public async Task Should_KeepTheCommissionThatTheSharerSaw_When_TheRateChanges()
+    {
+        await SetUpAsync();
+        _options.CommissionPercent = 5;
+        Guid terms = await ProposePriceAsync();
+        JsonElement exchange = await ExchangeAsync(Alice);
+        Assert.Equal(5, exchange.GetProperty("commissionPercent").GetDecimal());
+        Assert.Equal(1188, exchange.GetProperty("proposed").GetProperty("netCents").GetInt32());
+
+        _options.CommissionPercent = 10;
+        await PayAsync(terms);
+        Assert.Equal((1250, 62, 1188), await SplitAsync());
+
+        // Another date for the same money is fine, although it is paid already.
+        Guid later = await ProposePriceAsync("2026-07-12");
+        Assert.Equal(1188, (await ExchangeAsync(Alice)).GetProperty("proposed").GetProperty("netCents").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, await AgreeAsync(Bob, later));
+        await HandOverAsync(later);
+        await WaitForTransferAsync();
+        Assert.Equal(1188, Assert.Single(_provider.Sent.Values).Cents);
+        Assert.Equal((1250, 62, 1188), await SplitAsync());
+    }
+
+    [Fact]
+    public async Task Should_UseTheNewRate_For_AnotherAmount()
+    {
+        _options.CommissionPercent = 5;
+        Assert.Equal(HttpStatusCode.NoContent, await AgreeAsync(Bob, await ProposePriceAsync()));
+        _options.CommissionPercent = 10;
+        Guid terms = await ProposePriceAsync(amount: "20");
+        await PayAsync(terms);
+        Assert.Equal((2000, 200, 1800), await SplitAsync());
+        await HandOverAsync(terms);
+        Assert.Equal(("NotStarted", 1800), await PayoutsAsync());
     }
 
     [Fact]
@@ -231,12 +270,20 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
             db => db.PayoutAccounts.AnyAsync(account => account.NextCheckAtUtc == null)));
     }
 
-    private async Task<Guid> ProposePriceAsync()
+    private async Task<Guid> ProposePriceAsync(string returnBy = "2026-07-10", string amount = "12.50")
     {
         var id = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync(
-            $"{Path}/proposals/{id}", new { inReturn = "Nothing", amount = "12.50", returnBy = "2026-07-10" })));
+            $"{Path}/proposals/{id}", new { inReturn = "Nothing", amount, returnBy })));
         return id;
+    }
+
+    /// <summary>What Bob paid, what the platform keeps and what Alice gets.</summary>
+    private async Task<(int Gross, int Platform, int Net)> SplitAsync()
+    {
+        JsonElement payment = (await ExchangeAsync(Alice)).GetProperty("payment");
+        return (payment.GetProperty("grossCents").GetInt32(), payment.GetProperty("platformShareCents").GetInt32(),
+            payment.GetProperty("netCents").GetInt32());
     }
 
     private async Task PayAsync(Guid terms)

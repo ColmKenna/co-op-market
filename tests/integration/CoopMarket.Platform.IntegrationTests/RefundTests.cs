@@ -6,6 +6,7 @@ using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -16,11 +17,13 @@ public sealed class RefundTests(SqlServerFixture sqlServer) : BorrowedLadderTest
     private readonly SharingPaymentTests.Checkout _checkout = new();
     private readonly PayoutTests.Provider _payouts = new() { Status = PayoutStatus.Ready };
     private readonly Provider _provider = new();
+    private readonly SharingPaymentOptions _options = new();
     private HttpClient _moderator = null!;
     private string Path => $"/api/v1/exchanges/{RequestId}";
 
     protected override void ConfigureTestServices(IServiceCollection services) =>
-        services.AddSingleton<ISharingCheckout>(_checkout).AddSingleton<IPayoutProvider>(_payouts).AddSingleton<IRefundProvider>(_provider);
+        services.AddSingleton<ISharingCheckout>(_checkout).AddSingleton<IPayoutProvider>(_payouts).AddSingleton<IRefundProvider>(_provider)
+            .AddSingleton(Options.Create(_options));
 
     public override async Task InitializeAsync()
     {
@@ -97,6 +100,39 @@ public sealed class RefundTests(SqlServerFixture sqlServer) : BorrowedLadderTest
     }
 
     [Fact]
+    public async Task Should_GiveBackTheSamePartOfTheCommission_When_TheOwnerWasPaid()
+    {
+        _options.CommissionPercent = 5;
+        await SetUpPayoutsAsync();
+        await LendAsync();
+        await WaitForAsync(() => Task.FromResult(_payouts.Sent.Count == 1));
+        Assert.Equal(1188, Assert.Single(_payouts.Sent.Values).Cents);
+        await RaiseAsync();
+        await DisputeAsync(Bob);
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(TryDecideAsync("5.00")));
+        await WaitForRefundAsync("Refunded");
+
+        // Bob gets 500 back: 475 from Alice, and 25 of the platform's 62.
+        Assert.Equal((ClaimId, 500), Assert.Single(_provider.Sent));
+        Assert.Equal((Assert.Single(_payouts.Sent.Keys), 475), Assert.Single(_provider.TakenBack));
+        JsonElement payment = (await ExchangeAsync(Alice)).GetProperty("payment");
+        Assert.Equal((37, 713), (payment.GetProperty("platformShareCents").GetInt32(), payment.GetProperty("netCents").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Should_KeepNoCommission_When_ItIsCancelled()
+    {
+        _options.CommissionPercent = 5;
+        await PayAsync(await ProposePriceAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await CloseAsync(Alice, "It broke"));
+        await WaitForRefundAsync("Refunded");
+
+        Assert.Equal((RequestId, 1250), Assert.Single(_provider.Sent));
+        JsonElement payment = (await ExchangeAsync(Alice)).GetProperty("payment");
+        Assert.Equal((0, 0), (payment.GetProperty("platformShareCents").GetInt32(), payment.GetProperty("netCents").GetInt32()));
+    }
+
+    [Fact]
     public async Task Should_RefundNothing_When_NothingWasPaid()
     {
         await HandOverAsync();
@@ -108,10 +144,13 @@ public sealed class RefundTests(SqlServerFixture sqlServer) : BorrowedLadderTest
     }
 
     [Theory]
-    [InlineData("5", 750)]
-    [InlineData("12.50", 0)]
-    public async Task Should_PassOnOnlyTheRest_When_TheOwnerHadNothingYet(string refund, int rest)
+    [InlineData("5", 0, 750)]
+    [InlineData("12.50", 0, 0)]
+    [InlineData("5", 5, 713)]
+    [InlineData("12.50", 5, 0)]
+    public async Task Should_PassOnOnlyTheRest_When_TheOwnerHadNothingYet(string refund, int commission, int rest)
     {
+        _options.CommissionPercent = commission;
         await LendAsync();
         await RaiseAsync();
         await DisputeAsync(Bob);

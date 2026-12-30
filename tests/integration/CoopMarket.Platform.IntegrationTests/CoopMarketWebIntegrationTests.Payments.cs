@@ -52,6 +52,48 @@ public sealed partial class CoopMarketWebIntegrationTests
     }
 
     [Theory]
+    [InlineData(true, "Ally gets their share once both of you confirm")]
+    [InlineData(false, "Your share is €1,187.50, after coop-market's commission of €62.50. You get it once both of you confirm")]
+    public async Task Should_ShowTheCommission_Once_ItIsPaid(bool isYours, string text)
+    {
+        string paid = Paid.Replace("\"platformShareCents\":0,\"netCents\":125000", "\"platformShareCents\":6250,\"netCents\":118750");
+        using StubApi api = PaidExchangeApi(isYours, "\"commissionPercent\":5.0," + paid);
+        string html = await GetPaymentPageAsync(api);
+
+        Assert.Contains(text, html);
+        // The amount can't change any more.
+        Assert.DoesNotContain("coop-market keeps", html);
+    }
+
+    [Theory]
+    [InlineData(true, "coop-market keeps 2.5%, and Ally gets the rest.")]
+    [InlineData(false, "coop-market keeps 2.5%, and you get the rest.")]
+    public async Task Should_ShowTheCommission_Before_TheyAgree(bool isYours, string hint)
+    {
+        using StubApi api = PaidExchangeApi(
+            isYours, "\"commissionPercent\":2.50," + Unpaid, proposed: OtherAmount.Replace("500}", "500,\"netCents\":488}"));
+        api.Others[ExchangeAddress] = api.Others[ExchangeAddress].Replace("\"amountCents\":125000", "\"amountCents\":125000,\"netCents\":121875");
+        string html = await GetPaymentPageAsync(api);
+
+        Assert.Contains(hint, html);
+        // Whoever pays only has to know the price.
+        Assert.Equal(!isYours, html.Contains("<dd>€4.88, after coop-market's commission of €0.12</dd>"));
+        Assert.Equal(!isYours, html.Contains(
+            "Waiting for Ally to pay €1,250.00. Your share is €1,218.75, after coop-market's commission of €31.25. We tell you once it is paid."));
+    }
+
+    [Theory]
+    [InlineData(Unpaid)]
+    [InlineData(Paid)]
+    public async Task Should_NotMentionACommission_When_ThereIsNone(string payment)
+    {
+        using StubApi api = PaidExchangeApi(isYours: false, "\"commissionPercent\":0," + payment, proposed: OtherAmount.Replace("500}", "500,\"netCents\":500}"));
+        string html = await GetPaymentPageAsync(api);
+        Assert.DoesNotContain("commission", html);
+        Assert.DoesNotContain("coop-market keeps", html);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Should_ShowNoPayment_When_TheTermsIncludeNoMoney(bool paymentsEnabled)

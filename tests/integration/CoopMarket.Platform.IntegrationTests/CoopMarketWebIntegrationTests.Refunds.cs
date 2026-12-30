@@ -146,6 +146,15 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Equal(isTold, html.Contains("Someone is waiting for their money"));
     }
 
+    [Fact]
+    public async Task Should_TellTheModerator_That_TheCommissionShrinksToo()
+    {
+        using var api = new StubApi(
+            HttpStatusCode.OK, WithPayment(Paid.Replace("\"platformShareCents\":0,\"netCents\":125000", "\"platformShareCents\":6250,\"netCents\":118750")));
+        string html = WebUtility.HtmlDecode((await GetAsync(api, "/moderation" + ClaimPath, "mod|api")).Html);
+        Assert.Contains("Up to €1,250.00. It goes back to their card. Ally and coop-market each get less, in proportion.", html);
+    }
+
     private static string WithRefund(string exchange, string status) => exchange.Replace(
         "\"checkoutOpen\":false",
         $"\"checkoutOpen\":false,\"refunds\":[{{\"cents\":50000,\"status\":\"{status}\",\"refundedAtUtc\":{(status == "Refunded" ? "\"2026-07-02T10:00:00+00:00\"" : "null")}}}]");

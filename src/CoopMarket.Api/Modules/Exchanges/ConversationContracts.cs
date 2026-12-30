@@ -47,7 +47,10 @@ internal sealed record LoanResponse(Guid Id, string ListingTitle, string? Member
 /// <param name="IsYours">Whether whoever asks proposed them.</param>
 /// <param name="InReturn">What the seeker gives in return.</param>
 /// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
-internal sealed record TermsResponse(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents);
+/// <param name="AmountCents">What the seeker pays, or null for no money.</param>
+/// <param name="NetCents">What the sharer gets of it, without the platform's commission.</param>
+internal sealed record TermsResponse(
+    Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents, int? NetCents);
 
 /// <param name="Id">The message.</param>
 /// <param name="IsYours">Whether whoever asks wrote it.</param>
@@ -82,6 +85,7 @@ internal sealed record MessageResponse(
 /// <param name="CanGiveUp">Whether whoever asks may close the loan, because the item isn't coming back.</param>
 /// <param name="AskedDueOn">The later last day that the borrower asks for, until the owner answers.</param>
 /// <param name="HandoverPlan">How they want to hand it over, or null.</param>
+/// <param name="CommissionPercent">How much of the money in new terms the platform keeps.</param>
 /// <param name="Payouts">Whether the owner, when they ask, can get the money in this exchange. Null when there is none to get.</param>
 internal sealed record ExchangeResponse(
     ExchangeStatus Status, TermsResponse? Agreed, DateTimeOffset? AgreedAtUtc, TermsResponse? Proposed, bool? ClosedByYou,
@@ -89,4 +93,4 @@ internal sealed record ExchangeResponse(
     DateOnly? DueOn, bool IsOverdue, DateTimeOffset? ReturnedAtUtc, bool WasMemberUnavailable, bool IsOtherSuspended, ReviewResponse? YourReview, ReviewResponse? TheirReview,
     IReadOnlyList<MessageResponse> Messages, IReadOnlyList<ClaimResponse> Claims, IReadOnlyList<ClaimKind> PossibleClaims,
     bool CanGiveUp, DateOnly? AskedDueOn, HandoverPlanResponse? HandoverPlan, PaymentResponse? Payment, bool PaymentsEnabled,
-    PayoutStatus? Payouts);
+    decimal CommissionPercent, PayoutStatus? Payouts);

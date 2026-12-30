@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-/// <param name="NetCents">What the sharer gets, without what goes back to the seeker.</param>
+/// <param name="PlatformShareCents">What the platform keeps, without what goes back to the seeker.</param>
+/// <param name="NetCents">What the sharer gets, without what goes back to the seeker. Null until it is paid.</param>
 /// <param name="PassedOnAtUtc">When the sharer's part went to their account at Stripe, or null while we still hold it.</param>
 /// <param name="Refunds">What goes back to the seeker, oldest first.</param>
 internal sealed record PaymentResponse(
@@ -15,7 +16,7 @@ internal sealed record PaymentResponse(
 {
     /// <param name="exchange">With its refunds.</param>
     public static PaymentResponse? From(Exchange exchange) => exchange.Payment is not { } payment ? null :
-        new(payment.GrossCents, payment.PlatformShareCents, payment.ShareCents, payment.PaidAtUtc,
+        new(payment.GrossCents, payment.KeptCents, payment.ShareCents, payment.PaidAtUtc,
             payment is { SessionId: not null, PaidAtUtc: null }, payment.TransferredAtUtc,
             [
                 .. exchange.Refunds.OrderBy(refund => refund.AskedAtUtc)

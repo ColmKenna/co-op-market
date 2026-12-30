@@ -172,7 +172,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         Assert.Equal(("You", "Bobby"), (request.GetProperty("offeredBy").GetString(), request.GetProperty("askedBy").GetString()));
         Assert.Equal("Completed", request.GetProperty("exchange").GetProperty("status").GetString());
         JsonElement payment = request.GetProperty("exchange").GetProperty("payment");
-        Assert.Equal(750, payment.GetProperty("netCents").GetInt32());
+        Assert.Equal((37, 713), (payment.GetProperty("platformShareCents").GetInt32(), payment.GetProperty("netCents").GetInt32()));
         Assert.Equal(500, Assert.Single(payment.GetProperty("refunds").EnumerateArray()).GetProperty("cents").GetInt32());
         Assert.Equal(
             [("You", "See you & your van"), ("Bobby", "I will bring it back")],
@@ -348,7 +348,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         await WithAsync<ExchangesDbContext, int>(async db =>
         {
             Exchange exchange = await db.Exchanges.SingleAsync(loan => loan.Id == RequestId);
-            exchange.Payment = new SharingPayment { GrossCents = 1250 };
+            exchange.Payment = new SharingPayment { GrossCents = 1250, PlatformShareCents = 62 };
             exchange.Payment.Complete(now);
             exchange.Refund(ClaimId, 500, now);
             db.PayoutAccounts.AddRange(

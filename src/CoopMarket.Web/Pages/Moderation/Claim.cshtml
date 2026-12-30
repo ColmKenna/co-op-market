@@ -194,7 +194,7 @@
                         <div class="field">
                             <label for="refund">How much does @claim.Borrower get back, in euro? (optional)</label>
                             <input id="refund" name="refund" type="text" inputmode="decimal" value="@Model.Refund" aria-describedby="refund-hint refund-error" />
-                            <span id="refund-hint" class="hint">Up to @Euro.Describe(refundable). It goes back to their card, and @claim.Owner gets that much less. Leave it blank for no refund.</span>
+                            <span id="refund-hint" class="hint">Up to @Euro.Describe(refundable). It goes back to their card@(current.Loan.Payment?.PlatformShareCents > 0 ? $". {claim.Owner} and coop-market each get less, in proportion" : $", and {claim.Owner} gets that much less"). Leave it blank for no refund.</span>
                             <span id="refund-error" asp-validation-for="Refund"></span>
                         </div>
                     }

@@ -18,6 +18,11 @@ internal static class ExchangesModule
         builder.Services.AddScoped<ListingUpdates>();
         builder.Services.AddScoped<Conversations>();
         builder.Services.AddScoped<IConversationDirectory>(services => services.GetRequiredService<Conversations>());
+        builder.Services.AddOptions<SharingPaymentOptions>().BindConfiguration("SharingPayments")
+            .Validate(
+                options => options.CommissionPercent is >= 0 and <= SharingPaymentOptions.MaxCommissionPercent,
+                $"SharingPayments:CommissionPercent must be from 0 to {SharingPaymentOptions.MaxCommissionPercent}.")
+            .ValidateOnStart();
         builder.Services.AddHttpClient<ISharingCheckout, StripeCheckout>();
         builder.Services.AddScoped<SharingPayments>();
         builder.Services.AddEveryMinute((services, token) =>

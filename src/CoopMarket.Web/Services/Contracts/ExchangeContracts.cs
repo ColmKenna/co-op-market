@@ -67,10 +67,16 @@ public sealed record HandoverPlanDto(
 /// <param name="IsYours">Whether the member proposed them.</param>
 /// <param name="ReturnBy">The day a lent item comes back, or null for produce.</param>
 /// <param name="AmountCents">What the member who asked pays, in euro cents, or null when no money is involved.</param>
-public sealed record TermsDto(Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents = null);
+/// <param name="NetCents">What the owner gets of it, without the platform's commission.</param>
+public sealed record TermsDto(
+    Guid Id, bool IsYours, string InReturn, DateOnly? ReturnBy, int? AmountCents = null, int? NetCents = null)
+{
+    /// <summary>What the platform keeps of the money, or 0.</summary>
+    public int CommissionCents => AmountCents - NetCents ?? 0;
+}
 
 /// <summary>The money in the agreed terms.</summary>
-/// <param name="PlatformShareCents">What the platform keeps, once it is paid.</param>
+/// <param name="PlatformShareCents">What the platform keeps, without what goes back.</param>
 /// <param name="NetCents">What the owner gets, once it is paid, without what goes back.</param>
 /// <param name="CheckoutOpen">Whether a payment page is open, so that it could still be paid there.</param>
 /// <param name="PassedOnAtUtc">When the owner's part went to their account at Stripe, or null while it waits.</param>
@@ -162,6 +168,7 @@ public sealed record MessageDto(
 /// <param name="HandoverPlan">How they want to hand it over, or null.</param>
 /// <param name="Payment">The money in the agreed terms, or null when they include none.</param>
 /// <param name="PaymentsEnabled">Whether terms can include money.</param>
+/// <param name="CommissionPercent">How much of the money in new terms the platform keeps.</param>
 public sealed record ExchangeDto(
     ExchangeStatus Status, TermsDto? Agreed, DateTimeOffset? AgreedAtUtc, TermsDto? Proposed, bool? ClosedByYou,
     DateTimeOffset? ClosedAtUtc, string? CloseReason, IReadOnlyList<MessageDto> Messages,
@@ -170,7 +177,7 @@ public sealed record ExchangeDto(
     bool WasMemberUnavailable = false, bool IsOtherSuspended = false, IReadOnlyList<ClaimDto>? Claims = null,
     IReadOnlyList<ClaimKind>? PossibleClaims = null, bool CanGiveUp = false, DateOnly? AskedDueOn = null,
     HandoverPlanDto? HandoverPlan = null, SharingPaymentDto? Payment = null, bool PaymentsEnabled = false,
-    PayoutStatus? Payouts = null)
+    PayoutStatus? Payouts = null, decimal CommissionPercent = 0)
 {
     public bool IsPaid => Payment is { PaidAtUtc: not null };
 

@@ -93,7 +93,7 @@ internal sealed class ExchangesData(ExchangesDbContext db, EvidenceVault vault, 
         Payment = exchange.Payment is { } payment
             ? new
             {
-                payment.GrossCents, payment.PlatformShareCents, NetCents = payment.ShareCents, payment.PaidAtUtc,
+                payment.GrossCents, PlatformShareCents = payment.KeptCents, NetCents = payment.ShareCents, payment.PaidAtUtc,
                 PassedOnAt = payment.TransferredAtUtc,
                 Refunds = exchange.Refunds.OrderBy(refund => refund.AskedAtUtc).Select(refund => new
                 {

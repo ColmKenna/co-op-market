@@ -7,6 +7,7 @@ using CoopMarket.Api.Modules.Sharing.Data;
 using CoopMarket.Api.Places;
 using Claim = CoopMarket.Api.Modules.Exchanges.Data.Claim;
 using CoopMarket.Api.Validation;
+using Microsoft.Extensions.Options;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
@@ -56,11 +57,12 @@ internal static class ConversationEndpoints
 
     private static Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, Conversations conversations, Reviews reviews, Claims claims, IMemberDirectory members, TimeProvider clock,
-        ISharingCheckout checkout, Payouts payouts, CancellationToken cancellationToken) =>
+        ISharingCheckout checkout, Payouts payouts, IOptions<SharingPaymentOptions> options, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) => Results.Ok(await BuildExchangeResponseAsync(
-                exchange, member, conversations, reviews, claims, payouts, members, clock, checkout.IsConfigured, cancellationToken)),
+                exchange, member, conversations, reviews, claims, payouts, members, clock, checkout.IsConfigured,
+                options.Value.CommissionPercent, cancellationToken)),
             cancellationToken);
 
     private static Task<IResult> SendMessageAsync(
@@ -96,7 +98,7 @@ internal static class ConversationEndpoints
 
     private static Task<IResult> ProposeAsync(
         Guid id, Guid messageId, ProposalRequest form, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members,
-        ISharingCheckout checkout, TimeProvider clock, CancellationToken cancellationToken) =>
+        ISharingCheckout checkout, IOptions<SharingPaymentOptions> options, TimeProvider clock, CancellationToken cancellationToken) =>
         AsPartyAsync(
             id, user, conversations, members,
             async (exchange, member) =>
@@ -130,6 +132,11 @@ internal static class ConversationEndpoints
                 if (errors.Count > 0)
                     return Results.ValidationProblem(errors);
 
+                // An amount that they agreed before keeps its commission, because it may be paid already.
+                int? platformShareCents =
+                    amountCents is not { } gross ? null :
+                    exchange.Payment is { } agreed && agreed.GrossCents == gross ? agreed.PlatformShareCents :
+                    options.Value.CommissionOf(gross);
                 return ApiResults.NoContentOrConflict(await conversations.SendAsync(
                     new ExchangeMessage
                     {
@@ -140,6 +147,7 @@ internal static class ConversationEndpoints
                         Text = "",
                         InReturn = inReturn,
                         AmountCents = amountCents,
+                        PlatformShareCents = platformShareCents,
                         ReturnBy = returnBy
                     },
                     cancellationToken));
@@ -235,7 +243,7 @@ internal static class ConversationEndpoints
 
     private static async Task<ExchangeResponse> BuildExchangeResponseAsync(
         Exchange exchange, MemberSummary member, Conversations conversations, Reviews reviews, Claims claims, Payouts payouts,
-        IMemberDirectory members, TimeProvider clock, bool paymentsEnabled, CancellationToken cancellationToken)
+        IMemberDirectory members, TimeProvider clock, bool paymentsEnabled, decimal commissionPercent, CancellationToken cancellationToken)
     {
         DateOnly today = Ireland.Today(clock);
         Guid otherMemberId = exchange.Request.OtherMember(member.Id);
@@ -270,7 +278,7 @@ internal static class ConversationEndpoints
             [.. raised.Select(claim => ClaimResponse.From(claim, exchange.Request, member.Id, memberName: null, photos))],
             possibleClaims, isOwner && Claims.CanGiveUp(exchange, raised), exchange.AskedDueOn,
             MapHandoverPlan(exchange.HandoverPlan, member.Id), PaymentResponse.From(exchange), paymentsEnabled,
-            payoutStatus);
+            commissionPercent, payoutStatus);
     }
 
     private sealed record ExchangeDetails(
@@ -314,6 +322,8 @@ internal static class ConversationEndpoints
         messageId is not null &&
         (messages.Find(message => message.Id == messageId) ??
          await conversations.FindMessageAsync(messageId, cancellationToken)) is { } message
-            ? new TermsResponse(message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy, message.AmountCents)
+            ? new TermsResponse(
+                message.Id, message.AuthorId == memberId, message.InReturn!, message.ReturnBy, message.AmountCents,
+                message.AmountCents - (message.PlatformShareCents ?? 0))
             : null;
 }

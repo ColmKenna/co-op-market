@@ -124,7 +124,9 @@ internal sealed class Exchange
         {
             if (Payment?.SessionId is not null)
                 return false;
-            Payment = proposal.AmountCents is { } amount ? new SharingPayment { GrossCents = amount } : null;
+            Payment = proposal.AmountCents is { } amount
+                ? new SharingPayment { GrossCents = amount, PlatformShareCents = proposal.PlatformShareCents ?? 0 }
+                : null;
         }
 
         Status = ExchangeStatus.Agreed;
@@ -214,7 +216,7 @@ internal sealed class Exchange
             Refund(Id, paid, now);
     }
 
-    /// <summary>Starts to give money back to the seeker. The sharer gets that much less.</summary>
+    /// <summary>Starts to give money back to the seeker. The sharer gets less, and the platform keeps less.</summary>
     /// <param name="id">Why: this exchange, because it was cancelled, or the claim that was decided.</param>
     /// <param name="cents">How much.</param>
     /// <param name="now">The time.</param>
@@ -224,7 +226,7 @@ internal sealed class Exchange
         if (Payment is not { } payment || cents > payment.RefundableCents)
             return false;
 
-        payment.RefundCents = (payment.RefundCents ?? 0) + cents;
+        payment.GiveBack(cents);
         Refunds.Add(new SharingRefund { Id = id, ExchangeId = Id, Cents = cents, AskedAtUtc = now, NextStepAtUtc = now });
         return true;
     }
@@ -251,6 +253,9 @@ internal sealed class ExchangeMessage
 
     /// <summary>Optional euro cents, separate from anything offered in kind.</summary>
     public int? AmountCents { get; init; }
+
+    /// <summary>What the platform keeps of <see cref="AmountCents" />, or null for nothing. Both members agree to it with the rest.</summary>
+    public int? PlatformShareCents { get; init; }
 
     /// <summary>The day a lent item comes back. Null for produce, and when the message proposes nothing.</summary>
     public DateOnly? ReturnBy { get; init; }

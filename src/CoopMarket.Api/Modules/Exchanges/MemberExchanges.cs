@@ -106,6 +106,7 @@ internal sealed class MemberExchanges(
                     .SetProperty(message => message.InReturn, (string?)null)
                     .SetProperty(message => message.ReturnBy, (DateOnly?)null)
                     .SetProperty(message => message.AmountCents, (int?)null)
+                    .SetProperty(message => message.PlatformShareCents, (int?)null)
                     .SetProperty(message => message.MustErase, false),
                 cancellationToken);
     }

@@ -11,6 +11,9 @@
     bool IsWrong(string field) => ViewData.ModelState[field] is { Errors.Count: > 0 };
     bool proposing = (exchange.Agreed is null && exchange.Proposed is null) || IsWrong("inReturn") || IsWrong("returnBy") || IsWrong("amount");
     string? due = exchange.Payment is { } money ? Euro.Describe(money.GrossCents) : null;
+    string commission = exchange.CommissionPercent > 0
+        ? FormattableString.Invariant($" coop-market keeps {exchange.CommissionPercent:0.####}%, and {(request.IsYours ? $"{who} gets" : "you get")} the rest.")
+        : "";
 }
 @foreach (ClaimDto claim in exchange.Claims ?? [])
 {
@@ -173,11 +176,11 @@
             }
             @if (isAgreed && request.IsYours)
             {
-                <p>@who gets it once both of you confirm that it changed hands.</p>
+                <p>@who gets @(payment.PlatformShareCents > 0 ? "their share" : "it") once both of you confirm that it changed hands.</p>
             }
             else if (!request.IsYours && exchange.Status != ExchangeStatus.Cancelled && payment.NetCents is > 0 and var net)
             {
-                <p>Your share is @Euro.Describe(net). @(isAgreed
+                <p>Your share is @Euro.Describe(net)@(payment.PlatformShareCents is > 0 and var kept ? $", after coop-market's commission of {Euro.Describe(kept)}" : ""). @(isAgreed
                     ? "You get it once both of you confirm that it changed hands."
                     : payment.PassedOnAtUtc is { } passedOn
                     ? $"It went to your Stripe account on {IrishTime.Describe(passedOn)}, and Stripe pays it into your bank account."
@@ -195,7 +198,7 @@
         }
         else if (!request.IsYours)
         {
-            <p>Waiting for @who to pay @due. We tell you once it is paid.</p>
+            <p>Waiting for @who to pay @due.@(exchange.Agreed is { CommissionCents: > 0 } terms ? $" Your share is {Euro.Describe(terms.NetCents!.Value)}, after coop-market's commission of {Euro.Describe(terms.CommissionCents)}." : "") We tell you once it is paid.</p>
         }
         else if (!exchange.PaymentsEnabled)
         {
@@ -316,6 +319,11 @@
             {
                 <dt>Money @giver @(request.IsYours ? "pay" : "pays")</dt>
                 <dd>@Euro.Describe(proposedCents)</dd>
+                @if (!request.IsYours && proposed.CommissionCents > 0)
+                {
+                    <dt>Your share</dt>
+                    <dd>@Euro.Describe(proposed.NetCents!.Value), after coop-market's commission of @Euro.Describe(proposed.CommissionCents)</dd>
+                }
             }
             @if (proposed.ReturnBy is not null)
             {
@@ -360,7 +368,7 @@
                     <div class="field">
                         <label for="amount">How much @(request.IsYours ? "do you" : $"does {who}") pay, in euro? (optional)</label>
                         <input id="amount" name="amount" type="text" inputmode="decimal" value="@Model.Amount" readonly="@exchange.IsPaid" aria-describedby="amount-hint amount-error" />
-                        <span id="amount-hint" class="hint">@(exchange.IsPaid ? "This is already paid, so it can't change." : "For example, 12.50. It is paid by card here, before anything changes hands. Leave it blank for no money.")</span>
+                        <span id="amount-hint" class="hint">@(exchange.IsPaid ? "This is already paid, so it can't change." : $"For example, 12.50. It is paid by card here, before anything changes hands.{commission} Leave it blank for no money.")</span>
                         <span id="amount-error" asp-validation-for="Amount"></span>
                     </div>
                 }
