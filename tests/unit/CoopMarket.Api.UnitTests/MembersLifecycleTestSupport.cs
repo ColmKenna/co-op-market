@@ -61,6 +61,7 @@ internal static class MembersLifecycleTestSupport
         table.Columns.Add("DeleteAtUtc", typeof(DateTimeOffset));
         table.Columns.Add("FinishedAtUtc", typeof(DateTimeOffset));
         table.Columns.Add("MemberId", typeof(Guid));
+        table.Columns.Add("NextWarningAtUtc", typeof(DateTimeOffset));
         table.Columns.Add("StartedAtUtc", typeof(DateTimeOffset));
         table.Columns.Add("WarningSentAtUtc", typeof(DateTimeOffset));
         foreach (Departure row in rows)
@@ -70,6 +71,7 @@ internal static class MembersLifecycleTestSupport
                 (object?)row.DeleteAtUtc ?? DBNull.Value,
                 (object?)row.FinishedAtUtc ?? DBNull.Value,
                 row.MemberId,
+                (object?)row.NextWarningAtUtc ?? DBNull.Value,
                 row.StartedAtUtc,
                 (object?)row.WarningSentAtUtc ?? DBNull.Value);
         DataSet set = new();

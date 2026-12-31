@@ -70,10 +70,12 @@ public sealed class DeletionNoticeSender(
             .Where(notice => notice.DueAtUtc <= now).ToListAsync(cancellationToken);
         foreach (DeletionNotice notice in waiting)
         {
+            // Counted from this moment, because the emails before this one may have taken minutes.
+            DateTime retryAt = clock.GetUtcNow().UtcDateTime + RetryDelay;
             // Another server may be sending it. Only one of them moves the time.
             IQueryable<DeletionNotice> claimed = db.DeletionNotices.Where(row => row.Id == notice.Id);
             if (await claimed.Where(row => row.DueAtUtc == notice.DueAtUtc).ExecuteUpdateAsync(
-                    update => update.SetProperty(row => row.DueAtUtc, now + RetryDelay), cancellationToken) == 0)
+                    update => update.SetProperty(row => row.DueAtUtc, retryAt), cancellationToken) == 0)
                 continue;
 
             try
@@ -91,7 +93,8 @@ public sealed class DeletionNoticeSender(
                 logger.LogError(error, "The email about a deleted account was not sent, and won't be tried again.");
             }
 
-            await claimed.ExecuteDeleteAsync(cancellationToken);
+            // Even when the server is stopping: an email that was sent and stays here would be sent again.
+            await claimed.ExecuteDeleteAsync(CancellationToken.None);
         }
     }
 

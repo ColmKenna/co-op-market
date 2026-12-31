@@ -616,8 +616,11 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Null(await WithAsync<MembersDbContext, DateTimeOffset?>(db =>
             db.Departures.Where(d => d.MemberId == aliceId).Select(d => d.WarningSentAtUtc).SingleAsync()));
 
-        // Next attempt succeeds once and never duplicates.
+        // Next attempt waits for its time, succeeds once and never duplicates.
         EmailSender.IsFailing = false;
+        await RunDepartureJobAsync();
+        Assert.Empty(EmailSender.Sent);
+        Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(5));
         await RunDepartureJobAsync();
         var warning = Assert.Single(EmailSender.Sent);
         Assert.Equal("alice@example.com", warning.To);
@@ -632,6 +635,85 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         await FinishAsync("alice");
         Assert.Equal(["alice"], SignInServer.Deleted);
         Assert.Empty(await FindAsync("Ally"));
+    }
+
+    [Fact]
+    public async Task Should_WarnOnce_When_TwoCopiesOfTheApiReadTheSamePause()
+    {
+        await PauseUntilWarningAsync("alice");
+        int copies = 0;
+        var bothHaveRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The address is looked up after the pauses were read and before anything is sent.
+        SignInServer.WhileLookingUp = () =>
+        {
+            if (Interlocked.Increment(ref copies) == 2)
+                bothHaveRead.SetResult();
+            return bothHaveRead.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        };
+
+        await Task.WhenAll(RunDepartureJobAsync(), RunDepartureJobAsync());
+
+        Assert.Equal("alice@example.com", Assert.Single(EmailSender.Sent).To);
+    }
+
+    [Fact]
+    public async Task Should_NotWarnAgain_When_TheApiStopsHalfway()
+    {
+        await PauseUntilWarningAsync("alice", "bob");
+        using var stop = new CancellationTokenSource();
+        EmailSender.WhileSending = stop.CancelAsync;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunDepartureJobAsync(stop.Token));
+        EmailSender.WhileSending = null;
+        Clock.AdjustTime(Clock.GetUtcNow().AddHours(1));
+        await RunDepartureJobAsync();
+
+        Assert.Equal(["alice@example.com", "bob@example.com"], EmailSender.Sent.Select(email => email.To).Order());
+    }
+
+    [Fact]
+    public async Task Should_KeepAWarningFromOtherCopies_When_TheEmailsBeforeItTookLong()
+    {
+        await PauseUntilWarningAsync("alice", "bob");
+        EmailSender.WhileSending = () =>
+        {
+            Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(10));
+            EmailSender.WhileSending = () =>
+            {
+                EmailSender.WhileSending = null;
+                return RunDepartureJobAsync(); // another copy, while the second email is on its way
+            };
+            return Task.CompletedTask;
+        };
+
+        await RunDepartureJobAsync();
+
+        Assert.Equal(["alice@example.com", "bob@example.com"], EmailSender.Sent.Select(email => email.To).Order());
+    }
+
+    [Fact]
+    public async Task Should_NotWarn_When_TheMemberReopensMeanwhile()
+    {
+        await PauseUntilWarningAsync("alice");
+        SignInServer.WhileLookingUp = async () =>
+        {
+            SignInServer.WhileLookingUp = null;
+            Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync("/api/v1/members/me/reopen", null)));
+        };
+
+        await RunDepartureJobAsync();
+
+        Assert.Empty(EmailSender.Sent);
+    }
+
+    /// <summary>Pauses these accounts, and moves the clock to when they are warned.</summary>
+    private async Task PauseUntilWarningAsync(params string[] accounts)
+    {
+        foreach (string account in accounts)
+            Assert.Equal(HttpStatusCode.Accepted, await PauseAsync(account));
+        EmailSender.Sent.Clear();
+        // This doesn't start the API's own jobs.
+        Clock.AdjustTime(Clock.GetUtcNow().AddDays(80));
     }
 
     [Fact]
@@ -703,10 +785,10 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         return StatusOfAsync(client.PostAsync("/api/v1/members/me/pause", null));
     }
 
-    private Task RunDepartureJobAsync() =>
+    private Task RunDepartureJobAsync(CancellationToken cancellationToken = default) =>
         WithAsync<DepartureHousekeeping, int>(async housekeeping =>
         {
-            await housekeeping.KeepTimeAsync(CancellationToken.None);
+            await housekeeping.KeepTimeAsync(cancellationToken);
             return 0;
         });
 

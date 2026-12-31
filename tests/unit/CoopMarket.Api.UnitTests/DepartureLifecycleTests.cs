@@ -221,6 +221,7 @@ public sealed class DepartureLifecycleTests
             new StubAccountDetails(),
             emailSender ?? new StubApiEmailSender(isConfigured: false),
             Options.Create(new ApiEmailOptions { WebsiteUrl = "https://coop-market.example" }),
+            clock,
             new RecordingLogger<DepartureWarningSender>());
         MemberEraser eraser = new(
             db,

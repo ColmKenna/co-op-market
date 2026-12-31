@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using static CoopMarket.Api.UnitTests.MembersLifecycleTestSupport;
 
 namespace CoopMarket.Api.UnitTests;
 
@@ -82,6 +84,7 @@ public sealed class MemberDepartureTests
             new FakeAccountDetails("member@coopmarket.test"),
             new FakeApiEmailSender(isConfigured),
             Options.Create(new ApiEmailOptions()),
+            new FakeTimeProvider(BaseTime),
             new RecordingLogger<DepartureWarningSender>());
 
         Assert.Equal(isConfigured, sender.IsConfigured);
@@ -90,8 +93,10 @@ public sealed class MemberDepartureTests
     [Fact]
     public async Task Should_SendFormattedWarningEmailAndProceedToMarkSent_When_EmailPresent()
     {
-        RecordingDatabaseInterceptor dbInterceptor = new();
-        await using MembersDbContext db = CreateDbContext(dbInterceptor);
+        ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
+            .EnqueueNonQuery(affectedRows: 1) // claims it
+            .EnqueueNonQuery(affectedRows: 1); // marks it as sent
+        await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         FakeAccountDetails accountDetails = new("alice@coopmarket.test");
         FakeApiEmailSender emailSender = new(isConfigured: true);
         RecordingLogger<DepartureWarningSender> logger = new();
@@ -100,10 +105,11 @@ public sealed class MemberDepartureTests
             accountDetails,
             emailSender,
             Options.Create(new ApiEmailOptions { WebsiteUrl = "https://coop-market.example/" }),
+            new FakeTimeProvider(BaseTime),
             logger);
         Departure departure = CreatePausedDeparture("account-1", new DateTimeOffset(2026, 7, 1, 23, 30, 0, TimeSpan.Zero));
 
-        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], CancellationToken.None);
 
         Assert.Equal(["account-1"], accountDetails.RequestedAccountIds);
         ApiEmailMessage sent = Assert.Single(emailSender.SentMessages);
@@ -111,7 +117,7 @@ public sealed class MemberDepartureTests
         Assert.Equal("Your paused coop-market account will be deleted soon", sent.Subject);
         Assert.Contains("2 July 2026", sent.Body);
         Assert.Contains("https://coop-market.example and choose Reopen", sent.Body);
-        Assert.Equal(1, dbInterceptor.DatabaseAttempts);
+        Assert.Equal(2, commands.NonQueryCommands.Count);
     }
 
     [Theory]
@@ -120,8 +126,10 @@ public sealed class MemberDepartureTests
     [InlineData("   ")]
     public async Task Should_SkipEmailAndProceedToMarkSent_When_AccountEmailIsBlank(string? email)
     {
-        RecordingDatabaseInterceptor dbInterceptor = new();
-        await using MembersDbContext db = CreateDbContext(dbInterceptor);
+        ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
+            .EnqueueNonQuery(affectedRows: 1) // claims it
+            .EnqueueNonQuery(affectedRows: 1); // marks it as sent
+        await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         FakeAccountDetails accountDetails = new(email);
         FakeApiEmailSender emailSender = new(isConfigured: true);
         DepartureWarningSender sender = new(
@@ -129,20 +137,22 @@ public sealed class MemberDepartureTests
             accountDetails,
             emailSender,
             Options.Create(new ApiEmailOptions { WebsiteUrl = "https://coop-market.example" }),
+            new FakeTimeProvider(BaseTime),
             new RecordingLogger<DepartureWarningSender>());
         Departure departure = CreatePausedDeparture("account-blank", BaseTime.AddDays(10));
 
-        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], CancellationToken.None);
 
         Assert.Empty(emailSender.SentMessages);
-        Assert.Equal(1, dbInterceptor.DatabaseAttempts);
+        Assert.Equal(2, commands.NonQueryCommands.Count);
     }
 
     [Fact]
-    public async Task Should_LogWarningAndSkipDatabaseUpdate_When_EmailDeliveryThrows()
+    public async Task Should_LogWarningAndNotMarkSent_When_EmailDeliveryThrows()
     {
-        RecordingDatabaseInterceptor dbInterceptor = new();
-        await using MembersDbContext db = CreateDbContext(dbInterceptor);
+        ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
+            .EnqueueNonQuery(affectedRows: 1);
+        await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
         FakeAccountDetails accountDetails = new("alice@coopmarket.test");
         FakeApiEmailSender emailSender = new(isConfigured: true, onSend: (_, _) => throw new InvalidOperationException("SMTP down"));
         RecordingLogger<DepartureWarningSender> logger = new();
@@ -151,16 +161,40 @@ public sealed class MemberDepartureTests
             accountDetails,
             emailSender,
             Options.Create(new ApiEmailOptions { WebsiteUrl = "https://coop-market.example" }),
+            new FakeTimeProvider(BaseTime),
             logger);
         Departure departure = CreatePausedDeparture("account-err", BaseTime.AddDays(10));
 
-        await sender.SendWarningsAsync([departure], BaseTime, CancellationToken.None);
+        await sender.SendWarningsAsync([departure], CancellationToken.None);
 
-        Assert.Equal(0, dbInterceptor.DatabaseAttempts);
+        Assert.Single(commands.NonQueryCommands);
         (LogLevel Level, Exception? Exception, string Message) entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.IsType<InvalidOperationException>(entry.Exception);
         Assert.Contains("account-err", entry.Message);
+    }
+
+    [Fact]
+    public async Task Should_NotSend_When_AnotherCopyOfTheApiClaimedTheWarning()
+    {
+        ScriptedDbCommandInterceptor commands = new ScriptedDbCommandInterceptor()
+            .EnqueueNonQuery(affectedRows: 0);
+        await using MembersDbContext db = CreateMembersDb(new SuppressingConnectionInterceptor(), commands);
+        FakeApiEmailSender emailSender = new(isConfigured: true);
+        RecordingLogger<DepartureWarningSender> logger = new();
+        DepartureWarningSender sender = new(
+            db,
+            new FakeAccountDetails("alice@coopmarket.test"),
+            emailSender,
+            Options.Create(new ApiEmailOptions { WebsiteUrl = "https://coop-market.example" }),
+            new FakeTimeProvider(BaseTime),
+            logger);
+
+        await sender.SendWarningsAsync([CreatePausedDeparture("account-1", BaseTime.AddDays(10))], CancellationToken.None);
+
+        Assert.Empty(emailSender.SentMessages);
+        Assert.Empty(logger.Entries);
+        Assert.Single(commands.NonQueryCommands);
     }
 
     [Fact]
@@ -182,13 +216,14 @@ public sealed class MemberDepartureTests
             accountDetails,
             emailSender,
             Options.Create(new ApiEmailOptions()),
+            new FakeTimeProvider(BaseTime),
             logger);
         Departure departure = CreatePausedDeparture("account-cancel", BaseTime.AddDays(10));
         using CancellationTokenSource cts = new();
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            sender.SendWarningsAsync([departure], BaseTime, cts.Token));
+            sender.SendWarningsAsync([departure], cts.Token));
 
         Assert.Empty(emailSender.SentMessages);
         Assert.Empty(logger.Entries);

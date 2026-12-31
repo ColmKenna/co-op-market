@@ -49,11 +49,12 @@ internal sealed class DepartureHousekeeping(
         List<Departure> dueWarnings = await db.Departures.AsNoTracking()
             .ActivePauses()
             .Where(departure => departure.WarningSentAtUtc == null
+                                && (departure.NextWarningAtUtc == null || departure.NextWarningAtUtc <= now)
                                 && departure.DeleteAtUtc <= warningCutoff
                                 && departure.DeleteAtUtc > now)
             .ToListAsync(cancellationToken);
         if (dueWarnings.Count > 0)
-            await warnings.SendWarningsAsync(dueWarnings, now, cancellationToken);
+            await warnings.SendWarningsAsync(dueWarnings, cancellationToken);
     }
 
     private async Task ConfirmInterruptedAsync(
