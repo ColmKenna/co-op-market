@@ -75,6 +75,7 @@ public sealed class AlertEmailTests
     [InlineData(AlertKind.ProjectCommitmentReceived, AlertEmailGroup.RequestsAndMessages)]
     [InlineData(AlertKind.ProjectClosed, AlertEmailGroup.RequestsAndMessages)]
     [InlineData(AlertKind.ProjectReviewReceived, AlertEmailGroup.ReviewsAndVouches)]
+    [InlineData(AlertKind.ProjectCancelled, AlertEmailGroup.RequestsAndMessages)]
     public void Should_RouteProjectAlertsToProjectPageAndGroup(AlertKind kind, AlertEmailGroup expectedGroup)
     {
         Guid projectId = Guid.NewGuid();

@@ -22,6 +22,7 @@ internal static class ProjectEndpoints
         projects.MapPut("/{id:guid}", PublishAsync);
         projects.MapPost("/{id:guid}/commitments", CommitAsync);
         projects.MapPost("/{id:guid}/close", CloseAsync);
+        projects.MapPost("/{id:guid}/cancel", CancelAsync);
         projects.MapPut("/{id:guid}/reviews/{subjectId:guid}", SaveReviewAsync);
     }
 
@@ -108,10 +109,42 @@ internal static class ProjectEndpoints
         IReadOnlyList<ProjectReviewTargetResponse> reviewTargets = project.Status == ProjectStatus.Closed && viewer is not null && isParticipant
             ? await LoadReviewTargetsAsync(project, viewer.Id, isYours, organiser is not null ? organiser.DisplayName : null, projectReviews, members, cancellationToken)
             : [];
+        IReadOnlyList<ProjectVolunteerResponse> volunteers = isYours
+            ? await LoadVolunteersAsync(project.Id, projects, members, reputation, verifications, cancellationToken)
+            : [];
 
         return Results.Ok(ProjectResponse.From(
             project, organiserSummary, viewer, projects.Today, isBlocked, await reviewsTask,
-            verified, vouchCount, yourCommitmentStatus, isParticipant, reviewTargets));
+            verified, vouchCount, yourCommitmentStatus, isParticipant, reviewTargets, volunteers));
+    }
+
+    private static async Task<IReadOnlyList<ProjectVolunteerResponse>> LoadVolunteersAsync(
+        Guid projectId, Projects projects, IMemberDirectory members, IReputation reputation,
+        IVerifications verifications, CancellationToken cancellationToken)
+    {
+        List<ProjectVolunteerRow> rows = await projects.FindActiveCommitmentsAsync(projectId, cancellationToken);
+        if (rows.Count == 0)
+            return [];
+
+        Guid[] volunteerIds = [.. rows.Select(row => row.MemberId).Distinct()];
+        Task<(Dictionary<Guid, string> Names, Dictionary<Guid, VerificationSummary> Verified)> membersTask =
+            LoadNearbyOrganisersAsync(volunteerIds, members, verifications, cancellationToken);
+        Task<Dictionary<Guid, ReviewSummary>> reviewsTask = reputation.FindAsync(volunteerIds, cancellationToken);
+        await Task.WhenAll(membersTask, reviewsTask);
+
+        (Dictionary<Guid, string> names, Dictionary<Guid, VerificationSummary> verified) = await membersTask;
+        Dictionary<Guid, ReviewSummary> reviews = await reviewsTask;
+        return
+        [
+            .. rows.Select(row => new ProjectVolunteerResponse(
+                row.MemberId,
+                names.GetValueOrDefault(row.MemberId, "A former member"),
+                row.Status,
+                row.Note,
+                row.CreatedAtUtc,
+                reviews.GetValueOrDefault(row.MemberId),
+                verified.GetValueOrDefault(row.MemberId)))
+        ];
     }
 
     private static async Task<IReadOnlyList<ProjectReviewTargetResponse>> LoadReviewTargetsAsync(
@@ -206,6 +239,21 @@ internal static class ProjectEndpoints
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Project full",
                 detail: "This project is fully subscribed."),
+            _ => Results.Conflict()
+        };
+    }
+
+    private static async Task<IResult> CancelAsync(
+        Guid id, ClaimsPrincipal user, Projects projects, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
+            return Results.Forbid();
+
+        return await projects.CancelAsync(id, memberId, cancellationToken) switch
+        {
+            CancelOutcome.Cancelled => Results.NoContent(),
+            CancelOutcome.NotFound => Results.NotFound(),
+            CancelOutcome.Forbidden => Results.Forbid(),
             _ => Results.Conflict()
         };
     }

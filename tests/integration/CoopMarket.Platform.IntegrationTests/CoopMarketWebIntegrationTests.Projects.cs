@@ -162,4 +162,39 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Equal(HttpStatusCode.Redirect, status);
         Assert.Contains(reviewApi.Requests, request => request.StartsWith($"PUT /api/v1{ProjectPath}/reviews/{bobId} "));
     }
+
+    [Fact]
+    public async Task Should_ShowOrganiserVolunteerManagementAndCancelAction()
+    {
+        const string bobId = "44444444-4444-4444-4444-444444444444";
+        string manageJson = $$"""
+            {"id":"{{ProjectId}}","title":"Garden clean-up","description":"Bring gloves.",
+             "projectDate":"2026-12-31","area":"Cork","volunteersNeeded":2,"committedCount":1,
+             "remainingNeed":1,"status":"Open","isFullySubscribed":false,"hasDatePassed":false,
+             "publishedAtUtc":"2026-12-24T10:00:00+00:00","closedAtUtc":null,
+             "organiserId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","organiserName":"Ally",
+             "isYours":true,"canCommit":false,"canClose":false,"canCancel":true,"canReview":false,"reviewTargets":[],
+             "volunteers":[{"memberId":"{{bobId}}","displayName":"Bobby","status":"Committed",
+             "note":"Bringing shears","committedAtUtc":"2026-12-25T10:00:00+00:00",
+             "reviews":{"count":3,"average":4.7} }]}
+            """;
+        using var api = new StubApi(HttpStatusCode.OK, manageJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/cancel"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string html = await client.GetStringAsync(ProjectPath);
+        Assert.Contains("Volunteers", html);
+        Assert.Contains("Bobby", html);
+        Assert.Contains("4.7", html);
+        Assert.Contains("Bringing shears", html);
+        Assert.Contains("Cancel project", html);
+
+        (HttpStatusCode status, _) = await PostFormAsync(
+            api, ProjectPath, ProjectPath + "?handler=Cancel", new(), Alice);
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains($"POST /api/v1{ProjectPath}/cancel", api.Requests);
+    }
 }

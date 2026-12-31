@@ -34,6 +34,11 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.PostAsync($"/api/v1/projects/{id}/close", content: null, token),
             Nothing, cancellationToken);
 
+    public Task<ApiResult<Done>> CancelProjectAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsync($"/api/v1/projects/{id}/cancel", content: null, token),
+            Nothing, cancellationToken);
+
     public Task<ApiResult<Done>> SaveProjectReviewAsync(
         Guid projectId, Guid subjectId, int? rating, string? comment, CancellationToken cancellationToken) =>
         SendAsync(

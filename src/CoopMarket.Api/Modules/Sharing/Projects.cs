@@ -24,6 +24,17 @@ internal enum CloseOutcome
     CannotClose
 }
 
+internal enum CancelOutcome
+{
+    Cancelled,
+    NotFound,
+    Forbidden,
+    CannotCancel
+}
+
+internal sealed record ProjectVolunteerRow(
+    Guid MemberId, CommitmentStatus Status, string? Note, DateTimeOffset CreatedAtUtc);
+
 internal sealed record ProjectDetails(
     Guid Id, Guid OrganiserId, string Title, string Description, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, ProjectStatus Status, bool IsHidden,
@@ -198,6 +209,75 @@ internal sealed class Projects(SharingDbContext db, AlertSender<SharingDbContext
         }
 
         return CommitOutcome.Full;
+    }
+
+    public Task<List<ProjectVolunteerRow>> FindActiveCommitmentsAsync(Guid projectId, CancellationToken cancellationToken) =>
+        db.VolunteerCommitments.AsNoTracking()
+            .Where(commitment =>
+                commitment.ProjectId == projectId &&
+                (commitment.Status == CommitmentStatus.Committed || commitment.Status == CommitmentStatus.Waitlisted))
+            .OrderBy(commitment => commitment.Status)
+            .ThenBy(commitment => commitment.CreatedAtUtc)
+            .ThenBy(commitment => commitment.Id)
+            .Select(commitment => new ProjectVolunteerRow(
+                commitment.MemberId, commitment.Status, commitment.Note, commitment.CreatedAtUtc))
+            .ToListAsync(cancellationToken);
+
+    public async Task<CancelOutcome> CancelAsync(
+        Guid projectId, Guid organiserId, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; attempt < MaxConcurrencyAttempts; attempt++)
+        {
+            CommunityProject? project = await db.Projects
+                .SingleOrDefaultAsync(candidate => candidate.Id == projectId, cancellationToken);
+            if (project is null)
+                return CancelOutcome.NotFound;
+            if (project.OrganiserId != organiserId)
+                return CancelOutcome.Forbidden;
+            if (project.Status == ProjectStatus.Cancelled)
+                return CancelOutcome.Cancelled;
+            if (project.Status == ProjectStatus.Closed)
+                return CancelOutcome.CannotCancel;
+
+            DateTimeOffset now = clock.GetUtcNow();
+            project.Status = ProjectStatus.Cancelled;
+            project.CommittedCount = 0;
+
+            List<VolunteerCommitment> commitments = await db.VolunteerCommitments
+                .Where(commitment =>
+                    commitment.ProjectId == projectId &&
+                    (commitment.Status == CommitmentStatus.Committed || commitment.Status == CommitmentStatus.Waitlisted))
+                .ToListAsync(cancellationToken);
+            foreach (VolunteerCommitment commitment in commitments)
+            {
+                commitment.Status = CommitmentStatus.Released;
+                commitment.UpdatedAtUtc = now;
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = commitment.MemberId,
+                    Kind = AlertKind.ProjectCancelled,
+                    SubjectId = project.Id,
+                    Title = project.Title,
+                    ActorId = organiserId,
+                    CreatedAtUtc = now
+                });
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            await alerts.DeliverAsync(cancellationToken);
+            return CancelOutcome.Cancelled;
+        }
+
+        return CancelOutcome.CannotCancel;
     }
 
     public async Task<CloseOutcome> CloseAsync(

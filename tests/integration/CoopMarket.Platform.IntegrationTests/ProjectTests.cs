@@ -264,6 +264,69 @@ public sealed class ProjectTests : IAsyncLifetime
         Assert.Equal(1, reopened.GetProperty("remainingNeed").GetInt32());
     }
 
+    [Fact]
+    public async Task Should_ShowVolunteersWithReputationToOrganiser_And_HideThemFromOthers()
+    {
+        Guid reviewProjectId = Guid.NewGuid();
+        Guid activeProjectId = Guid.NewGuid();
+        Guid aliceId = await MemberIdAsync(_alice);
+        Guid bobId = await MemberIdAsync(_bob);
+
+        // Create a past closed project so Bob has a real reputation summary.
+        await PublishAsync(_alice, reviewProjectId, ProjectBody(title: "Earlier clean-up", daysAhead: 0, place: "Cork", volunteersNeeded: 1));
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{reviewProjectId}/commitments", new { })).StatusCode);
+        _clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync($"/api/v1/projects/{reviewProjectId}/close", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PutAsJsonAsync($"/api/v1/projects/{reviewProjectId}/reviews/{bobId}", new { rating = 5, comment = "Very dependable" })).StatusCode);
+
+        await PublishAsync(_alice, activeProjectId, ProjectBody(title: "Hall painting", daysAhead: 7, place: "Cork", volunteersNeeded: 2));
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{activeProjectId}/commitments", new { note = "Bringing ladders" })).StatusCode);
+
+        JsonElement organiserView = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{activeProjectId}");
+        Assert.True(organiserView.GetProperty("canCancel").GetBoolean());
+        JsonElement volunteer = Assert.Single(organiserView.GetProperty("volunteers").EnumerateArray());
+        Assert.Equal(bobId, volunteer.GetProperty("memberId").GetGuid());
+        Assert.Equal("Bobby", volunteer.GetProperty("displayName").GetString());
+        Assert.Equal("Committed", volunteer.GetProperty("status").GetString());
+        Assert.Equal("Bringing ladders", volunteer.GetProperty("note").GetString());
+        Assert.Equal(1, volunteer.GetProperty("reviews").GetProperty("count").GetInt32());
+        Assert.Equal(5.0, volunteer.GetProperty("reviews").GetProperty("average").GetDouble());
+
+        JsonElement otherView = await _carol.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{activeProjectId}");
+        Assert.False(otherView.GetProperty("canCancel").GetBoolean());
+        Assert.Empty(otherView.GetProperty("volunteers").EnumerateArray());
+        Assert.Equal(aliceId, otherView.GetProperty("organiserId").GetGuid());
+    }
+
+    [Fact]
+    public async Task Should_CancelProjectReleaseCommitmentsAndNotifyVolunteers()
+    {
+        Guid id = Guid.NewGuid();
+        await PublishAsync(_alice, id, ProjectBody(title: "Cancelled planting", daysAhead: 7, place: "Cork", volunteersNeeded: 2));
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _carol.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await _bob.PostAsync($"/api/v1/projects/{id}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync($"/api/v1/projects/{id}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync($"/api/v1/projects/{id}/cancel", null)).StatusCode);
+
+        JsonElement cancelled = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        Assert.Equal(0, cancelled.GetProperty("committedCount").GetInt32());
+        Assert.False(cancelled.GetProperty("canCancel").GetBoolean());
+        Assert.Empty(cancelled.GetProperty("volunteers").EnumerateArray());
+        Assert.Contains("ProjectCancelled", await AlertKindsAsync(_bob));
+        Assert.Contains("ProjectCancelled", await AlertKindsAsync(_carol));
+        Assert.Empty(await SearchAsync(ClientFor(null), "Cork", radiusKm: 25, openOnly: false));
+
+        // Cannot cancel a closed project.
+        Guid closedId = Guid.NewGuid();
+        await PublishAsync(_alice, closedId, ProjectBody(title: "Completed tidy", daysAhead: 0, place: "Cork", volunteersNeeded: 1));
+        _clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync($"/api/v1/projects/{closedId}/close", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _alice.PostAsync($"/api/v1/projects/{closedId}/cancel", null)).StatusCode);
+    }
+
     private object ProjectBody(
         string title = "Community clean-up", string description = "Bring gloves.", int daysAhead = 7,
         string place = "Cork", int volunteersNeeded = 3) => new

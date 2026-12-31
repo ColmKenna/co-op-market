@@ -215,7 +215,10 @@ public enum AlertKind
     ProjectClosed = 78,
 
     /// <summary>For a project organiser or volunteer. The other reviewed them after a closed project.</summary>
-    ProjectReviewReceived = 79
+    ProjectReviewReceived = 79,
+
+    /// <summary>For committed or waitlisted volunteers. The organiser cancelled the project.</summary>
+    ProjectCancelled = 80
 }
 
 /// <summary>Something a member should know about.</summary>

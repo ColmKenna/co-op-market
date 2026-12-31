@@ -114,18 +114,57 @@
             </section>
         }
     }
-    else if (project.CanClose && !Model.IsSuspended)
+    else if (project.IsYours)
     {
-        <section class="card">
-            <h2>Project completed?</h2>
-            <p>The project date has passed. Close the project so that you and the committed volunteers can review each other.</p>
-            <partial name="_ConfirmAction" model='new ConfirmAction(
-                TriggerText: "Close project",
-                Consequence: "This closes the project for good and lets you and the committed volunteers review each other.",
-                ConfirmText: "Confirm close project",
-                Handler: "Close",
-                RouteValues: new Dictionary<string, string> { ["id"] = project.Id.ToString() },
-                IsPrimary: true)' />
+        List<ProjectVolunteerDto> committedVolunteers = [.. (project.Volunteers ?? []).Where(volunteer => volunteer.Status == CommitmentStatus.Committed)];
+        <section class="card" id="volunteers">
+            <h2>Volunteers</h2>
+            @if (committedVolunteers.Count == 0)
+            {
+                <p>No volunteers have committed yet.</p>
+            }
+            else
+            {
+                <ul class="listings">
+                    @foreach (ProjectVolunteerDto volunteer in committedVolunteers)
+                    {
+                        <li>
+                            <div>
+                                <a asp-page="/Members/Profile" asp-route-id="@volunteer.MemberId">@volunteer.DisplayName</a>
+                                <div class="hint">@(TrustSignals.DescribeBriefly(volunteer.Verification) is { } verified ? verified + ". " : "")@(volunteer.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet") · Committed @IrishTime.Describe(volunteer.CommittedAtUtc)</div>
+                                @if (!string.IsNullOrWhiteSpace(volunteer.Note))
+                                {
+                                    <p class="multiline">@volunteer.Note</p>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (project.CanClose && !Model.IsSuspended)
+            {
+                <h3>Project completed?</h3>
+                <p>The project date has passed. Close the project so that you and the committed volunteers can review each other.</p>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: "Close project",
+                    Consequence: "This closes the project for good and lets you and the committed volunteers review each other.",
+                    ConfirmText: "Confirm close project",
+                    Handler: "Close",
+                    RouteValues: new Dictionary<string, string> { ["id"] = project.Id.ToString() },
+                    IsPrimary: true)' />
+            }
+            @if (project.CanCancel && !Model.IsSuspended)
+            {
+                <h3>Need to cancel?</h3>
+                <p>Cancelling releases all volunteer commitments and notifies everyone who committed.</p>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: "Cancel project",
+                    Consequence: "This cancels the project, releases all volunteer commitments and notifies every committed volunteer.",
+                    ConfirmText: "Confirm cancel project",
+                    Handler: "Cancel",
+                    RouteValues: new Dictionary<string, string> { ["id"] = project.Id.ToString() },
+                    IsPrimary: false)' />
+            }
         </section>
     }
 

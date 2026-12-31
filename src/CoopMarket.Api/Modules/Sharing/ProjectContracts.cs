@@ -58,20 +58,26 @@ internal sealed record ProjectReviewItemResponse(
 internal sealed record ProjectReviewTargetResponse(
     Guid MemberId, string? MemberName, ProjectReviewItemResponse? YourReview, ProjectReviewItemResponse? TheirReview);
 
+internal sealed record ProjectVolunteerResponse(
+    Guid MemberId, string DisplayName, CommitmentStatus Status, string? Note,
+    DateTimeOffset CommittedAtUtc, ReviewSummary? Reviews, VerificationSummary? Verification);
+
 internal sealed record ProjectResponse(
     Guid Id, string Title, string Description, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
     bool IsFullySubscribed, bool HasDatePassed, DateTimeOffset PublishedAtUtc, DateTimeOffset? ClosedAtUtc,
     Guid OrganiserId, string OrganiserName, bool IsYours, int? DistanceKm,
     ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount,
-    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanClose, bool CanReview,
-    IReadOnlyList<ProjectReviewTargetResponse> ReviewTargets)
+    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanClose, bool CanCancel, bool CanReview,
+    IReadOnlyList<ProjectReviewTargetResponse> ReviewTargets,
+    IReadOnlyList<ProjectVolunteerResponse> Volunteers)
 {
     public static ProjectResponse From(
         ProjectDetails project, MemberSummary organiser, MemberSummary? viewer, DateOnly today,
         bool isBlocked, Dictionary<Guid, ReviewSummary> reviews, Dictionary<Guid, VerificationSummary> verified,
         int vouchCount, CommitmentStatus? yourCommitmentStatus, bool isParticipant,
-        IReadOnlyList<ProjectReviewTargetResponse> reviewTargets)
+        IReadOnlyList<ProjectReviewTargetResponse> reviewTargets,
+        IReadOnlyList<ProjectVolunteerResponse> volunteers)
     {
         bool isYours = viewer?.Id == organiser.Id;
         bool hasDatePassed = project.ProjectDate < today;
@@ -80,6 +86,7 @@ internal sealed record ProjectResponse(
                          !hasDatePassed && project.Status == ProjectStatus.Open &&
                          !isFullySubscribed && yourCommitmentStatus != CommitmentStatus.Committed;
         bool canClose = isYours && project.CanClose(today);
+        bool canCancel = isYours && project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed;
         bool canReview = project.Status == ProjectStatus.Closed && isParticipant;
 
         return new ProjectResponse(
@@ -88,6 +95,6 @@ internal sealed record ProjectResponse(
             isFullySubscribed, hasDatePassed, project.PublishedAtUtc, project.ClosedAtUtc,
             organiser.Id, organiser.DisplayName, isYours, organiser.DistanceKmFrom(viewer),
             reviews.GetValueOrDefault(organiser.Id), verified.GetValueOrDefault(organiser.Id), vouchCount,
-            yourCommitmentStatus, canCommit, canClose, canReview, reviewTargets);
+            yourCommitmentStatus, canCommit, canClose, canCancel, canReview, reviewTargets, volunteers);
     }
 }

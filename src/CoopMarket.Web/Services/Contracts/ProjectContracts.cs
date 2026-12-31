@@ -44,6 +44,10 @@ public sealed record ProjectReviewItemDto(
 public sealed record ProjectReviewTargetDto(
     Guid MemberId, string? MemberName, ProjectReviewItemDto? YourReview, ProjectReviewItemDto? TheirReview);
 
+public sealed record ProjectVolunteerDto(
+    Guid MemberId, string DisplayName, CommitmentStatus Status, string? Note,
+    DateTimeOffset CommittedAtUtc, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
+
 public sealed record ProjectDto(
     Guid Id, string Title, string Description, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
@@ -51,4 +55,5 @@ public sealed record ProjectDto(
     Guid OrganiserId, string OrganiserName, bool IsYours, int? DistanceKm = null,
     ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null, int VouchCount = 0,
     CommitmentStatus? YourCommitmentStatus = null, bool CanCommit = false, bool CanClose = false,
-    bool CanReview = false, IReadOnlyList<ProjectReviewTargetDto>? ReviewTargets = null);
+    bool CanReview = false, IReadOnlyList<ProjectReviewTargetDto>? ReviewTargets = null,
+    bool CanCancel = false, IReadOnlyList<ProjectVolunteerDto>? Volunteers = null);
