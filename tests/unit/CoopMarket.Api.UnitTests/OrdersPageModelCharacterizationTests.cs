@@ -191,7 +191,11 @@ public sealed class OrdersPageModelCharacterizationTests
                 "Your message is sent."),
             (m => m.OnPostSettledAsync(OrderId, CancellationToken.None),
                 "The dispute is closed, and the order is complete."),
-            (m => m.OnPostRateAsync(OrderId, CancellationToken.None),
+            (m =>
+                {
+                    m.ConfirmRating = true;
+                    return m.OnPostRateAsync(OrderId, CancellationToken.None);
+                },
                 "Thank you. Your rating is published without your name.")
         ];
 

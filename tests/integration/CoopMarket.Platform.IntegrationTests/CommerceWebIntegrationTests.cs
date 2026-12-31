@@ -2159,6 +2159,13 @@ public sealed class CommerceWebIntegrationTests
             ["__RequestVerificationToken"] = ExtractToken(html), ["RatingId"] = MemberId, ["Stars"] = "2", ["Text"] = "Soft", ["Topics"] = "Goods"
         };
         api.Responses[rating] = (HttpStatusCode.BadRequest, """{"errors":{"text":["Write less."]}}""");
+        // Without the tick, nothing reaches the API, which would have refused the text.
+        html = await PostAsync(HttpStatusCode.OK);
+        Assert.DoesNotContain("Write less.", html);
+        Assert.Contains("id=\"ConfirmRating-error\" class=\"field-validation-error\">Confirm that you understand", html);
+        Assert.Matches("<details class=\"prompt\" open=\"open\">\\s*<summary[^>]*>Publish rating</summary>", html);
+        Assert.Contains("Soft</textarea>", html);
+        form["ConfirmRating"] = "true";
         html = await PostAsync(HttpStatusCode.OK);
         Assert.Contains("Write less.", html);
         Assert.Contains("Soft</textarea>", html);
@@ -2454,7 +2461,7 @@ public sealed class CommerceWebIntegrationTests
         api.Responses[ratingPath] = (HttpStatusCode.BadRequest, """{"errors":{"stars":["Choose from 1 to 5 stars."]}}""");
         string emptyStarsHtml = await PostOrderAsync("Rate", new()
         {
-            ["RatingId"] = MemberId, ["Stars"] = ""
+            ["RatingId"] = MemberId, ["Stars"] = "", ["ConfirmRating"] = "true"
         });
         Assert.Contains(defaultAlert, emptyStarsHtml);
         Assert.Single(Regex.Matches(emptyStarsHtml, "role=\"alert\""));

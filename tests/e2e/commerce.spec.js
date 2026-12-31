@@ -466,12 +466,16 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.getByLabel('Your rating').selectOption({ label: '4, good' });
   await buyer.getByLabel('Quality of the products').check();
   await buyer.getByLabel('What should others know? (optional)').fill('Tasty, but some were frozen.');
-  await buyer.getByRole('button', { name: 'Publish rating' }).click();
+  await buyer.locator('summary', { hasText: 'Publish rating' }).click();
+  await buyer.getByLabel('I understand that I can rate this order only once.').check();
+  await buyer.getByRole('button', { name: 'Confirm and publish' }).click();
   await expect(buyer.getByRole('heading', { name: 'Your rating of Shannon Valley Foods' })).toBeVisible();
   await page.goto(order);
   await expect(page.getByText('Rated by sellers: Not yet rated')).toBeVisible();
   await page.getByLabel('Your rating').selectOption({ label: '5, excellent' });
-  await page.getByRole('button', { name: 'Publish rating' }).click();
+  await page.locator('summary', { hasText: 'Publish rating' }).click();
+  await page.getByLabel('I understand that I can rate this order only once.').check();
+  await page.getByRole('button', { name: 'Confirm and publish' }).click();
   await expect(page.getByText('Rated by sellers: 5.0 out of 5 (1 rating)')).toBeVisible();
   await buyer.getByRole('link', { name: 'Withdraw from contract here' }).click();
   await buyer.getByLabel(/I have reviewed the selected products/).check();
