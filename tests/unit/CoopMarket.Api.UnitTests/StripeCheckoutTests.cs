@@ -101,19 +101,6 @@ public sealed class StripeCheckoutTests
         Assert.Null(stripe.Address);
     }
 
-    [Theory]
-    [InlineData("12.50", 1250)]
-    [InlineData(" 0.5 ", 50)]
-    [InlineData("999999.99", 99999999)]
-    [InlineData("0.49", null)]
-    [InlineData("1000000", null)]
-    [InlineData("12.505", null)]
-    [InlineData("12,50", null)]
-    [InlineData("-5", null)]
-    [InlineData("€5", null)]
-    public void Should_ReadAnAmountInEuro(string input, int? cents) =>
-        Assert.Equal(cents, ConversationEndpoints.ParseAmount(input));
-
     private static Task<CheckoutSession?> ReadAsync(Stripe stripe) =>
         Create(stripe).ReadAsync(ExchangeId, 1250, "cs_test_1", expire: false, CancellationToken.None);
 

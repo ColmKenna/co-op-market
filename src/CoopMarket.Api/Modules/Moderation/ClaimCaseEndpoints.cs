@@ -5,6 +5,7 @@ using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
 using CoopMarket.Api.Modules.Moderation.Data;
 using CoopMarket.Api.Pagination;
+using CoopMarket.Api.Validation;
 using Claim = CoopMarket.Api.Modules.Exchanges.Data.Claim;
 
 namespace CoopMarket.Api.Modules.Moderation;
@@ -139,7 +140,7 @@ internal static class ClaimCaseEndpoints
                     errors["reason"] = [$"Give the reason, in up to {Claim.ReasonMaxLength} characters."];
                 if (!string.IsNullOrWhiteSpace(form.Refund))
                 {
-                    refund = ConversationEndpoints.ParseAmount(form.Refund);
+                    refund = EuroAmount.ParseCents(form.Refund);
                     if (refund is null || refund > claim.RefundableCents)
                         errors["refund"] = ["Enter an amount such as 12.50, up to what can still be refunded, or leave it blank."];
                 }
