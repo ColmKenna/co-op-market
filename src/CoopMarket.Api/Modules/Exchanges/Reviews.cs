@@ -1,15 +1,16 @@
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
-using CoopMarket.Api.Pagination;
+using CoopMarket.Api.Modules.Sharing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-/// <summary>What members write about each other after an exchange.</summary>
+/// <summary>What members write about each other after an exchange or community project.</summary>
 internal sealed class Reviews(
-    ExchangesDbContext db, ExchangeWriter exchanges, AlertSender<ExchangesDbContext> alerts, TimeProvider clock) : IReputation
+    ExchangesDbContext db, ExchangeWriter exchanges, AlertSender<ExchangesDbContext> alerts, TimeProvider clock,
+    IProjectReputation? projectReviews = null) : IReputation
 {
     public const int PageSize = 10;
 
@@ -22,15 +23,40 @@ internal sealed class Reviews(
     public Task<List<Review>> FindForExchangeAsync(Guid exchangeId, CancellationToken cancellationToken) =>
         db.Reviews.AsNoTracking().Where(review => review.ExchangeId == exchangeId).ToListAsync(cancellationToken);
 
-    /// <summary>One page of the reviews about a member, newest first.</summary>
+    /// <summary>One page of the reviews about a member, newest first, including community project reviews.</summary>
     /// <param name="memberId">Who they are about.</param>
     /// <param name="page">Counted from 1.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    public Task<(IReadOnlyList<Review> Reviews, bool HasMore)> FindAboutAsync(
-        Guid memberId, int page, CancellationToken cancellationToken) =>
-        db.Reviews.AsNoTracking().Where(review => review.SubjectId == memberId)
+    public async Task<(IReadOnlyList<MemberReviewEntry> Reviews, bool HasMore)> FindAboutAsync(
+        Guid memberId, int page, CancellationToken cancellationToken)
+    {
+        int skip = (page - 1) * PageSize;
+        int needed = skip + PageSize + 1;
+
+        Task<List<MemberReviewEntry>> exchangeTask = db.Reviews.AsNoTracking()
+            .Where(review => review.SubjectId == memberId)
             .OrderByDescending(review => review.CreatedAtUtc).ThenBy(review => review.ExchangeId)
-            .ToOffsetPageAsync(page, PageSize, cancellationToken);
+            .Take(needed)
+            .Select(review => new MemberReviewEntry(
+                review.ExchangeId, review.AuthorId, review.Rating, review.Comment,
+                review.CreatedAtUtc, review.EditedAtUtc))
+            .ToListAsync(cancellationToken);
+        Task<IReadOnlyList<MemberReviewEntry>> projectTask = projectReviews is null
+            ? Task.FromResult<IReadOnlyList<MemberReviewEntry>>([])
+            : projectReviews.FindAboutAsync(memberId, needed, cancellationToken);
+        await Task.WhenAll(exchangeTask, projectTask);
+
+        List<MemberReviewEntry> combined = [.. await exchangeTask, .. await projectTask];
+        List<MemberReviewEntry> ordered =
+        [
+            .. combined
+                .OrderByDescending(review => review.CreatedAtUtc)
+                .ThenBy(review => review.ContextId)
+                .Skip(skip)
+                .Take(PageSize + 1)
+        ];
+        return (ordered.Take(PageSize).ToList(), ordered.Count > PageSize);
+    }
 
     public async Task<Dictionary<Guid, ReviewSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
@@ -38,12 +64,32 @@ internal sealed class Reviews(
         if (memberIds.Count == 0)
             return [];
 
-        var found = await db.Reviews.Where(review => memberIds.Contains(review.SubjectId)).GroupBy(review => review.SubjectId)
-            .Select(group => new { MemberId = group.Key, Count = group.Count(), Average = group.Average(review => (double)review.Rating) })
-            .ToListAsync(cancellationToken);
-        return found.ToDictionary(
-            summary => summary.MemberId,
-            summary => new ReviewSummary(summary.Count, Math.Round(summary.Average, 1, MidpointRounding.AwayFromZero)));
+        Task<Dictionary<Guid, ReviewTotals>> exchangeTask = db.Reviews.AsNoTracking()
+            .Where(review => memberIds.Contains(review.SubjectId))
+            .GroupBy(review => review.SubjectId)
+            .Select(group => new
+            {
+                MemberId = group.Key,
+                Count = group.Count(),
+                Sum = group.Sum(review => (long)review.Rating)
+            })
+            .ToDictionaryAsync(row => row.MemberId, row => new ReviewTotals(row.Count, row.Sum), cancellationToken);
+        Task<Dictionary<Guid, ReviewTotals>> projectTask = projectReviews is null
+            ? Task.FromResult<Dictionary<Guid, ReviewTotals>>([])
+            : projectReviews.FindTotalsAsync(memberIds, cancellationToken);
+        await Task.WhenAll(exchangeTask, projectTask);
+
+        Dictionary<Guid, ReviewTotals> totals = await exchangeTask;
+        foreach ((Guid memberId, ReviewTotals projectTotals) in await projectTask)
+            totals[memberId] = totals.TryGetValue(memberId, out ReviewTotals? existing)
+                ? new ReviewTotals(existing.Count + projectTotals.Count, existing.Sum + projectTotals.Sum)
+                : projectTotals;
+
+        return totals.ToDictionary(
+            entry => entry.Key,
+            entry => new ReviewSummary(
+                entry.Value.Count,
+                Math.Round((double)entry.Value.Sum / entry.Value.Count, 1, MidpointRounding.AwayFromZero)));
     }
 
     /// <returns>Which claims moderators decided against a member lately, or null when there are none.</returns>

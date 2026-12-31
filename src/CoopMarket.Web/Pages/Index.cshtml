@@ -28,7 +28,10 @@
     {
         <h1>Welcome to coop-market</h1>
         <p>See what people near you are lending and sharing. You don't need an account to look.</p>
-        <p><a class="btn btn-primary" asp-page="/Listings/Index">Browse near you</a></p>
+        <p class="actions">
+            <a class="btn btn-primary" asp-page="/Listings/Index">Browse near you</a>
+            <a class="btn btn-secondary" asp-page="/Projects/Index">Community projects</a>
+        </p>
         @if (Model.AllowRegistration)
         {
             <p>Create an account, or sign in if you already have one.</p>
@@ -56,6 +59,8 @@
                     <a class="btn btn-primary" asp-page="/Listings/New">Lend an item</a>
                     <a class="btn btn-secondary" asp-page="/Listings/New" asp-route-kind="Produce">Share produce</a>
                     <a class="btn btn-secondary" asp-page="/Listings/New" asp-route-kind="TimeOrSkills">Offer time or skills</a>
+                    <a class="btn btn-secondary" asp-page="/Projects/New">Start a project</a>
+                    <a class="btn btn-secondary" asp-page="/Projects/Index">Community projects</a>
                 </p>
             }
         }

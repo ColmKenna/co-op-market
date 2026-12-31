@@ -144,6 +144,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "POST /api/v1/moderation/claims/{id:guid}/decision",
             "POST /api/v1/moderation/refunds/{id:guid}/retry",
             "POST /api/v1/moderation/refunds/{id:guid}/settlement",
+            "POST /api/v1/projects/{id:guid}/close",
+            "POST /api/v1/projects/{id:guid}/commitments",
             "POST /api/v1/requests/{id:guid}/extension",
             "POST /api/v1/suspensions/{id:guid}/ending",
             "POST /api/v1/verifications/{id:guid}/decision",
@@ -164,6 +166,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/members/{id:guid}/vouch",
             "PUT /api/v1/moderation/cases/{id:guid}/severity",
             "PUT /api/v1/moderation/claims/{id:guid}/questions/{questionId:guid}",
+            "PUT /api/v1/projects/{id:guid}",
+            "PUT /api/v1/projects/{id:guid}/reviews/{subjectId:guid}",
             "PUT /api/v1/requests/{id:guid}",
             "PUT /api/v1/requests/{id:guid}/answer",
             "PUT /api/v1/suspensions/{id:guid}"

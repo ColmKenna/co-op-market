@@ -10,6 +10,9 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
 
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<ListingPhoto> Photos => Set<ListingPhoto>();
+    public DbSet<CommunityProject> Projects => Set<CommunityProject>();
+    public DbSet<VolunteerCommitment> VolunteerCommitments => Set<VolunteerCommitment>();
+    public DbSet<ProjectReview> ProjectReviews => Set<ProjectReview>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -49,6 +52,45 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
         {
             photo.Property(x => x.Id).ValueGeneratedNever();
             photo.HasIndex(x => new { x.ListingId, x.Position });
+        });
+
+        modelBuilder.Entity<CommunityProject>(project =>
+        {
+            project.Property(x => x.Id).ValueGeneratedNever();
+            project.Property(x => x.Title).HasMaxLength(CommunityProject.TitleMaxLength);
+            project.Property(x => x.Description).HasMaxLength(CommunityProject.DescriptionMaxLength);
+            project.ComplexProperty(x => x.Area, area => area.Property(x => x.Name).HasMaxLength(Area.NameMaxLength));
+            project.Property(x => x.Version).IsRowVersion();
+            project.HasMany(x => x.Commitments).WithOne().HasForeignKey(x => x.ProjectId);
+            project.HasMany(x => x.Reviews).WithOne().HasForeignKey(x => x.ProjectId);
+            project.HasIndex(x => new { x.OrganiserId, x.PublishedAtUtc });
+            project.HasIndex(x => new { x.IsHidden, x.Status, x.ProjectDate, x.Area.Latitude, x.Area.Longitude })
+                .HasDatabaseName("IX_Projects_Nearby")
+                .IncludeProperties(x => new
+                {
+                    x.OrganiserId,
+                    x.Title,
+                    x.Area.Name,
+                    x.VolunteersNeeded,
+                    x.CommittedCount,
+                    x.PublishedAtUtc
+                });
+        });
+
+        modelBuilder.Entity<VolunteerCommitment>(commitment =>
+        {
+            commitment.Property(x => x.Id).ValueGeneratedNever();
+            commitment.Property(x => x.Note).HasMaxLength(VolunteerCommitment.NoteMaxLength);
+            commitment.HasIndex(x => new { x.ProjectId, x.MemberId }).IsUnique();
+            commitment.HasIndex(x => new { x.MemberId, x.Status, x.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<ProjectReview>(review =>
+        {
+            review.HasKey(x => new { x.ProjectId, x.AuthorId, x.SubjectId });
+            review.Property(x => x.Comment).HasMaxLength(ProjectReview.CommentMaxLength);
+            review.HasIndex(x => new { x.SubjectId, x.CreatedAtUtc });
+            review.HasIndex(x => new { x.AuthorId, x.CreatedAtUtc });
         });
     }
 }

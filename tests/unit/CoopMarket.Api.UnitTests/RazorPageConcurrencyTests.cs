@@ -69,6 +69,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
+            "/api/v1/projects" => JsonResponse("""{"projects":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
             var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(RatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
@@ -99,6 +100,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
+            "/api/v1/projects" => JsonResponse("""{"projects":[],"hasMore":false}"""),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(ReviewsJson),
             var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(RatingsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
@@ -123,6 +125,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            "/api/v1/projects" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             var path when path == $"/api/v1/members/{MemberId}/reviews" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             var path when path == $"/api/v1/members/{MemberId}/buyer-ratings" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),

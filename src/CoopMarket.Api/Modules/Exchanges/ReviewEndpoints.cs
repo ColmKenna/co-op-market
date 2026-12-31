@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CoopMarket.Api.Auth;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Sharing;
 using CoopMarket.Api.Pagination;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -47,13 +48,13 @@ internal static class ReviewEndpoints
             return invalidPage;
 
         Task<MemberSummary?> memberTask = members.FindVisibleAsync(id, user, cancellationToken);
-        Task<(IReadOnlyList<Review> Reviews, bool HasMore)> foundTask = reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
+        Task<(IReadOnlyList<MemberReviewEntry> Reviews, bool HasMore)> foundTask = reviews.FindAboutAsync(id, page ?? 1, cancellationToken);
         await Task.WhenAll(memberTask, foundTask);
 
         if (await memberTask is null)
             return Results.NotFound();
 
-        (IReadOnlyList<Review> found, bool hasMore) = await foundTask;
+        (IReadOnlyList<MemberReviewEntry> found, bool hasMore) = await foundTask;
         Task<Dictionary<Guid, string>> namesTask = members.FindNamesAsync(
             [.. found.Select(review => review.AuthorId).Distinct()], cancellationToken);
         Task<Dictionary<Guid, ReviewSummary>> summaryTask = reviews.FindAsync([id], cancellationToken);
@@ -83,6 +84,9 @@ internal sealed record ReviewResponse(
     int Rating, string Comment, string? AuthorName, DateTimeOffset CreatedAtUtc, DateTimeOffset? EditedAtUtc)
 {
     public static ReviewResponse From(Review review, string? authorName) =>
+        new(review.Rating, review.Comment, authorName, review.CreatedAtUtc, review.EditedAtUtc);
+
+    public static ReviewResponse From(MemberReviewEntry review, string? authorName) =>
         new(review.Rating, review.Comment, authorName, review.CreatedAtUtc, review.EditedAtUtc);
 }
 

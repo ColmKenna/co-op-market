@@ -1,0 +1,53 @@
+@page "/projects/new"
+@model CoopMarket.Web.Pages.Projects.NewModel
+@{
+    ViewData["Title"] = "Start a project";
+    ViewData["HasForm"] = true;
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Start a project</h1>
+    <p>Describe a local effort, when and where it takes place, and how many volunteers you need.</p>
+    <partial name="_ValidationAlert" model="@("Your project isn't published yet. Correct the fields below.")" />
+    <form method="post" class="form-stack">
+        <input type="hidden" name="id" value="@Model.Id" />
+        <div class="field">
+            <label for="title">Title</label>
+            <input id="title" name="title" type="text" value="@Model.Title" maxlength="100" required
+                   aria-describedby="title-hint title-error" />
+            <span id="title-hint" class="hint">For example, "Community garden clean-up".</span>
+            <span id="title-error" asp-validation-for="Title"></span>
+        </div>
+        <div class="field">
+            <label for="description">Description</label>
+            <textarea id="description" name="description" rows="4" maxlength="2000" required
+                      aria-describedby="description-hint description-error">@Model.Description</textarea>
+            <span id="description-hint" class="hint">Say what needs doing and whether volunteers should bring anything.</span>
+            <span id="description-error" asp-validation-for="Description"></span>
+        </div>
+        <partial name="_DateRangeField" model="Model.ProjectDateField" />
+        <div class="field">
+            <label for="place">Town or village</label>
+            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="off" required
+                   aria-describedby="place-hint place-error" />
+            <span id="place-hint" class="hint">Start typing, then choose from the list.</span>
+            <span id="place-error" asp-validation-for="Place"></span>
+        </div>
+        <div class="field">
+            <label for="volunteersNeeded">Volunteers needed</label>
+            <input id="volunteersNeeded" name="volunteersNeeded" type="number" min="1" max="500"
+                   value="@Model.VolunteersNeeded" required aria-describedby="volunteersNeeded-hint volunteersNeeded-error" />
+            <span id="volunteersNeeded-hint" class="hint">Choose from 1 to 500.</span>
+            <span id="volunteersNeeded-error" asp-validation-for="VolunteersNeeded"></span>
+        </div>
+        <p class="hint">Anyone can see your project, its date, its general area and your public name, even without an account.</p>
+        <div><button type="submit" class="btn btn-primary">Publish project</button></div>
+    </form>
+    <partial name="_PlaceOptions" model="Model.Places" />
+    <partial name="_PlaceCredit" />
+</section>

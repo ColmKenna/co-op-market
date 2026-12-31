@@ -33,6 +33,7 @@ public sealed class PageModelHandlerCharacterizationTests
         $$"""{"id":"{{MemberId}}","displayName":"Bri","joinedAtUtc":"2026-01-01T00:00:00Z","area":"Cork","isYou":false,"distanceKm":null}""";
 
     private static readonly string EmptyListingsJson = """{"listings":[],"hasMore":false}""";
+    private static readonly string EmptyProjectsJson = """{"projects":[],"hasMore":false}""";
     private static readonly string EmptyReviewsJson = """{"summary":null,"reviews":[],"hasMore":false}""";
     private static readonly string EmptyRatingsJson = """{"summary":null,"ratings":[],"hasMore":false}""";
     private static readonly string OwnVerificationJson = """{"summary":null,"area":"Cork","latest":null}""";
@@ -50,6 +51,7 @@ public sealed class PageModelHandlerCharacterizationTests
         {
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
+            "/api/v1/projects" => JsonResponse(EmptyProjectsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
             var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/verifications" => JsonResponse(OwnVerificationJson),
@@ -76,6 +78,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p == $"/api/v1/members/{MemberId}/vouch" => new HttpResponseMessage(HttpStatusCode.Conflict),
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
+            "/api/v1/projects" => JsonResponse(EmptyProjectsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
             var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptFalseJson),
@@ -96,6 +99,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p == $"/api/v1/members/{MemberId}/vouch" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             var p when p == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse(EmptyListingsJson),
+            "/api/v1/projects" => JsonResponse(EmptyProjectsJson),
             var p when p == $"/api/v1/members/{MemberId}/reviews" => JsonResponse(EmptyReviewsJson),
             var p when p == $"/api/v1/members/{MemberId}/buyer-ratings" => JsonResponse(EmptyRatingsJson),
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptFalseJson),

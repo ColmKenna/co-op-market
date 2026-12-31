@@ -194,7 +194,7 @@ public sealed class DepartureLifecycleTests
 
     private static Departures CreateDepartures(MembersDbContext db)
     {
-        MemberVisibility visibility = new(new StubListingDirectory(), new StubCommerceDirectory());
+        MemberVisibility visibility = new(new StubListingDirectory(), new StubProjectDirectory(), new StubCommerceDirectory());
         FakeTimeProvider clock = new(BaseTime);
         DepartureConfirmation confirmation = new(
             db, new StubMemberExchanges(), new StubOrderingDirectory(), visibility, clock);
@@ -213,7 +213,7 @@ public sealed class DepartureLifecycleTests
         StubCommerceDirectory commerceDirectory = new();
         StubMemberExchanges exchanges = new();
         StubOrderingDirectory orderingDirectory = ordering ?? new StubOrderingDirectory();
-        MemberVisibility visibility = new(listingDirectory, commerceDirectory);
+        MemberVisibility visibility = new(listingDirectory, new StubProjectDirectory(), commerceDirectory);
         FakeTimeProvider clock = new(BaseTime);
         DepartureConfirmation confirmation = new(db, exchanges, orderingDirectory, visibility, clock);
         DepartureWarningSender warnings = new(
@@ -225,6 +225,7 @@ public sealed class DepartureLifecycleTests
         MemberEraser eraser = new(
             db,
             listingDirectory,
+            new StubProjectDirectory(),
             exchanges,
             orderingDirectory,
             new StubCatalogueDirectory(),

@@ -107,7 +107,7 @@
             }
         </section>
     }
-    @if (Model.ChangeFailed || Model.ListingsFailed || Model.Reviews is null || Model.BuyerRatings is null || (member.IsYou && Model.OwnVerification is null))
+    @if (Model.ChangeFailed || Model.ListingsFailed || Model.ProjectsFailed || Model.Reviews is null || Model.BuyerRatings is null || (member.IsYou && Model.OwnVerification is null))
     {
         <partial name="_ApiFailed" />
     }
@@ -143,6 +143,45 @@
                     @if (Model.HasMoreListings)
                     {
                         <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-listingsPage="@(Model.ListingsPage + 1)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">Older</a>
+                    }
+                </nav>
+            }
+        </section>
+    }
+    @if (Model.Projects.Count > 0 || (!Model.ProjectsFailed && Model.ProjectsPage > 1))
+    {
+        <section class="card" id="community-projects">
+            <h2>Community projects</h2>
+            @if (Model.Projects.Count > 0)
+            {
+                <ul class="listings">
+                    @foreach (ProjectSummaryDto project in Model.Projects)
+                    {
+                        <li>
+                            <div>
+                                <a asp-page="/Projects/Details" asp-route-id="@project.Id">@project.Title</a>
+                                <div class="hint">@IrishTime.Describe(project.ProjectDate) · @project.Area · @(project.Status switch
+                                {
+                                    ProjectStatus.Closed => "Closed",
+                                    ProjectStatus.Cancelled => "Cancelled",
+                                    ProjectStatus.FullySubscribed => "Fully subscribed",
+                                    _ => $"{project.RemainingNeed} of {project.VolunteersNeeded} still needed"
+                                })</div>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (Model.ProjectsPage > 1 || Model.HasMoreProjects)
+            {
+                <nav class="pages" aria-label="Community project pages">
+                    @if (Model.ProjectsPage > 1)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-projectsPage="@(Model.ProjectsPage - 1)" asp-fragment="community-projects">Newer</a>
+                    }
+                    @if (Model.HasMoreProjects)
+                    {
+                        <a asp-page="/Members/Profile" asp-route-id="@member.Id" asp-route-projectsPage="@(Model.ProjectsPage + 1)" asp-fragment="community-projects">Older</a>
                     }
                 </nav>
             }

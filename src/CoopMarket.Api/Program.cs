@@ -120,6 +120,7 @@ app.MapDataExportEndpoints();
 app.MapVerificationEndpoints();
 app.MapSuspensionEndpoints();
 app.MapSharingEndpoints();
+app.MapProjectEndpoints();
 app.MapExchangesEndpoints();
 app.MapConversationEndpoints();
 app.MapLoanEndpoints();

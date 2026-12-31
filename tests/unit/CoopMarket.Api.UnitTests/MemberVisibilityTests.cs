@@ -13,14 +13,15 @@ public sealed class MemberVisibilityTests
     {
         List<string> callOrder = [];
         FakeListingDirectory listings = new(callOrder);
+        FakeProjectDirectory projects = new(callOrder);
         FakeCommerceDirectory commerce = new(callOrder);
-        MemberVisibility visibility = new(listings, commerce);
+        MemberVisibility visibility = new(listings, projects, commerce);
         Guid memberId = Guid.NewGuid();
         using CancellationTokenSource cts = new();
 
         await visibility.SetHiddenAsync(memberId, isHidden, cts.Token);
 
-        Assert.Equal(["listings", "commerce"], callOrder);
+        Assert.Equal(["listings", "projects", "commerce"], callOrder);
         (Guid MemberId, bool IsHidden, CancellationToken Token) listingCall = Assert.Single(listings.SetHiddenCalls);
         Assert.Equal(memberId, listingCall.MemberId);
         Assert.Equal(isHidden, listingCall.IsHidden);
@@ -37,8 +38,9 @@ public sealed class MemberVisibilityTests
     {
         List<string> callOrder = [];
         FakeListingDirectory listings = new(callOrder, honorCancellation: true);
+        FakeProjectDirectory projects = new(callOrder);
         FakeCommerceDirectory commerce = new(callOrder);
-        MemberVisibility visibility = new(listings, commerce);
+        MemberVisibility visibility = new(listings, projects, commerce);
         using CancellationTokenSource cts = new();
         await cts.CancelAsync();
 
@@ -79,6 +81,18 @@ public sealed class MemberVisibilityTests
 
         public Task TakeDownAsync(Guid id, CancellationToken cancellationToken) =>
             throw new NotImplementedException();
+
+        public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
+    }
+
+    private sealed class FakeProjectDirectory(List<string> callOrder) : IProjectDirectory
+    {
+        public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken)
+        {
+            callOrder.Add("projects");
+            return Task.CompletedTask;
+        }
 
         public Task EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
             throw new NotImplementedException();

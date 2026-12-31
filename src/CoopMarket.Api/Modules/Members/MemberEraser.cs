@@ -13,6 +13,7 @@ namespace CoopMarket.Api.Modules.Members;
 internal sealed class MemberEraser(
     MembersDbContext db,
     IListingDirectory listings,
+    IProjectDirectory projects,
     IMemberExchanges exchanges,
     IOrderingDirectory ordering,
     ICatalogueDirectory catalogue,
@@ -25,6 +26,7 @@ internal sealed class MemberEraser(
     public async Task EraseAsync(Departure departure, CancellationToken cancellationToken)
     {
         await listings.EraseAsync(departure.MemberId, cancellationToken);
+        await projects.EraseAsync(departure.MemberId, cancellationToken);
         await exchanges.EraseAsync(departure.MemberId, cancellationToken);
         await ordering.EraseAsync(departure.MemberId, cancellationToken);
         await catalogue.EraseAsync(departure.MemberId, cancellationToken);

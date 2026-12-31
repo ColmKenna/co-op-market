@@ -1,0 +1,102 @@
+@page "/projects"
+@using CoopMarket.Web.Services
+@inject MemberStanding Standing
+@model CoopMarket.Web.Pages.Projects.IndexModel
+@{
+    ViewData["Title"] = "Community projects";
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+<section class="card">
+    <h1>Community projects</h1>
+    <p>Find local efforts looking for volunteers, or <a asp-page="/Projects/New">start a project</a>.</p>
+    <partial name="_ValidationAlert" />
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="place">Town or village</label>
+            <input id="place" name="place" value="@Model.Place" list="places" autocomplete="off" required
+                   aria-describedby="place-hint place-error" />
+            <span id="place-hint" class="hint">Start typing, then choose from the list.</span>
+            <span id="place-error" asp-validation-for="Place"></span>
+        </div>
+        <div class="field">
+            <label for="radius">Distance</label>
+            <select id="radius" name="radius">
+                @foreach (int radius in CoopMarket.Web.Pages.Projects.IndexModel.Radii)
+                {
+                    <option value="@radius" selected="@(radius == Model.Radius)">@CoopMarket.Web.Pages.Projects.IndexModel.Describe(radius)</option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        <div class="field check">
+            <input id="openOnly" name="openOnly" type="checkbox" value="true" checked="@Model.OpenOnly" />
+            <label for="openOnly">Open for volunteers</label>
+        </div>
+    </form>
+    <partial name="_PlaceOptions" model="Model.Places" />
+    <partial name="_PlaceCredit" />
+</section>
+
+@if (Model.Found is { Projects.Count: > 0 } found)
+{
+    <section class="card">
+        <h2>Nearest to @found.Place first</h2>
+        <ul class="listings">
+            @foreach (NearbyProjectDto project in found.Projects)
+            {
+                <li>
+                    <div>
+                        <a asp-page="/Projects/Details" asp-route-id="@project.Id" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-openOnly="@(Model.OpenOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber > 1 ? Model.PageNumber : null)">@project.Title</a>
+                        @if (project.Status == ProjectStatus.FullySubscribed || project.RemainingNeed == 0)
+                        {
+                            <div><strong>Fully subscribed</strong></div>
+                        }
+                        else
+                        {
+                            <div class="hint">@project.RemainingNeed @(project.RemainingNeed == 1 ? "volunteer" : "volunteers") still needed (@project.CommittedCount of @project.VolunteersNeeded committed)</div>
+                        }
+                        <div class="hint">@IrishTime.Describe(project.ProjectDate) · @project.Area@(project.DistanceKm == 0 ? "" : $", about {project.DistanceKm} km away")</div>
+                        <div class="hint">Organised by @project.OrganiserName. @(TrustSignals.DescribeBriefly(project.Verification) is { } verified ? verified + ". " : "")@(project.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet")</div>
+                    </div>
+                </li>
+            }
+        </ul>
+        @if (Model.PageNumber > 1 || found.HasMore)
+        {
+            <nav class="pages" aria-label="Result pages">
+                @if (Model.PageNumber > 1)
+                {
+                    <a asp-page="/Projects/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-openOnly="@(Model.OpenOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber - 1)">Nearer</a>
+                }
+                @if (found.HasMore)
+                {
+                    <a asp-page="/Projects/Index" asp-route-place="@found.Place" asp-route-radius="@Model.Radius" asp-route-openOnly="@(Model.OpenOnly ? "true" : null)" asp-route-pageNumber="@(Model.PageNumber + 1)">More</a>
+                }
+            </nav>
+        }
+    </section>
+}
+else if (Model.Found is { } nothing)
+{
+    <section class="card">
+        <h2>No projects around @nothing.Place</h2>
+        @if (Model.WiderRadius is > 0 and var wider)
+        {
+            <p>There are no upcoming community projects within @Model.Radius km at the moment.</p>
+            <a class="btn btn-secondary" asp-page="/Projects/Index" asp-route-place="@nothing.Place" asp-route-radius="@wider" asp-route-openOnly="@(Model.OpenOnly ? "true" : null)">@(wider == CoopMarket.Web.Pages.Projects.IndexModel.Radii[^1] ? "Search anywhere" : $"Search within {wider} km")</a>
+        }
+        else
+        {
+            <p>There are no upcoming community projects here at the moment.</p>
+            @if (await Standing.FindSuspensionAsync(ViewContext.HttpContext) is null)
+            {
+                <p><a asp-page="/Projects/New">Start the first project</a>.</p>
+            }
+        }
+    </section>
+}

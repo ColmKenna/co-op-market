@@ -1,0 +1,165 @@
+using System.Net;
+using CoopMarket.Web;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace CoopMarket.Platform.IntegrationTests;
+
+public sealed partial class CoopMarketWebIntegrationTests
+{
+    private const string ProjectId = "22222222-2222-2222-2222-222222222222";
+    private const string ProjectPath = "/projects/" + ProjectId;
+    private const string OpenProjectJson = $$"""
+        {"id":"{{ProjectId}}","title":"Garden clean-up","description":"Bring gloves.",
+         "projectDate":"2026-12-31","area":"Cork","volunteersNeeded":2,"committedCount":1,
+         "remainingNeed":1,"status":"Open","isFullySubscribed":false,"hasDatePassed":false,
+         "publishedAtUtc":"2026-12-24T10:00:00+00:00","closedAtUtc":null,
+         "organiserId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","organiserName":"Ally",
+         "isYours":false,"canCommit":true,"canClose":false,"canReview":false,"reviewTargets":[]}
+        """;
+
+    [Fact]
+    public async Task Should_RenderProjectCreateFormAndPublishProject()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Profile)
+        {
+            Others = { ["/api/v1/places"] = """["Cork"]""" },
+            Statuses = { [$"/api/v1{ProjectPath}"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, Alice);
+
+        string home = await client.GetStringAsync("/");
+        Assert.Contains("href=\"/projects/new\">Start a project</a>", home);
+        Assert.Contains("href=\"/projects\">Community projects</a>", home);
+
+        string form = await client.GetStringAsync("/projects/new");
+        Assert.Contains("name=\"projectDate\"", form);
+        Assert.Contains("name=\"volunteersNeeded\"", form);
+
+        (HttpStatusCode status, _) = await PostFormAsync(api, "/projects/new", "/projects/new", new()
+        {
+            ["id"] = ProjectId,
+            ["title"] = "Garden clean-up",
+            ["description"] = "Bring gloves.",
+            ["projectDate"] = "2026-12-31",
+            ["place"] = "Cork",
+            ["volunteersNeeded"] = "3"
+        }, Alice);
+
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains(api.Requests, request => request.StartsWith($"PUT /api/v1{ProjectPath} "));
+    }
+
+    [Fact]
+    public async Task Should_ShowNearbyProjectsWithRemainingNeedAndFullySubscribedStatus()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, OpenProjectJson)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/projects/nearby"] = $$"""
+                    {"place":"Cork","projects":[
+                        {"id":"{{ProjectId}}","title":"Garden clean-up","projectDate":"2026-12-31",
+                         "area":"Cork","distanceKm":0,"volunteersNeeded":2,"committedCount":1,
+                         "remainingNeed":1,"status":"Open","organiserName":"Ally"},
+                        {"id":"33333333-3333-3333-3333-333333333333","title":"Tree planting","projectDate":"2026-12-31",
+                         "area":"Cobh","distanceKm":15,"volunteersNeeded":2,"committedCount":2,
+                         "remainingNeed":0,"status":"FullySubscribed","organiserName":"Ally"}
+                    ],"hasMore":false}
+                    """
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = factory.CreateClient();
+
+        string results = await client.GetStringAsync("/projects?place=Cork&radius=25");
+        Assert.Contains("GET /api/v1/projects/nearby?place=Cork&radiusKm=25&page=1", api.Requests);
+        Assert.Contains("Garden clean-up", results);
+        Assert.Contains("1 volunteer still needed (1 of 2 committed)", results);
+        Assert.Contains("Tree planting", results);
+        Assert.Contains("Fully subscribed", results);
+
+        string visitorDetails = await client.GetStringAsync(ProjectPath);
+        Assert.Contains("Want to help?", visitorDetails);
+        Assert.Contains("Sign in", visitorDetails);
+    }
+
+    [Fact]
+    public async Task Should_LetVolunteerCommitAndShowFullySubscribedMessage()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, OpenProjectJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/commitments"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, "bob|api||Bob");
+
+        string details = await client.GetStringAsync(ProjectPath);
+        Assert.Contains(">Commit to help</button>", details);
+
+        (HttpStatusCode status, _) = await PostFormAsync(
+            api, ProjectPath, ProjectPath + "?handler=Commit", new() { ["note"] = "Bringing spades" }, "bob|api||Bob");
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains(api.Requests, request => request.StartsWith($"POST /api/v1{ProjectPath}/commitments "));
+
+        string fullJson = OpenProjectJson
+            .Replace("\"status\":\"Open\"", "\"status\":\"FullySubscribed\"")
+            .Replace("\"isFullySubscribed\":false", "\"isFullySubscribed\":true")
+            .Replace("\"canCommit\":true", "\"canCommit\":false")
+            .Replace("\"remainingNeed\":1", "\"remainingNeed\":0");
+        using var fullApi = new StubApi(HttpStatusCode.OK, fullJson);
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> fullFactory = CreateFactory(fullApi);
+        using HttpClient fullClient = CreateClient(fullFactory, "bob|api||Bob");
+        string fullHtml = await fullClient.GetStringAsync(ProjectPath);
+        Assert.Contains("no longer accepting new active commitments", fullHtml);
+    }
+
+    [Fact]
+    public async Task Should_ShowCloseActionAndMutualReviewsAfterClosing()
+    {
+        string closableJson = OpenProjectJson
+            .Replace("\"isYours\":false", "\"isYours\":true")
+            .Replace("\"canCommit\":true", "\"canCommit\":false")
+            .Replace("\"hasDatePassed\":false", "\"hasDatePassed\":true")
+            .Replace("\"canClose\":false", "\"canClose\":true");
+        using var closeApi = new StubApi(HttpStatusCode.OK, closableJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/close"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> closeFactory = CreateFactory(closeApi);
+        using HttpClient closeClient = CreateClient(closeFactory, Alice);
+        string closableHtml = await closeClient.GetStringAsync(ProjectPath);
+        Assert.Contains("Close project", closableHtml);
+
+        const string bobId = "44444444-4444-4444-4444-444444444444";
+        string closedJson = $$"""
+            {"id":"{{ProjectId}}","title":"Garden clean-up","description":"Bring gloves.",
+             "projectDate":"2026-12-01","area":"Cork","volunteersNeeded":1,"committedCount":1,
+             "remainingNeed":0,"status":"Closed","isFullySubscribed":true,"hasDatePassed":true,
+             "publishedAtUtc":"2026-11-01T10:00:00+00:00","closedAtUtc":"2026-12-02T10:00:00+00:00",
+             "organiserId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","organiserName":"Ally",
+             "isYours":true,"canCommit":false,"canClose":false,"canReview":true,
+             "reviewTargets":[{"memberId":"{{bobId}}","memberName":"Bobby","yourReview":null,"theirReview":null}]}
+            """;
+        using var reviewApi = new StubApi(HttpStatusCode.OK, closedJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/reviews/{bobId}"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> reviewFactory = CreateFactory(reviewApi);
+        using HttpClient reviewClient = CreateClient(reviewFactory, Alice);
+        string closedHtml = await reviewClient.GetStringAsync(ProjectPath);
+        Assert.Contains("Review Bobby", closedHtml);
+        Assert.Contains($"id=\"rating-{bobId}\"", closedHtml);
+        Assert.Contains($"id=\"comment-{bobId}\"", closedHtml);
+
+        (HttpStatusCode status, _) = await PostFormAsync(
+            reviewApi,
+            ProjectPath,
+            ProjectPath + "?handler=Review",
+            new() { ["subjectId"] = bobId, ["rating"] = "5", ["comment"] = "Great help" },
+            Alice);
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains(reviewApi.Requests, request => request.StartsWith($"PUT /api/v1{ProjectPath}/reviews/{bobId} "));
+    }
+}

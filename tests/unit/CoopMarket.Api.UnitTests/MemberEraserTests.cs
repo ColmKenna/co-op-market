@@ -36,6 +36,7 @@ public sealed class MemberEraserTests
         MemberEraser eraser = new(
             membersDb,
             new StubListingDirectory(callLog),
+            new StubProjectDirectory(callLog),
             new StubMemberExchanges(callLog),
             new StubOrderingDirectory(callLog),
             new StubCatalogueDirectory(callLog),
@@ -57,6 +58,7 @@ public sealed class MemberEraserTests
         int accountDeleteIndex = callLog.IndexOf("accounts:delete:alice");
         Assert.True(accountDeleteIndex > 0, "Expected accounts.DeleteAsync to be called.");
         Assert.True(callLog.IndexOf("listings:erase") < accountDeleteIndex);
+        Assert.True(callLog.IndexOf("projects:erase") < accountDeleteIndex);
         Assert.True(callLog.IndexOf("exchanges:erase") < accountDeleteIndex);
         Assert.True(callLog.IndexOf("ordering:erase") < accountDeleteIndex);
         Assert.True(callLog.IndexOf("catalogue:erase") < accountDeleteIndex);
@@ -77,6 +79,7 @@ public sealed class MemberEraserTests
         MemberEraser eraser = new(
             membersDb,
             new StubListingDirectory(callLog),
+            new StubProjectDirectory(callLog),
             new StubMemberExchanges(callLog),
             new StubOrderingDirectory(callLog, onErase: (_, _) => throw new InvalidOperationException("ordering erase failed")),
             new StubCatalogueDirectory(callLog),
@@ -97,7 +100,7 @@ public sealed class MemberEraserTests
             eraser.EraseAsync(departure, CancellationToken.None));
 
         Assert.Equal("ordering erase failed", error.Message);
-        Assert.Equal(["listings:erase", "exchanges:erase", "ordering:erase"], callLog);
+        Assert.Equal(["listings:erase", "projects:erase", "exchanges:erase", "ordering:erase"], callLog);
         Assert.Empty(accounts.DeletedAccounts);
     }
 
@@ -118,6 +121,7 @@ public sealed class MemberEraserTests
                 ct.ThrowIfCancellationRequested();
                 return Task.CompletedTask;
             }),
+            new StubProjectDirectory(callLog),
             new StubMemberExchanges(callLog),
             new StubOrderingDirectory(callLog),
             new StubCatalogueDirectory(callLog),

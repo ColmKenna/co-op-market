@@ -29,7 +29,9 @@ internal static class AlertEmailContent
             AlertKind.ListingClosed or
             AlertKind.MemberUnavailable or
             AlertKind.HandoverPlanned or
-            AlertKind.HandoverPlanAgreed => AlertEmailGroup.RequestsAndMessages,
+            AlertKind.HandoverPlanAgreed or
+            AlertKind.ProjectCommitmentReceived or
+            AlertKind.ProjectClosed => AlertEmailGroup.RequestsAndMessages,
 
         AlertKind.HandoverConfirmed or
             AlertKind.LoanStarted or
@@ -44,6 +46,7 @@ internal static class AlertEmailContent
             AlertKind.MoreTimeDeclined => AlertEmailGroup.LoansAndReturns,
 
         AlertKind.ReviewReceived or
+            AlertKind.ProjectReviewReceived or
             AlertKind.VouchReceived => AlertEmailGroup.ReviewsAndVouches,
 
         AlertKind.ListingTakenDown or
@@ -191,6 +194,9 @@ internal static class AlertEmailContent
         AlertKind.AffiliationDeclined => $"{title} declined your affiliation request",
         AlertKind.AffiliationEndedByWholesaler => $"{title} ended your affiliation",
         AlertKind.AffiliationEndedBySalesperson => $"{who} ended their affiliation with {title}",
+        AlertKind.ProjectCommitmentReceived => $"{who} committed to help with your project: {title}",
+        AlertKind.ProjectClosed => $"{who} closed the project. You can review each other now: {title}",
+        AlertKind.ProjectReviewReceived => $"{who} reviewed you after the project: {title}",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown alert kind.")
     };
 
@@ -216,6 +222,8 @@ internal static class AlertEmailContent
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
             "/commerce/wholesalers",
+        AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived =>
+            $"/projects/{subjectId}",
         _ => $"/requests/{subjectId}"
     };
 

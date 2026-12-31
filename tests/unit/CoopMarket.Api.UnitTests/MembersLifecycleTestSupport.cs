@@ -498,6 +498,21 @@ internal static class MembersLifecycleTestSupport
             Task.FromResult(new AccountDetails("Member", email, null, false, []));
     }
 
+    internal sealed class StubProjectDirectory(List<string>? callLog = null) : IProjectDirectory
+    {
+        public Task SetHiddenAsync(Guid memberId, bool isHidden, CancellationToken cancellationToken)
+        {
+            callLog?.Add($"projects:hidden:{isHidden}");
+            return Task.CompletedTask;
+        }
+
+        public Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
+        {
+            callLog?.Add("projects:erase");
+            return Task.CompletedTask;
+        }
+    }
+
     internal sealed class StubApiEmailSender(bool isConfigured) : IApiEmailSender
     {
         public bool IsConfigured => isConfigured;

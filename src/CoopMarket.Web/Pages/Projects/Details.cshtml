@@ -1,0 +1,205 @@
+@page "/projects/{id:guid}"
+@using CoopMarket.Web.Pages.Shared
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Projects.DetailsModel
+@{
+    ViewData["Title"] = Model.Project?.Title ?? (Model.ApiFailed ? "Project unavailable" : "Project not found");
+    bool signedIn = User.Identity?.IsAuthenticated == true;
+}
+
+@if (Model.Place is not null)
+{
+    <p><a asp-page="/Projects/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius" asp-route-openOnly="@(Model.OpenOnly ? "true" : null)" asp-route-pageNumber="@Model.PageNumber">Back to community projects near @Model.Place</a></p>
+}
+
+@if (Model.ApiFailed)
+{
+    <partial name="_ApiFailed" />
+}
+
+@if (Model.ConflictOccurred)
+{
+    <div class="alert alert-error" role="alert">That action could not be completed because the project has changed. Check the current status below.</div>
+}
+
+@if (Model.Project is { } project)
+{
+    <section class="card">
+        <h1>@project.Title</h1>
+        @switch (project.Status)
+        {
+            case ProjectStatus.Closed:
+                <p><strong>Closed</strong>@(project.ClosedAtUtc is { } closedAt ? $" on {IrishTime.DescribeDay(closedAt)}" : "").</p>
+                break;
+            case ProjectStatus.Cancelled:
+                <p><strong>Cancelled.</strong></p>
+                break;
+            case ProjectStatus.FullySubscribed:
+                <p><strong>Fully subscribed.</strong> All @project.VolunteersNeeded volunteer @(project.VolunteersNeeded == 1 ? "place is" : "places are") filled.</p>
+                break;
+            default:
+                <p><strong>@(project.RemainingNeed == 1 ? "1 volunteer still needed" : $"{project.RemainingNeed} volunteers still needed")</strong> (@project.CommittedCount of @project.VolunteersNeeded committed).</p>
+                break;
+        }
+        <p class="multiline">@project.Description</p>
+        <dl class="details">
+            <dt>Date</dt>
+            <dd>@IrishTime.Describe(project.ProjectDate)</dd>
+            <dt>Area</dt>
+            <dd>@project.Area</dd>
+            <dt>Volunteers needed</dt>
+            <dd>@project.VolunteersNeeded</dd>
+            <dt>Committed</dt>
+            <dd>@project.CommittedCount</dd>
+            <dt>Organised by</dt>
+            <dd>
+                @if (signedIn && project.OrganiserName != "A former member")
+                {
+                    <a asp-page="/Members/Profile" asp-route-id="@project.OrganiserId">@project.OrganiserName</a>
+                }
+                else
+                {
+                    @project.OrganiserName
+                }
+            </dd>
+        </dl>
+        <partial name="_TrustSignals" model="new TrustSignals(project.DistanceKm, Model.AskForLocation, project.Reviews, project.Verification, IsVerificationPending: false, Disputes: null, project.VouchCount)" />
+    </section>
+
+    <partial name="_ValidationAlert" />
+
+    @if (!signedIn && project.Status == ProjectStatus.Open && !project.HasDatePassed)
+    {
+        <section class="card">
+            <h2>Want to help?</h2>
+            <p>Sign in to commit to this project and coordinate with @project.OrganiserName.</p>
+            <div class="actions">
+                <a class="btn btn-primary" asp-page="/Account/Login" asp-route-returnUrl="@Model.Address">Sign in</a>
+                @if (Model.AllowRegistration)
+                {
+                    <a class="btn btn-secondary" asp-page="/Account/Register" asp-route-returnUrl="@Model.Address">Create an account</a>
+                }
+            </div>
+        </section>
+    }
+    else if (!project.IsYours)
+    {
+        @if (project.YourCommitmentStatus == CommitmentStatus.Committed)
+        {
+            <section class="card">
+                <h2>You are committed</h2>
+                <p>You have committed to help with this project.</p>
+            </section>
+        }
+        else if (project.CanCommit && !Model.IsSuspended)
+        {
+            <section class="card">
+                <h2>Commit to help</h2>
+                <form method="post" asp-page-handler="Commit" asp-route-id="@project.Id" class="form-stack">
+                    <div class="field">
+                        <label for="note">Note for @project.OrganiserName (optional)</label>
+                        <textarea id="note" name="note" rows="2" maxlength="500" aria-describedby="note-hint note-error">@Model.Note</textarea>
+                        <span id="note-hint" class="hint">For example, what tools or skills you can bring.</span>
+                        <span id="note-error" asp-validation-for="Note"></span>
+                    </div>
+                    <div><button type="submit" class="btn btn-primary">Commit to help</button></div>
+                </form>
+            </section>
+        }
+        else if (project.IsFullySubscribed && !project.HasDatePassed && project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed)
+        {
+            <section class="card">
+                <h2>Fully subscribed</h2>
+                <p>This project has reached the number of volunteers needed and is no longer accepting new active commitments.</p>
+            </section>
+        }
+    }
+    else if (project.CanClose && !Model.IsSuspended)
+    {
+        <section class="card">
+            <h2>Project completed?</h2>
+            <p>The project date has passed. Close the project so that you and the committed volunteers can review each other.</p>
+            <partial name="_ConfirmAction" model='new ConfirmAction(
+                TriggerText: "Close project",
+                Consequence: "This closes the project for good and lets you and the committed volunteers review each other.",
+                ConfirmText: "Confirm close project",
+                Handler: "Close",
+                RouteValues: new Dictionary<string, string> { ["id"] = project.Id.ToString() },
+                IsPrimary: true)' />
+        </section>
+    }
+
+    @if (project.CanReview && project.ReviewTargets is { Count: > 0 } targets)
+    {
+        <section class="card">
+            <h2>Reviews</h2>
+            @foreach (ProjectReviewTargetDto target in targets)
+            {
+                string targetName = target.MemberName ?? "A former member";
+                string ratingId = $"rating-{target.MemberId}";
+                string commentId = $"comment-{target.MemberId}";
+                bool isEditingThis = Model.SubjectId == target.MemberId &&
+                                     (ViewData.ModelState[nameof(Model.Rating)] is { Errors.Count: > 0 } ||
+                                      ViewData.ModelState[nameof(Model.Comment)] is { Errors.Count: > 0 });
+                <div class="review-target">
+                    <h3>@targetName</h3>
+                    @if (target.TheirReview is { } theirs)
+                    {
+                        <h4>What @targetName wrote about you</h4>
+                        <partial name="_Review" model="new ReviewDto(theirs.Rating, theirs.Comment, targetName, theirs.CreatedAtUtc, theirs.EditedAtUtc)" />
+                    }
+                    @if (target.YourReview is { } yours)
+                    {
+                        <h4>What you wrote about @targetName</h4>
+                        <partial name="_Review" model='new ReviewDto(yours.Rating, yours.Comment, "You", yours.CreatedAtUtc, yours.EditedAtUtc)' />
+                    }
+                    @if (!Model.IsSuspended && (target.MemberName is not null || target.YourReview is not null))
+                    {
+                        <details open="@(target.YourReview is null || isEditingThis)">
+                            <summary>@(target.YourReview is null ? $"Review {targetName}" : $"Change your review of {targetName}")</summary>
+                            <form method="post" asp-page-handler="Review" asp-route-id="@project.Id" class="form-stack">
+                                <input type="hidden" name="subjectId" value="@target.MemberId" />
+                                <div class="field">
+                                    <label for="@ratingId">How did it go with @targetName?</label>
+                                    <select id="@ratingId" name="rating" asp-validation-error-id="rating-@target.MemberId-error" required>
+                                        <option value="">Choose a rating</option>
+                                        @foreach ((int rating, string name) in DetailsModel.Ratings)
+                                        {
+                                            int? selected = isEditingThis ? Model.Rating : target.YourReview?.Rating;
+                                            <option value="@rating" selected="@(rating == selected)">@name</option>
+                                        }
+                                    </select>
+                                    @if (isEditingThis)
+                                    {
+                                        <span id="rating-@target.MemberId-error" asp-validation-for="Rating"></span>
+                                    }
+                                </div>
+                                <div class="field">
+                                    <label for="@commentId">What should others know?</label>
+                                    <textarea id="@commentId" name="comment" rows="4" maxlength="1000" asp-validation-error-id="comment-@target.MemberId-error" required>@(isEditingThis ? Model.Comment : target.YourReview?.Comment)</textarea>
+                                    <span class="hint">Members see this on @(targetName)'s profile, with your name. You can change it later.</span>
+                                    @if (isEditingThis)
+                                    {
+                                        <span id="comment-@target.MemberId-error" asp-validation-for="Comment"></span>
+                                    }
+                                </div>
+                                <div><button type="submit" class="btn btn-primary">@(target.YourReview is null ? "Publish review" : "Save changes")</button></div>
+                            </form>
+                        </details>
+                    }
+                </div>
+            }
+        </section>
+    }
+}
+else if (Model.ApiFailed)
+{
+    <partial name="_UnavailableState" model='new UnavailableState("Project unavailable", "/Projects/Index", "Back to community projects")' />
+}
+else
+{
+    <section class="card">
+        <h1>Project not found</h1>
+        <p>Check the link, or browse <a asp-page="/Projects/Index">community projects</a>.</p>
+    </section>
+}

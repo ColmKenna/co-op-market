@@ -1,0 +1,93 @@
+using CoopMarket.Api.Modules.Exchanges;
+using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Sharing.Data;
+
+namespace CoopMarket.Api.Modules.Sharing;
+
+internal sealed record CommitProjectRequest(string? Note);
+
+internal sealed record ProjectReviewRequest(int? Rating, string? Comment);
+
+internal sealed record ProjectSummaryResponse(
+    Guid Id, string Title, DateOnly ProjectDate, string Area,
+    int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status);
+
+internal sealed record MemberProjectsResponse(IReadOnlyList<ProjectSummaryResponse> Projects, bool HasMore)
+{
+    public static MemberProjectsResponse From(IReadOnlyList<ProjectSummary> found, bool hasMore) =>
+        new(
+            [
+                .. found.Select(project => new ProjectSummaryResponse(
+                    project.Id, project.Title, project.ProjectDate, project.Area,
+                    project.VolunteersNeeded, project.CommittedCount, project.RemainingNeed, project.Status))
+            ],
+            hasMore);
+}
+
+internal sealed record NearbyProjectResponse(
+    Guid Id, string Title, DateOnly ProjectDate, string Area, int DistanceKm,
+    int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
+    string OrganiserName, ReviewSummary? Reviews, VerificationSummary? Verification);
+
+internal sealed record NearbyProjectsResponse(
+    string Place, IReadOnlyList<NearbyProjectResponse> Projects, bool HasMore)
+{
+    public static NearbyProjectsResponse From(
+        string place, IReadOnlyList<NearbyProject> found, bool hasMore,
+        Dictionary<Guid, string> names, Dictionary<Guid, ReviewSummary> reviews,
+        Dictionary<Guid, VerificationSummary> verified) =>
+        new(
+            place,
+            [
+                .. found.Where(project => names.ContainsKey(project.OrganiserId)).Select(project => new NearbyProjectResponse(
+                    project.Id, project.Title, project.ProjectDate, project.Area, project.DistanceKm,
+                    project.VolunteersNeeded, project.CommittedCount, project.RemainingNeed, project.Status,
+                    names[project.OrganiserId], reviews.GetValueOrDefault(project.OrganiserId),
+                    verified.GetValueOrDefault(project.OrganiserId)))
+            ],
+            hasMore);
+}
+
+internal sealed record ProjectReviewItemResponse(
+    int Rating, string Comment, string? AuthorName, DateTimeOffset CreatedAtUtc, DateTimeOffset? EditedAtUtc)
+{
+    public static ProjectReviewItemResponse From(ProjectReview review, string? authorName) =>
+        new(review.Rating, review.Comment, authorName, review.CreatedAtUtc, review.EditedAtUtc);
+}
+
+internal sealed record ProjectReviewTargetResponse(
+    Guid MemberId, string? MemberName, ProjectReviewItemResponse? YourReview, ProjectReviewItemResponse? TheirReview);
+
+internal sealed record ProjectResponse(
+    Guid Id, string Title, string Description, DateOnly ProjectDate, string Area,
+    int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
+    bool IsFullySubscribed, bool HasDatePassed, DateTimeOffset PublishedAtUtc, DateTimeOffset? ClosedAtUtc,
+    Guid OrganiserId, string OrganiserName, bool IsYours, int? DistanceKm,
+    ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount,
+    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanClose, bool CanReview,
+    IReadOnlyList<ProjectReviewTargetResponse> ReviewTargets)
+{
+    public static ProjectResponse From(
+        ProjectDetails project, MemberSummary organiser, MemberSummary? viewer, DateOnly today,
+        bool isBlocked, Dictionary<Guid, ReviewSummary> reviews, Dictionary<Guid, VerificationSummary> verified,
+        int vouchCount, CommitmentStatus? yourCommitmentStatus, bool isParticipant,
+        IReadOnlyList<ProjectReviewTargetResponse> reviewTargets)
+    {
+        bool isYours = viewer?.Id == organiser.Id;
+        bool hasDatePassed = project.ProjectDate < today;
+        bool isFullySubscribed = project.IsFullySubscribed;
+        bool canCommit = viewer is { IsSuspended: false } && !isYours && !isBlocked &&
+                         !hasDatePassed && project.Status == ProjectStatus.Open &&
+                         !isFullySubscribed && yourCommitmentStatus != CommitmentStatus.Committed;
+        bool canClose = isYours && project.CanClose(today);
+        bool canReview = project.Status == ProjectStatus.Closed && isParticipant;
+
+        return new ProjectResponse(
+            project.Id, project.Title, project.Description, project.ProjectDate, project.Area,
+            project.VolunteersNeeded, project.CommittedCount, project.RemainingNeed, project.Status,
+            isFullySubscribed, hasDatePassed, project.PublishedAtUtc, project.ClosedAtUtc,
+            organiser.Id, organiser.DisplayName, isYours, organiser.DistanceKmFrom(viewer),
+            reviews.GetValueOrDefault(organiser.Id), verified.GetValueOrDefault(organiser.Id), vouchCount,
+            yourCommitmentStatus, canCommit, canClose, canReview, reviewTargets);
+    }
+}

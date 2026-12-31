@@ -15,9 +15,12 @@ public sealed class ProfileModel(
     public MemberDto? Member { get; private set; }
     public IReadOnlyList<ListingSummaryDto> Listings { get; private set; } = [];
     public bool HasMoreListings { get; private set; }
+    public IReadOnlyList<ProjectSummaryDto> Projects { get; private set; } = [];
+    public bool HasMoreProjects { get; private set; }
     public bool ApiFailed { get; private set; }
     public bool AskForLocation { get; private set; }
     public bool ListingsFailed { get; private set; }
+    public bool ProjectsFailed { get; private set; }
 
     /// <summary>What other members wrote about this one, or null when that couldn't be read.</summary>
     public ReviewsDto? Reviews { get; private set; }
@@ -41,6 +44,7 @@ public sealed class ProfileModel(
     public bool ChangeFailed { get; private set; }
 
     [BindProperty(SupportsGet = true)] public int ListingsPage { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public int ProjectsPage { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public int RatingsPage { get; set; } = 1;
 
@@ -60,10 +64,12 @@ public sealed class ProfileModel(
     private async Task LoadMemberDetailsAsync(Guid id, MemberDto member, CancellationToken cancellationToken)
     {
         ListingsPage = PageNumberClamp.Clamp(ListingsPage);
+        ProjectsPage = PageNumberClamp.Clamp(ProjectsPage);
         PageNumber = PageNumberClamp.Clamp(PageNumber);
         RatingsPage = PageNumberClamp.Clamp(RatingsPage);
 
         Task<ApiResult<MemberListingsDto>> listingsTask = apiClient.GetListingsAsync(id, ListingsPage, cancellationToken);
+        Task<ApiResult<MemberProjectsDto>> projectsTask = apiClient.GetProjectsAsync(id, ProjectsPage, cancellationToken);
         Task<ApiResult<ReviewsDto>> reviewsTask = apiClient.GetReviewsAsync(id, PageNumber, cancellationToken);
         Task<ApiResult<RatingPageDto>> ratingsTask = apiClient.GetBuyerRatingsAsync(id, RatingsPage, cancellationToken);
         Task<ApiResult<OwnVerificationDto>>? ownVerificationTask = null;
@@ -84,6 +90,7 @@ public sealed class ProfileModel(
 
         await Task.WhenAll(
             listingsTask,
+            projectsTask,
             reviewsTask,
             ratingsTask,
             ownVerificationTask ?? Task.CompletedTask,
@@ -94,6 +101,10 @@ public sealed class ProfileModel(
         ListingsFailed = listings is null;
         Listings = listings?.Listings ?? [];
         HasMoreListings = listings?.HasMore == true;
+        MemberProjectsDto? projects = (await projectsTask).Value;
+        ProjectsFailed = projects is null;
+        Projects = projects?.Projects ?? [];
+        HasMoreProjects = projects?.HasMore == true;
         Reviews = (await reviewsTask).Value;
         BuyerRatings = (await ratingsTask).Value;
         if (ownVerificationTask is not null)

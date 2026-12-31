@@ -86,7 +86,10 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["security.RefusedRequests"] = "None. Security records",
         ["sharing.Listings"] = "All",
         ["sharing.OutgoingAlerts"] = "None. Delivered within a minute",
-        ["sharing.Photos"] = "All"
+        ["sharing.Photos"] = "All",
+        ["sharing.ProjectReviews"] = "All, by and about the member",
+        ["sharing.Projects"] = "All organised by the member",
+        ["sharing.VolunteerCommitments"] = "All made by the member"
     };
 
     [Fact]
@@ -119,7 +122,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         Assert.Equal(
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
-                "blockedMembers", "suspensions", "listings", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
+                "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
+                "projectReviewsReceived", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
                 "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",

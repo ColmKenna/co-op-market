@@ -120,6 +120,11 @@ public sealed class ModuleDatabaseTests(SqlServerFixture sqlServer) : IAsyncLife
         moderationOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(ModerationDbContext.Schema);
         using var moderationDb = new ModerationDbContext(moderationOptions.Options);
         Assert.False(moderationDb.Database.HasPendingModelChanges());
+
+        var sharingOptions = new DbContextOptionsBuilder<SharingDbContext>();
+        sharingOptions.UseSqlServer(_connectionString).UseModuleMigrationsHistory(SharingDbContext.Schema);
+        using var sharingDb = new SharingDbContext(sharingOptions.Options);
+        Assert.False(sharingDb.Database.HasPendingModelChanges());
     }
 
     [Fact]

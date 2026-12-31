@@ -33,14 +33,15 @@ public sealed class SuspensionLifecycleTests
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
         List<string> callLog = [];
         StubListingDirectory listings = new(callLog);
+        StubProjectDirectory projects = new(callLog);
         StubCommerceDirectory commerce = new(callLog);
         StubMemberExchanges exchanges = new(callLog);
         StubEscalations escalations = new(callLog);
-        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, commerce, exchanges, escalations);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, projects, commerce, exchanges, escalations);
 
         await housekeeping.KeepTimeAsync(CancellationToken.None);
 
-        Assert.Equal(["listings:hidden:True", "commerce:hidden:True", "exchanges:suspend", "escalations:settle"], callLog);
+        Assert.Equal(["listings:hidden:True", "projects:hidden:True", "commerce:hidden:True", "exchanges:suspend", "escalations:settle"], callLog);
         Assert.Equal([(MemberId, SuspensionId)], exchanges.SuspendCalls);
         Assert.Equal([(MemberId, "admin-1")], escalations.SettledCalls);
     }
@@ -66,12 +67,13 @@ public sealed class SuspensionLifecycleTests
         await using AlertsDbContext alertsDb = CreateAlertsDb(new RecordingDatabaseInterceptor());
         List<string> callLog = [];
         StubListingDirectory listings = new(callLog);
+        StubProjectDirectory projects = new(callLog);
         StubCommerceDirectory commerce = new(callLog);
-        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, commerce);
+        SuspensionHousekeeping housekeeping = CreateHousekeeping(db, alertsDb, listings, projects, commerce);
 
         await housekeeping.KeepTimeAsync(CancellationToken.None);
 
-        Assert.Equal(["listings:hidden:False", "commerce:hidden:False"], callLog);
+        Assert.Equal(["listings:hidden:False", "projects:hidden:False", "commerce:hidden:False"], callLog);
     }
 
     [Fact]
@@ -199,13 +201,17 @@ public sealed class SuspensionLifecycleTests
         MembersDbContext db,
         AlertsDbContext alertsDb,
         StubListingDirectory? listings = null,
+        StubProjectDirectory? projects = null,
         StubCommerceDirectory? commerce = null,
         StubMemberExchanges? exchanges = null,
         StubEscalations? escalations = null,
         RecordingLogger<SuspensionEffectApplier>? logger = null)
     {
         FakeTimeProvider clock = new(BaseTime);
-        MemberVisibility visibility = new(listings ?? new StubListingDirectory(), commerce ?? new StubCommerceDirectory());
+        MemberVisibility visibility = new(
+            listings ?? new StubListingDirectory(),
+            projects ?? new StubProjectDirectory(),
+            commerce ?? new StubCommerceDirectory());
         SuspensionEffectApplier effects = new(
             db,
             visibility,

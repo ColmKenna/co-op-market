@@ -206,7 +206,16 @@ public enum AlertKind
     PayoutFailed = 75,
 
     /// <summary>What was paid is on its way back to the seeker. Both members are told.</summary>
-    RefundStarted = 76
+    RefundStarted = 76,
+
+    /// <summary>For a project organiser. A member committed to help with their project.</summary>
+    ProjectCommitmentReceived = 77,
+
+    /// <summary>For committed volunteers. The organiser closed the completed project, unlocking reviews.</summary>
+    ProjectClosed = 78,
+
+    /// <summary>For a project organiser or volunteer. The other reviewed them after a closed project.</summary>
+    ProjectReviewReceived = 79
 }
 
 /// <summary>Something a member should know about.</summary>

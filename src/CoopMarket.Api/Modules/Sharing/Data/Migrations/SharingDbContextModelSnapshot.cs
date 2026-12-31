@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230211108_AddTimeOrSkills";
+    public override string LastMigrationId => "20261230223640_AddCommunityProjects";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -63,6 +63,79 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("OutgoingAlerts", "sharing");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.CommunityProject", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ClosedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("CommittedCount")
+                    .HasColumnType("int");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<bool>("IsHidden")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("OrganiserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateOnly>("ProjectDate")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset>("PublishedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<int>("VolunteersNeeded")
+                    .HasColumnType("int");
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "Area", "CoopMarket.Api.Modules.Sharing.Data.CommunityProject.Area#Area", b1 =>
+                    {
+                        b1.IsRequired();
+
+                        b1.Property<double>("Latitude")
+                            .HasColumnType("float");
+
+                        b1.Property<double>("Longitude")
+                            .HasColumnType("float");
+
+                        b1.Property<string>("Name")
+                            .IsRequired()
+                            .HasMaxLength(100)
+                            .HasColumnType("nvarchar(100)");
+                    });
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrganiserId", "PublishedAtUtc");
+
+                var index = b.HasIndex("IsHidden", "Status", "ProjectDate", "Area.Latitude", "Area.Longitude")
+                    .HasDatabaseName("IX_Projects_Nearby");
+
+                SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "OrganiserId", "Title", "Area.Name", "VolunteersNeeded", "CommittedCount", "PublishedAtUtc" });
+
+                b.ToTable("Projects", "sharing");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.Listing", b =>
@@ -163,6 +236,74 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Photos", "sharing");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ProjectReview", b =>
+            {
+                b.Property<Guid>("ProjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SubjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Comment")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("EditedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("Rating")
+                    .HasColumnType("int");
+
+                b.HasKey("ProjectId", "AuthorId", "SubjectId");
+
+                b.HasIndex("AuthorId", "CreatedAtUtc");
+
+                b.HasIndex("SubjectId", "CreatedAtUtc");
+
+                b.ToTable("ProjectReviews", "sharing");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.VolunteerCommitment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<Guid>("ProjectId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProjectId", "MemberId")
+                    .IsUnique();
+
+                b.HasIndex("MemberId", "Status", "CreatedAtUtc");
+
+                b.ToTable("VolunteerCommitments", "sharing");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ListingPhoto", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Sharing.Data.Listing", null)
@@ -170,6 +311,31 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ListingId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ProjectReview", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Sharing.Data.CommunityProject", null)
+                    .WithMany("Reviews")
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.VolunteerCommitment", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Sharing.Data.CommunityProject", null)
+                    .WithMany("Commitments")
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.CommunityProject", b =>
+            {
+                b.Navigation("Commitments");
+
+                b.Navigation("Reviews");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.Listing", b =>

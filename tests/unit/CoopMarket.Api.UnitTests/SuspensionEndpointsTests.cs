@@ -162,7 +162,7 @@ public sealed class SuspensionEndpointsTests
     private static Suspensions CreateSuspensions(MembersDbContext db, AlertsDbContext alertsDb)
     {
         FakeTimeProvider clock = new(BaseTime);
-        MemberVisibility visibility = new(new StubListingDirectory(), new StubCommerceDirectory());
+        MemberVisibility visibility = new(new StubListingDirectory(), new StubProjectDirectory(), new StubCommerceDirectory());
         SuspensionEffectApplier effects = new(
             db, visibility, new StubMemberExchanges(), new StubEscalations(), clock,
             new RecordingLogger<SuspensionEffectApplier>());

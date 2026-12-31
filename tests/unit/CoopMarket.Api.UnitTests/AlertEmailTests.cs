@@ -70,4 +70,18 @@ public sealed class AlertEmailTests
 
         Assert.Contains("A former member", formatted.Body);
     }
+
+    [Theory]
+    [InlineData(AlertKind.ProjectCommitmentReceived, AlertEmailGroup.RequestsAndMessages)]
+    [InlineData(AlertKind.ProjectClosed, AlertEmailGroup.RequestsAndMessages)]
+    [InlineData(AlertKind.ProjectReviewReceived, AlertEmailGroup.ReviewsAndVouches)]
+    public void Should_RouteProjectAlertsToProjectPageAndGroup(AlertKind kind, AlertEmailGroup expectedGroup)
+    {
+        Guid projectId = Guid.NewGuid();
+        Assert.Equal(expectedGroup, AlertEmailContent.GroupFor(kind));
+        AlertEmailContentData email = AlertEmailContent.Format(
+            kind, projectId, "Garden clean-up", "Ally", "https://coop-market.example");
+        Assert.Contains($"https://coop-market.example/projects/{projectId}", email.Body);
+        Assert.Contains("Garden clean-up", email.Subject);
+    }
 }

@@ -127,6 +127,9 @@ public sealed class ActivityModel(
             AlertKind.AffiliationDeclined => $"{alert.Title} declined your affiliation request",
             AlertKind.AffiliationEndedByWholesaler => $"{alert.Title} ended your affiliation",
             AlertKind.AffiliationEndedBySalesperson => $"{who} ended their affiliation with {alert.Title}",
+            AlertKind.ProjectCommitmentReceived => $"{who} committed to help with your project: {alert.Title}",
+            AlertKind.ProjectClosed => $"{who} closed the project. You can review each other now: {alert.Title}",
+            AlertKind.ProjectReviewReceived => $"{who} reviewed you after the project: {alert.Title}",
             _ => alert.Title
         };
     }
@@ -176,6 +179,8 @@ public sealed class ActivityModel(
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
                 "/Commerce/Wholesalers",
+            AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived =>
+                "/Projects/Details",
             _ => "/Requests/Details"
         };
 }

@@ -49,6 +49,7 @@
     </form>
     <partial name="_PlaceOptions" model="Model.Places" />
     <partial name="_PlaceCredit" />
+    <p class="hint">Looking to volunteer locally? <a asp-page="/Projects/Index" asp-route-place="@Model.Place" asp-route-radius="@Model.Radius">Browse community projects</a>.</p>
 </section>
 
 @if (Model.Found is { Listings.Count: > 0 } found)
