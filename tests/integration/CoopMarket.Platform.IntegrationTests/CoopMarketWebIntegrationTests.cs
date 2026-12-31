@@ -1204,8 +1204,36 @@ public sealed partial class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Equal(button is not null, html.Contains(">It's back</summary>"));
-        Assert.Equal(button is not null, html.Contains(">Change the due date</button>"));
+        Assert.Equal(button is not null, html.Contains(">Change the due date</summary>"));
         Assert.DoesNotContain("Publish review", html);
+    }
+
+    [Fact]
+    public async Task Should_AskToConfirmANewDueDate_BeforeItIsSaved()
+    {
+        using var api = new StubApi(HttpStatusCode.OK, Request.Replace("\"status\":\"Open\"", "\"status\":\"Accepted\""))
+        {
+            Others = { [ExchangeAddress] = WithHandover("OnLoan", "\"dueOn\":\"2026-07-10\",\"isOverdue\":false") }
+        };
+        const string address = RequestPath + "?handler=ExtendLoan";
+        var fields = new Dictionary<string, string> { ["dueOn"] = "2026-07-20" };
+
+        // Enter in the date field sends the form without the tick.
+        (HttpStatusCode status, string html) = await PostFormAsync(api, RequestPath, address, fields, Alice);
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.DoesNotContain(api.Requests, sent => sent.StartsWith("PUT", StringComparison.Ordinal) && sent.Contains("2026-07-20"));
+        Assert.Contains("id=\"ConfirmExtension-error\" class=\"field-validation-error\">Confirm that you understand", html);
+        Assert.Contains("value=\"2026-07-20\"", FindControlTag(html, "dueOn"));
+        string tick = FindControlTag(html, "ConfirmExtension");
+        Assert.Contains("aria-invalid=\"true\"", tick);
+        Assert.Contains("aria-describedby=\"ConfirmExtension-error\"", tick);
+
+        fields["ConfirmExtension"] = "true";
+        (status, _) = await PostFormAsync(api, RequestPath, address, fields, Alice);
+
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains(api.Requests, sent => sent.StartsWith("PUT", StringComparison.Ordinal) && sent.Contains("2026-07-20"));
     }
 
     private const string Review =
@@ -1332,7 +1360,7 @@ public sealed partial class CoopMarketWebIntegrationTests
         """{"id":"88888888-8888-8888-8888-888888888888","exchangeId":"33333333-3333-3333-3333-333333333333","listingTitle":"Ladder","isYours":false,"memberName":"Ally","kind":"Damaged","status":"Waiting","raisedAtUtc":"2026-07-01T23:30:00+00:00","answerByUtc":"2026-07-08T23:30:00+00:00","wanted":"Mend it <b>","wantedId":"99999999-9999-9999-9999-999999999999","closedAtUtc":null,"statements":[{"isYours":false,"text":"A rung broke <i>","sentAtUtc":"2026-07-01T23:30:00+00:00","isDeleted":false,"photoIds":["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"]}]}""";
 
     [Theory]
-    [InlineData(false, "Waiting", "Ally is waiting for your answer.", "Accept for good,Send your side")]
+    [InlineData(false, "Waiting", "Ally is waiting for your answer.", "Accept for good,Confirm and send your side")]
     [InlineData(false, "Disputed", "You disagreed.", "Accept for good")]
     [InlineData(false, "Settled", "You and Ally settled this on 3 July at 11:00.", "")]
     [InlineData(true, "Waiting", "Waiting for Ally to answer.", "Change what you ask for,Withdraw it")]
@@ -1354,7 +1382,7 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Contains("Mend it &lt;b&gt;", html);
         Assert.Contains($"src=\"{ClaimPath}/photos/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\"", html);
         Assert.Equal(status == "Waiting", html.Contains("Without an answer by 9 July at 00:30, a moderator can decide."));
-        foreach (string name in new[] { "Accept for good", "Send your side", "Change what you ask for", "Withdraw it" })
+        foreach (string name in new[] { "Accept for good", "Confirm and send your side", "Change what you ask for", "Withdraw it" })
             Assert.Equal(buttons.Split(',').Contains(name), html.Contains($">{name}</button>"));
         Assert.Equal(isOpen && !isYours, WebUtility.HtmlDecode(html).Contains("coop-market can't make anyone pay"));
     }
@@ -1390,7 +1418,7 @@ public sealed partial class CoopMarketWebIntegrationTests
 
         Assert.Contains("Since when? &lt;b&gt;", html);
         Assert.Contains(isForYou ? "Waiting for your answer." : "Waiting for Ally to answer.", html);
-        Assert.Equal(isForYou, html.Contains(">Send answer</button>"));
+        Assert.Equal(isForYou, html.Contains(">Confirm and send your answer</button>"));
     }
 
     private const string ClaimCase =
@@ -1467,7 +1495,7 @@ public sealed partial class CoopMarketWebIntegrationTests
         html = WebUtility.HtmlDecode(html);
 
         Assert.Equal(canClaim, html.Contains("href=\"/claims/new/33333333-3333-3333-3333-333333333333\">Raise a claim</a>"));
-        Assert.Equal(status == "OnLoan", html.Contains(">It's back</summary>") && html.Contains(">Change the due date</button>"));
+        Assert.Equal(status == "OnLoan", html.Contains(">It's back</summary>") && html.Contains(">Change the due date</summary>"));
         Assert.Equal(canGiveUp, html.Contains(">Close the loan without a return</button>"));
         Assert.Equal(status != "OnLoan", html.Contains(">Publish review</button>"));
         Assert.Equal(status == "NotReturned", html.Contains("You lent this to Ally, and it wasn't returned."));
@@ -2127,7 +2155,7 @@ public sealed partial class CoopMarketWebIntegrationTests
     }
 
     [Theory]
-    [InlineData(false, false, ">Suspend Ally</button>")]
+    [InlineData(false, false, ">Confirm the suspension of Ally</button>")]
     [InlineData(true, false, ">Reinstate Ally</button>")]
     [InlineData(true, true, "Only another administrator can")]
     public async Task Should_LetAdministratorsSuspendOrReinstate(bool isSuspended, bool isYou, string expected)
@@ -3047,6 +3075,8 @@ public sealed partial class CoopMarketWebIntegrationTests
             fields["messageId"] = "55555555-5555-5555-5555-555555555555";
             fields["planId"] = "55555555-5555-5555-5555-555555555555";
         }
+        else if (scenario == "owner-dueOn")
+            fields["ConfirmExtension"] = "true";
 
         (HttpStatusCode status, string html) = await PostFormAsync(api, getPath, postPath, fields, Alice, multipart);
 

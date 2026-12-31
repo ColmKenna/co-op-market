@@ -450,7 +450,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await judge.getByRole('link', { name: /^Suspend, or see/ }).click();
   await judge.getByLabel('Why?').fill('You offered to sell an item that you borrowed.');
   await judge.getByLabel('Private note (optional)').fill('Seen in a second report.');
-  await judge.getByRole('button', { name: 'Suspend Bríd' }).click();
+  await judge.locator('summary', { hasText: 'Suspend Bríd' }).click();
+  await judge.getByRole('button', { name: 'Confirm the suspension of Bríd' }).click();
   await expect(judge.getByText('Suspended now.')).toBeVisible();
 
   // The borrower is told why, and can only see to the loan. The owner confirms the return.
@@ -497,7 +498,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await expect.poll(() => other.getByRole('img', { name: 'Photo 1 of 1' }).evaluate(element => element.naturalWidth)).toBeGreaterThan(0);
   await other.getByText('Disagree', { exact: true }).click();
   await other.getByLabel('What happened?').fill('One of them was bent before.');
-  await other.getByRole('button', { name: 'Send your side' }).click();
+  await other.locator('summary', { hasText: 'Send your side' }).click();
+  await other.getByRole('button', { name: 'Confirm and send your side' }).click();
   await expect(other.getByText('You disagreed.')).toBeVisible();
   await lending.goto('/activity');
   await lending.getByRole('link', { name: `Bríd disagrees with your claim: ${title}` }).click();
@@ -522,9 +524,10 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await openActivity(other);
   await other.getByRole('link', { name: `A moderator has a question about a claim. Please answer it: ${title}` }).click();
   await other.getByLabel('Your answer').fill('No, I forgot to.');
-  await other.getByRole('button', { name: 'Send answer' }).click();
+  await other.locator('summary', { hasText: 'Send answer' }).click();
+  await other.getByRole('button', { name: 'Confirm and send your answer' }).click();
   await expect(other.getByText('No, I forgot to.')).toBeVisible();
-  await expect(other.getByRole('button', { name: 'Send answer' })).toHaveCount(0);
+  await expect(other.locator('summary', { hasText: 'Send answer' })).toHaveCount(0);
 
   await moderator.reload();
   await expect(moderator.getByText('No, I forgot to.')).toBeVisible();

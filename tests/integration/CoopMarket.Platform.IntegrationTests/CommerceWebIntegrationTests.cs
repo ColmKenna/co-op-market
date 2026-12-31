@@ -730,6 +730,8 @@ public sealed class CommerceWebIntegrationTests
         string wholesalersHtml = await spClient.GetStringAsync("/commerce/wholesalers");
         Assert.Contains("Emerald Growers", wholesalersHtml);
         Assert.Contains("Ask to represent", wholesalersHtml);
+        // The name of the field starts with the words that people see, so that they can say them to voice control.
+        Assert.Contains(">Note <span class=\"hint\">(optional)</span><span class=\"sr-only\"> for Emerald Growers</span></label>", wholesalersHtml);
         Assert.Contains("Atlantic Catch", wholesalersHtml);
         Assert.Contains("Withdraw request", wholesalersHtml);
         Assert.Contains("You don't represent any wholesalers yet.", WebUtility.HtmlDecode(wholesalersHtml));
@@ -2038,6 +2040,16 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Expected delivery date", html);
         api.Responses[status] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."],"reason":["Say why."]}}""");
         form["Courier"] = "An Post";
+        // Enter in a field sends the form without the tick. The API would have refused the date.
+        html = await RefusedAsync("Send");
+        Assert.DoesNotContain("Choose a date.", html);
+        Assert.Contains("id=\"ConfirmSending-error\" class=\"field-validation-error\">Confirm that you understand", html);
+        Assert.Matches("<details class=\"prompt\" open=\"open\">\\s*<summary[^>]*>Mark as sent</summary>", html);
+        string tick = Regex.Match(html, "<input[^>]*id=\"ConfirmSending\"[^>]*>").Value;
+        Assert.Contains("aria-invalid=\"true\"", tick);
+        Assert.Contains("aria-describedby=\"ConfirmSending-error\"", tick);
+        Assert.Contains("value=\"An Post\"", html);
+        form["ConfirmSending"] = "true";
         html = await RefusedAsync("Send");
         Assert.Contains("Choose a date.", html);
         Assert.Contains("value=\"An Post\"", html);
@@ -2051,6 +2063,8 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains($"action=\"/orders/{OrderId}?handler=Deliver\"", html);
         Assert.Contains("value=\"2026-07-09\"", html);
         Assert.Contains("value=\"AB1\"", html);
+        Assert.Contains(">Save the change</button>", html);
+        Assert.Contains("<input type=\"hidden\" name=\"ConfirmSending\" value=\"true\" />", html);
         Assert.DoesNotContain("Cancel this order", html);
 
         html = await ShowAsync("Cancelled", "\"cancelReason\":\"Frost\",", "Void");
@@ -2177,6 +2191,13 @@ public sealed class CommerceWebIntegrationTests
             ["__RequestVerificationToken"] = ExtractToken(html), ["RatingId"] = MemberId, ["Stars"] = "2", ["Text"] = "Soft", ["Topics"] = "Goods"
         };
         api.Responses[rating] = (HttpStatusCode.BadRequest, """{"errors":{"text":["Write less."]}}""");
+        // Without the tick, nothing reaches the API, which would have refused the text.
+        html = await PostAsync(HttpStatusCode.OK);
+        Assert.DoesNotContain("Write less.", html);
+        Assert.Contains("id=\"ConfirmRating-error\" class=\"field-validation-error\">Confirm that you understand", html);
+        Assert.Matches("<details class=\"prompt\" open=\"open\">\\s*<summary[^>]*>Publish rating</summary>", html);
+        Assert.Contains("Soft</textarea>", html);
+        form["ConfirmRating"] = "true";
         html = await PostAsync(HttpStatusCode.OK);
         Assert.Contains("Write less.", html);
         Assert.Contains("Soft</textarea>", html);
@@ -2472,7 +2493,7 @@ public sealed class CommerceWebIntegrationTests
         api.Responses[ratingPath] = (HttpStatusCode.BadRequest, """{"errors":{"stars":["Choose from 1 to 5 stars."]}}""");
         string emptyStarsHtml = await PostOrderAsync("Rate", new()
         {
-            ["RatingId"] = MemberId, ["Stars"] = ""
+            ["RatingId"] = MemberId, ["Stars"] = "", ["ConfirmRating"] = "true"
         });
         Assert.Contains(defaultAlert, emptyStarsHtml);
         Assert.Single(Regex.Matches(emptyStarsHtml, "role=\"alert\""));
@@ -2496,7 +2517,7 @@ public sealed class CommerceWebIntegrationTests
         Assert.DoesNotMatch("<details class=\"prompt\" open=\"open\">", sellerHtml);
 
         api.Responses[statusPath] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."]}}""");
-        string sendHtml = await PostOrderAsync("Send", new() { ["ExpectedOn"] = "" });
+        string sendHtml = await PostOrderAsync("Send", new() { ["ExpectedOn"] = "", ["ConfirmSending"] = "true" });
         Assert.Contains(defaultAlert, sendHtml);
         Assert.Single(Regex.Matches(sendHtml, "role=\"alert\""));
 

@@ -50,8 +50,9 @@ public sealed class ConfirmActionWebIntegrationTests
 
         string html = WebUtility.HtmlDecode(await client.GetStringAsync($"/requests/{requestId}"));
 
-        AssertPromptCount(html, 2);
+        AssertPromptCount(html, 3);
         Assert.Contains("Due dates cannot be shortened once extended.", html);
+        Assert.Contains("name=\"ConfirmExtension\" value=\"true\"", html);
         Assert.Contains($"handler=ExtendLoan", html);
         Assert.Contains($"name=\"dueOn\" value=\"{askedDay}\"", html);
         Assert.Contains("This permanently closes the loan and offers the listing to others again.", html);

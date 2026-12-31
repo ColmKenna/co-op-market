@@ -51,7 +51,17 @@ else if (order.CanRate && order.RateUntil is { } until)
                 <span id="text-hint" class="hint">Others see your role and the month, such as "A retailer, June 2026", and never your name. So don't write anything that says who you are.</span>
                 <span id="text-error" asp-validation-for="Text"></span>
             </div>
-            <button type="submit" class="btn btn-primary">Publish rating</button>
+            <div>
+                <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                    TriggerText: "Publish rating",
+                    Consequence: "Others can see your rating without your name. You cannot change or remove it afterwards.",
+                    ConfirmText: "Confirm and publish",
+                    IsPrimary: true,
+                    Open: ViewData.ModelState[nameof(Model.ConfirmRating)] is { Errors.Count: > 0 },
+                    CheckboxName: nameof(Model.ConfirmRating),
+                    CheckboxLabel: "I understand that I can rate this order only once.",
+                    CheckboxChecked: Model.ConfirmRating)' />
+            </div>
         </form>
     </section>
 }

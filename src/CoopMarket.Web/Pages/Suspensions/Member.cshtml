@@ -78,7 +78,13 @@
                     <span id="privateNote-hint" class="hint">Only administrators read this.</span>
                     <span id="privateNote-error" asp-validation-for="PrivateNote"></span>
                 </div>
-                <div><button type="submit" class="btn btn-primary">Suspend @history.MemberName</button></div>
+                <div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: $"Suspend {history.MemberName}",
+                        Consequence: "This starts now. You can reinstate them later, but the requests and arrangements that it closes stay closed.",
+                        ConfirmText: $"Confirm the suspension of {history.MemberName}",
+                        IsPrimary: true)' />
+                </div>
             </form>
         </section>
     }

@@ -65,7 +65,7 @@
                         ConfirmText: $"Confirm extension until {Day(asked)}",
                         Handler: "ExtendLoan",
                         RouteValues: new Dictionary<string, string> { ["id"] = request.Id.ToString() },
-                        HiddenFields: new Dictionary<string, string?> { ["dueOn"] = askedDay },
+                        HiddenFields: new Dictionary<string, string?> { ["dueOn"] = askedDay, [nameof(DetailsModel.ConfirmExtension)] = "true" },
                         IsPrimary: true)' />
                 }
                 <form method="post" asp-page-handler="DeclineTime" asp-route-id="@request.Id">
@@ -84,11 +84,20 @@
                 Handler: "Return",
                 RouteValues: new Dictionary<string, string> { ["id"] = request.Id.ToString() },
                 IsPrimary: true)' />
-            <details open="@IsWrong("dueOn")">
+            <details open="@(IsWrong("dueOn") || IsWrong(nameof(Model.ConfirmExtension)))">
                 <summary>Give @who more time</summary>
                 <form method="post" asp-page-handler="ExtendLoan" asp-route-id="@request.Id" class="form-stack">
                     <partial name="_DateRangeField" model='Model.DueOnField("New due date")' />
-                    <div><button type="submit" class="btn btn-secondary">Change the due date</button></div>
+                    <div>
+                        <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                            TriggerText: "Change the due date",
+                            Consequence: $"{who} can keep it until the day you chose. Due dates cannot be shortened once extended.",
+                            ConfirmText: "Confirm the new due date",
+                            Open: IsWrong(nameof(DetailsModel.ConfirmExtension)),
+                            CheckboxName: nameof(DetailsModel.ConfirmExtension),
+                            CheckboxLabel: "I understand that I cannot choose an earlier day afterwards.",
+                            CheckboxChecked: Model.ConfirmExtension)' />
+                    </div>
                 </form>
             </details>
             @if (exchange.CanGiveUp)
