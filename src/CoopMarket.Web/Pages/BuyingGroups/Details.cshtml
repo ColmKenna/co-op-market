@@ -71,12 +71,19 @@ else
             }
         </section>
     }
+    @if (group.IsMember && details.Feed is not null)
+    {
+        <partial name="_GroupMessages" model="Model" />
+    }
     @if (details.Open && group.IsMember && group.ProductId is null)
     {
         <section class="card">
             <h2>Preferred products</h2>
             <p>Choose products in @group.Focus while the group is forming. You can select more than one.</p>
-            <partial name="_ValidationAlert" />
+            @if (ViewData.ModelState[nameof(Model.Message)]?.Errors.Count is not > 0)
+            {
+                <partial name="_ValidationAlert" />
+            }
             <partial name="_ProductSearch" model="@(new GroupSearch(Model.Q, Model.Number, Model.Products?.HasMore == true))" />
             @if (Model.Products is not { } products)
             {

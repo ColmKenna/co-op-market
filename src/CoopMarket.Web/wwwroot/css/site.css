@@ -953,3 +953,8 @@ legend {
 .news-items li + li { border-top: 1px solid var(--border); }
 .news-sale { color: var(--success-text); }
 .dashboard-tabs { margin-bottom: 1rem; }
+
+.group-message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

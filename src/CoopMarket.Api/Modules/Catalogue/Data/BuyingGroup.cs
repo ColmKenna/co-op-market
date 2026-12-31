@@ -21,6 +21,17 @@ internal sealed class BuyingGroup
     public List<BuyingGroupMember> Members { get; } = [];
 }
 
+internal sealed class BuyingGroupMessage
+{
+    public const int Limit = 2000;
+    public long Id { get; init; }
+    public Guid GroupId { get; init; }
+    // Only lifecycle events have no author.
+    public Guid? AuthorId { get; init; }
+    public required string Text { get; init; }
+    public DateTimeOffset SentAtUtc { get; init; }
+}
+
 internal sealed class BuyingGroupMember
 {
     public Guid GroupId { get; init; }

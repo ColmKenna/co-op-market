@@ -16,9 +16,13 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     [BindProperty(SupportsGet = true)] public int Number { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
 
+    [BindProperty(SupportsGet = true)] public long? Before { get; set; }
+    [BindProperty] public string? Message { get; set; }
+    public string? MessageError { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
-        var result = await api.BuyingGroupAsync(id, token);
+        var result = await api.BuyingGroupAsync(id, Before, token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         if (result.Status == HttpStatusCode.NotFound)
@@ -32,6 +36,24 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
             ModelState.AddErrors(products);
         }
         return Page();
+    }
+
+    public async Task<IActionResult> OnPostMessageAsync(Guid id, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(Message) || Message.Length > 2000)
+            ModelState.AddModelError(nameof(Message), "Enter a message of up to 2,000 characters.");
+        else
+        {
+            var result = await api.PostGroupMessageAsync(id, Message, token);
+            if (result.Status == HttpStatusCode.Forbidden)
+                return Forbid();
+            if (result.Value is not null)
+                return RedirectToPage("Details", null, new { id }, "messages");
+            MessageError = result.Status == HttpStatusCode.Conflict
+                ? "This group is now read-only. Your message was not posted."
+                : "We couldn't confirm your message. Check the conversation before trying again.";
+        }
+        return await OnGetAsync(id, token);
     }
 
     public async Task<IActionResult> OnPostJoinAsync(Guid id, CancellationToken token) =>

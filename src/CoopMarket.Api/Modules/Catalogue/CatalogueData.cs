@@ -314,6 +314,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     public async Task EraseAsync(Guid memberId, CancellationToken token)
     {
         await db.BuyingGroups.Where(g => g.OrganiserId == memberId).ExecuteDeleteAsync(token);
+        await db.BuyingGroupMessages.Where(m => m.AuthorId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMembers.Where(m => m.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.CategoryVisits.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
@@ -344,7 +345,9 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             {
                 m.GroupId, m.Group.Name, m.Group.Focus, m.Group.Scope, m.Group.TargetSize, m.Group.Deadline,
                 Status = m.Group.Status.ToString(), Organiser = m.Group.OrganiserId == member.Id,
-                m.PreferredProducts, m.PendingAction, m.ActionDueOn
+                m.PreferredProducts, m.PendingAction, m.ActionDueOn,
+                Messages = db.BuyingGroupMessages.Where(post => post.GroupId == m.GroupId && post.AuthorId == member.Id)
+                    .OrderBy(post => post.Id).Select(post => new { post.Text, post.SentAtUtc }).ToArray()
             }).ToArrayAsync(token);
         var groups = new ExportSection("buyingGroups", "Your buying groups and product preferences", memberships);
         var history = new ExportSection("categoryVisits", "Your category visits by role", visits);

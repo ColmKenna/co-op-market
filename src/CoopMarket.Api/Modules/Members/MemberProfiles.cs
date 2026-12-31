@@ -7,12 +7,32 @@ namespace CoopMarket.Api.Modules.Members;
 /// <summary>An account's departure state together with its present member summary, resolved in one query.</summary>
 internal sealed record AccountStatus(bool IsLeaving, MemberSummary? Member);
 
+internal sealed record GroupAuthor(string FirstName, DateOnly MemberSince)
+{
+    internal static GroupAuthor From(string displayName, DateTimeOffset joinedAtUtc)
+    {
+        string? first = displayName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        bool safe = first is not null && first.All(c => char.IsLetter(c) || c is '-' or '’' or '\'');
+        return new GroupAuthor(safe ? first! : "Member", Ireland.Day(joinedAtUtc));
+    }
+}
+
 internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvider) : IMemberDirectory
 {
     private readonly Dictionary<string, AccountStatus> _accountStatuses = new(StringComparer.Ordinal);
 
     Task<MemberSummary?> IMemberDirectory.FindAsync(Guid id, CancellationToken cancellationToken) =>
         SummariseAsync(Present().Where(member => member.Id == id), cancellationToken);
+
+    internal async Task<Dictionary<Guid, GroupAuthor>> GroupAuthorsAsync(Guid[] ids, CancellationToken token)
+    {
+        if (ids.Length == 0)
+            return [];
+        var authors = await Present().Where(m => ids.Contains(m.Id) &&
+                !db.Suspensions.Any(s => s.MemberId == m.Id && s.EndedAtUtc == null))
+            .Select(m => new { m.Id, m.DisplayName, m.JoinedAtUtc }).ToListAsync(token);
+        return authors.ToDictionary(m => m.Id, m => GroupAuthor.From(m.DisplayName, m.JoinedAtUtc));
+    }
 
     Task<Dictionary<Guid, string>> IMemberDirectory.FindNamesAsync(
         IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>

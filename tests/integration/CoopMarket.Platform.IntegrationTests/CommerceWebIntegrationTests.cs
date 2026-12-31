@@ -622,6 +622,55 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderGroupMessagesSafelyAndKeepArchivedHistory()
+    {
+        const string id = "33333333-3333-3333-3333-333333333333";
+        const string link = "/buying-groups/" + id;
+        const string endpoint = "/api/v1" + link;
+        const string detail = """
+            {"group":{"id":"33333333-3333-3333-3333-333333333333","name":"Food club","isMember":true,
+              "status":"Negotiating"},"open":false,"preferredProducts":[],
+             "feed":{"olderThan":12,"posts":[
+               {"text":"Target reached","sentAtUtc":"2026-07-01T12:00:00Z","isSystem":true},
+               {"text":"<script>hello</script>","sentAtUtc":"2026-07-01T11:00:00Z","isOrganiser":true,
+                "author":{"firstName":"Sam","memberSince":"2026-04-02"}}]}}
+            """;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, detail),
+                [endpoint + "/messages"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "Group Organiser", "Sam", "Member since 2 April 2026", "Target reached",
+                     "&lt;script&gt;hello&lt;/script&gt;", "before=12#messages", "Post message" })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("<script>hello", html);
+        Task<HttpResponseMessage> Post(string message) => SendFormAsync(client, cookies, link + "?handler=Message", new()
+        {
+            ["Message"] = message, ["__RequestVerificationToken"] = ExtractToken(html)
+        });
+        using var empty = await Post(" ");
+        Assert.Contains("Enter a message", await empty.Content.ReadAsStringAsync());
+        using var posted = await Post("Hello");
+        Assert.Equal(HttpStatusCode.Redirect, posted.StatusCode);
+        Assert.Equal(link + "#messages", posted.Headers.Location?.OriginalString);
+        api.Responses[endpoint] = (HttpStatusCode.OK, detail.Replace("Negotiating", "Expired", StringComparison.Ordinal));
+        api.Responses[endpoint + "/messages"] = (HttpStatusCode.Conflict, "");
+        using var closed = await Post("Too late");
+        string archived = await closed.Content.ReadAsStringAsync();
+        Assert.Contains("Your message was not posted", archived);
+        Assert.Contains("Target reached", archived);
+        Assert.DoesNotContain("Post message", archived);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

@@ -13,8 +13,14 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<GroupCreatedDto>> CreateBuyingGroupAsync(CreateGroupInput input, CancellationToken token) =>
         SendAsync<GroupCreatedDto>(ct => httpClient.PostAsJsonAsync(Groups, input, ct), token);
 
-    public Task<ApiResult<GroupDetailsDto>> BuyingGroupAsync(Guid id, CancellationToken token) =>
-        SendAsync<GroupDetailsDto>(ct => httpClient.GetAsync($"{Groups}/{id}", ct), token);
+    public Task<ApiResult<GroupDetailsDto>> BuyingGroupAsync(Guid id, long? before, CancellationToken token)
+    {
+        var query = before is { } cursor ? QueryString.Create("before", cursor.ToString(CultureInfo.InvariantCulture)) : QueryString.Empty;
+        return SendAsync<GroupDetailsDto>(ct => httpClient.GetAsync($"{Groups}/{id}{query}", ct), token);
+    }
+
+    public Task<ApiResult<Done>> PostGroupMessageAsync(Guid id, string text, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"{Groups}/{id}/messages", new { text }, ct), Nothing, token);
 
     public Task<ApiResult<Done>> JoinBuyingGroupAsync(Guid id, CancellationToken token) =>
         SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/join", null, ct), Nothing, token);

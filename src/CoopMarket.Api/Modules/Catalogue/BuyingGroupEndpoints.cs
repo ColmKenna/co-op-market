@@ -35,6 +35,8 @@ internal sealed record CreateGroupInput(string? Name, Guid? CategoryId, Guid? Pr
 internal sealed record BuyingGroupSummary(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
     int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember);
 
+internal sealed record GroupMessageInput(string? Text);
+
 internal static class BuyingGroupEndpoints
 {
     internal static void Map(IEndpointRouteBuilder app)
@@ -47,6 +49,7 @@ internal static class BuyingGroupEndpoints
         groups.MapPost("/", CreateAsync);
         groups.MapGet("/{id:guid}", ShowAsync);
         groups.MapPost("/{id:guid}/join", JoinAsync);
+        groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
 
@@ -73,7 +76,7 @@ internal static class BuyingGroupEndpoints
         return Results.Ok(new { Items = items, HasMore = hasMore });
     }
 
-    private static async Task<IResult> ShowAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
+    private static async Task<IResult> ShowAsync(Guid id, long? before, ClaimsPrincipal user, IMemberDirectory members, MemberProfiles profiles,
         CatalogueDbContext db, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
@@ -83,10 +86,13 @@ internal static class BuyingGroupEndpoints
         if (group is null)
             return Results.NotFound();
         var membership = group.IsMember ? await db.BuyingGroupMembers.AsNoTracking()
-            .SingleAsync(m => m.GroupId == id && m.MemberId == member.Id, token) : null;
+            .Where(m => m.GroupId == id && m.MemberId == member.Id)
+            .Select(m => new { m.Group.OrganiserId, m.PreferredProducts, m.PendingAction, m.ActionDueOn })
+            .SingleOrDefaultAsync(token) : null;
         return Results.Ok(new
         {
             Group = group,
+            Feed = membership is null ? null : await GroupFeed.ReadAsync(db, profiles, id, membership.OrganiserId, before, token),
             Open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock),
             PreferredProducts = membership?.PreferredProducts ?? [],
             PendingAction = membership?.PendingAction?.ToString(),
@@ -114,6 +120,7 @@ internal static class BuyingGroupEndpoints
             Members = { new BuyingGroupMember { MemberId = member.Id } }
         };
         db.BuyingGroups.Add(group);
+        GroupFeed.Record(db, group.Id, "The group opened for recruitment.", clock);
         await db.SaveChangesAsync(token);
         return Results.Created($"/api/v1/buying-groups/{group.Id}", new { group.Id, Status = group.Status.ToString() });
     }
@@ -140,9 +147,31 @@ internal static class BuyingGroupEndpoints
         return (product.CategoryId, product.Name);
     }
 
-    // Serialise joins and preference changes with the last open place in this group.
+    private static async Task<IResult> PostMessageAsync(Guid id, GroupMessageInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > BuyingGroupMessage.Limit)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["text"] = [$"Enter a message of up to {BuyingGroupMessage.Limit} characters."]
+            });
+        return await ChangeAsync(db, id, clock, async group =>
+        {
+            if (!await db.BuyingGroupMembers.AnyAsync(m => m.GroupId == id && m.MemberId == member.Id, token))
+                return Results.Forbid();
+            db.BuyingGroupMessages.Add(new BuyingGroupMessage
+            {
+                GroupId = id, AuthorId = member.Id, Text = input.Text.Trim(), SentAtUtc = clock.GetUtcNow()
+            });
+            return null;
+        }, token, posting: true);
+    }
+
+    // Check lifecycle status under the same lock as the write.
     private static Task<IResult> ChangeAsync(CatalogueDbContext db, Guid id, TimeProvider clock,
-        Func<BuyingGroup, Task<IResult?>> apply, CancellationToken token) =>
+        Func<BuyingGroup, Task<IResult?>> apply, CancellationToken token, bool posting = false) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -152,7 +181,8 @@ internal static class BuyingGroupEndpoints
                 .SingleOrDefaultAsync(token);
             if (group is null)
                 return Results.NotFound();
-            if (group.Status != BuyingGroupStatus.Forming || group.Deadline < Ireland.Today(clock))
+            bool recruiting = group.Status == BuyingGroupStatus.Forming && group.Deadline >= Ireland.Today(clock);
+            if (!recruiting && !(posting && group.Status is BuyingGroupStatus.Negotiating or BuyingGroupStatus.Committed))
                 return Results.Conflict();
             if (await apply(group) is { } failure)
                 return failure;
@@ -181,7 +211,10 @@ internal static class BuyingGroupEndpoints
                 Title = group.Name, CreatedAtUtc = clock.GetUtcNow()
             });
             if (count + 1 == group.TargetSize)
+            {
                 group.Status = BuyingGroupStatus.Negotiating;
+                GroupFeed.Record(db, id, "The membership target was reached. Negotiations have started.", clock);
+            }
             return null;
         }, token);
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)

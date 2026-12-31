@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231135833_CreateBuyingGroups";
+    public override string LastMigrationId => "20261231233447_AddBuyingGroupMessages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -145,6 +145,37 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MemberId", "PendingAction");
 
                 b.ToTable("BuyingGroupMembers", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupMessage", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<Guid?>("AuthorId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorId", "GroupId");
+
+                b.HasIndex("GroupId", "Id");
+
+                b.ToTable("BuyingGroupMessages", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
@@ -489,6 +520,15 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Group");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupMessage", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", null)
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>

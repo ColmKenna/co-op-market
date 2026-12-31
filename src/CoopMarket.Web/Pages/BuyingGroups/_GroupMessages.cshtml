@@ -1,0 +1,58 @@
+@model CoopMarket.Web.Pages.BuyingGroups.DetailsModel
+@{
+    var details = Model.Details!;
+    var feed = details.Feed!;
+}
+<section class="card" id="messages" aria-labelledby="messages-heading">
+    <h2 id="messages-heading">Group conversation</h2>
+    @if (Model.MessageError is { } error)
+    {
+        <p class="alert alert-error" role="alert">@error</p>
+    }
+    @if (details.Open || details.Group.Status is "Negotiating" or "Committed")
+    {
+        <form method="post" asp-page-handler="Message" asp-route-id="@details.Group.Id" asp-fragment="messages" class="form-stack">
+            <div class="field">
+                <label asp-for="Message">Message the group</label>
+                <textarea asp-for="Message" rows="3" maxlength="2000" required aria-describedby="message-help message-error"></textarea>
+                <span asp-validation-for="Message" id="message-error" role="alert"></span>
+                <span class="hint" id="message-help">Current and future members can read this. Leave out personal contact details.</span>
+            </div>
+            <button type="submit" class="btn btn-primary">Post message</button>
+        </form>
+    }
+    else
+    {
+        <p>This conversation is read-only.</p>
+    }
+    @if (Model.Before.HasValue)
+    {
+        <a asp-page="Details" asp-route-id="@details.Group.Id" asp-fragment="messages">Latest messages</a>
+    }
+    @if (feed.Posts.Length == 0)
+    {
+        <p>No messages yet.</p>
+    }
+    <ol class="activity">
+        @foreach (var post in feed.Posts)
+        {
+            <li>
+                <strong>@(post.IsSystem ? "Group update" : post.Author?.FirstName ?? "Member")</strong>
+                @if (post.IsOrganiser)
+                {
+                    <span class="badge">Group Organiser</span>
+                }
+                @if (post.Author is { } author)
+                {
+                    <span class="hint">Member since @IrishTime.Describe(author.MemberSince)</span>
+                }
+                <div class="hint"><time datetime="@post.SentAtUtc.ToString("O")">@IrishTime.Describe(post.SentAtUtc)</time></div>
+                <p class="group-message">@post.Text</p>
+            </li>
+        }
+    </ol>
+    @if (feed.OlderThan is { } cursor)
+    {
+        <a asp-page="Details" asp-route-id="@details.Group.Id" asp-route-before="@cursor" asp-fragment="messages">Older messages</a>
+    }
+</section>

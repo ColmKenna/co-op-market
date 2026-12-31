@@ -117,6 +117,57 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
     }
 
     [Fact]
+    public async Task Should_KeepHistoryPrivateAndAllowPostingOnlyWhileActive()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid id = await CreateAsync(Bob, new
+        {
+            name = "Market box", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(3)
+        });
+        string path = $"{Groups}/{id}";
+        Task<HttpStatusCode> Post(HttpClient client, string text) =>
+            StatusOfAsync(client.PostAsJsonAsync($"{path}/messages", new { text }));
+        async Task<JsonElement> Feed(string query = "") =>
+            (await Alice.GetFromJsonAsync<JsonElement>(path + query)).GetProperty("feed");
+
+        Assert.Equal(HttpStatusCode.Forbidden, await Post(Alice, "Hello"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(Bob, "  "));
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(Bob, new string('a', 2001)));
+        for (int i = 0; i < 25; i++)
+            Assert.Equal(HttpStatusCode.NoContent, await Post(Bob, $"Note {i}"));
+        Assert.Equal(JsonValueKind.Null, (await Feed()).ValueKind);
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        var page = await Feed();
+        var posts = page.GetProperty("posts");
+        Assert.Equal(25, posts.GetArrayLength());
+        Assert.True(posts[0].GetProperty("isSystem").GetBoolean());
+        Assert.Contains("target", posts[0].GetProperty("text").GetString());
+        Assert.True(posts[1].GetProperty("isOrganiser").GetBoolean());
+        var author = posts[1].GetProperty("author");
+        Assert.Equal(["firstName", "memberSince"], author.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("Bobby", author.GetProperty("firstName").GetString());
+        Assert.False(posts[1].TryGetProperty("authorId", out _));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(Alice, "Thank you"));
+        var older = await Feed("?before=" + page.GetProperty("olderThan").GetInt64());
+        Assert.Equal("Note 0", older.GetProperty("posts")[0].GetProperty("text").GetString());
+        Assert.True(older.GetProperty("posts")[1].GetProperty("isSystem").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, older.GetProperty("olderThan").ValueKind);
+
+        foreach (var status in new[] { BuyingGroupStatus.Committed, BuyingGroupStatus.Completed, BuyingGroupStatus.Expired })
+        {
+            await WithAsync<CatalogueDbContext, int>(async db =>
+            {
+                (await db.BuyingGroups.FindAsync(id))!.Status = status;
+                return await db.SaveChangesAsync();
+            });
+            Assert.Equal(status == BuyingGroupStatus.Committed ? HttpStatusCode.NoContent : HttpStatusCode.Conflict,
+                await Post(Alice, status.ToString()));
+            Assert.Equal("Committed", (await Feed()).GetProperty("posts")[0].GetProperty("text").GetString());
+        }
+    }
+
+    [Fact]
     public async Task Should_CloseRecruitmentWhenTheLastMemberJoins()
     {
         SwitchTo(Bob, "Customer");

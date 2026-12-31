@@ -27,6 +27,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.DeliverySettings"] = "All delivery and collection settings",
         ["catalogue.DeliveryFees"] = "All delivery and collection settings",
         ["catalogue.RestockRequests"] = "Only the requests made by the member",
+        ["catalogue.BuyingGroupMessages"] = "Only messages written by the member",
         ["catalogue.BuyingGroups"] = "Groups the member belongs to",
         ["catalogue.BuyingGroupMembers"] = "Only the member's own preferences and actions",
         ["catalogue.CategoryVisits"] = "The member's category visit counts by buyer role",
