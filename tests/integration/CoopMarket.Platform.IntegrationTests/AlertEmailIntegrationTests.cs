@@ -102,7 +102,7 @@ public sealed class AlertEmailIntegrationTests(SqlServerFixture sqlServer) : Lad
         Assert.Empty(EmailSender.Sent);
         QueuedAlertEmail queued = await WithAsync<AlertsDbContext, QueuedAlertEmail>(db => db.EmailQueue.AsNoTracking().SingleAsync());
         Assert.Equal(1, queued.Attempts);
-        Assert.True(queued.DueAtUtc > Clock.GetUtcNow());
+        AssertIsDueIn(5, queued);
 
         // Not retried before DueAtUtc.
         await RunDispatcherAsync();
@@ -118,12 +118,92 @@ public sealed class AlertEmailIntegrationTests(SqlServerFixture sqlServer) : Lad
             {
                 queued = await WithAsync<AlertsDbContext, QueuedAlertEmail>(db => db.EmailQueue.AsNoTracking().SingleAsync());
                 Assert.Equal(attempt, queued.Attempts);
-                Assert.True(queued.DueAtUtc > Clock.GetUtcNow());
+                AssertIsDueIn(5 * attempt, queued);
             }
         }
 
         Assert.Empty(EmailSender.Sent);
         Assert.Equal(0, await WithAsync<AlertsDbContext, int>(db => db.EmailQueue.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_SendOnce_When_TwoCopiesOfTheApiReadTheSameEmail()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await AskAsync(Bob));
+        int copies = 0;
+        var bothHaveRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The address is looked up after the queue was read and before anything is sent.
+        SignInServer.WhileLookingUp = () =>
+        {
+            if (Interlocked.Increment(ref copies) == 2)
+                bothHaveRead.SetResult();
+            return bothHaveRead.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        };
+
+        await Task.WhenAll(RunDispatcherAsync(), RunDispatcherAsync());
+
+        Assert.Equal("alice@example.com", Assert.Single(EmailSender.Sent).To);
+        Assert.Equal(0, await WithAsync<AlertsDbContext, int>(db => db.EmailQueue.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_WaitForTheRetry_When_AnotherCopyHasJustTriedTheSameEmail()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, await AskAsync(Bob));
+        SignInServer.WhileLookingUp = async () =>
+        {
+            SignInServer.WhileLookingUp = null;
+            EmailSender.IsFailing = true;
+            await RunDispatcherAsync();
+            EmailSender.IsFailing = false;
+        };
+
+        await RunDispatcherAsync();
+
+        Assert.Empty(EmailSender.Sent);
+        Assert.Equal(1, await WithAsync<AlertsDbContext, int>(db => db.EmailQueue.Select(item => item.Attempts).SingleAsync()));
+    }
+
+    [Fact]
+    public async Task Should_NotSendAgain_When_TheApiStopsHalfway()
+    {
+        Guid aliceId = await MemberIdAsync(Alice);
+        await QueueAlertAsync(aliceId, AlertKind.DataDownloaded, aliceId, "");
+        await QueueAlertAsync(aliceId, AlertKind.AccountSuspended, aliceId, "");
+        using var stop = new CancellationTokenSource();
+        EmailSender.WhileSending = stop.CancelAsync;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunDispatcherAsync(stop.Token));
+        EmailSender.WhileSending = null;
+        Clock.AdjustTime(Clock.GetUtcNow().AddHours(1));
+        await RunDispatcherAsync();
+
+        Assert.Equal(2, EmailSender.Sent.Count);
+        Assert.Equal(2, EmailSender.Sent.Select(email => email.Subject).Distinct().Count());
+        Assert.Equal(0, await WithAsync<AlertsDbContext, int>(db => db.EmailQueue.CountAsync()));
+    }
+
+    [Fact]
+    public async Task Should_KeepAnEmailFromOtherCopies_When_TheEmailsBeforeItTookLong()
+    {
+        Guid aliceId = await MemberIdAsync(Alice);
+        await QueueAlertAsync(aliceId, AlertKind.DataDownloaded, aliceId, "");
+        await QueueAlertAsync(aliceId, AlertKind.AccountSuspended, aliceId, "");
+        EmailSender.WhileSending = () =>
+        {
+            Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(10));
+            EmailSender.WhileSending = () =>
+            {
+                EmailSender.WhileSending = null;
+                return RunDispatcherAsync(); // another copy, while the second email is on its way
+            };
+            return Task.CompletedTask;
+        };
+
+        await RunDispatcherAsync();
+
+        Assert.Equal(2, EmailSender.Sent.Count);
+        Assert.Equal(2, EmailSender.Sent.Select(email => email.Subject).Distinct().Count());
     }
 
     [Fact]
@@ -165,6 +245,10 @@ public sealed class AlertEmailIntegrationTests(SqlServerFixture sqlServer) : Lad
         Assert.DoesNotContain(columns, column => column.Contains("address", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Allows for the clock moving a little each time that it is read.</summary>
+    private void AssertIsDueIn(int minutes, QueuedAlertEmail queued) =>
+        Assert.InRange(queued.DueAtUtc - Clock.GetUtcNow(), TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(minutes));
+
     private async Task QueueAlertAsync(Guid memberId, AlertKind kind, Guid subjectId, string title) =>
         await WithAsync<AlertInbox, int>(async inbox =>
         {
@@ -182,10 +266,10 @@ public sealed class AlertEmailIntegrationTests(SqlServerFixture sqlServer) : Lad
             return 0;
         });
 
-    private Task RunDispatcherAsync() =>
+    private Task RunDispatcherAsync(CancellationToken cancellationToken = default) =>
         WithAsync<AlertEmailDispatcher, int>(async dispatcher =>
         {
-            await dispatcher.SendWaitingAsync(CancellationToken.None);
+            await dispatcher.SendWaitingAsync(cancellationToken);
             return 0;
         });
 

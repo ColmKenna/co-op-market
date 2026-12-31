@@ -211,35 +211,6 @@ public sealed class AlertEmailDispatcherTests
         Assert.Equal(expectedMinutes, AlertEmailDispatcher.CalculateBackoffMinutes(attempts));
     }
 
-    [Fact]
-    public void Should_ScheduleIncreasingBackoffAndDropAtMaxAttempts_When_ApplyDeliveryFailureCalled()
-    {
-        var clock = new FakeTimeProvider(BaseTime);
-        QueuedAlertEmail item = CreateQueuedEmail(Guid.NewGuid(), AlertKind.RequestReceived, dueAtUtc: BaseTime);
-        int[] expectedBackoffs = [5, 10, 15, 20];
-
-        for (int index = 0; index < expectedBackoffs.Length; index++)
-        {
-            DateTimeOffset now = clock.GetUtcNow();
-            bool shouldDrop = AlertEmailDispatcher.ApplyDeliveryFailure(item, now, out int backoffMinutes);
-
-            Assert.False(shouldDrop);
-            Assert.Equal(index + 1, item.Attempts);
-            Assert.Equal(expectedBackoffs[index], backoffMinutes);
-            Assert.Equal(now.AddMinutes(expectedBackoffs[index]), item.DueAtUtc);
-
-            clock.Advance(TimeSpan.FromMinutes(backoffMinutes));
-        }
-
-        DateTimeOffset finalDueAt = item.DueAtUtc;
-        bool dropped = AlertEmailDispatcher.ApplyDeliveryFailure(item, clock.GetUtcNow(), out int finalBackoff);
-
-        Assert.True(dropped);
-        Assert.Equal(AlertEmailDispatcher.MaxAttempts, item.Attempts);
-        Assert.Equal(0, finalBackoff);
-        Assert.Equal(finalDueAt, item.DueAtUtc);
-    }
-
     private static AlertEmailPreference CreateAllDisabledPreferences(Guid memberId) => new()
     {
         MemberId = memberId,
@@ -251,8 +222,7 @@ public sealed class AlertEmailDispatcherTests
         UpdatedAtUtc = BaseTime
     };
 
-    private static QueuedAlertEmail CreateQueuedEmail(
-        Guid memberId, AlertKind kind, DateTimeOffset? dueAtUtc = null, int attempts = 0) => new()
+    private static QueuedAlertEmail CreateQueuedEmail(Guid memberId, AlertKind kind) => new()
     {
         Id = Guid.NewGuid(),
         AlertId = Guid.NewGuid(),
@@ -261,8 +231,7 @@ public sealed class AlertEmailDispatcherTests
         SubjectId = Guid.NewGuid(),
         Title = "Ladder",
         CreatedAtUtc = BaseTime,
-        DueAtUtc = dueAtUtc ?? BaseTime,
-        Attempts = attempts
+        DueAtUtc = BaseTime
     };
 
     private static AlertEmailDispatcher CreateDispatcher(
