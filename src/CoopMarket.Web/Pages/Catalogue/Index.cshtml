@@ -31,6 +31,7 @@
         </nav>
     }
 }
+<div class="catalogue-layout">
 @if (!Model.ApiFailed)
 {
     <partial name="_ValidationAlert" />
@@ -95,21 +96,28 @@
                     </select>
                     <span id="rating-error" asp-validation-for="Rating"></span>
                 </div>
-                <div class="field">
-                    <label for="category">Category</label>
-                    <select id="category" name="category">
-                        <option value="">All categories</option>
-                        @if (Model.HasFilterErrors && Model.Category is { } savedCategory && !Model.Categories.Any(c => c.Id.ToString() == savedCategory))
-                        {
-                            <option selected value="@savedCategory">Unavailable category</option>
-                        }
-                        @foreach (var c in Model.Categories)
-                        {
-                            <option value="@c.Id" selected="@(Model.Category == c.Id.ToString())">@c.Path</option>
-                        }
-                    </select>
-                    <span id="category-error" asp-validation-for="Category"></span>
-                </div>
+                @if (Model.HasFilterErrors)
+                {
+                    <div class="field">
+                        <label for="category">Category</label>
+                        <select id="category" name="category">
+                            <option value="">All categories</option>
+                            @if (Model.HasFilterErrors && Model.Category is { } savedCategory && !Model.Categories.Any(c => c.Id.ToString() == savedCategory))
+                            {
+                                <option selected value="@savedCategory">Unavailable category</option>
+                            }
+                            @foreach (var c in Model.Categories)
+                            {
+                                <option value="@c.Id" selected="@(Model.Category == c.Id.ToString())">@c.Path</option>
+                            }
+                        </select>
+                        <span id="category-error" asp-validation-for="Category"></span>
+                    </div>
+                }
+                else
+                {
+                    <partial name="_CategoryFilter" model="Model" />
+                }
                 <div class="field">
                     <label for="stock">Availability</label>
                     <select id="stock" name="stock">
@@ -144,6 +152,7 @@
         <p><a asp-page="/Catalogue/Index">Reset search</a></p>
     }
 }
+<div class="catalogue-results">
 @if (Model.Results is { } results)
 {
     @if (Model.Filters.Any())
@@ -216,3 +225,5 @@
         </nav>
     }
 }
+</div>
+</div>

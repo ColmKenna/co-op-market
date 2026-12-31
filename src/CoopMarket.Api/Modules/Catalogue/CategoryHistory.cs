@@ -22,6 +22,20 @@ internal static class CategoryHistory
                 VALUES (visit.MemberId, visit.Role, visit.CategoryId, 1);
             """, token);
 
+    // Rank globally without exposing individual buyers or their visit counts.
+    internal static async Task<Dictionary<Guid, int>> RankRootsAsync(
+        CatalogueDbContext db, BuyerCatalogue.CategoryPath[] paths, CancellationToken token)
+    {
+        var visits = await db.CategoryVisits.AsNoTracking().GroupBy(v => v.CategoryId)
+            .Select(g => new { g.Key, Total = g.Sum(v => v.Visits) })
+            .ToDictionaryAsync(v => v.Key, v => v.Total, token);
+        return paths.GroupBy(path => path.Chain[0])
+            .OrderByDescending(group => group.Sum(path => visits.GetValueOrDefault(path.Id)))
+            .ThenBy(group => group.Key.Name, StringComparer.OrdinalIgnoreCase)
+            .Select((group, index) => (group.Key.Id, Rank: index + 1))
+            .ToDictionary(row => row.Id, row => row.Rank);
+    }
+
     internal static async Task<HomeCategories> ReadAsync(CatalogueDbContext db, BuyerCatalogue.BrowseData browse,
         Guid memberId, CommerceRole role, Dictionary<Guid, int> purchases, CancellationToken token)
     {

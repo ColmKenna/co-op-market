@@ -129,7 +129,7 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: 'Product catalogue' })).toBeVisible();
   await expect(page.locator('.product-grid')).toContainText('Out of stock');
   await expect(page.getByLabel('Maximum price (€)')).toBeHidden();
-  await page.locator('.catalogue-filters summary').click();
+  await page.locator('.catalogue-filters > summary').click();
   await page.getByLabel('Maximum price (€)').fill('9');
   await page.getByLabel('Delivery region').selectOption({ label: 'Cork' });
   await page.getByLabel('Minimum price (€)').fill('10');

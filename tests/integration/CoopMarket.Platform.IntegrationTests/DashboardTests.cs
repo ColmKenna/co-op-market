@@ -330,6 +330,9 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
             Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Bob.PostAsync(Visit(hidden), null)));
             Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync(Visit(branch), null)));
             Assert.Equal([branch], Ids((await ReadAsync(Bob, dashboard)).GetProperty("frequentCategories")));
+            JsonElement search = await ReadAsync(Alice, "/api/v1/catalogue/products", "Wholesaler");
+            var popular = search.GetProperty("categories").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == root);
+            Assert.Equal(1, popular.GetProperty("popularityRank").GetInt32());
         }
     }
 

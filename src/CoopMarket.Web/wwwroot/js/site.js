@@ -94,11 +94,7 @@
 
     function initializeCategoryBrowsers() {
         const form = document.getElementById('category-visit');
-        if (!form) {
-            return;
-        }
-
-        for (const nav of document.querySelectorAll('nav.category-chips')) {
+        for (const nav of document.querySelectorAll('nav.category-chips, nav.filter-categories')) {
             // The frequent list and the full browser can open the same branch independently.
             const history = [];
             nav.addEventListener('click', event => {
@@ -130,6 +126,9 @@
                 nav.querySelector('[data-category-back]').focus();
 
                 // Navigation remains usable if the visit cannot be saved.
+                if (!form) {
+                    return;
+                }
                 const body = new FormData(form);
                 body.set('id', id);
                 fetch(form.action, { method: 'POST', body, keepalive: true }).catch(() => {});

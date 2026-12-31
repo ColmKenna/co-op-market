@@ -1,0 +1,41 @@
+@using CoopMarket.Web.Services
+@model CoopMarket.Web.Pages.Catalogue.IndexModel
+@{
+    var branches = Model.Categories.Where(c => c.ParentId.HasValue).ToLookup(c => c.ParentId!.Value);
+    void ShowCategories(IEnumerable<CategoryDto> entries)
+    {
+        foreach (var category in entries)
+        {
+            <a href="/catalogue@(Model.Query(category: category.Id))" data-children="@(branches.Contains(category.Id) ? category.Id : null)"
+               aria-current="@(category.Id == Model.SelectedCategory?.Id ? "page" : null)">@category.Name (@category.Count)</a>
+        }
+    }
+}
+@if (Model.SelectedCategory is { } selected)
+{
+    <input type="hidden" name="category" value="@selected.Id" />
+}
+@if (Model.Roots.Length > 0)
+{
+    <section class="filter-options">
+        <h2 id="filter-categories">Categories</h2>
+        <nav class="filter-categories" aria-labelledby="filter-categories">
+            @{ ShowCategories(Model.Roots.Take(Model.CategorySlots)); }
+            @if (Model.Roots.Length > Model.CategorySlots)
+            {
+                <details class="filter-more">
+                    <summary><span>See all categories</span><span>Show fewer categories</span></summary>
+                    @{ ShowCategories(Model.Roots.Skip(Model.CategorySlots)); }
+                </details>
+            }
+        </nav>
+        @foreach (var parent in Model.Categories.Where(c => branches.Contains(c.Id)))
+        {
+            <template id="children-@parent.Id">
+                <a href="#filter-categories" data-category-back title="Back one level"><span aria-hidden="true">←</span> @parent.Name</a>
+                @{ ShowCategories(branches[parent.Id]); }
+                <a href="/catalogue@(Model.Query(category: parent.Id))">All @parent.Name</a>
+            </template>
+        }
+    </section>
+}

@@ -788,9 +788,27 @@ legend {
 
 .catalogue-search > .field:first-child { flex: 1 1 16rem; }
 .catalogue-filters { flex-basis: 100%; }
-.catalogue-filters summary { cursor: pointer; font-weight: 700; }
+.catalogue-filters > summary { cursor: pointer; font-weight: 700; }
 .catalogue-filters .field-grid { margin-block: 1rem; }
 .catalogue-filters select { max-width: 100%; }
+.catalogue-results, .catalogue-layout .field { min-width: 0; }
+.filter-options { min-width: 0; overflow-wrap: anywhere; }
+.filter-options h2 { font-size: 1rem; margin: 0 0 0.4rem; }
+.filter-categories a { display: block; padding-block: 0.25rem; }
+.filter-categories [aria-current] { font-weight: 700; }
+.filter-more summary { cursor: pointer; color: var(--accent); padding-block: 0.5rem; }
+.filter-more[open] > summary span:first-child, .filter-more:not([open]) > summary span:last-child { display: none; }
+@media (min-width: 58rem) {
+    .catalogue-layout:has(.catalogue-filters[open]) {
+        display: grid;
+        grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+        gap: 1.5rem;
+        align-items: start;
+    }
+    .catalogue-layout:has(.catalogue-filters[open]) .catalogue-search,
+    .catalogue-filters .field-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+}
+
 .product-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));

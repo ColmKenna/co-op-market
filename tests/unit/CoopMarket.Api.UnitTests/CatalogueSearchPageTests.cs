@@ -48,6 +48,24 @@ public sealed class CatalogueSearchPageTests
         Assert.Equal("?q=jam", page.Query(clear: true).Value);
     }
 
+    [Theory]
+    [InlineData(9, 1, 9, 5)]
+    [InlineData(2, 9, 5, 8)]
+    [InlineData(9, 9, 5, 5)]
+    public async Task Should_ShareOnlyUnusedRootAndSellerSlots(int roots, int sellers, int categoryLimit, int sellerLimit)
+    {
+        CategoryDto[] categories = [.. Enumerable.Range(1, roots)
+            .Select(i => new CategoryDto(Guid.NewGuid(), $"Root {i}", PopularityRank: roots - i + 1))];
+        var child = new CategoryDto(Guid.NewGuid(), "Child", ParentId: categories[0].Id);
+        using var client = new CataloguePageTestClient(_ => Json(new SearchPageDto([], 0, false, [], [.. categories, child], sellers)));
+        var page = Page(new IndexModel(client.Api), "?q=eggs&sort=price");
+        Assert.IsType<PageResult>(await page.OnGetAsync(2, default));
+        Assert.Equal(categories[^1], page.Roots[0]);
+        Assert.Equal(categoryLimit, page.CategorySlots);
+        Assert.Equal(sellerLimit, page.SellerSlots);
+        Assert.Equal($"?q=eggs&sort=price&category={child.Id}", page.Query(category: child.Id).Value);
+    }
+
     [Fact]
     public async Task Should_ReturnNotFound_When_SelectedCategoryNoLongerExists()
     {

@@ -83,9 +83,13 @@ internal static class BuyerCatalogue
             return Results.ValidationProblem(errors);
 
         var products = VisibleForRole(db, role);
-        var (_, sellers, categories, counts) = await BrowseAsync(
+        var (groups, sellers, categories, counts) = await BrowseAsync(
             products, db, visible, tree, member.Id, input.Category, token);
         var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
+
+        var ranks = await CategoryHistory.RankRootsAsync(db, paths, token);
+        int sellerCount = groups.Where(g => sellers.ContainsKey((g.BusinessId, g.SellerRole)))
+            .Select(g => g.BusinessId).Distinct().Count();
 
         string query = input.Q?.Trim() ?? "";
         var filtered = ApplyFilters(products, input, query, paths, db);
@@ -95,7 +99,7 @@ internal static class BuyerCatalogue
             .Where(s => input.Rating is null || s.Rating >= input.Rating).ToArray();
         int number = input.Number ?? 1;
         if (eligible.Length == 0)
-            return Results.Ok(SearchPage([], 0, number, paths, counts));
+            return Results.Ok(SearchPage([], 0, number, paths, counts, ranks, sellerCount));
 
         DateOnly today = Ireland.Today(clock);
         var (page, total) = await PageAsync(db, filtered, eligible, input, role, today, token);
@@ -104,7 +108,7 @@ internal static class BuyerCatalogue
         if (role is CommerceRole.Customer or CommerceRole.Retailer &&
             number == 1 && input.Category is { } category && counts.GetValueOrDefault(category) > 0)
             await CategoryHistory.RecordAsync(db, member.Id, role, category, token);
-        return Results.Ok(SearchPage([.. matches], total, number, paths, counts));
+        return Results.Ok(SearchPage([.. matches], total, number, paths, counts, ranks, sellerCount));
     }
 
     private static async Task<(IQueryable<Product> Page, int Total)> PageAsync(
@@ -303,7 +307,8 @@ internal static class BuyerCatalogue
         !(unitPrice < input.Min || unitPrice > input.Max) &&
         (input.Rating is not { } minimum || rating >= minimum);
 
-    private static object SearchPage(SearchCard[] page, int total, int number, CategoryPath[] paths, Dictionary<Guid, int> counts)
+    private static object SearchPage(SearchCard[] page, int total, int number, CategoryPath[] paths,
+        Dictionary<Guid, int> counts, Dictionary<Guid, int> ranks, int sellerCount)
     {
         return new
         {
@@ -311,11 +316,13 @@ internal static class BuyerCatalogue
             Total = total,
             HasMore = number * PageSize < total,
             Counties = DeliveryEndpoints.Counties,
+            SellerCount = sellerCount,
             Categories = paths.Select(path => new
             {
                 path.Id,
                 Name = path.Chain[^1].Name,
                 ParentId = path.Chain[^1].ParentId,
+                PopularityRank = ranks.GetValueOrDefault(path.Id),
                 Count = counts.GetValueOrDefault(path.Id),
                 Path = string.Join(" / ", path.Chain.Select(c => c.Name))
             }).OrderBy(c => c.Path)

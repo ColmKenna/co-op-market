@@ -10,7 +10,7 @@ namespace CoopMarket.Web.Pages.Catalogue;
 [Authorize]
 [NotWhileSuspended]
 [RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer, CommerceRole.Customer, CommerceRole.Salesperson)]
-public sealed class IndexModel(CoopMarketApiClient api) : PageModel
+public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configuration = null) : PageModel
 {
     private static readonly string[] Fields = ["q", "sort", "min", "max", "seller", "stock", "moq", "category", "county", "rating"];
     private readonly Dictionary<string, string?> _values = [];
@@ -18,6 +18,9 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
     public Stack<CategoryDto> Breadcrumbs { get; } = new();
     public CategoryDto? SelectedCategory { get; private set; }
     public CategoryDto[] Categories { get; private set; } = [];
+    public CategoryDto[] Roots { get; private set; } = [];
+    public int CategorySlots { get; private set; }
+    public int SellerSlots { get; private set; }
     public string[] Counties { get; private set; } = [];
     public int Number { get; private set; }
     public bool HasFilterErrors => !ModelState.IsValid;
@@ -48,10 +51,12 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         _ => value ?? ""
     };
 
-    public QueryString Query(string? remove = null, int number = 1, bool clear = false)
+    public QueryString Query(string? remove = null, int number = 1, bool clear = false, Guid? category = null)
     {
         var values = _values.Where(x => x.Key != remove && (!clear || x.Key is "q" or "sort"))
             .ToDictionary(x => x.Key, x => x.Value);
+        if (category is { } id)
+            values["category"] = id.ToString();
         if (number > 1)
             values["number"] = number.ToString(CultureInfo.InvariantCulture);
         return QueryString.Create(values);
@@ -114,6 +119,12 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         }
         Categories = options?.Categories ?? [];
         Counties = options?.Counties ?? [];
+        Roots = [.. Categories.Where(c => c.ParentId is null).OrderBy(c => c.PopularityRank)];
+        // The two configured baselines together cap the collapsed sidebar. Only roots use slots.
+        int categories = Math.Clamp(configuration?.GetValue("CatalogueFilters:CategorySlots", 5) ?? 5, 1, 100);
+        int sellers = Math.Clamp(configuration?.GetValue("CatalogueFilters:SellerSlots", 5) ?? 5, 1, 100);
+        CategorySlots = categories + Math.Max(0, sellers - (options?.SellerCount ?? 0));
+        SellerSlots = sellers + Math.Max(0, categories - Roots.Length);
         return null;
     }
 

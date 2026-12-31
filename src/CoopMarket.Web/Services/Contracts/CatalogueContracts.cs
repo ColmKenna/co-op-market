@@ -29,7 +29,7 @@ public sealed record SellerProductDto(Guid Id, string Name, string Sku, string U
     Guid CategoryId, string State, bool PublishOnCompletion, string? Description, string? Version, Guid[] ImageIds, int Sellable, string StockStatus,
     string? Brand = null, string? Tags = null, string? Highlights = null, string? Specifications = null,
     bool IsFinalSale = false);
-public sealed record CategoryDto(Guid Id, string Path, string? Name = null, Guid? ParentId = null, int Count = 0);
+public sealed record CategoryDto(Guid Id, string Path, string? Name = null, Guid? ParentId = null, int Count = 0, int PopularityRank = 0);
 public sealed record ProductCreatedDto(Guid Id);
 public sealed record DraftInput(string? Name, string? Sku, string? Description, string? Unit, int MinimumOrderQuantity,
     Guid? CategoryId, string? NewCategory, bool PublishOnCompletion, string? Version = null,
@@ -55,7 +55,8 @@ public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<strin
 
 public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
     decimal? Rating, decimal UnitPrice, string VatLabel, bool Sale, string Unit, int MinimumOrderQuantity, string StockStatus);
-public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories);
+public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories,
+    int SellerCount = 0);
 
 public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
     string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc,
