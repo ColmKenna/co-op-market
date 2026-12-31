@@ -37,27 +37,19 @@ internal static class ClaimCaseEndpoints
         return Results.Ok(new ClaimQueueResponse([.. found.Select(file => ClaimCaseSummaryResponse.From(file, names))], hasMore));
     }
 
-    private static async Task<IResult> GetAsync(
+    private static Task<IResult> GetAsync(
         Guid id, ClaimsPrincipal user, IClaimDesk desk, ClaimCases cases, IMemberDirectory members,
-        CancellationToken cancellationToken)
-    {
-        if (!user.TryGetAccountId(out _))
-            return Results.Forbid();
-
-        Task<ClaimFile?> fileTask = desk.FindAsync(id, cancellationToken);
-        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
-        await Task.WhenAll(fileTask, memberTask);
-
-        if (await fileTask is not { } file)
-            return Results.NotFound();
-        if (await memberTask is { } member && file.Request.IsParty(member.Id))
-            return Results.Forbid();
-
-        Task<Dictionary<Guid, string>> namesTask = FindNamesAsync([file], members, cancellationToken);
-        Task<List<ConversationAccess>> accessesTask = cases.FindAccessesAsync(id, file.Claim.ExchangeId, cancellationToken);
-        await Task.WhenAll(namesTask, accessesTask);
-        return Results.Ok(ClaimCaseResponse.From(file, await namesTask, await accessesTask));
-    }
+        CancellationToken cancellationToken) =>
+        user.AsModeratorAsync(
+            members, () => desk.FindAsync(id, cancellationToken), (file, memberId) => file.Request.IsParty(memberId),
+            async (file, _) =>
+            {
+                Task<Dictionary<Guid, string>> namesTask = FindNamesAsync([file], members, cancellationToken);
+                Task<List<ConversationAccess>> accessesTask = cases.FindAccessesAsync(id, file.Claim.ExchangeId, cancellationToken);
+                await Task.WhenAll(namesTask, accessesTask);
+                return Results.Ok(ClaimCaseResponse.From(file, await namesTask, await accessesTask));
+            },
+            cancellationToken);
 
     private static Task<IResult> GetPhotoAsync(
         Guid id, Guid photoId, ClaimsPrincipal user, HttpContext context, IClaimDesk desk, IMemberDirectory members,
@@ -158,24 +150,12 @@ internal static class ClaimCaseEndpoints
             },
             cancellationToken);
 
-    private static async Task<IResult> AsModeratorAsync(
+    private static Task<IResult> AsModeratorAsync(
         Guid id, ClaimsPrincipal user, IClaimDesk desk, IMemberDirectory members, Func<ClaimParties, string, Task<IResult>> action,
-        CancellationToken cancellationToken)
-    {
-        if (!user.TryGetAccountId(out string? accountId))
-            return Results.Forbid();
-
-        Task<ClaimParties?> claimTask = desk.FindPartiesAsync(id, cancellationToken);
-        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
-        await Task.WhenAll(claimTask, memberTask);
-
-        if (await claimTask is not { } claim)
-            return Results.NotFound();
-        if (await memberTask is { } member && claim.IsParty(member.Id))
-            return Results.Forbid();
-
-        return await action(claim, accountId);
-    }
+        CancellationToken cancellationToken) =>
+        user.AsModeratorAsync(
+            members, () => desk.FindPartiesAsync(id, cancellationToken), (claim, memberId) => claim.IsParty(memberId),
+            action, cancellationToken);
 
     private static Task<Dictionary<Guid, string>> FindNamesAsync(
         IEnumerable<ClaimFile> files, IMemberDirectory members, CancellationToken cancellationToken) =>

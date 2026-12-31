@@ -135,25 +135,13 @@ internal static class ModerationEndpoints
                 }),
             cancellationToken);
 
-    private static async Task<IResult> AsModeratorAsync(
+    private static Task<IResult> AsModeratorAsync(
         Guid id, ClaimsPrincipal user, Cases cases, IMemberDirectory members,
-        Func<ModerationCase, string, Task<IResult>> action, CancellationToken cancellationToken)
-    {
-        if (!user.TryGetAccountId(out string? accountId))
-            return Results.Forbid();
-
-        Task<ModerationCase?> caseTask = cases.FindAsync(id, cancellationToken);
-        Task<MemberSummary?> memberTask = members.FindAsync(user, cancellationToken);
-        await Task.WhenAll(caseTask, memberTask);
-
-        if (await caseTask is not { } moderated)
-            return Results.NotFound();
-        if (await memberTask is { } member &&
-            (moderated.MemberId == member.Id || moderated.Reports.Any(report => report.ReporterId == member.Id)))
-            return Results.Forbid();
-
-        return await action(moderated, accountId);
-    }
+        Func<ModerationCase, string, Task<IResult>> action, CancellationToken cancellationToken) =>
+        user.AsModeratorAsync(
+            members, () => cases.FindAsync(id, cancellationToken),
+            (moderated, memberId) => moderated.MemberId == memberId || moderated.Reports.Any(report => report.ReporterId == memberId),
+            action, cancellationToken);
 
     private static Task<Dictionary<Guid, string>> FindNamesAsync(
         IEnumerable<ModerationCase> cases, IMemberDirectory members, CancellationToken cancellationToken) =>
