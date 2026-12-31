@@ -169,7 +169,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token)
     {
         var products = BuyerCatalogue.VisibleForRole(db, CommerceRole.Retailer);
-        var browse = await BuyerCatalogue.BrowseAsync(products, db, sellersFor, categories, buyerId, null, token);
+        var browse = await BuyerCatalogue.BrowseAsync(products, db, sellersFor, categories, buyerId, token);
         HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Retailer, purchases, token);
         var counts = await products
             .Where(p => p.SellerRole == CommerceRole.Wholesaler && p.Available > p.Reserved)
@@ -188,7 +188,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token)
     {
         var available = BuyerCatalogue.VisibleForRole(db, CommerceRole.Customer);
-        var browse = await BuyerCatalogue.BrowseAsync(available, db, sellersFor, categories, buyerId, null, token);
+        var browse = await BuyerCatalogue.BrowseAsync(available, db, sellersFor, categories, buyerId, token);
         HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Customer, purchases, token);
         DateOnly today = Ireland.Today(clock);
         CustomerGroups buyingGroups = await CustomerGroups.ReadAsync(db, buyerId, county, browse, today, token);

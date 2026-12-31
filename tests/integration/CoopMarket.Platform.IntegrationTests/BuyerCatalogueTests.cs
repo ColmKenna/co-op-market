@@ -300,6 +300,31 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
     }
 
     [Fact]
+    public async Task Should_ReadCategoriesOnce_When_SearchesNameUnknownCategories()
+    {
+        await PrepareAsync();
+        Assert.Equal(2, (await SearchAsync(Bob)).Length);
+
+        using (var counter = new SqlCommandCounter())
+        {
+            for (int i = 0; i < 3; i++)
+                Assert.Empty(await SearchAsync(Bob, $"category={Guid.NewGuid()}"));
+            Assert.DoesNotContain(counter.Commands, sql => sql.Contains("FROM [catalogue].[Categories]"));
+        }
+
+        // Another replica can add a category that this one hasn't cached. Its first product makes it known here.
+        Guid added = Guid.NewGuid();
+        await WithAsync<CatalogueDbContext, int>(db =>
+        {
+            db.Categories.Add(new Category { Id = added, ParentId = _root, Name = "Berries" });
+            return db.SaveChangesAsync();
+        });
+        await WithAsync<CatalogueDbContext, int>(db => db.Products.Where(p => p.Id == _item)
+            .ExecuteUpdateAsync(set => set.SetProperty(p => p.CategoryId, added)));
+        Assert.Equal(_item, Assert.Single(await SearchAsync(Bob, $"category={added}")).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
     public async Task Should_FilterDiscoverableProductsByRolePriceTextHierarchyAndDelivery()
     {
         using var noRole = await SignInAsync("dan", "Dan");
