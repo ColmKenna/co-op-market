@@ -107,11 +107,11 @@ public abstract class OrderTests(SqlServerFixture sqlServer) : MarketTests(sqlSe
         return (await PlacedAsync(Bob, checkout))[0].GetProperty("id").GetGuid();
     }
 
-    private protected async Task<ApiEmailMessage[]> SendDocumentsAsync()
+    private protected async Task<ApiEmailMessage[]> SendDocumentsAsync(CancellationToken token = default)
     {
         await WithAsync<DocumentMailer, int>(async mailer =>
         {
-            await mailer.SendWaitingAsync(CancellationToken.None);
+            await mailer.SendWaitingAsync(token);
             return 0;
         });
         return [.. EmailSender.Sent.Where(email => email.Attachment is not null)];

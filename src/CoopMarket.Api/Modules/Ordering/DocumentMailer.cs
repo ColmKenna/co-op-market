@@ -38,7 +38,8 @@ internal sealed class DocumentMailer(
         foreach (DocumentEmail item in waiting)
         {
             int attempt = item.Attempts + 1;
-            DateTimeOffset next = now + WaitAfter(attempt);
+            // Counted from this moment, because the emails before this one may have taken minutes.
+            DateTimeOffset next = clock.GetUtcNow() + WaitAfter(attempt);
             IQueryable<DocumentEmail> email = db.DocumentEmails.Where(waits => waits.Id == item.Id);
             // Another copy of the API may be doing the same. Whoever changes the time first sends it.
             if (await email.Where(waits => waits.DueAtUtc == item.DueAtUtc).ExecuteUpdateAsync(
@@ -51,7 +52,6 @@ internal sealed class DocumentMailer(
                 Order order = orders[(item.Kind, item.OrderId)];
                 if (accountIds.TryGetValue(order.BuyerId, out string? accountId))
                     await SendAsync(item, order, recipients.EmailFor(accountId), session, token);
-                await email.ExecuteDeleteAsync(token);
             }
             catch (Exception error) when (!token.IsCancellationRequested)
             {
@@ -60,9 +60,12 @@ internal sealed class DocumentMailer(
                     isLast ? LogLevel.Error : LogLevel.Warning, error,
                     "The {Kind} of order {OrderId} was not emailed (attempt {Attempt}). It will be tried again: {IsTriedAgain}",
                     item.Kind, item.OrderId, attempt, !isLast);
-                if (isLast)
-                    await email.ExecuteDeleteAsync(token);
+                if (!isLast)
+                    continue;
             }
+
+            // Even when the API is stopping: an email that was sent and stays in the queue would be sent again.
+            await email.ExecuteDeleteAsync(CancellationToken.None);
         }
     }
 
