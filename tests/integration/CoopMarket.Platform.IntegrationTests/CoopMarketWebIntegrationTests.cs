@@ -2155,7 +2155,7 @@ public sealed partial class CoopMarketWebIntegrationTests
     }
 
     [Theory]
-    [InlineData(false, false, ">Suspend Ally</button>")]
+    [InlineData(false, false, ">Confirm the suspension of Ally</button>")]
     [InlineData(true, false, ">Reinstate Ally</button>")]
     [InlineData(true, true, "Only another administrator can")]
     public async Task Should_LetAdministratorsSuspendOrReinstate(bool isSuspended, bool isYou, string expected)

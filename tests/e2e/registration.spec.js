@@ -450,7 +450,8 @@ test('a visitor who wants to borrow joins, confirms on another device and return
   await judge.getByRole('link', { name: /^Suspend, or see/ }).click();
   await judge.getByLabel('Why?').fill('You offered to sell an item that you borrowed.');
   await judge.getByLabel('Private note (optional)').fill('Seen in a second report.');
-  await judge.getByRole('button', { name: 'Suspend Bríd' }).click();
+  await judge.locator('summary', { hasText: 'Suspend Bríd' }).click();
+  await judge.getByRole('button', { name: 'Confirm the suspension of Bríd' }).click();
   await expect(judge.getByText('Suspended now.')).toBeVisible();
 
   // The borrower is told why, and can only see to the loan. The owner confirms the return.
