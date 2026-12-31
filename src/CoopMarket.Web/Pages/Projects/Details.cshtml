@@ -91,6 +91,25 @@
                 <p>You have committed to help with this project.</p>
             </section>
         }
+        else if (project.YourCommitmentStatus == CommitmentStatus.Waitlisted)
+        {
+            <section class="card">
+                <h2>You are on the waiting list</h2>
+                <p>@(project.CanCommit ? "A volunteer place has opened up. Commit below if you are still free." : "We will let you know if a volunteer place opens up.")</p>
+                @if (project.CanCommit && !Model.IsSuspended)
+                {
+                    <form method="post" asp-page-handler="Commit" asp-route-id="@project.Id" class="form-stack">
+                        <div class="field">
+                            <label for="note">Note for @project.OrganiserName (optional)</label>
+                            <textarea id="note" name="note" rows="2" maxlength="500" aria-describedby="note-hint note-error">@Model.Note</textarea>
+                            <span id="note-hint" class="hint">For example, what tools or skills you can bring.</span>
+                            <span id="note-error" asp-validation-for="Note"></span>
+                        </div>
+                        <div><button type="submit" class="btn btn-primary">Commit to help</button></div>
+                    </form>
+                }
+            </section>
+        }
         else if (project.CanCommit && !Model.IsSuspended)
         {
             <section class="card">
@@ -111,12 +130,26 @@
             <section class="card">
                 <h2>Fully subscribed</h2>
                 <p>This project has reached the number of volunteers needed and is no longer accepting new active commitments.</p>
+                @if (project.CanJoinWaitlist && !Model.IsSuspended)
+                {
+                    <p>You can join the waiting list to be alerted if a place opens up.</p>
+                    <form method="post" asp-page-handler="Waitlist" asp-route-id="@project.Id" class="form-stack">
+                        <div class="field">
+                            <label for="note">Note for @project.OrganiserName (optional)</label>
+                            <textarea id="note" name="note" rows="2" maxlength="500" aria-describedby="note-hint note-error">@Model.Note</textarea>
+                            <span id="note-hint" class="hint">For example, what tools or skills you can bring.</span>
+                            <span id="note-error" asp-validation-for="Note"></span>
+                        </div>
+                        <div><button type="submit" class="btn btn-secondary">Join waiting list</button></div>
+                    </form>
+                }
             </section>
         }
     }
     else if (project.IsYours)
     {
         List<ProjectVolunteerDto> committedVolunteers = [.. (project.Volunteers ?? []).Where(volunteer => volunteer.Status == CommitmentStatus.Committed)];
+        List<ProjectVolunteerDto> waitlistedVolunteers = [.. (project.Volunteers ?? []).Where(volunteer => volunteer.Status == CommitmentStatus.Waitlisted)];
         <section class="card" id="volunteers">
             <h2>Volunteers</h2>
             @if (committedVolunteers.Count == 0)
@@ -132,6 +165,25 @@
                             <div>
                                 <a asp-page="/Members/Profile" asp-route-id="@volunteer.MemberId">@volunteer.DisplayName</a>
                                 <div class="hint">@(TrustSignals.DescribeBriefly(volunteer.Verification) is { } verified ? verified + ". " : "")@(volunteer.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet") · Committed @IrishTime.Describe(volunteer.CommittedAtUtc)</div>
+                                @if (!string.IsNullOrWhiteSpace(volunteer.Note))
+                                {
+                                    <p class="multiline">@volunteer.Note</p>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (waitlistedVolunteers.Count > 0)
+            {
+                <h3>Waiting list</h3>
+                <ul class="listings">
+                    @foreach (ProjectVolunteerDto volunteer in waitlistedVolunteers)
+                    {
+                        <li>
+                            <div>
+                                <a asp-page="/Members/Profile" asp-route-id="@volunteer.MemberId">@volunteer.DisplayName</a>
+                                <div class="hint">@(TrustSignals.DescribeBriefly(volunteer.Verification) is { } verified ? verified + ". " : "")@(volunteer.Reviews is { } reviews ? TrustSignals.Describe(reviews) : "No reviews yet") · Joined waiting list @IrishTime.Describe(volunteer.CommittedAtUtc)</div>
                                 @if (!string.IsNullOrWhiteSpace(volunteer.Note))
                                 {
                                     <p class="multiline">@volunteer.Note</p>

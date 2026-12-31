@@ -17,13 +17,25 @@ internal static class ProjectEndpoints
             .WithTags(SharingModule.Name);
 
         projects.MapGet("/", GetByMemberAsync);
+        projects.MapGet("/mine", GetMineAsync);
         projects.MapGet("/nearby", GetNearbyAsync).AllowAnonymous();
         projects.MapGet("/{id:guid}", GetAsync).AllowAnonymous();
         projects.MapPut("/{id:guid}", PublishAsync);
         projects.MapPost("/{id:guid}/commitments", CommitAsync);
+        projects.MapPost("/{id:guid}/waitlist", JoinWaitlistAsync);
         projects.MapPost("/{id:guid}/close", CloseAsync);
         projects.MapPost("/{id:guid}/cancel", CancelAsync);
         projects.MapPut("/{id:guid}/reviews/{subjectId:guid}", SaveReviewAsync);
+    }
+
+    private static async Task<IResult> GetMineAsync(
+        ClaimsPrincipal user, Projects projects, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } viewer)
+            return Results.Ok(Array.Empty<MemberCommitmentResponse>());
+
+        List<MemberCommitmentSummary> found = await projects.FindCommitmentsByMemberAsync(viewer.Id, cancellationToken);
+        return Results.Ok(found.Select(MemberCommitmentResponse.From).ToArray());
     }
 
     private static async Task<IResult> GetByMemberAsync(
@@ -112,10 +124,13 @@ internal static class ProjectEndpoints
         IReadOnlyList<ProjectVolunteerResponse> volunteers = isYours
             ? await LoadVolunteersAsync(project.Id, projects, members, reputation, verifications, cancellationToken)
             : [];
+        int waitlistCount = isYours
+            ? volunteers.Count(volunteer => volunteer.Status == CommitmentStatus.Waitlisted)
+            : await projects.CountWaitlistedAsync(project.Id, cancellationToken);
 
         return Results.Ok(ProjectResponse.From(
             project, organiserSummary, viewer, projects.Today, isBlocked, await reviewsTask,
-            verified, vouchCount, yourCommitmentStatus, isParticipant, reviewTargets, volunteers));
+            verified, vouchCount, yourCommitmentStatus, isParticipant, waitlistCount, reviewTargets, volunteers));
     }
 
     private static async Task<IReadOnlyList<ProjectVolunteerResponse>> LoadVolunteersAsync(
@@ -239,6 +254,35 @@ internal static class ProjectEndpoints
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Project full",
                 detail: "This project is fully subscribed."),
+            _ => Results.Conflict()
+        };
+    }
+
+    private static async Task<IResult> JoinWaitlistAsync(
+        Guid id, CommitProjectRequest? request, ClaimsPrincipal user, Projects projects,
+        IMemberDirectory members, IBlocks blocks, CancellationToken cancellationToken)
+    {
+        string? note = request?.Note?.Trim();
+        if (note is { Length: > VolunteerCommitment.NoteMaxLength })
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["note"] = [$"Enter a note of up to {VolunteerCommitment.NoteMaxLength} characters."]
+            });
+
+        if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
+            return Results.Forbid();
+
+        ProjectDetails? project = await projects.FindAsync(id, cancellationToken);
+        if (project is null || project.IsHidden)
+            return Results.NotFound();
+
+        if (project.OrganiserId != memberId && await blocks.AreBlockedAsync(memberId, project.OrganiserId, cancellationToken))
+            return Results.Conflict();
+
+        return await projects.JoinWaitlistAsync(id, memberId, note, cancellationToken) switch
+        {
+            WaitlistOutcome.Waitlisted => Results.NoContent(),
+            WaitlistOutcome.NotFound => Results.NotFound(),
             _ => Results.Conflict()
         };
     }

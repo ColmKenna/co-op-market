@@ -48,6 +48,11 @@ public sealed record ProjectVolunteerDto(
     Guid MemberId, string DisplayName, CommitmentStatus Status, string? Note,
     DateTimeOffset CommittedAtUtc, ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null);
 
+public sealed record MemberCommitmentDto(
+    Guid ProjectId, string Title, DateOnly ProjectDate, string Area,
+    int VolunteersNeeded, int CommittedCount, int RemainingNeed,
+    ProjectStatus ProjectStatus, CommitmentStatus CommitmentStatus);
+
 public sealed record ProjectDto(
     Guid Id, string Title, string Description, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
@@ -56,4 +61,5 @@ public sealed record ProjectDto(
     ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null, int VouchCount = 0,
     CommitmentStatus? YourCommitmentStatus = null, bool CanCommit = false, bool CanClose = false,
     bool CanReview = false, IReadOnlyList<ProjectReviewTargetDto>? ReviewTargets = null,
-    bool CanCancel = false, IReadOnlyList<ProjectVolunteerDto>? Volunteers = null);
+    bool CanCancel = false, IReadOnlyList<ProjectVolunteerDto>? Volunteers = null,
+    bool CanJoinWaitlist = false, int WaitlistCount = 0);

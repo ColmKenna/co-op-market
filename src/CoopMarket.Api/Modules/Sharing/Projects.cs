@@ -32,6 +32,20 @@ internal enum CancelOutcome
     CannotCancel
 }
 
+internal enum WaitlistOutcome
+{
+    Waitlisted,
+    NotFound,
+    NotFull,
+    NotOpen,
+    AlreadyCommitted,
+    CannotWaitlistSelf
+}
+
+internal sealed record MemberCommitmentSummary(
+    Guid ProjectId, string Title, DateOnly ProjectDate, string Area,
+    int VolunteersNeeded, int CommittedCount, ProjectStatus ProjectStatus, CommitmentStatus CommitmentStatus);
+
 internal sealed record ProjectVolunteerRow(
     Guid MemberId, CommitmentStatus Status, string? Note, DateTimeOffset CreatedAtUtc);
 
@@ -209,6 +223,103 @@ internal sealed class Projects(SharingDbContext db, AlertSender<SharingDbContext
         }
 
         return CommitOutcome.Full;
+    }
+
+    public Task<int> CountWaitlistedAsync(Guid projectId, CancellationToken cancellationToken) =>
+        db.VolunteerCommitments.AsNoTracking()
+            .CountAsync(
+                commitment => commitment.ProjectId == projectId && commitment.Status == CommitmentStatus.Waitlisted,
+                cancellationToken);
+
+    public Task<List<MemberCommitmentSummary>> FindCommitmentsByMemberAsync(
+        Guid memberId, CancellationToken cancellationToken) =>
+        (from commitment in db.VolunteerCommitments.AsNoTracking()
+         join project in db.Projects.AsNoTracking() on commitment.ProjectId equals project.Id
+         where commitment.MemberId == memberId &&
+               (commitment.Status == CommitmentStatus.Committed || commitment.Status == CommitmentStatus.Waitlisted) &&
+               !project.IsHidden &&
+               project.Status != ProjectStatus.Cancelled
+         orderby project.ProjectDate, project.Id
+         select new MemberCommitmentSummary(
+             project.Id, project.Title, project.ProjectDate, project.Area.Name,
+             project.VolunteersNeeded, project.CommittedCount, project.Status, commitment.Status))
+        .ToListAsync(cancellationToken);
+
+    public async Task<WaitlistOutcome> JoinWaitlistAsync(
+        Guid projectId, Guid memberId, string? note, CancellationToken cancellationToken)
+    {
+        string? cleanedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        for (int attempt = 0; attempt < MaxConcurrencyAttempts; attempt++)
+        {
+            CommunityProject? project = await db.Projects
+                .SingleOrDefaultAsync(candidate => candidate.Id == projectId, cancellationToken);
+            if (project is null)
+                return WaitlistOutcome.NotFound;
+            if (project.OrganiserId == memberId)
+                return WaitlistOutcome.CannotWaitlistSelf;
+            if (project.IsHidden || project.ProjectDate < Today || project.Status is ProjectStatus.Closed or ProjectStatus.Cancelled)
+                return WaitlistOutcome.NotOpen;
+
+            VolunteerCommitment? existing = await db.VolunteerCommitments
+                .SingleOrDefaultAsync(
+                    commitment => commitment.ProjectId == projectId && commitment.MemberId == memberId,
+                    cancellationToken);
+            if (existing?.Status == CommitmentStatus.Committed)
+                return WaitlistOutcome.AlreadyCommitted;
+            if (existing?.Status == CommitmentStatus.Waitlisted)
+                return WaitlistOutcome.Waitlisted;
+            if (!project.IsFullySubscribed)
+                return WaitlistOutcome.NotFull;
+
+            DateTimeOffset now = clock.GetUtcNow();
+            if (existing is null)
+            {
+                db.VolunteerCommitments.Add(new VolunteerCommitment
+                {
+                    ProjectId = projectId,
+                    MemberId = memberId,
+                    Status = CommitmentStatus.Waitlisted,
+                    Note = cleanedNote,
+                    CreatedAtUtc = now
+                });
+            }
+            else
+            {
+                existing.Status = CommitmentStatus.Waitlisted;
+                existing.Note = cleanedNote;
+                existing.UpdatedAtUtc = now;
+            }
+
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = project.OrganiserId,
+                Kind = AlertKind.ProjectWaitlistJoined,
+                SubjectId = project.Id,
+                Title = project.Title,
+                ActorId = memberId,
+                CreatedAtUtc = now
+            });
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateIndexKey(error))
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            await alerts.DeliverAsync(cancellationToken);
+            return WaitlistOutcome.Waitlisted;
+        }
+
+        return WaitlistOutcome.NotOpen;
     }
 
     public Task<List<ProjectVolunteerRow>> FindActiveCommitmentsAsync(Guid projectId, CancellationToken cancellationToken) =>

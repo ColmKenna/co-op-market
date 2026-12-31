@@ -327,6 +327,49 @@ public sealed class ProjectTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, (await _alice.PostAsync($"/api/v1/projects/{closedId}/cancel", null)).StatusCode);
     }
 
+    [Fact]
+    public async Task Should_LetVolunteerJoinWaitlistWhenFull_And_ListActiveCommitments()
+    {
+        Guid id = Guid.NewGuid();
+        Guid carolId = await MemberIdAsync(_carol);
+        HttpClient dan = await SignInAsync("dan", "Danny");
+        Guid danId = await MemberIdAsync(dan);
+        await PublishAsync(_alice, id, ProjectBody(title: "Full garden dig", daysAhead: 7, place: "Cork", volunteersNeeded: 1));
+
+        // Cannot join waitlist while project still has open spots.
+        Assert.Equal(HttpStatusCode.Conflict, (await _bob.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { })).StatusCode);
+
+        // Fill the project.
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { })).StatusCode);
+
+        // Organiser cannot join own waitlist; blocked member gets 409 without disclosing block.
+        Assert.Equal(HttpStatusCode.Conflict, (await _alice.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PutAsync($"/api/v1/members/{danId}/block", null)).StatusCode);
+        using HttpResponseMessage blockedWaitlist = await dan.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { });
+        Assert.Equal(HttpStatusCode.Conflict, blockedWaitlist.StatusCode);
+        Assert.DoesNotContain("block", await blockedWaitlist.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+
+        // Carol joins waitlist (idempotent).
+        Assert.Equal(HttpStatusCode.NoContent, (await _carol.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { note = "Free after 10am" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _carol.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { note = "Free after 10am" })).StatusCode);
+
+        JsonElement carolView = await _carol.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal("Waitlisted", carolView.GetProperty("yourCommitmentStatus").GetString());
+        Assert.False(carolView.GetProperty("canJoinWaitlist").GetBoolean());
+        Assert.Equal(1, carolView.GetProperty("waitlistCount").GetInt32());
+
+        JsonElement[] carolMine = await _carol.GetFromJsonAsync<JsonElement[]>("/api/v1/projects/mine") ?? [];
+        JsonElement mineItem = Assert.Single(carolMine);
+        Assert.Equal(id, mineItem.GetProperty("projectId").GetGuid());
+        Assert.Equal("Waitlisted", mineItem.GetProperty("commitmentStatus").GetString());
+
+        JsonElement organiserView = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Contains(
+            organiserView.GetProperty("volunteers").EnumerateArray(),
+            row => row.GetProperty("memberId").GetGuid() == carolId && row.GetProperty("status").GetString() == "Waitlisted");
+        Assert.Contains("ProjectWaitlistJoined", await AlertKindsAsync(_alice));
+    }
+
     private object ProjectBody(
         string title = "Community clean-up", string description = "Bring gloves.", int daysAhead = 7,
         string place = "Cork", int volunteersNeeded = 3) => new

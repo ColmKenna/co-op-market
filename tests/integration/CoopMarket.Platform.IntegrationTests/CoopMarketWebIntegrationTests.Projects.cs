@@ -197,4 +197,49 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Equal(HttpStatusCode.Redirect, status);
         Assert.Contains($"POST /api/v1{ProjectPath}/cancel", api.Requests);
     }
+
+    [Fact]
+    public async Task Should_OfferWaitlistWhenFull_And_ShowSignedInCommitments()
+    {
+        string fullJson = OpenProjectJson
+            .Replace("\"status\":\"Open\"", "\"status\":\"FullySubscribed\"")
+            .Replace("\"isFullySubscribed\":false", "\"isFullySubscribed\":true")
+            .Replace("\"canCommit\":true", "\"canCommit\":false")
+            .Replace("\"remainingNeed\":1", "\"remainingNeed\":0")
+            .Replace("\"reviewTargets\":[]", "\"reviewTargets\":[],\"canJoinWaitlist\":true,\"waitlistCount\":0");
+        using var api = new StubApi(HttpStatusCode.OK, fullJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/waitlist"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, "bob|api||Bob");
+
+        string fullHtml = await client.GetStringAsync(ProjectPath);
+        Assert.Contains("Join waiting list", fullHtml);
+
+        (HttpStatusCode status, _) = await PostFormAsync(
+            api, ProjectPath, ProjectPath + "?handler=Waitlist", new() { ["note"] = "Free Saturday" }, "bob|api||Bob");
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains(api.Requests, request => request.StartsWith($"POST /api/v1{ProjectPath}/waitlist "));
+
+        string waitlistedJson = fullJson
+            .Replace("\"canJoinWaitlist\":true", "\"canJoinWaitlist\":false")
+            .Replace("\"reviewTargets\":[]", "\"reviewTargets\":[],\"yourCommitmentStatus\":\"Waitlisted\"");
+        using var waitlistedApi = new StubApi(HttpStatusCode.OK, waitlistedJson)
+        {
+            Others =
+            {
+                ["/api/v1/places"] = """["Cork"]""",
+                ["/api/v1/projects/mine"] = $$"""[{"projectId":"{{ProjectId}}","title":"Garden clean-up","projectDate":"2026-12-31","area":"Cork","volunteersNeeded":2,"committedCount":2,"remainingNeed":0,"projectStatus":"FullySubscribed","commitmentStatus":"Waitlisted"}]""",
+                ["/api/v1/projects/nearby"] = """{"place":"Cork","projects":[],"hasMore":false}"""
+            }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> waitlistedFactory = CreateFactory(waitlistedApi);
+        using HttpClient waitlistedClient = CreateClient(waitlistedFactory, "bob|api||Bob");
+
+        Assert.Contains("You are on the waiting list", await waitlistedClient.GetStringAsync(ProjectPath));
+        string indexHtml = await waitlistedClient.GetStringAsync("/projects?place=Cork&radius=25");
+        Assert.Contains("Your community projects", indexHtml);
+        Assert.Contains("On waiting list", indexHtml);
+    }
 }

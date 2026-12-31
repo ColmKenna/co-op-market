@@ -7,6 +7,11 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.GetAsync($"/api/v1/projects?memberId={memberId}&page={page}", token),
             cancellationToken);
 
+    public Task<ApiResult<MemberCommitmentDto[]>> GetMyCommitmentsAsync(CancellationToken cancellationToken) =>
+        SendAsync<MemberCommitmentDto[]>(
+            token => httpClient.GetAsync("/api/v1/projects/mine", token),
+            cancellationToken);
+
     public Task<ApiResult<NearbyProjectsDto>> GetNearbyProjectsAsync(
         string place, int radiusKm, bool openOnly, int page, CancellationToken cancellationToken) =>
         SendAsync<NearbyProjectsDto>(
@@ -27,6 +32,11 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> CommitToProjectAsync(Guid id, string? note, CancellationToken cancellationToken) =>
         SendAsync(
             token => httpClient.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { note }, token),
+            Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> JoinProjectWaitlistAsync(Guid id, string? note, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { note }, token),
             Nothing, cancellationToken);
 
     public Task<ApiResult<Done>> CloseProjectAsync(Guid id, CancellationToken cancellationToken) =>

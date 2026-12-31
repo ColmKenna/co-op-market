@@ -62,20 +62,34 @@ internal sealed record ProjectVolunteerResponse(
     Guid MemberId, string DisplayName, CommitmentStatus Status, string? Note,
     DateTimeOffset CommittedAtUtc, ReviewSummary? Reviews, VerificationSummary? Verification);
 
+internal sealed record MemberCommitmentResponse(
+    Guid ProjectId, string Title, DateOnly ProjectDate, string Area,
+    int VolunteersNeeded, int CommittedCount, int RemainingNeed,
+    ProjectStatus ProjectStatus, CommitmentStatus CommitmentStatus)
+{
+    public static MemberCommitmentResponse From(MemberCommitmentSummary summary) =>
+        new(
+            summary.ProjectId, summary.Title, summary.ProjectDate, summary.Area,
+            summary.VolunteersNeeded, summary.CommittedCount,
+            Math.Max(0, summary.VolunteersNeeded - summary.CommittedCount),
+            summary.ProjectStatus, summary.CommitmentStatus);
+}
+
 internal sealed record ProjectResponse(
     Guid Id, string Title, string Description, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, int RemainingNeed, ProjectStatus Status,
     bool IsFullySubscribed, bool HasDatePassed, DateTimeOffset PublishedAtUtc, DateTimeOffset? ClosedAtUtc,
     Guid OrganiserId, string OrganiserName, bool IsYours, int? DistanceKm,
     ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount,
-    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanClose, bool CanCancel, bool CanReview,
+    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanJoinWaitlist, int WaitlistCount,
+    bool CanClose, bool CanCancel, bool CanReview,
     IReadOnlyList<ProjectReviewTargetResponse> ReviewTargets,
     IReadOnlyList<ProjectVolunteerResponse> Volunteers)
 {
     public static ProjectResponse From(
         ProjectDetails project, MemberSummary organiser, MemberSummary? viewer, DateOnly today,
         bool isBlocked, Dictionary<Guid, ReviewSummary> reviews, Dictionary<Guid, VerificationSummary> verified,
-        int vouchCount, CommitmentStatus? yourCommitmentStatus, bool isParticipant,
+        int vouchCount, CommitmentStatus? yourCommitmentStatus, bool isParticipant, int waitlistCount,
         IReadOnlyList<ProjectReviewTargetResponse> reviewTargets,
         IReadOnlyList<ProjectVolunteerResponse> volunteers)
     {
@@ -85,6 +99,10 @@ internal sealed record ProjectResponse(
         bool canCommit = viewer is { IsSuspended: false } && !isYours && !isBlocked &&
                          !hasDatePassed && project.Status == ProjectStatus.Open &&
                          !isFullySubscribed && yourCommitmentStatus != CommitmentStatus.Committed;
+        bool canJoinWaitlist = viewer is { IsSuspended: false } && !isYours && !isBlocked &&
+                               !hasDatePassed && isFullySubscribed &&
+                               project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed &&
+                               yourCommitmentStatus is not (CommitmentStatus.Committed or CommitmentStatus.Waitlisted);
         bool canClose = isYours && project.CanClose(today);
         bool canCancel = isYours && project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed;
         bool canReview = project.Status == ProjectStatus.Closed && isParticipant;
@@ -95,6 +113,7 @@ internal sealed record ProjectResponse(
             isFullySubscribed, hasDatePassed, project.PublishedAtUtc, project.ClosedAtUtc,
             organiser.Id, organiser.DisplayName, isYours, organiser.DistanceKmFrom(viewer),
             reviews.GetValueOrDefault(organiser.Id), verified.GetValueOrDefault(organiser.Id), vouchCount,
-            yourCommitmentStatus, canCommit, canClose, canCancel, canReview, reviewTargets, volunteers);
+            yourCommitmentStatus, canCommit, canJoinWaitlist, waitlistCount,
+            canClose, canCancel, canReview, reviewTargets, volunteers);
     }
 }

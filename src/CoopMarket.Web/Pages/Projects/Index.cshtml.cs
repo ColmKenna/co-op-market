@@ -20,6 +20,7 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
 
     public IReadOnlyList<string> Places { get; private set; } = [];
     public NearbyProjectsDto? Found { get; private set; }
+    public IReadOnlyList<MemberCommitmentDto> Commitments { get; private set; } = [];
     public bool ApiFailed { get; private set; }
 
     public int WiderRadius => Radii.FirstOrDefault(radius => radius > Radius);
@@ -33,9 +34,13 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
         PageNumber = Math.Max(PageNumber, 1);
 
         bool asked = Request.Query.ContainsKey(nameof(Place));
+        Task<ApiResult<MemberCommitmentDto[]>>? commitmentsTask = User.HasDisplayName()
+            ? apiClient.GetMyCommitmentsAsync(cancellationToken)
+            : null;
         if (!asked && User.TryGetDisplayName(out string displayName))
             Place = (await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken)).Value?.Area;
 
+        Task<ApiResult<string[]>> placesTask = apiClient.GetPlacesAsync(cancellationToken);
         if (asked || Place is not null)
         {
             ApiResult<NearbyProjectsDto> result =
@@ -48,9 +53,11 @@ public sealed class IndexModel(CoopMarketApiClient apiClient) : PageModel
             ApiFailed = Found is null && !ModelState.AddErrors(result);
         }
 
-        string[]? places = (await apiClient.GetPlacesAsync(cancellationToken)).Value;
+        string[]? places = (await placesTask).Value;
         ApiFailed |= places is null;
         Places = places ?? [];
+        if (commitmentsTask is not null)
+            Commitments = (await commitmentsTask).Value ?? [];
         return Page();
     }
 }

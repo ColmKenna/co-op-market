@@ -32,7 +32,8 @@ internal static class AlertEmailContent
             AlertKind.HandoverPlanAgreed or
             AlertKind.ProjectCommitmentReceived or
             AlertKind.ProjectClosed or
-            AlertKind.ProjectCancelled => AlertEmailGroup.RequestsAndMessages,
+            AlertKind.ProjectCancelled or
+            AlertKind.ProjectWaitlistJoined => AlertEmailGroup.RequestsAndMessages,
 
         AlertKind.HandoverConfirmed or
             AlertKind.LoanStarted or
@@ -199,6 +200,7 @@ internal static class AlertEmailContent
         AlertKind.ProjectClosed => $"{who} closed the project. You can review each other now: {title}",
         AlertKind.ProjectReviewReceived => $"{who} reviewed you after the project: {title}",
         AlertKind.ProjectCancelled => $"{who} cancelled the project: {title}",
+        AlertKind.ProjectWaitlistJoined => $"{who} joined the waiting list for your project: {title}",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown alert kind.")
     };
 
@@ -225,7 +227,7 @@ internal static class AlertEmailContent
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
             "/commerce/wholesalers",
         AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
-            AlertKind.ProjectCancelled =>
+            AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined =>
             $"/projects/{subjectId}",
         _ => $"/requests/{subjectId}"
     };

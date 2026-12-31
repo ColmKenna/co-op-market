@@ -218,7 +218,10 @@ public enum AlertKind
     ProjectReviewReceived = 79,
 
     /// <summary>For committed or waitlisted volunteers. The organiser cancelled the project.</summary>
-    ProjectCancelled = 80
+    ProjectCancelled = 80,
+
+    /// <summary>For a project organiser. A member joined the waiting list for a full project.</summary>
+    ProjectWaitlistJoined = 81
 }
 
 /// <summary>Something a member should know about.</summary>

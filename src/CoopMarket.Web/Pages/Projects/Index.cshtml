@@ -42,6 +42,24 @@
     <partial name="_PlaceCredit" />
 </section>
 
+@if (Model.Commitments.Count > 0)
+{
+    <section class="card" id="your-projects">
+        <h2>Your community projects</h2>
+        <ul class="listings">
+            @foreach (MemberCommitmentDto commitment in Model.Commitments)
+            {
+                <li>
+                    <div>
+                        <a asp-page="/Projects/Details" asp-route-id="@commitment.ProjectId">@commitment.Title</a>
+                        <div class="hint">@IrishTime.Describe(commitment.ProjectDate) · @commitment.Area · @(commitment.CommitmentStatus == CommitmentStatus.Waitlisted ? "On waiting list" : "Committed")</div>
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
 @if (Model.Found is { Projects.Count: > 0 } found)
 {
     <section class="card">
