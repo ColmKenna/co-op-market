@@ -10,26 +10,27 @@
 {
     <partial name="_ApiFailed" />
 }
-else if (dashboard.Purchases.Pending is [var first, .. var others])
+else if (Model.PendingActions() is [var first, .. var others])
 {
-    <section class="card@(first.Task == OrderTask.Pay ? " urgent" : "")" aria-labelledby="customer-next-heading">
+    <section class="card@(first.Priority <= 1 ? " urgent" : "")" aria-labelledby="customer-next-heading">
         <h3 id="customer-next-heading">Needs you now</h3>
-        <p><strong>@OrderWords.Describe(first)</strong></p>
-        <p class="hint">€@first.Order.Total.ToString("N2")@(first.Task == OrderTask.Pay ? $" · {OrderWords.DescribeDue(first.Order, Model.Today)}" : "")</p>
-        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@first.Order.Id">Open order @first.Order.Number</a></p>
-        @if (others.Length > 0)
+        <p><strong>@first.Title</strong></p>
+        <p class="hint">@first.Detail</p>
+        <p><a class="btn btn-primary" asp-page="@first.Page" asp-route-id="@first.Id">@first.Link</a></p>
+        @if (Model.PendingCount > 1)
         {
             <details>
-                <summary>+@(dashboard.Purchases.PendingCount - 1) more pending</summary>
+                <summary>+@(Model.PendingCount - 1) more pending</summary>
                 <ul>
-                    @foreach (PendingOrderDto other in others)
+                    @foreach (var other in others)
                     {
-                        <li><a asp-page="/Orders/Details" asp-route-id="@other.Order.Id">@OrderWords.Describe(other)</a></li>
+                        <li><a asp-page="@other.Page" asp-route-id="@other.Id">@other.Title</a> · @other.Detail</li>
                     }
                 </ul>
-                @if (dashboard.Purchases.PendingCount > dashboard.Purchases.Pending.Length)
+                @if (Model.PendingCount > others.Length + 1)
                 {
-                    <p>These are the most urgent. See the others in <a asp-page="/Orders/Index">your orders</a>.</p>
+                    <p>See the rest in <a asp-page="/Orders/Index">your orders</a> or
+                        <a asp-page="/BuyingGroups/Index" asp-route-mine="true">your buying groups</a>.</p>
                 }
             </details>
         }
@@ -84,6 +85,22 @@ else
 
 @if (Model.Dashboard is { } data)
 {
+    <section class="card suggested-groups" aria-labelledby="suggested-groups-heading">
+        <h3 id="suggested-groups-heading">Suggested buying groups</h3>
+        @if (data.BuyingGroups?.Suggested is { Length: > 0 } suggestions)
+        {
+            <partial name="_BuyingGroups" model="suggestions" />
+        }
+        else
+        {
+            <p>No matching groups are recruiting right now. Start one and invite other buyers.</p>
+        }
+        <div class="actions">
+            <a class="btn btn-primary" asp-page="/BuyingGroups/New">Start a buying group</a>
+            <a asp-page="/BuyingGroups/Index">Browse open groups</a>
+        </div>
+    </section>
+
     <partial name="_HomeCategories" model="new HomeCategories(data.Categories, data.FrequentCategories, data.Branches)" />
 
     <section class="card dashboard-news-feed" aria-labelledby="news-feed-heading">

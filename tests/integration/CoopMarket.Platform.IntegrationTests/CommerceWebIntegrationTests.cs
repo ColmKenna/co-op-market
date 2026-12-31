@@ -339,6 +339,8 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("action=\"/catalogue\"", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("name=\"q\"", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("No orders yet — start shopping", home);
+        Assert.Contains("Suggested buying groups", home);
+        Assert.Contains("No matching groups are recruiting", home);
         Assert.Matches("class=\"count\">0<", home);
         Assert.Contains("Browse by category", home);
         Assert.DoesNotContain("Frequent categories", home);
@@ -424,6 +426,7 @@ public sealed class CommerceWebIntegrationTests
         using var transitClient = CreateClient(transitFactory, Alice);
         string transitHome = await transitClient.GetStringAsync("/");
         Assert.Contains("Follow this order", transitHome);
+        Assert.Contains("Suggested buying groups", transitHome);
     }
 
     [Theory]
@@ -516,6 +519,51 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Bobby asked for your listing: Ladder", home);
         Assert.Contains("href=\"/requests/33333333-3333-3333-3333-333333333333\"", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/Activity\">See all</a>", home);
+    }
+
+    [Fact]
+    public async Task Should_PrioritiseOneActionAndKeepGroupDiscoveryAndTheFourCustomerLinks()
+    {
+        const string urgent = "77777777-7777-7777-7777-777777777777";
+        const string suggestion = "66666666-6666-6666-6666-666666666666";
+        string order = OrderJson("Glen Farm", "Dispatched");
+        string dashboard = $$"""
+            {
+              "purchases":{"pendingCount":1,"pending":[{"task":"Confirm","order":{{order}} }],"onItsWay":{{order}} },
+              "orderCount":1,"categories":[],"picks":[],"retailers":[],
+              "buyingGroups":{
+                "pendingCount":2,"pending":[
+                  {"id":"{{urgent}}","name":"Flour club","action":"Pay","dueOn":"2027-01-03"},
+                  {"id":"44444444-4444-4444-4444-444444444444","name":"Market box","action":"Vote"}],
+                "suggested":[{"id":"{{suggestion}}","name":"Green veg","scope":"Cork","focus":"Vegetables",
+                  "targetSize":4,"memberCount":2,"deadline":"2027-01-20","status":"Forming"}]
+              }
+            }
+            """;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, dashboard)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string home = await client.GetStringAsync("/");
+        Assert.Contains("Pay for your order with Flour club", home);
+        Assert.Contains($"/buying-groups/{urgent}", home);
+        Assert.Contains("Due 3 Jan 2027", home);
+        Assert.Contains("+2 more pending", home);
+        Assert.Contains("Vote on offers for Market box", home);
+        Assert.DoesNotContain("Follow this order", home);
+        Assert.Contains("Green veg", home);
+        Assert.Contains($"/buying-groups/{suggestion}", home);
+        Assert.True(home.IndexOf("Green veg", StringComparison.Ordinal) < home.IndexOf("Browse by category", StringComparison.Ordinal));
+        string rail = Regex.Match(home, "<aside class=\"side-rail\">.*?</aside>", RegexOptions.Singleline).Value;
+        foreach (string label in new[] { "Browse", "Buying groups", "My orders", "Local sharing" })
+            Assert.Contains(label, rail);
+        Assert.DoesNotContain("Cart", rail);
     }
 
     [Fact]

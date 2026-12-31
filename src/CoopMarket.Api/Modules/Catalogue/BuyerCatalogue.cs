@@ -48,6 +48,15 @@ internal static class BuyerCatalogue
     internal static IQueryable<Product> Published(CatalogueDbContext db) =>
         db.Products.AsNoTracking().Where(p => p.State == ProductState.Active && p.UnitPrice != null && p.Images.Any());
 
+    internal static IQueryable<Product> FromSellers(IQueryable<Product> products, IEnumerable<VisibleSeller> sellers)
+    {
+        var ids = sellers.ToLookup(s => s.Role, s => s.Id);
+        Guid[] wholesalers = [.. ids[CommerceRole.Wholesaler]];
+        Guid[] retailers = [.. ids[CommerceRole.Retailer]];
+        return products.Where(p => (p.SellerRole == CommerceRole.Wholesaler && wholesalers.Contains(p.BusinessId)) ||
+            (p.SellerRole == CommerceRole.Retailer && retailers.Contains(p.BusinessId)));
+    }
+
     private static async Task<IResult> ImageAsync(Guid id, Guid imageId, BuyerSellers sellers,
         IMemberDirectory members, CatalogueDbContext db, HttpContext context, CancellationToken token)
     {

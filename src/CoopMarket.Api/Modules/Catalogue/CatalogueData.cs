@@ -69,7 +69,8 @@ internal sealed record CustomerDiscovery(
     HomeCategories Browser,
     IReadOnlyList<DashboardPick> Picks,
     IReadOnlyList<DashboardSellerSource> Retailers,
-    IReadOnlyList<CustomerUpdate> News);
+    IReadOnlyList<CustomerUpdate> News,
+    CustomerGroups BuyingGroups);
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
 internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string, decimal> Fees);
@@ -189,9 +190,11 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         var available = BuyerCatalogue.VisibleForRole(db, CommerceRole.Customer);
         var browse = await BuyerCatalogue.BrowseAsync(available, db, sellersFor, categories, buyerId, null, token);
         HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Customer, purchases, token);
+        DateOnly today = Ireland.Today(clock);
+        CustomerGroups buyingGroups = await CustomerGroups.ReadAsync(db, buyerId, county, browse, today, token);
         var (groups, sellers, _, _) = browse;
         if (sellers.Count == 0)
-            return new CustomerDiscovery(browser, [], [], []);
+            return new CustomerDiscovery(browser, [], [], [], buyingGroups);
 
         DashboardSellerSource[] retailers =
         [
@@ -206,7 +209,6 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         ];
 
         Guid[] visibleBusinessIds = [.. sellers.Keys.Select(k => k.Id).Distinct()];
-        DateOnly today = Ireland.Today(clock);
         List<DashboardPick> picks = [];
         HashSet<Guid> pickedIds = [];
         Guid[] delivering = county is null ? [] : await DeliveringAsync(visibleBusinessIds, county, token);
@@ -217,7 +219,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             await LoadPicksAsync(visibleBusinessIds, PickLimit - picks.Count);
 
         CustomerNewsPage news = await CustomerNews.ReadAsync(available, sellers, county, delivering, today, 1, 6, token);
-        return new CustomerDiscovery(browser, picks, retailers, news.Items);
+        return new CustomerDiscovery(browser, picks, retailers, news.Items, buyingGroups);
 
         async Task LoadPicksAsync(Guid[] candidateBusinessIds, int needed)
         {

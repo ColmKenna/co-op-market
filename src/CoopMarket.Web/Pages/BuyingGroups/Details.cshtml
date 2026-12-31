@@ -28,6 +28,11 @@ else
         @if (group.IsMember)
         {
             <p>@(group.IsOrganiser ? "You organise this group." : "You are a member of this group.")</p>
+            @if (details.PendingAction is { } action)
+            {
+                <p><strong>@CoopMarket.Web.Components.CustomerHome.GroupActionLabel(action, group.Name)</strong>
+                    @(details.ActionDueOn is { } due ? $" · Due {due:d MMM yyyy}" : "")</p>
+            }
             @if (details.Open)
             {
                 <div class="field">

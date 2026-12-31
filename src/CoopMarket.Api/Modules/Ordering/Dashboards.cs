@@ -58,7 +58,7 @@ internal sealed record CustomerDashboardOverview(
     PurchaseOverview Purchases, int OrderCount, string? County,
     IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardPick> Picks,
     IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News, IReadOnlyList<DashboardCategory> FrequentCategories,
-    IReadOnlyList<CategoryBranch> Branches);
+    IReadOnlyList<CategoryBranch> Branches, CustomerGroups BuyingGroups);
 
 /// <summary>What sellers and retailers see on their home page.</summary>
 internal sealed class Dashboards(
@@ -127,7 +127,8 @@ internal sealed class Dashboards(
         Guid memberId, string? memberArea, CancellationToken token)
     {
         PurchaseOverview purchases = await ShowPurchasesAsync(memberId, includeSales: false, token);
-        int orderCount = await db.Orders.AsNoTracking().CountAsync(order => order.BuyerId == memberId, token);
+        int orderCount = await db.Orders.AsNoTracking()
+            .CountAsync(order => order.BuyerId == memberId && order.BuyerRole == CommerceRole.Customer, token);
         string? county = await CustomerCountyAsync(memberId, memberArea, token);
 
         Guid? ownId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
@@ -154,7 +155,7 @@ internal sealed class Dashboards(
 
         return new CustomerDashboardOverview(
             purchases, orderCount, county, discovery.Browser.Categories, discovery.Picks, rankedRetailers,
-            discovery.News, discovery.Browser.Frequent, discovery.Browser.Branches);
+            discovery.News, discovery.Browser.Frequent, discovery.Browser.Branches, discovery.BuyingGroups);
     }
 
     public async Task<CustomerNewsPage> ShowNewsAsync(Guid memberId, string? memberArea, int page, CancellationToken token)
@@ -172,8 +173,8 @@ internal sealed class Dashboards(
     private async Task<PurchaseOverview> ShowPurchasesAsync(Guid memberId, bool includeSales, CancellationToken token)
     {
         Guid? businessId = includeSales ? (await commerce.FindBusinessAsync(memberId, token))?.Id : null;
-        var pending = db.Orders.AsNoTracking()
-            .Where(order => order.BuyerId == memberId || order.BusinessId == businessId)
+        var relevant = db.Orders.AsNoTracking().Where(order => includeSales || order.BuyerRole == CommerceRole.Customer);
+        var pending = relevant.Where(order => order.BuyerId == memberId || order.BusinessId == businessId)
             .Select(order => new
             {
                 Order = order,
@@ -200,9 +201,10 @@ internal sealed class Dashboards(
             : await db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id))
             .Select(Orders.Summarize(memberId)).ToDictionaryAsync(order => order.Id, token);
 
-        OrderSummary? sent = await db.Orders.AsNoTracking()
+        OrderSummary? sent = await relevant
             .Where(order => order.BuyerId == memberId && order.Status == OrderStatus.Dispatched)
             .OrderByDescending(order => order.Steps.Where(step => step.Status == OrderStatus.Dispatched).Max(step => step.AtUtc))
+            .ThenByDescending(order => order.Number)
             .Select(Orders.Summarize(memberId)).FirstOrDefaultAsync(token);
         return new PurchaseOverview(
             count, [.. urgent.Select(found => new PendingOrder(found.Task!.Value, orders[found.Id]))], sent);

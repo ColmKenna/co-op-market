@@ -938,6 +938,10 @@ legend {
 .order-filters .actions { margin-top: 1rem; align-items: center; }
 
 .dashboard-greeting { margin-top: 0; }
+.suggested-groups { border-inline-start: 0.35rem solid var(--accent); }
+.suggested-groups h3 { margin-top: 0; font-size: 1.35rem; }
+.suggested-groups .actions { margin-top: 1rem; }
+.suggested-groups li { min-width: 0; overflow-wrap: anywhere; }
 .category-chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .category-chip { display: inline-flex; align-items: center; gap: 0.45rem; }
 .dashboard-news-feed { margin-top: 1.5rem; }

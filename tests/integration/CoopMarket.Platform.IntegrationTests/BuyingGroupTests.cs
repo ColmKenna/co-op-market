@@ -101,6 +101,48 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Single((await Alice.GetFromJsonAsync<JsonElement>(Groups + "?mine=true")).GetProperty("items").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Should_SuggestOnlyOpenRelevantGroupsAndShowOnlyMyPendingActions()
+    {
+        const string home = "/api/v1/orders/customer-dashboard";
+        SwitchTo(Alice, "Customer");
+        SwitchTo(Bob, "Customer");
+        await SetAreaAsync(Bob, "Cork");
+        Task<Guid> StartAsync(string scope, int days, Guid product) => CreateAsync(Alice, new
+        {
+            name = $"Order {scope} {days}", productId = product, targetSize = 3, scope, deadline = Today.AddDays(days)
+        });
+        Guid local = await StartAsync("Cork", 7, Bread);
+        Guid national = await StartAsync("Nationwide", 4, Carrots);
+        await StartAsync("Kerry", 5, Carrots);
+        Guid joined = await StartAsync("Cork", 6, Carrots);
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Groups}/{joined}/join", null)));
+        Guid bob = await MemberIdAsync(Bob);
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            var membership = (await db.BuyingGroupMembers.FindAsync(joined, bob))!;
+            membership.PendingAction = BuyingGroupAction.Confirm;
+            membership.ActionDueOn = Today.AddDays(1);
+            (await db.BuyingGroups.FindAsync(joined))!.Status = BuyingGroupStatus.Negotiating;
+            return await db.SaveChangesAsync();
+        });
+
+        JsonElement dashboard = (await Bob.GetFromJsonAsync<JsonElement>(home)).GetProperty("buyingGroups");
+        Assert.Equal([local, national], dashboard.GetProperty("suggested").EnumerateArray().Select(g => g.GetProperty("id").GetGuid()));
+        Assert.Equal(1, dashboard.GetProperty("pendingCount").GetInt32());
+        var action = Assert.Single(dashboard.GetProperty("pending").EnumerateArray());
+        Assert.Equal(joined, action.GetProperty("id").GetGuid());
+        Assert.Equal("Confirm", action.GetProperty("action").GetString());
+        var organiser = (await Alice.GetFromJsonAsync<JsonElement>(home)).GetProperty("buyingGroups");
+        Assert.Empty(organiser.GetProperty("pending").EnumerateArray());
+        Assert.Empty(organiser.GetProperty("suggested").EnumerateArray());
+
+        await ChangeProductAsync(Bread, p => p.State = ProductState.Paused);
+        Clock.Advance(TimeSpan.FromDays(5));
+        dashboard = (await Bob.GetFromJsonAsync<JsonElement>(home)).GetProperty("buyingGroups");
+        Assert.Empty(dashboard.GetProperty("suggested").EnumerateArray());
+    }
+
     private static async Task<Guid> CreateAsync(HttpClient client, object input)
     {
         using var response = await client.PostAsJsonAsync(Groups, input);

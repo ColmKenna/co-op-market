@@ -310,8 +310,11 @@ public sealed record CustomerUpdateDto(Guid Id, string Name, string SellerName, 
 
 public sealed record CustomerNewsPageDto(CustomerUpdateDto[] Items, bool HasMore);
 
+public sealed record GroupActionDto(Guid Id, string Name, string Action, DateOnly? DueOn);
+public sealed record CustomerGroupsDto(int PendingCount, GroupActionDto[] Pending, BuyingGroupDto[] Suggested);
+
 public sealed record CustomerDashboardDto(
     PurchasesDto Purchases, int OrderCount, string? County,
     DashboardCategoryDto[] Categories, DashboardPickDto[] Picks, DashboardRetailerDto[] Retailers,
     CustomerUpdateDto[]? News = null, DashboardCategoryDto[]? FrequentCategories = null,
-    CategoryBranchDto[]? Branches = null);
+    CategoryBranchDto[]? Branches = null, CustomerGroupsDto? BuyingGroups = null);

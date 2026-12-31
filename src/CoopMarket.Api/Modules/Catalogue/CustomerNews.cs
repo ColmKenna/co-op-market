@@ -29,17 +29,12 @@ internal static class CustomerNews
 
         // Only page after matching both the business and the role visible to this buyer.
         HashSet<Guid> servesCounty = [.. delivering];
-        var local = sellers.Values.Where(s => servesCounty.Contains(s.Id) || CountyOf(s.Place) == county)
-            .ToLookup(s => s.Role, s => s.Id);
-        Guid[] wholesalers = [.. local[CommerceRole.Wholesaler]];
-        Guid[] retailers = [.. local[CommerceRole.Retailer]];
-        if (wholesalers.Length == 0 && retailers.Length == 0)
+        var local = sellers.Values.Where(s => servesCounty.Contains(s.Id) || CountyOf(s.Place) == county).ToArray();
+        if (local.Length == 0)
             return new CustomerNewsPage([], false);
 
-        var (items, more) = await available
-            .Where(p => p.PublishedAtUtc != null &&
-                ((p.SellerRole == CommerceRole.Wholesaler && wholesalers.Contains(p.BusinessId)) ||
-                 (p.SellerRole == CommerceRole.Retailer && retailers.Contains(p.BusinessId))))
+        var (items, more) = await BuyerCatalogue.FromSellers(available, local)
+            .Where(p => p.PublishedAtUtc != null)
             .OrderByDescending(p => p.SalePrice != null && p.SaleFrom <= today && p.SaleUntil >= today)
             .ThenByDescending(p => p.PublishedAtUtc).ThenBy(p => p.Id)
             .Select(p => new
