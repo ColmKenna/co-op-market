@@ -361,6 +361,47 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
     }
 
     [Fact]
+    public async Task Should_NotEmailAnInvoiceAgain_When_TheApiStopsHalfway()
+    {
+        await OrderAsync(Carrots, 5);
+        await OrderAsync(Carrots, 5);
+        using var stop = new CancellationTokenSource();
+        EmailSender.WhileSending = stop.CancelAsync;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SendDocumentsAsync(stop.Token));
+        EmailSender.WhileSending = null;
+        Clock.AdjustTime(Clock.GetUtcNow().AddDays(1));
+        ApiEmailMessage[] sent = await SendDocumentsAsync();
+
+        Assert.Equal(["invoice-000001", "invoice-000002"], InvoicesIn(sent));
+    }
+
+    [Fact]
+    public async Task Should_KeepAnInvoiceFromOtherCopiesOfTheApi_When_TheEmailsBeforeItTookLong()
+    {
+        await OrderAsync(Carrots, 5);
+        await OrderAsync(Carrots, 5);
+        EmailSender.WhileSending = () =>
+        {
+            Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(10));
+            EmailSender.WhileSending = () =>
+            {
+                EmailSender.WhileSending = null;
+                return SendDocumentsAsync(); // another copy, while the second email is on its way
+            };
+            return Task.CompletedTask;
+        };
+
+        ApiEmailMessage[] sent = await SendDocumentsAsync();
+
+        Assert.Equal(["invoice-000001", "invoice-000002"], InvoicesIn(sent));
+    }
+
+    /// <returns>The start of each file name, without the number of the order.</returns>
+    private static string[] InvoicesIn(ApiEmailMessage[] sent) =>
+        [.. sent.Select(email => email.Attachment!.FileName.Split("-order-")[0]).Order(StringComparer.Ordinal)];
+
+    [Fact]
     public async Task Should_WarnTheSeller_When_AnOrderLeavesLittle()
     {
         await StartPrivatelyAsync(Bob, Carrots, 15);
