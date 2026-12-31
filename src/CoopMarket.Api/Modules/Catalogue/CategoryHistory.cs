@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Catalogue;
 
-internal sealed record HomeCategories(DashboardCategory[] Categories, DashboardCategory[] Frequent);
+internal sealed record CategoryBranch(Guid Id, string Name, DashboardCategory[] Children);
+
+internal sealed record HomeCategories(DashboardCategory[] Categories, DashboardCategory[] Frequent, CategoryBranch[] Branches);
 
 internal static class CategoryHistory
 {
@@ -24,7 +26,7 @@ internal static class CategoryHistory
         Guid memberId, CommerceRole role, Dictionary<Guid, int> purchases, CancellationToken token)
     {
         if (browse.Counts.Count == 0)
-            return new HomeCategories([], []);
+            return new HomeCategories([], [], []);
 
         var scores = await db.CategoryVisits.AsNoTracking().Where(v => v.MemberId == memberId && v.Role == role)
             .Select(v => new { v.CategoryId, v.Visits }).ToDictionaryAsync(v => v.CategoryId, v => v.Visits, token);
@@ -51,6 +53,17 @@ internal static class CategoryHistory
                 .ThenBy(s => s.Key).Take(5)
                 .Select(s => new DashboardCategory(s.Key, browse.Categories[s.Key].Name, browse.Counts[s.Key]))
         ];
-        return new HomeCategories(categories, frequent);
+        // Each visible edge is sent once, even when a frequent category is also in the full browser.
+        CategoryBranch[] branches =
+        [
+            .. browse.Categories.Values.Where(c => c.ParentId != null && browse.Counts.ContainsKey(c.Id))
+                .GroupBy(c => c.ParentId!.Value)
+                .Select(g => new CategoryBranch(g.Key, browse.Categories[g.Key].Name,
+                [
+                    .. g.OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                        .Select(c => new DashboardCategory(c.Id, c.Name, browse.Counts[c.Id]))
+                ]))
+        ];
+        return new HomeCategories(categories, frequent, branches);
     }
 }

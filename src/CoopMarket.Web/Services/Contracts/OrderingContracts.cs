@@ -291,9 +291,12 @@ public sealed record PurchasesDto(int PendingCount, PendingOrderDto[] Pending, O
 
 /// <param name="County">Where these wholesalers deliver. Null when nobody knows where the member is.</param>
 public sealed record SuggestedWholesalersDto(string? County, SuggestedWholesalerDto[] Wholesalers,
-    DashboardCategoryDto[]? Categories = null, DashboardCategoryDto[]? FrequentCategories = null);
+    DashboardCategoryDto[]? Categories = null, DashboardCategoryDto[]? FrequentCategories = null,
+    CategoryBranchDto[]? Branches = null);
 
 public sealed record SuggestedWholesalerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);
+
+public sealed record CategoryBranchDto(Guid Id, string Name, DashboardCategoryDto[] Children);
 
 public sealed record DashboardCategoryDto(Guid Id, string Name, int ProductCount);
 
@@ -310,4 +313,5 @@ public sealed record CustomerNewsPageDto(CustomerUpdateDto[] Items, bool HasMore
 public sealed record CustomerDashboardDto(
     PurchasesDto Purchases, int OrderCount, string? County,
     DashboardCategoryDto[] Categories, DashboardPickDto[] Picks, DashboardRetailerDto[] Retailers,
-    CustomerUpdateDto[]? News = null, DashboardCategoryDto[]? FrequentCategories = null);
+    CustomerUpdateDto[]? News = null, DashboardCategoryDto[]? FrequentCategories = null,
+    CategoryBranchDto[]? Branches = null);

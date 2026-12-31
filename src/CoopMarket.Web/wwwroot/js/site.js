@@ -92,9 +92,59 @@
         });
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initializeHeaderDropdowns, { once: true });
-    } else {
+    function initializeCategoryBrowsers() {
+        const form = document.getElementById('category-visit');
+        if (!form) {
+            return;
+        }
+
+        for (const nav of document.querySelectorAll('nav.category-chips')) {
+            // The frequent list and the full browser can open the same branch independently.
+            const history = [];
+            nav.addEventListener('click', event => {
+                if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+                    event.altKey || event.shiftKey) {
+                    return;
+                }
+                const link = event.target.closest('a');
+                if (!link) {
+                    return;
+                }
+                if (link.hasAttribute('data-category-back') && history.length) {
+                    event.preventDefault();
+                    const previous = history.pop();
+                    nav.replaceChildren(...previous.nodes);
+                    previous.link.focus();
+                    return;
+                }
+
+                const id = link.dataset.children;
+                const branch = id && document.getElementById('children-' + id);
+                if (!branch) {
+                    return;
+                }
+
+                event.preventDefault();
+                history.push({ nodes: Array.from(nav.children), link });
+                nav.replaceChildren(branch.content.cloneNode(true));
+                nav.querySelector('[data-category-back]').focus();
+
+                // Navigation remains usable if the visit cannot be saved.
+                const body = new FormData(form);
+                body.set('id', id);
+                fetch(form.action, { method: 'POST', body, keepalive: true }).catch(() => {});
+            });
+        }
+    }
+
+    function initialize() {
         initializeHeaderDropdowns();
+        initializeCategoryBrowsers();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initialize, { once: true });
+    } else {
+        initialize();
     }
 })();

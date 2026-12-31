@@ -37,6 +37,8 @@ internal static class BuyerCatalogue
             .RequireCommerceRole(CommerceRole.Customer, CommerceRole.Retailer, CommerceRole.Wholesaler, CommerceRole.Salesperson)
             .WithTags(CatalogueModule.Name);
         group.MapGet("/products", SearchAsync);
+        group.MapPost("/categories/{id:guid}/visits", VisitAsync)
+            .RequireCommerceRole(CommerceRole.Customer, CommerceRole.Retailer);
         ProductDetails.Map(group);
         RestockEndpoints.Map(group);
         group.MapGet("/products/{id:guid}/images/{imageId:guid}", ImageAsync);
@@ -57,6 +59,19 @@ internal static class BuyerCatalogue
         if (item is null || !(await sellers.FindAsync([item.BusinessId], member.Id, token)).Any(s => s.Role == item.SellerRole))
             return Results.NotFound();
         return await ProductImageResponse.ReadAsync(db, context, id, imageId, token);
+    }
+
+    // Expanding a branch on the homepage does not issue a catalogue search.
+    private static async Task<IResult> VisitAsync(Guid id, HttpContext context, CatalogueDbContext db,
+        BuyerSellers visible, IMemberDirectory members, CategoryTreeCache tree, CancellationToken token)
+    {
+        if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
+            return Results.Forbid();
+        var browse = await BrowseAsync(VisibleForRole(db, role), db, visible, tree, member.Id, id, token);
+        if (!browse.Counts.ContainsKey(id))
+            return Results.NotFound();
+        await CategoryHistory.RecordAsync(db, member.Id, role, id, token);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,

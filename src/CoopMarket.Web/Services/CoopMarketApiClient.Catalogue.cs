@@ -2,6 +2,9 @@ namespace CoopMarket.Web.Services;
 
 public sealed partial class CoopMarketApiClient
 {
+    public Task<ApiResult<Done>> RecordCategoryVisitAsync(Guid id, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"/api/v1/catalogue/categories/{id}/visits", null, ct), Nothing, token);
+
     public Task<ApiResult<RestockDto[]>> RestockRequestsAsync(CancellationToken token) =>
         SendAsync<RestockDto[]>(ct => httpClient.GetAsync("/api/v1/catalogue/me/restock", ct), token);
 

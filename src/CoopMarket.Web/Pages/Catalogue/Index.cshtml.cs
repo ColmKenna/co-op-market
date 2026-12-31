@@ -68,6 +68,14 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         return ResolveCategory();
     }
 
+    public async Task<IActionResult> OnPostVisitAsync(Guid id, CancellationToken token)
+    {
+        if (!ModelState.IsValid || id == Guid.Empty)
+            return BadRequest();
+        var result = await api.RecordCategoryVisitAsync(id, token);
+        return StatusCode((int)(result.Status ?? HttpStatusCode.ServiceUnavailable));
+    }
+
     private void ReadFilters()
     {
         foreach (var field in Fields)

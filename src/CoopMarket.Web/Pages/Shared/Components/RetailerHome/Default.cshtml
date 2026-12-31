@@ -46,7 +46,7 @@ else
 
 @if (Model.Suggested is { Categories: { } categories } discovery)
 {
-    <partial name="_HomeCategories" model="new HomeCategories(categories, discovery.FrequentCategories)" />
+    <partial name="_HomeCategories" model="new HomeCategories(categories, discovery.FrequentCategories, discovery.Branches)" />
 }
 
 <section class="card" aria-labelledby="wholesalers-heading">

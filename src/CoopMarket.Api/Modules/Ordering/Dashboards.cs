@@ -47,7 +47,8 @@ internal sealed record PurchaseOverview(int PendingCount, IReadOnlyList<PendingO
 /// <param name="County">Where the member wants things delivered. Null when they never said.</param>
 /// <param name="Wholesalers">When the county is known, only those that deliver there.</param>
 internal sealed record SuggestedWholesalers(string? County, IReadOnlyList<SuggestedWholesaler> Wholesalers,
-    IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardCategory> FrequentCategories);
+    IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardCategory> FrequentCategories,
+    IReadOnlyList<CategoryBranch> Branches);
 
 internal sealed record SuggestedWholesaler(Guid Id, string Name, string Place, int Products, RatingSummary? Rating);
 
@@ -56,7 +57,8 @@ internal sealed record DashboardRetailer(Guid Id, string Name, string Place, int
 internal sealed record CustomerDashboardOverview(
     PurchaseOverview Purchases, int OrderCount, string? County,
     IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardPick> Picks,
-    IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News, IReadOnlyList<DashboardCategory> FrequentCategories);
+    IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News, IReadOnlyList<DashboardCategory> FrequentCategories,
+    IReadOnlyList<CategoryBranch> Branches);
 
 /// <summary>What sellers and retailers see on their home page.</summary>
 internal sealed class Dashboards(
@@ -152,7 +154,7 @@ internal sealed class Dashboards(
 
         return new CustomerDashboardOverview(
             purchases, orderCount, county, discovery.Browser.Categories, discovery.Picks, rankedRetailers,
-            discovery.News, discovery.Browser.Frequent);
+            discovery.News, discovery.Browser.Frequent, discovery.Browser.Branches);
     }
 
     public async Task<CustomerNewsPage> ShowNewsAsync(Guid memberId, string? memberArea, int page, CancellationToken token)
@@ -222,7 +224,7 @@ internal sealed class Dashboards(
                     scores.GetValueOrDefault((seller.Id, CommerceRole.Wholesaler))))
                 .OrderByDescending(seller => seller.Rating?.Average).ThenByDescending(seller => seller.Products)
                 .ThenBy(seller => seller.Name, StringComparer.OrdinalIgnoreCase).Take(WholesalerLimit)
-        ], discovery.Browser.Categories, discovery.Browser.Frequent);
+        ], discovery.Browser.Categories, discovery.Browser.Frequent, discovery.Browser.Branches);
     }
 
     private Task<Dictionary<Guid, int>> PurchasedProductsAsync(Guid memberId, CommerceRole role, CancellationToken token) =>

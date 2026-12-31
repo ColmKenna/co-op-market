@@ -299,6 +299,40 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         Assert.Equal("[]", await ExportAsync<CatalogueData>(bob, "categoryVisits"));
     }
 
+    [Fact]
+    public async Task Should_ExposeOnlyVisibleChildrenAndCountHomepageVisitsForEachBuyerRole()
+    {
+        Guid root = Guid.NewGuid(), branch = Guid.NewGuid(), leaf = Guid.NewGuid(), hidden = Guid.NewGuid();
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            db.Categories.AddRange(
+                new Category { Id = root, Name = "Produce" },
+                new Category { Id = branch, ParentId = root, Name = "Vegetables" },
+                new Category { Id = leaf, ParentId = branch, Name = "Roots" },
+                new Category { Id = hidden, ParentId = branch, Name = "Greens" });
+            (await db.Products.FindAsync(Carrots))!.CategoryId = leaf;
+            Product other = (await db.Products.FindAsync(Parsnips))!;
+            other.CategoryId = hidden;
+            other.State = ProductState.Draft;
+            return await db.SaveChangesAsync();
+        });
+
+        static string Visit(Guid id) => $"/api/v1/catalogue/categories/{id}/visits";
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Alice.PostAsync(Visit(root), null)));
+        foreach ((string role, string dashboard) in new[] { ("Customer", CustomerDashboard), ("Retailer", Wholesalers) })
+        {
+            JsonElement data = await ReadAsync(Bob, dashboard, role);
+            Assert.Contains(root, Ids(data.GetProperty("categories")));
+            var branches = data.GetProperty("branches").EnumerateArray().ToDictionary(item => item.GetProperty("id").GetGuid());
+            Assert.Equal(2, branches.Count);
+            Assert.Equal([branch], Ids(branches[root].GetProperty("children")));
+            Assert.Equal([leaf], Ids(branches[branch].GetProperty("children")));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Bob.PostAsync(Visit(hidden), null)));
+            Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync(Visit(branch), null)));
+            Assert.Equal([branch], Ids((await ReadAsync(Bob, dashboard)).GetProperty("frequentCategories")));
+        }
+    }
+
     private Task<Guid[]> AddCategoriesAsync(int count) =>
         WithAsync<CatalogueDbContext, Guid[]>(async db =>
         {

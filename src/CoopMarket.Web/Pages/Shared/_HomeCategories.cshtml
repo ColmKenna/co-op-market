@@ -2,16 +2,18 @@
 @using CoopMarket.Web.Services
 @model HomeCategories
 @{
-    async Task ShowChipsAsync(DashboardCategoryDto[] categories, string heading)
+    CategoryBranchDto[] branches = Model.Branches ?? [];
+    HashSet<Guid> parents = [.. branches.Select(branch => branch.Id)];
+
+    async Task ShowChipsAsync(DashboardCategoryDto[] categories)
     {
-        <nav class="category-chips" aria-labelledby="@heading">
-            @foreach (DashboardCategoryDto category in categories)
-            {
-                <a class="btn btn-secondary category-chip" asp-page="/Catalogue/Index" asp-route-category="@category.Id">
-                    <span>@category.Name</span> <span aria-hidden="true">→</span>
-                </a>
-            }
-        </nav>
+        foreach (DashboardCategoryDto category in categories)
+        {
+            <a class="btn btn-secondary category-chip" asp-page="/Catalogue/Index" asp-route-category="@category.Id"
+               data-children="@(parents.Contains(category.Id) ? category.Id : null)">
+                <span>@category.Name</span> <span aria-hidden="true">→</span>
+            </a>
+        }
     }
 }
 
@@ -19,7 +21,9 @@
 {
     <section class="card" aria-labelledby="frequent-heading">
         <h3 id="frequent-heading">Frequent categories</h3>
-        @{ await ShowChipsAsync(frequent, "frequent-heading"); }
+        <nav class="category-chips" aria-labelledby="frequent-heading">
+            @{ await ShowChipsAsync(frequent); }
+        </nav>
     </section>
 }
 
@@ -27,10 +31,27 @@
     <h3 id="categories-heading">Browse by category</h3>
     @if (Model.Categories.Length > 0)
     {
-        await ShowChipsAsync(Model.Categories, "categories-heading");
+        <nav class="category-chips" aria-labelledby="categories-heading">
+            @{ await ShowChipsAsync(Model.Categories); }
+        </nav>
     }
     else
     {
         <p class="hint">No categories have products in stock yet.</p>
     }
 </section>
+
+@if (branches.Length > 0)
+{
+    <form hidden id="category-visit" method="post" asp-page="/Catalogue/Index" asp-page-handler="Visit"></form>
+    @foreach (CategoryBranchDto branch in branches)
+    {
+        <template id="children-@branch.Id">
+            <a class="btn btn-secondary category-chip" href="#categories-heading" data-category-back title="Back one level">
+                <span aria-hidden="true">←</span> <span>@branch.Name</span>
+            </a>
+            @{ await ShowChipsAsync(branch.Children); }
+            <a class="category-chip" asp-page="/Catalogue/Index" asp-route-category="@branch.Id">All @branch.Name</a>
+        </template>
+    }
+}

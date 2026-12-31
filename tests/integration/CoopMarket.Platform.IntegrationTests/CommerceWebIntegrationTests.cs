@@ -257,7 +257,13 @@ public sealed class CommerceWebIntegrationTests
               "purchases":{"pendingCount":0,"pending":[],"onItsWay":null},
               "wholesalers":[],"picks":[],"retailers":[],
               "categories":[{"id":"77777777-7777-7777-7777-777777777777","name":"Food","productCount":4}],
-              "frequentCategories":[{"id":"66666666-6666-6666-6666-666666666666","name":"Citrus","productCount":2}]
+              "frequentCategories":[{"id":"66666666-6666-6666-6666-666666666666","name":"Citrus","productCount":2}],
+              "branches":[
+                {"id":"77777777-7777-7777-7777-777777777777","name":"Food","children":[
+                  {"id":"66666666-6666-6666-6666-666666666666","name":"Citrus","productCount":2}]},
+                {"id":"66666666-6666-6666-6666-666666666666","name":"Citrus","children":[
+                  {"id":"55555555-5555-5555-5555-555555555555","name":"Oranges","productCount":1}]}
+              ]
             }
             """;
         using var api = new StubApi
@@ -273,11 +279,27 @@ public sealed class CommerceWebIntegrationTests
         await using var factory = CreateFactory(api);
         using var client = CreateClient(factory, Alice);
 
-        string home = await client.GetStringAsync("/");
+        var cookies = new CookieContainer();
+        string home = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/");
         Assert.Contains("Frequent categories", home);
         Assert.Contains("/catalogue?category=66666666-6666-6666-6666-666666666666", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Citrus", home);
         Assert.True(home.IndexOf("Citrus", StringComparison.Ordinal) < home.IndexOf("Browse by category", StringComparison.Ordinal));
+        const string parent = "77777777-7777-7777-7777-777777777777";
+        Assert.Contains($"data-children=\"{parent}\"", home);
+        Assert.Contains($"<template id=\"children-{parent}\">", home);
+        Assert.Contains("data-category-back", home);
+        Assert.Contains("/catalogue?category=55555555-5555-5555-5555-555555555555", home, StringComparison.OrdinalIgnoreCase);
+
+        api.Respond = request => request.Method == HttpMethod.Post &&
+            request.RequestUri!.AbsolutePath == $"/api/v1/catalogue/categories/{parent}/visits"
+            ? (HttpStatusCode.NoContent, "") : null;
+        const string visit = "/catalogue?handler=Visit";
+        using var rejected = await SendFormAsync(client, cookies, visit, new() { ["id"] = parent });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        using var recorded = await SendFormAsync(client, cookies, visit,
+            new() { ["id"] = parent, ["__RequestVerificationToken"] = ExtractToken(home) });
+        Assert.Equal(HttpStatusCode.NoContent, recorded.StatusCode);
     }
 
     [Fact]

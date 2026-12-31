@@ -84,7 +84,7 @@ else
 
 @if (Model.Dashboard is { } data)
 {
-    <partial name="_HomeCategories" model="new HomeCategories(data.Categories, data.FrequentCategories)" />
+    <partial name="_HomeCategories" model="new HomeCategories(data.Categories, data.FrequentCategories, data.Branches)" />
 
     <section class="card dashboard-news-feed" aria-labelledby="news-feed-heading">
         <div class="news-heading">

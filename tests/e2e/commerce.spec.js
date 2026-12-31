@@ -243,8 +243,11 @@ test('a member takes two roles, completes a business profile, switches roles and
   await page.goto('/commerce/business');
   await expect(page.getByLabel('Business name')).toHaveValue('Shannon Valley Foods');
 
-  // Someone else buys. The seller then changes the price and the stock, which shows on the line in the cart.
+  // Put the carrots in a child of Vegetables before the next buyer arrives.
   await page.goto(sellerPage);
+  await page.getByLabel('New category', { exact: true }).fill('Root vegetables');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Product updated.')).toBeVisible();
   await page.getByLabel('Product images').setInputFiles({ name: 'carrots.png', mimeType: 'image/png', buffer });
   await page.getByRole('button', { name: 'Upload images' }).click();
   await expect(page.getByRole('img', { name: 'Carrots, image 1' })).toBeVisible();
@@ -269,6 +272,24 @@ test('a member takes two roles, completes a business profile, switches roles and
   await buyer.locator('summary', { hasText: 'Save roles' }).click();
   await buyer.getByLabel('I understand that added marketplace roles cannot be removed.').check();
   await buyer.getByRole('button', { name: 'Confirm and save roles' }).click();
+
+  await buyer.goto('/');
+  const categories = buyer.getByRole('navigation', { name: 'Browse by category' });
+  const vegetables = categories.getByRole('link', { name: 'Vegetables', exact: true });
+  await expect(buyer.getByRole('heading', { name: 'Frequent categories' })).toHaveCount(0);
+  await vegetables.press('Enter');
+  const back = categories.getByRole('link').first();
+  await expect(back).toHaveAccessibleName('Vegetables');
+  await expect(back).toBeFocused();
+  await back.click();
+  await expect(vegetables).toBeFocused();
+  await vegetables.click();
+  await categories.getByRole('link', { name: 'Root vegetables', exact: true }).click();
+  await expect(buyer.getByRole('navigation', { name: 'Category path' })).toContainText('Root vegetables');
+  await buyer.goto('/');
+  await expect(buyer.getByRole('navigation', { name: 'Frequent categories' })).toContainText('Root vegetables');
+
+  // The seller changes the price and stock, which shows on the line in the cart.
   await buyer.goto(buyerPage);
   await expect(buyer.locator('.cart-link')).toContainText('0 products');
   // With a marketplace role the cart is the next focus stop after notifications.
