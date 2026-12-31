@@ -187,12 +187,18 @@ internal sealed class Checkout(
     {
         CartContents contents = await carts.DescribeAsync(lines, offers, memberId, role, token);
         Guid[] sellerIds = [.. contents.Known.Keys];
-        Dictionary<Guid, DeliveryOffer> deliveries = await catalogue.FindDeliveryAsync(sellerIds, token);
-        Dictionary<Guid, decimal> owed = await accounts.FindOwedAsync(sellerIds, memberId, token);
-        VisibleSeller? buyer = role is CommerceRole.Wholesaler or CommerceRole.Retailer
-            ? knownBuyer ?? await FindOwnBusinessAsync(memberId, role, token)
-            : null;
-        bool needsProfile = role is CommerceRole.Wholesaler or CommerceRole.Retailer && buyer is null;
+        bool isBusiness = role is CommerceRole.Wholesaler or CommerceRole.Retailer;
+        // Each of these has its own connection to the database, also while an order is being placed.
+        Task<Dictionary<Guid, DeliveryOffer>> findDeliveries = catalogue.FindDeliveryAsync(sellerIds, token);
+        Task<Dictionary<Guid, decimal>> findOwed = accounts.FindOwedAsync(sellerIds, memberId, token);
+        Task<VisibleSeller?> findBuyer = isBusiness && knownBuyer is null
+            ? FindOwnBusinessAsync(memberId, role, token)
+            : Task.FromResult(isBusiness ? knownBuyer : null);
+        await Task.WhenAll(findDeliveries, findOwed, findBuyer);
+        Dictionary<Guid, DeliveryOffer> deliveries = await findDeliveries;
+        Dictionary<Guid, decimal> owed = await findOwed;
+        VisibleSeller? buyer = await findBuyer;
+        bool needsProfile = isBusiness && buyer is null;
         var pricing = new CheckoutPricing(role, input, offers, Ireland.Today(clock));
         SellerReview[] sellers =
         [
