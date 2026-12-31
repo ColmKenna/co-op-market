@@ -5,6 +5,7 @@
     var order = Model.Order!;
     bool collects = order.DeliverTo is null;
     bool isSent = order.Status == OrderStatus.Dispatched;
+    bool isUnconfirmed = ViewData.ModelState[nameof(Model.ConfirmSending)] is { Errors.Count: > 0 };
 }
 <section class="card form-stack">
     <h2>@(isSent ? collects ? "When the buyer has collected it" : "When it has arrived" : "Your next step")</h2>
@@ -45,7 +46,25 @@
                     <span id="tracking-error" asp-validation-for="Tracking"></span>
                 </div>
             }
-            <button type="submit" class="btn @(isSent ? "btn-secondary" : "btn-primary")">@(isSent ? "Save the change" : collects ? "Tell the buyer it is ready" : "Mark as sent")</button>
+            @if (isSent)
+            {
+                <input type="hidden" name="@nameof(Model.ConfirmSending)" value="true" />
+                <button type="submit" class="btn btn-secondary">Save the change</button>
+            }
+            else
+            {
+                <div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: collects ? "Tell the buyer it is ready" : "Mark as sent",
+                        Consequence: "The buyer is told. You can still change the details afterwards, but you cannot undo this step or cancel the order.",
+                        ConfirmText: collects ? "Confirm it is ready" : "Confirm it is sent",
+                        IsPrimary: true,
+                        Open: isUnconfirmed,
+                        CheckboxName: nameof(Model.ConfirmSending),
+                        CheckboxLabel: "I understand that I cannot cancel this order afterwards.",
+                        CheckboxChecked: Model.ConfirmSending)' />
+                </div>
+            }
         </form>
     }
     @if (isSent)

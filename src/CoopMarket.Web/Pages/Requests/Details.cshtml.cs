@@ -89,6 +89,7 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     [BindProperty] public string? Amount { get; set; }
     [BindProperty] public string? Reason { get; set; }
     [BindProperty] public string? DueOn { get; set; }
+    [BindProperty] public bool ConfirmExtension { get; set; }
     [BindProperty] public HandoverMethod? Method { get; set; }
     [BindProperty] public string? Day { get; set; }
     [BindProperty] public string? Time { get; set; }
@@ -237,8 +238,16 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
     public async Task<IActionResult> OnPostReturnAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.ConfirmReturnAsync(id, cancellationToken), cancellationToken);
 
-    public async Task<IActionResult> OnPostExtendLoanAsync(Guid id, CancellationToken cancellationToken) =>
-        await FinishAsync(id, await apiClient.ExtendLoanAsync(id, DueOn, cancellationToken), cancellationToken);
+    public async Task<IActionResult> OnPostExtendLoanAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Enter in the date field sends the form without opening the confirmation.
+        if (!ConfirmExtension)
+        {
+            ModelState.AddModelError(nameof(ConfirmExtension), "Confirm that you understand you cannot choose an earlier day afterwards.");
+            return await OnGetAsync(id, cancellationToken);
+        }
+        return await FinishAsync(id, await apiClient.ExtendLoanAsync(id, DueOn, cancellationToken), cancellationToken);
+    }
 
     public async Task<IActionResult> OnPostAskForTimeAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.AskForMoreTimeAsync(id, DueOn, cancellationToken), cancellationToken);

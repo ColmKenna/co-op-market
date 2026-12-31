@@ -38,7 +38,13 @@
                     <span id="answer-hint" class="hint">@who and the moderators read this. You can send it once.</span>
                     <span id="answer-error" asp-validation-for="Answer"></span>
                 </div>
-                <div><button type="submit" class="btn btn-primary">Send answer</button></div>
+                <div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: "Send answer",
+                        Consequence: $"{who} and the moderators can read your answer. You cannot change it or send another one.",
+                        ConfirmText: "Confirm and send your answer",
+                        IsPrimary: true)' />
+                </div>
             </form>
         </section>
     }
@@ -73,7 +79,12 @@
                             <span id="photos-hint" class="hint">Up to 3 photos, up to 10 MB each. If something else needs correcting, choose them again.</span>
                             <span id="photos-error" asp-validation-for="Photos"></span>
                         </div>
-                        <div><button type="submit" class="btn btn-secondary">Send your side</button></div>
+                        <div>
+                            <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                                TriggerText: "Send your side",
+                                Consequence: $"{who} and the moderators can read it and see your photos. You cannot change it or send more.",
+                                ConfirmText: "Confirm and send your side")' />
+                        </div>
                     </form>
                 </details>
             }

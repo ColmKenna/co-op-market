@@ -2006,6 +2006,16 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Expected delivery date", html);
         api.Responses[status] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."],"reason":["Say why."]}}""");
         form["Courier"] = "An Post";
+        // Enter in a field sends the form without the tick. The API would have refused the date.
+        html = await RefusedAsync("Send");
+        Assert.DoesNotContain("Choose a date.", html);
+        Assert.Contains("id=\"ConfirmSending-error\" class=\"field-validation-error\">Confirm that you understand", html);
+        Assert.Matches("<details class=\"prompt\" open=\"open\">\\s*<summary[^>]*>Mark as sent</summary>", html);
+        string tick = Regex.Match(html, "<input[^>]*id=\"ConfirmSending\"[^>]*>").Value;
+        Assert.Contains("aria-invalid=\"true\"", tick);
+        Assert.Contains("aria-describedby=\"ConfirmSending-error\"", tick);
+        Assert.Contains("value=\"An Post\"", html);
+        form["ConfirmSending"] = "true";
         html = await RefusedAsync("Send");
         Assert.Contains("Choose a date.", html);
         Assert.Contains("value=\"An Post\"", html);
@@ -2019,6 +2029,8 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains($"action=\"/orders/{OrderId}?handler=Deliver\"", html);
         Assert.Contains("value=\"2026-07-09\"", html);
         Assert.Contains("value=\"AB1\"", html);
+        Assert.Contains(">Save the change</button>", html);
+        Assert.Contains("<input type=\"hidden\" name=\"ConfirmSending\" value=\"true\" />", html);
         Assert.DoesNotContain("Cancel this order", html);
 
         html = await ShowAsync("Cancelled", "\"cancelReason\":\"Frost\",", "Void");
@@ -2464,7 +2476,7 @@ public sealed class CommerceWebIntegrationTests
         Assert.DoesNotMatch("<details class=\"prompt\" open=\"open\">", sellerHtml);
 
         api.Responses[statusPath] = (HttpStatusCode.BadRequest, """{"errors":{"expectedOn":["Choose a date."]}}""");
-        string sendHtml = await PostOrderAsync("Send", new() { ["ExpectedOn"] = "" });
+        string sendHtml = await PostOrderAsync("Send", new() { ["ExpectedOn"] = "", ["ConfirmSending"] = "true" });
         Assert.Contains(defaultAlert, sendHtml);
         Assert.Single(Regex.Matches(sendHtml, "role=\"alert\""));
 

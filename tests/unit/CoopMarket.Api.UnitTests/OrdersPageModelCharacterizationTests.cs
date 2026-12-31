@@ -169,7 +169,11 @@ public sealed class OrdersPageModelCharacterizationTests
         [
             (m => m.OnPostPrepareAsync(OrderId, CancellationToken.None),
                 "The buyer knows that you are preparing the order."),
-            (m => m.OnPostSendAsync(OrderId, CancellationToken.None),
+            (m =>
+                {
+                    m.ConfirmSending = true;
+                    return m.OnPostSendAsync(OrderId, CancellationToken.None);
+                },
                 "Saved. The buyer can see it on their order."),
             (m => m.OnPostDeliverAsync(OrderId, CancellationToken.None),
                 "Saved. The buyer has 14 days to say that something is wrong. After that, the order completes by itself."),

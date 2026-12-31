@@ -407,7 +407,9 @@ test('a member takes two roles, completes a business profile, switches roles and
   const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   await page.getByLabel('Expected delivery date').fill(nextWeek);
   await page.getByLabel('Tracking number (optional)').fill('AB123');
-  await page.getByRole('button', { name: 'Mark as sent' }).click();
+  await page.locator('summary', { hasText: 'Mark as sent' }).click();
+  await page.getByLabel('I understand that I cannot cancel this order afterwards.').check();
+  await page.getByRole('button', { name: 'Confirm it is sent' }).click();
   await expect(page.locator('summary', { hasText: 'Mark as delivered' })).toBeVisible();
   await page.getByRole('link', { name: 'Orders received' }).click();
   await page.getByLabel('Buyer or order number').fill('Brid');
