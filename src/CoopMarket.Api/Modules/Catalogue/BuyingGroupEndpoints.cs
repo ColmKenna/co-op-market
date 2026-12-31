@@ -122,7 +122,7 @@ internal static class BuyingGroupEndpoints
         if (input.ProductId is { } productId)
             return await FindProductAsync(db, sellers, memberId, productId, token);
         var browse = await BuyerCatalogue.BrowseAsync(BuyerCatalogue.VisibleForRole(db, CommerceRole.Customer),
-            db, sellers, tree, memberId, input.CategoryId, token);
+            db, sellers, tree, memberId, token);
         if (input.CategoryId is not { } id || !browse.Counts.ContainsKey(id))
             return null;
         return (id, string.Join(" / ", BuyerCatalogue.Ancestors(browse.Categories[id], browse.Categories).Select(c => c.Name)));

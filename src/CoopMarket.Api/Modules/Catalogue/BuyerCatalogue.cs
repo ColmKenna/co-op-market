@@ -77,7 +77,7 @@ internal static class BuyerCatalogue
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
-        var browse = await BrowseAsync(VisibleForRole(db, role), db, visible, tree, member.Id, id, token);
+        var browse = await BrowseAsync(VisibleForRole(db, role), db, visible, tree, member.Id, token);
         if (!browse.Counts.ContainsKey(id))
             return Results.NotFound();
         await CategoryHistory.RecordAsync(db, member.Id, role, id, token);
@@ -95,7 +95,7 @@ internal static class BuyerCatalogue
 
         var products = VisibleForRole(db, role);
         var (groups, sellers, categories, counts) = await BrowseAsync(
-            products, db, visible, tree, member.Id, input.Category, token);
+            products, db, visible, tree, member.Id, token);
         var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
 
         var ranks = await CategoryHistory.RankRootsAsync(db, paths, token);
@@ -226,7 +226,7 @@ internal static class BuyerCatalogue
         IReadOnlyDictionary<Guid, Category> Categories, Dictionary<Guid, int> Counts);
 
     internal static async Task<BrowseData> BrowseAsync(IQueryable<Product> products, CatalogueDbContext db,
-        BuyerSellers visible, CategoryTreeCache tree, Guid memberId, Guid? categoryId, CancellationToken token)
+        BuyerSellers visible, CategoryTreeCache tree, Guid memberId, CancellationToken token)
     {
         // Count before applying search filters. A product contributes once to every ancestor.
         var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
@@ -234,7 +234,8 @@ internal static class BuyerCatalogue
             .ToArrayAsync(token);
         var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
         var sellers = (await visible.FindAsync(idsToCheck, memberId, token)).ToDictionary(s => (s.Id, s.Role));
-        var categories = await tree.GetAsync(db, categoryId, token);
+        // Never look up an ID from the request here. An unknown one would read every category again each time.
+        var categories = await tree.GetAsync(db, null, token);
         if (groups.FirstOrDefault(g => !categories.ContainsKey(g.CategoryId)) is { } missing)
             categories = await tree.GetAsync(db, missing.CategoryId, token);
         return new BrowseData(groups, sellers, categories, CountByCategory(groups, sellers, categories));
