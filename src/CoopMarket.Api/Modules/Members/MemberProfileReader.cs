@@ -51,8 +51,13 @@ internal sealed class MemberProfileReader(MembersDbContext db)
         int vouchCount = vouchRows.Count == 0 ? 0 : vouchRows[0].TotalCount;
         List<VouchResponse> shown =
         [
-            .. vouchRows.Select(vouch => new VouchResponse(
-                vouch.AuthorId, vouch.AuthorName, vouch.CreatedAtUtc, vouch.IsChampion, vouch.WithdrawnAtUtc is not null))
+            .. vouchRows
+                .OrderBy(vouch => viewer is not null && vouch.AuthorId == viewer.Id ? 0 : 1)
+                .ThenBy(vouch => vouch.WithdrawnAtUtc is null ? 0 : 1)
+                .ThenByDescending(vouch => vouch.CreatedAtUtc)
+                .ThenBy(vouch => vouch.AuthorId)
+                .Select(vouch => new VouchResponse(
+                    vouch.AuthorId, vouch.AuthorName, vouch.CreatedAtUtc, vouch.IsChampion, vouch.WithdrawnAtUtc is not null))
         ];
         bool isBlockedByYou = viewer?.IsBlockedByViewer ?? false;
         bool viewerIsChampion = (viewer?.IsCommunityChampion ?? false) ||
@@ -190,9 +195,9 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                           FROM [members].[Suspensions] AS s
                           WHERE s.[MemberId] = v.[AuthorId] AND s.[EndedAtUtc] IS NULL
                       )
-                    ORDER BY v.[WithdrawnAtUtc] ASC, v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
+                    ORDER BY v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
                 ) AS r
-                ORDER BY r.[Priority] ASC, CASE WHEN r.[WithdrawnAtUtc] IS NULL THEN 0 ELSE 1 END ASC, r.[CreatedAtUtc] DESC, r.[AuthorId] ASC
+                ORDER BY r.[Priority] ASC, r.[CreatedAtUtc] DESC, r.[AuthorId] ASC
                 """).ToListAsync(cancellationToken)
             : db.Database.SqlQuery<VouchRow>($"""
                 SELECT TOP ({Vouches.MaxShown})
@@ -241,7 +246,7 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                       FROM [members].[Suspensions] AS s
                       WHERE s.[MemberId] = v.[AuthorId] AND s.[EndedAtUtc] IS NULL
                   )
-                ORDER BY CASE WHEN v.[WithdrawnAtUtc] IS NULL THEN 0 ELSE 1 END ASC, v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
+                ORDER BY v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
                 """).ToListAsync(cancellationToken);
 
     private static VouchState DetermineVouchState(
