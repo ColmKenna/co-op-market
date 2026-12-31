@@ -72,6 +72,9 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<SuggestedWholesalersDto>> GetSuggestedWholesalersAsync(CancellationToken token) =>
         SendAsync<SuggestedWholesalersDto>(ct => httpClient.GetAsync("/api/v1/orders/suggested-wholesalers", ct), token);
 
+    public Task<ApiResult<CustomerDashboardDto>> GetCustomerDashboardAsync(CancellationToken token) =>
+        SendAsync<CustomerDashboardDto>(ct => httpClient.GetAsync("/api/v1/orders/customer-dashboard", ct), token);
+
     public Task<ApiResult<OrderDto>> GetOrderAsync(Guid id, CancellationToken token) =>
         SendAsync<OrderDto>(ct => httpClient.GetAsync($"/api/v1/orders/{id}", ct), token);
 

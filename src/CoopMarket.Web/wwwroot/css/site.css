@@ -898,3 +898,9 @@ legend {
 .order-tabs { margin-bottom: 1rem; }
 .order-tabs a[aria-current="page"] { font-weight: 600; text-decoration: none; }
 .order-filters .actions { margin-top: 1rem; align-items: center; }
+
+.dashboard-greeting { margin-top: 0; }
+.category-chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.category-chip { display: inline-flex; align-items: center; gap: 0.45rem; }
+.dashboard-news-feed { margin-top: 1.5rem; }
+.dashboard-tabs { margin-bottom: 1rem; }

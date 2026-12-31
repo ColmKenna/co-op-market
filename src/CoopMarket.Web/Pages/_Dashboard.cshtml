@@ -60,6 +60,10 @@ else if (role == CommerceRole.Retailer)
 {
     <vc:retailer-home include-sales="@(!needsBusiness)" />
 }
+else if (role == CommerceRole.Customer)
+{
+    <vc:customer-home display-name="@(Model.Member?.DisplayName ?? User.Identity?.Name)" active-tab="@(ViewContext.HttpContext.Request.Query["tab"].ToString())" />
+}
 else
 {
     <div class="dashboard-panels">

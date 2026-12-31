@@ -461,6 +461,8 @@ internal static class MembersLifecycleTestSupport
         public Task DeliverAlertsAsync(CancellationToken token) => throw new NotImplementedException();
         public Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token) => throw new NotImplementedException();
         public Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token) => throw new NotImplementedException();
+        public Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token) =>
+            Task.FromResult(new CustomerDiscovery([], [], []));
     }
 
     internal sealed class StubEscalations(

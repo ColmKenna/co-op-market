@@ -293,3 +293,14 @@ public sealed record PurchasesDto(int PendingCount, PendingOrderDto[] Pending, O
 public sealed record SuggestedWholesalersDto(string? County, SuggestedWholesalerDto[] Wholesalers);
 
 public sealed record SuggestedWholesalerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);
+
+public sealed record DashboardCategoryDto(Guid Id, string Name, int ProductCount);
+
+public sealed record DashboardPickDto(
+    Guid Id, string Name, Guid ImageId, string SellerName, decimal UnitPrice, string VatLabel, string Unit);
+
+public sealed record DashboardRetailerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);
+
+public sealed record CustomerDashboardDto(
+    PurchasesDto Purchases, int OrderCount, string? County,
+    DashboardCategoryDto[] Categories, DashboardPickDto[] Picks, DashboardRetailerDto[] Retailers);

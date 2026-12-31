@@ -13,6 +13,7 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
     private const string Sales = $"{OrdersPath}/sales";
     private const string Purchases = $"{OrdersPath}/purchases";
     private const string Wholesalers = $"{OrdersPath}/suggested-wholesalers";
+    private const string CustomerDashboard = $"{OrdersPath}/customer-dashboard";
     private const string LowStock = "/api/v1/catalogue/me/low-stock";
 
     [Fact]
@@ -160,6 +161,30 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
             return await db.SaveChangesAsync();
         });
         Assert.Empty((await ReadAsync(Bob, Wholesalers, "Retailer")).GetProperty("wholesalers").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Should_ReturnCustomerDashboardWithCategoriesPicksAndRetailers()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(AsAsync(Alice, "Wholesaler", CustomerDashboard)));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(AsAsync(Carol, "Retailer", CustomerDashboard)));
+
+        JsonElement initial = await ReadAsync(Bob, CustomerDashboard, "Customer");
+        Assert.Equal(0, initial.GetProperty("orderCount").GetInt32());
+        Assert.NotEmpty(initial.GetProperty("categories").EnumerateArray());
+        Assert.NotEmpty(initial.GetProperty("picks").EnumerateArray());
+        JsonElement bakery = Assert.Single(initial.GetProperty("retailers").EnumerateArray());
+        Assert.Equal(Bakery, bakery.GetProperty("id").GetGuid());
+        Assert.True(bakery.GetProperty("products").GetInt32() >= 1);
+
+        Guid order = await OrderAsync(Bread, 1, Bakery);
+        await SendAsync(Carol, order);
+
+        JsonElement afterOrder = await ReadAsync(Bob, CustomerDashboard, "Customer");
+        Assert.Equal(1, afterOrder.GetProperty("orderCount").GetInt32());
+        JsonElement purchases = afterOrder.GetProperty("purchases");
+        Assert.Equal(0, purchases.GetProperty("pendingCount").GetInt32());
+        Assert.Equal(order, purchases.GetProperty("onItsWay").GetProperty("id").GetGuid());
     }
 
     private async Task SendAsync(HttpClient seller, Guid order)

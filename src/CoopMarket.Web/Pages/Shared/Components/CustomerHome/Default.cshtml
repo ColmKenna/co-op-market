@@ -1,0 +1,171 @@
+@using CoopMarket.Web.Components
+@using CoopMarket.Web.Pages.Orders
+@using CoopMarket.Web.Services
+@model CustomerHome
+@{
+    bool picksActive = Model.ActiveTab != "retailers";
+}
+
+@if (Model.Dashboard is not { } dashboard)
+{
+    <partial name="_ApiFailed" />
+}
+else if (dashboard.Purchases.Pending is [var first, .. var others])
+{
+    <section class="card@(first.Task == OrderTask.Pay ? " urgent" : "")" aria-labelledby="customer-next-heading">
+        <h3 id="customer-next-heading">Needs you now</h3>
+        <p><strong>@OrderWords.Describe(first)</strong></p>
+        <p class="hint">€@first.Order.Total.ToString("N2")@(first.Task == OrderTask.Pay ? $" · {OrderWords.DescribeDue(first.Order, Model.Today)}" : "")</p>
+        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@first.Order.Id">Open order @first.Order.Number</a></p>
+        @if (others.Length > 0)
+        {
+            <details>
+                <summary>+@(dashboard.Purchases.PendingCount - 1) more pending</summary>
+                <ul>
+                    @foreach (PendingOrderDto other in others)
+                    {
+                        <li><a asp-page="/Orders/Details" asp-route-id="@other.Order.Id">@OrderWords.Describe(other)</a></li>
+                    }
+                </ul>
+                @if (dashboard.Purchases.PendingCount > dashboard.Purchases.Pending.Length)
+                {
+                    <p>These are the most urgent. See the others in <a asp-page="/Orders/Index">your orders</a>.</p>
+                }
+            </details>
+        }
+    </section>
+}
+else if (dashboard.Purchases.OnItsWay is { } order)
+{
+    <section class="card" aria-labelledby="customer-next-heading">
+        <h3 id="customer-next-heading">On its way</h3>
+        <p>Order @order.Number from <strong>@order.OtherName</strong> · €@order.Total.ToString("N2")</p>
+        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@order.Id">Follow this order</a></p>
+    </section>
+}
+else
+{
+    <p>Nothing needs you right now. Explore what's available below.</p>
+}
+
+<section class="card" aria-labelledby="customer-search-heading">
+    <h3 id="customer-search-heading" class="dashboard-greeting">
+        @if (!string.IsNullOrWhiteSpace(Model.DisplayName))
+        {
+            @:Welcome back, @Model.DisplayName
+        }
+        else
+        {
+            @:Welcome back
+        }
+    </h3>
+    <form method="get" asp-page="/Catalogue/Index" class="catalogue-search" role="search">
+        <div class="field">
+            <label for="dashboard-search">Search products</label>
+            <input id="dashboard-search" name="q" type="search" maxlength="160" placeholder="Search products, brands or categories" />
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+    @if (Model.Dashboard is { } loaded)
+    {
+        @if (loaded.OrderCount == 0)
+        {
+            <p class="actions">
+                <span>No orders yet — start shopping</span>
+                <a class="btn btn-secondary" asp-page="/Catalogue/Index">Browse products</a>
+            </p>
+        }
+        else
+        {
+            <p>You have placed <strong>@loaded.OrderCount</strong> @(loaded.OrderCount == 1 ? "order" : "orders"). <a asp-page="/Orders/Index">View your orders</a></p>
+        }
+    }
+</section>
+
+@if (Model.Dashboard is { } data)
+{
+    <section class="card" aria-labelledby="categories-heading">
+        <h3 id="categories-heading">Browse by category</h3>
+        @if (data.Categories.Length > 0)
+        {
+            <nav class="category-chips" aria-label="Browse by category">
+                @foreach (DashboardCategoryDto category in data.Categories)
+                {
+                    <a class="btn btn-secondary category-chip" asp-page="/Catalogue/Index" asp-route-category="@category.Id">
+                        <span>@category.Name</span> <span aria-hidden="true">→</span>
+                    </a>
+                }
+            </nav>
+        }
+        else
+        {
+            <p class="hint">No categories have products in stock yet.</p>
+        }
+    </section>
+
+    <section class="card dashboard-news-feed" aria-labelledby="news-feed-heading">
+        <h3 id="news-feed-heading">News feed</h3>
+        <p class="hint">No updates from local sellers yet.</p>
+    </section>
+
+    <section class="card" aria-labelledby="discover-heading">
+        <h3 id="discover-heading">Discover</h3>
+        <div class="dashboard-tabs actions" role="tablist" aria-label="Discover">
+            <a role="tab" aria-selected="@(picksActive ? "true" : "false")" aria-controls="panel-picks" id="tab-picks"
+               asp-page="/Index" asp-route-tab="picks" class="btn @(picksActive ? "btn-primary" : "btn-secondary")">Picks</a>
+            <a role="tab" aria-selected="@(!picksActive ? "true" : "false")" aria-controls="panel-retailers" id="tab-retailers"
+               asp-page="/Index" asp-route-tab="retailers" class="btn @(!picksActive ? "btn-primary" : "btn-secondary")">Retailers</a>
+        </div>
+
+        @if (picksActive)
+        {
+            <div role="tabpanel" id="panel-picks" aria-labelledby="tab-picks">
+                <p class="hint">
+                    @(data.County is { } county ? $"Popular picks for Co. {county} and nearby." : "Popular products available now.")
+                </p>
+                @if (data.Picks.Length > 0)
+                {
+                    <div class="product-grid">
+                        @foreach (DashboardPickDto pick in data.Picks)
+                        {
+                            <article class="card">
+                                <a asp-page="/Catalogue/Details" asp-route-id="@pick.Id">
+                                    <img loading="lazy" src="/catalogue/products/@pick.Id/images/@pick.ImageId" alt="" />
+                                    <h4>@pick.Name</h4>
+                                </a>
+                                <p class="hint">@pick.SellerName</p>
+                                <p><strong>€@pick.UnitPrice.ToString("F2")</strong> per @pick.Unit · @pick.VatLabel</p>
+                            </article>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="hint">No products are in stock right now.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <div role="tabpanel" id="panel-retailers" aria-labelledby="tab-retailers">
+                @if (data.Retailers.Length > 0)
+                {
+                    <ul class="activity dashboard-panels">
+                        @foreach (DashboardRetailerDto retailer in data.Retailers)
+                        {
+                            <li>
+                                <a asp-page="/Catalogue/Seller" asp-route-id="@retailer.Id" asp-route-role="Retailer">@retailer.Name</a>
+                                <div>@retailer.Place</div>
+                                <div class="hint">@retailer.Products @(retailer.Products == 1 ? "product" : "products") · @OrderWords.Describe(retailer.Rating)</div>
+                            </li>
+                        }
+                    </ul>
+                }
+                else
+                {
+                    <p class="hint">No retailers have products in stock right now.</p>
+                }
+            </div>
+        }
+    </section>
+}

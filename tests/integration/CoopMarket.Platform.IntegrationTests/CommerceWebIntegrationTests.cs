@@ -247,6 +247,110 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("4.5 out of 5 (2 ratings)", home);
     }
 
+    [Fact]
+    public async Task Should_RenderCustomerDashboardWithGreetingSearchCategoriesNewsFeedAndTabs()
+    {
+        const string categoryId = "77777777-7777-7777-7777-777777777777";
+        const string pickId = "66666666-6666-6666-6666-666666666666";
+        const string imageId = "55555555-5555-5555-5555-555555555555";
+        const string retailerId = "44444444-4444-4444-4444-444444444444";
+        string customerJson = CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal);
+        string emptyDashboardJson = $$"""
+            {
+              "purchases":{"pendingCount":0,"pending":[],"onItsWay":null},
+              "orderCount":0,
+              "county":"Cork",
+              "categories":[{"id":"{{categoryId}}","name":"Fresh Produce","productCount":4}],
+              "picks":[{"id":"{{pickId}}","name":"Organic Apples","imageId":"{{imageId}}","sellerName":"Corner Grocer","unitPrice":3.50,"vatLabel":"Includes VAT","unit":"bag"}],
+              "retailers":[{"id":"{{retailerId}}","name":"Corner Grocer","place":"Cork","products":4,"rating":{"count":3,"average":4.7} }]
+            }
+            """;
+
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, customerJson),
+                ["/api/v1/cart/count"] = (HttpStatusCode.OK, """{"count":0}"""),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, emptyDashboardJson)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+
+        string home = await client.GetStringAsync("/");
+        AssertWelcomeBeforeDashboard(home, "Customer");
+        Assert.Contains("Welcome back, Ally", home);
+        Assert.Contains("action=\"/catalogue\"", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("name=\"q\"", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No orders yet — start shopping", home);
+        Assert.Matches("class=\"count\">0<", home);
+        Assert.Contains("Browse by category", home);
+        Assert.Contains($"/catalogue?category={categoryId}", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("→", home);
+        Assert.Contains("News feed", home);
+        Assert.Contains("No updates from local sellers yet.", home);
+        Assert.Contains("id=\"tab-picks\"", home);
+        Assert.Contains("aria-selected=\"true\" aria-controls=\"panel-picks\"", home);
+        Assert.Contains($"/catalogue/products/{pickId}/images/{imageId}", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Organic Apples", home);
+        Assert.Contains("€3.50", home);
+
+        string retailersTab = await client.GetStringAsync("/?tab=retailers");
+        Assert.Contains("aria-selected=\"true\" aria-controls=\"panel-retailers\"", retailersTab);
+        Assert.Contains($"/catalogue/sellers/{retailerId}/Retailer", retailersTab, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Corner Grocer", retailersTab);
+        Assert.Contains("4.7 out of 5 (3 ratings)", retailersTab);
+
+        string order = OrderJson("Corner Grocer", "Dispatched");
+        string pendingDashboardJson = $$"""
+            {
+              "purchases":{"pendingCount":2,"pending":[{"task":"Pay","order":{{order}} },{"task":"Confirm","order":{{order}} }],"onItsWay":{{order}} },
+              "orderCount":2,
+              "county":"Cork",
+              "categories":[],
+              "picks":[],
+              "retailers":[]
+            }
+            """;
+        using var pendingApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, customerJson),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, pendingDashboardJson)
+            }
+        };
+        await using var pendingFactory = CreateFactory(pendingApi);
+        using var pendingClient = CreateClient(pendingFactory, Alice);
+        string pendingHome = await pendingClient.GetStringAsync("/");
+        Assert.Contains("Pay Corner Grocer for order 1002", pendingHome);
+        Assert.Contains("+1 more pending", pendingHome);
+
+        string transitDashboardJson = $$"""
+            {
+              "purchases":{"pendingCount":0,"pending":[],"onItsWay":{{order}} },
+              "orderCount":1,
+              "county":"Cork",
+              "categories":[],
+              "picks":[],
+              "retailers":[]
+            }
+            """;
+        using var transitApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, customerJson),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, transitDashboardJson)
+            }
+        };
+        await using var transitFactory = CreateFactory(transitApi);
+        using var transitClient = CreateClient(transitFactory, Alice);
+        string transitHome = await transitClient.GetStringAsync("/");
+        Assert.Contains("Follow this order", transitHome);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

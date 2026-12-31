@@ -50,7 +50,22 @@ internal interface ICatalogueDirectory
     /// <returns>How many products each wholesaler has in stock. It doesn't check who may see them.</returns>
     /// <param name="county">Leaves out wholesalers that don't deliver there. Null for all of them.</param>
     Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token);
+
+    /// <summary>Categories, product picks and retailers visible to a Customer on their dashboard.</summary>
+    Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token);
 }
+
+internal sealed record DashboardCategory(Guid Id, string Name, int ProductCount);
+
+internal sealed record DashboardPick(
+    Guid Id, string Name, Guid ImageId, string SellerName, decimal UnitPrice, string VatLabel, string Unit);
+
+internal sealed record DashboardRetailerSource(Guid Id, string Name, string Place, int ProductCount);
+
+internal sealed record CustomerDiscovery(
+    IReadOnlyList<DashboardCategory> Categories,
+    IReadOnlyList<DashboardPick> Picks,
+    IReadOnlyList<DashboardRetailerSource> Retailers);
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
 internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string, decimal> Fees);
@@ -60,9 +75,11 @@ internal sealed record ProductOffer(string Name, string Sku, string Unit, int Mi
     VisibleSeller Seller, BuyerPrice Price, decimal? VatRate, bool IsFinalSale);
 
 internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory commerce, BuyerSellers sellersFor,
-    AlertSender<CatalogueDbContext> alerts, IServiceScopeFactory scopeFactory, TimeProvider clock)
+    AlertSender<CatalogueDbContext> alerts, CategoryTreeCache categories, IServiceScopeFactory scopeFactory, TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
+    private const int CategoryLimit = 8;
+    private const int PickLimit = 6;
     public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
     {
         var waiting = db.Products.Where(p => p.BusinessId == businessId &&
@@ -151,6 +168,97 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 settings => settings.BusinessId == product.BusinessId && settings.Fees.Any(fee => fee.County == county)))
             .GroupBy(product => product.BusinessId).Select(group => new { group.Key, Count = group.Count() })
             .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+
+    public async Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token)
+    {
+        IQueryable<Product> available = BuyerCatalogue.Published(db).Where(p => p.Available > p.Reserved);
+        BuyerCatalogue.ProductGroup[] groups = await available
+            .GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
+            .Select(g => new BuyerCatalogue.ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
+            .ToArrayAsync(token);
+        if (groups.Length == 0)
+            return new CustomerDiscovery([], [], []);
+
+        Guid[] businessIds = [.. groups.Select(g => g.BusinessId).Distinct()];
+        var sellers = (await sellersFor.FindAsync(businessIds, buyerId, token))
+            .ToDictionary(s => (s.Id, s.Role));
+        if (sellers.Count == 0)
+            return new CustomerDiscovery([], [], []);
+
+        var tree = await categories.GetAsync(db, null, token);
+        if (groups.FirstOrDefault(g => !tree.ContainsKey(g.CategoryId)) is { } missing)
+            tree = await categories.GetAsync(db, missing.CategoryId, token);
+        Dictionary<Guid, int> counts = BuyerCatalogue.CountByCategory(groups, sellers, tree);
+        DashboardCategory[] topCategories =
+        [
+            .. tree.Values
+                .Where(c => c.ParentId is null && counts.GetValueOrDefault(c.Id) > 0)
+                .Select(c => new DashboardCategory(c.Id, c.Name, counts[c.Id]))
+                .OrderByDescending(c => c.ProductCount)
+                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(CategoryLimit)
+        ];
+
+        DashboardRetailerSource[] retailers =
+        [
+            .. groups
+                .Where(g => g.SellerRole == CommerceRole.Retailer && sellers.ContainsKey((g.BusinessId, CommerceRole.Retailer)))
+                .GroupBy(g => g.BusinessId)
+                .Select(g =>
+                {
+                    VisibleSeller retailer = sellers[(g.Key, CommerceRole.Retailer)];
+                    return new DashboardRetailerSource(retailer.Id, retailer.Name, retailer.Place, g.Sum(x => x.Count));
+                })
+        ];
+
+        Guid[] visibleBusinessIds = [.. sellers.Keys.Select(k => k.Id).Distinct()];
+        DateOnly today = Ireland.Today(clock);
+        List<DashboardPick> picks = [];
+        HashSet<Guid> pickedIds = [];
+        if (county is not null)
+        {
+            Guid[] countyBusinessIds = await db.DeliverySettings.AsNoTracking()
+                .Where(s => visibleBusinessIds.Contains(s.BusinessId) && s.Fees.Any(f => f.County == county))
+                .Select(s => s.BusinessId)
+                .ToArrayAsync(token);
+            if (countyBusinessIds.Length > 0)
+                await LoadPicksAsync(countyBusinessIds, PickLimit);
+        }
+
+        if (picks.Count < PickLimit)
+            await LoadPicksAsync(visibleBusinessIds, PickLimit - picks.Count);
+
+        return new CustomerDiscovery(topCategories, picks, retailers);
+
+        async Task LoadPicksAsync(Guid[] candidateBusinessIds, int needed)
+        {
+            var items = await available
+                .Where(p => candidateBusinessIds.Contains(p.BusinessId) && !pickedIds.Contains(p.Id))
+                .OrderByDescending(p => p.PublishedAtUtc).ThenBy(p => p.Id)
+                .Take(needed * 2)
+                .Select(p => new
+                {
+                    Product = p,
+                    ImageId = p.Images.OrderBy(i => i.Position).Select(i => i.Id).First(),
+                    Tiers = p.Tiers.Where(t => t.Role == null || t.Role == CommerceRole.Customer).ToArray()
+                })
+                .ToArrayAsync(token);
+            foreach (var item in items)
+            {
+                if (picks.Count >= PickLimit || pickedIds.Contains(item.Product.Id))
+                    break;
+                if (!sellers.TryGetValue((item.Product.BusinessId, item.Product.SellerRole), out var seller))
+                    continue;
+                item.Product.Tiers.AddRange(item.Tiers);
+                BuyerPrice price = ProductPricing.Quote(
+                    item.Product, CommerceRole.Customer, item.Product.MinimumOrderQuantity, seller.IsNotVatRegistered, today);
+                pickedIds.Add(item.Product.Id);
+                picks.Add(new DashboardPick(
+                    item.Product.Id, item.Product.Name, item.ImageId, seller.Name,
+                    price.UnitPrice, price.VatLabel, item.Product.Unit));
+            }
+        }
+    }
 
     internal static OutgoingAlert LowStock(Product product, Guid ownerId, DateTimeOffset now) => new()
     {
