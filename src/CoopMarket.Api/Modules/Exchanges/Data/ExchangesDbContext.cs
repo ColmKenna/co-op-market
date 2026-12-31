@@ -59,7 +59,13 @@ internal sealed class ExchangesDbContext(DbContextOptions<ExchangesDbContext> op
                 payment.HasIndex(x => x.SessionId).IsUnique().HasFilter("[Payment_SessionId] IS NOT NULL");
                 payment.HasIndex(x => x.NextCheckAtUtc).HasFilter("[Payment_NextCheckAtUtc] IS NOT NULL");
                 payment.Property(x => x.TransferId).HasMaxLength(255);
-                payment.HasIndex(x => x.PaidAtUtc).HasFilter("[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL");
+                // Finds what Payouts.IsWaiting describes. SQL Server doesn't use it unless it includes TransferId, although the
+                // filter already says that it is null.
+                payment.HasIndex(x => new { x.NextTransferAtUtc, x.PaidAtUtc })
+                    .HasFilter(
+                        "[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL AND " +
+                        $"[Status] IN ({(int)ExchangeStatus.OnLoan}, {(int)ExchangeStatus.Completed}, {(int)ExchangeStatus.NotReturned})")
+                    .IncludeProperties(x => new { x.TransferId, x.NetCents, x.RefundCents, x.PlatformRefundCents });
             });
             exchange.OwnsOne(x => x.HandoverPlan, plan => plan.Property(x => x.Place).HasMaxLength(HandoverPlan.PlaceMaxLength));
             exchange.HasIndex(x => x.MustUpdateListing).HasFilter("[MustUpdateListing] = 1");

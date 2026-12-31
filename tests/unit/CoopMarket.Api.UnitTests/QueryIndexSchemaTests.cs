@@ -110,6 +110,14 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal("[ClosedById] IS NOT NULL", closedBy.GetFilter());
         Assert.False(closedBy.IsUnique);
 
+        IIndex waitingPayouts = Assert.Single(
+            model.FindEntityTypes(typeof(SharingPayment)).Single().GetIndexes(),
+            i => i.Properties.Select(p => p.Name).SequenceEqual(["NextTransferAtUtc", "PaidAtUtc"]));
+        Assert.Equal(
+            "[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL AND [Status] IN (4, 5, 6)", waitingPayouts.GetFilter());
+        // Without TransferId here, SQL Server reads the whole table instead.
+        Assert.Equal(["TransferId", "NetCents", "RefundCents", "PlatformRefundCents"], waitingPayouts.GetIncludeProperties());
+
         IEntityType review = model.FindEntityType(typeof(Review))!;
         Dictionary<string, IIndex> reviewIndexes = review.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
 
