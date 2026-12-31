@@ -33,6 +33,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["catalogue.DeliverySettings"] = "Removed before the business is erased",
         ["catalogue.DeliveryFees"] = "Removed before the business is erased",
         ["catalogue.RestockRequests"] = "Deleted for the requester or with the product",
+        ["catalogue.CategoryVisits"] = "Deleted for the departing buyer",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "Deleted with the product",
         ["catalogue.PriceTier"] = "Deleted with the product",
@@ -90,9 +91,13 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["ordering.SavedAddresses"] = "Deleted",
         ["ordering.SellerLedgers"] = "Deleted. Holds only the last numbers",
         ["security.RefusedRequests"] = "Stay. Hold only IDs",
+        ["sharing.Interests"] = "Deleted for the seeker or with the listing",
         ["sharing.Listings"] = "Deleted",
         ["sharing.OutgoingAlerts"] = "Delivered within a minute",
-        ["sharing.Photos"] = "Deleted with the listing"
+        ["sharing.Photos"] = "Deleted with the listing",
+        ["sharing.ProjectReviews"] = "Kept with the project",
+        ["sharing.Projects"] = "Empty projects deleted, remaining open projects hidden and cancelled",
+        ["sharing.VolunteerCommitments"] = "Notes cleared and upcoming commitments released"
     };
 
     [Fact]

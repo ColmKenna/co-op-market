@@ -460,9 +460,12 @@ internal static class MembersLifecycleTestSupport
         public Task ReleaseAsync(DbTransaction transaction, IReadOnlyDictionary<Guid, int> quantities, bool hasLeft, CancellationToken token) => throw new NotImplementedException();
         public Task DeliverAlertsAsync(CancellationToken token) => throw new NotImplementedException();
         public Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token) => throw new NotImplementedException();
-        public Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token) => throw new NotImplementedException();
-        public Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token) =>
-            Task.FromResult(new CustomerDiscovery([], [], [], []));
+        public Task<RetailerDiscovery> FindRetailerDiscoveryAsync(
+            Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token) =>
+            Task.FromResult(new RetailerDiscovery(new HomeCategories([], []), []));
+        public Task<CustomerDiscovery> FindCustomerDiscoveryAsync(
+            Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token) =>
+            Task.FromResult(new CustomerDiscovery(new HomeCategories([], []), [], [], []));
         public Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token) =>
             Task.FromResult(new CustomerNewsPage([], false));
     }

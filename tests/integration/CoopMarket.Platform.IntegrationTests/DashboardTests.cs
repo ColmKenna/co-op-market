@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 
@@ -171,6 +172,7 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
 
         JsonElement initial = await ReadAsync(Bob, CustomerDashboard, "Customer");
         Assert.Equal(0, initial.GetProperty("orderCount").GetInt32());
+        Assert.Empty(initial.GetProperty("frequentCategories").EnumerateArray());
         Assert.NotEmpty(initial.GetProperty("categories").EnumerateArray());
         Assert.NotEmpty(initial.GetProperty("picks").EnumerateArray());
         JsonElement bakery = Assert.Single(initial.GetProperty("retailers").EnumerateArray());
@@ -182,6 +184,8 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
 
         JsonElement afterOrder = await ReadAsync(Bob, CustomerDashboard, "Customer");
         Assert.Equal(1, afterOrder.GetProperty("orderCount").GetInt32());
+        JsonElement bought = Assert.Single(afterOrder.GetProperty("frequentCategories").EnumerateArray());
+        Assert.Equal("Food", bought.GetProperty("name").GetString());
         JsonElement purchases = afterOrder.GetProperty("purchases");
         Assert.Equal(0, purchases.GetProperty("pendingCount").GetInt32());
         Assert.Equal(order, purchases.GetProperty("onItsWay").GetProperty("id").GetGuid());
@@ -255,6 +259,64 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         Assert.Equal(Ids(preview), Ids(first.GetProperty("items")).Take(6));
         Assert.Equal(21, Ids(first.GetProperty("items")).Union(Ids(second.GetProperty("items"))).Count());
     }
+
+    [Fact]
+    public async Task Should_RankOnlyVisitedCategoriesForTheActiveBuyerAndRole()
+    {
+        Guid[] ids = await AddCategoriesAsync(9);
+        JsonElement first = await ReadAsync(Bob, CustomerDashboard, "Customer");
+        Assert.Empty(first.GetProperty("frequentCategories").EnumerateArray());
+        Assert.Equal(10, first.GetProperty("categories").GetArrayLength());
+
+        const string search = "/api/v1/catalogue/products?category=";
+        await ReadAsync(Bob, search + ids[0]);
+        await ReadAsync(Bob, search + ids[1]);
+        await ReadAsync(Bob, search + ids[1]);
+        await ReadAsync(Bob, search + ids[2] + "&number=2");
+        await ReadAsync(Bob, search + Guid.NewGuid());
+        JsonElement returning = await ReadAsync(Bob, CustomerDashboard);
+        Assert.Equal([ids[1], ids[0]], Ids(returning.GetProperty("frequentCategories")));
+
+        foreach (Guid id in ids.Skip(2).Take(4))
+            await ReadAsync(Bob, search + id);
+        Assert.Equal([ids[1], ids[0], ids[2], ids[3], ids[4]],
+            Ids((await ReadAsync(Bob, CustomerDashboard)).GetProperty("frequentCategories")));
+        Assert.Empty((await ReadAsync(Alice, CustomerDashboard, "Customer")).GetProperty("frequentCategories").EnumerateArray());
+
+        Assert.Empty((await ReadAsync(Bob, Wholesalers, "Retailer")).GetProperty("frequentCategories").EnumerateArray());
+        await ReadAsync(Bob, search + ids[3]);
+        Assert.Equal([ids[3]], Ids((await ReadAsync(Bob, Wholesalers)).GetProperty("frequentCategories")));
+
+        Guid bob = await MemberIdAsync(Bob);
+        string exported = await ExportAsync<CatalogueData>(bob, "categoryVisits");
+        Assert.Contains(ids[3].ToString(), exported);
+        Assert.DoesNotContain(ids[8].ToString(), exported);
+        await WithAsync<ICatalogueDirectory, int>(async catalogue =>
+        {
+            await catalogue.EraseAsync(bob, CancellationToken.None);
+            return 0;
+        });
+        Assert.Equal("[]", await ExportAsync<CatalogueData>(bob, "categoryVisits"));
+    }
+
+    private Task<Guid[]> AddCategoriesAsync(int count) =>
+        WithAsync<CatalogueDbContext, Guid[]>(async db =>
+        {
+            Guid[] ids = [.. Enumerable.Range(0, count).Select(_ => Guid.NewGuid())];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                db.Products.Add(new Product
+                {
+                    Id = Guid.NewGuid(), BusinessId = Farm, SellerRole = CommerceRole.Wholesaler,
+                    Category = new Category { Id = ids[i], Name = $"Category {i}" },
+                    Name = $"Item {i}", Sku = $"I{i}", Description = "Item", Unit = "box", MinimumOrderQuantity = 1,
+                    Available = 2, UnitPrice = 3, State = ProductState.Active, CreatedAtUtc = Clock.GetUtcNow(),
+                    PublishedAtUtc = Clock.GetUtcNow(), Images = { new ProductImage { Id = Guid.NewGuid(), Content = [1] } }
+                });
+            }
+            await db.SaveChangesAsync();
+            return ids;
+        });
 
     private async Task SendAsync(HttpClient seller, Guid order)
     {

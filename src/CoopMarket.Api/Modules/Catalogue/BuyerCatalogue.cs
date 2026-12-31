@@ -68,17 +68,9 @@ internal static class BuyerCatalogue
             return Results.ValidationProblem(errors);
 
         var products = VisibleForRole(db, role);
-        // Count before applying search filters. A product contributes once to every ancestor.
-        var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
-            .Select(g => new ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
-            .ToArrayAsync(token);
-        var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
-        var sellers = (await visible.FindAsync(idsToCheck, member.Id, token)).ToDictionary(s => (s.Id, s.Role));
-        var categories = await tree.GetAsync(db, input.Category, token);
-        if (groups.FirstOrDefault(g => !categories.ContainsKey(g.CategoryId)) is { } missing)
-            categories = await tree.GetAsync(db, missing.CategoryId, token);
+        var (_, sellers, categories, counts) = await BrowseAsync(
+            products, db, visible, tree, member.Id, input.Category, token);
         var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
-        var counts = CountByCategory(groups, sellers, categories);
 
         string query = input.Q?.Trim() ?? "";
         var filtered = ApplyFilters(products, input, query, paths, db);
@@ -94,6 +86,9 @@ internal static class BuyerCatalogue
         var (page, total) = await PageAsync(db, filtered, eligible, input, role, today, token);
         var candidates = await ReadCandidatesAsync(page, db, role, token);
         var matches = BuildSearchCards(candidates, sellers, ratingOf, input, role, today);
+        if (role is CommerceRole.Customer or CommerceRole.Retailer &&
+            number == 1 && input.Category is { } category && counts.GetValueOrDefault(category) > 0)
+            await CategoryHistory.RecordAsync(db, member.Id, role, category, token);
         return Results.Ok(SearchPage([.. matches], total, number, paths, counts));
     }
 
@@ -190,7 +185,26 @@ internal static class BuyerCatalogue
         return [.. candidates];
     }
 
-    private static IQueryable<Product> VisibleForRole(CatalogueDbContext db, CommerceRole role) =>
+    internal sealed record BrowseData(ProductGroup[] Groups,
+        Dictionary<(Guid Id, CommerceRole Role), VisibleSeller> Sellers,
+        IReadOnlyDictionary<Guid, Category> Categories, Dictionary<Guid, int> Counts);
+
+    internal static async Task<BrowseData> BrowseAsync(IQueryable<Product> products, CatalogueDbContext db,
+        BuyerSellers visible, CategoryTreeCache tree, Guid memberId, Guid? categoryId, CancellationToken token)
+    {
+        // Count before applying search filters. A product contributes once to every ancestor.
+        var groups = await products.GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
+            .Select(g => new ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
+            .ToArrayAsync(token);
+        var idsToCheck = groups.Select(g => g.BusinessId).Distinct().ToArray();
+        var sellers = (await visible.FindAsync(idsToCheck, memberId, token)).ToDictionary(s => (s.Id, s.Role));
+        var categories = await tree.GetAsync(db, categoryId, token);
+        if (groups.FirstOrDefault(g => !categories.ContainsKey(g.CategoryId)) is { } missing)
+            categories = await tree.GetAsync(db, missing.CategoryId, token);
+        return new BrowseData(groups, sellers, categories, CountByCategory(groups, sellers, categories));
+    }
+
+    internal static IQueryable<Product> VisibleForRole(CatalogueDbContext db, CommerceRole role) =>
         Published(db).Where(p => p.Available > p.Reserved || (!p.AutoHide && role != CommerceRole.Customer));
 
     internal static Dictionary<Guid, int> CountByCategory(

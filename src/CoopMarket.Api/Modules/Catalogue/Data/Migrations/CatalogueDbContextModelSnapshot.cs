@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229181532_IndexRestockQueue";
+    public override string LastMigrationId => "20261231133517_RecordBuyerCategoryVisits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -85,6 +85,27 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Categories", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.CategoryVisit", b =>
+            {
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Role")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<long>("Visits")
+                    .HasColumnType("bigint");
+
+                b.HasKey("MemberId", "Role", "CategoryId");
+
+                b.HasIndex("CategoryId");
+
+                b.ToTable("CategoryVisits", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliveryFee", b =>
@@ -373,6 +394,15 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("ParentId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.CategoryVisit", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Category", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliveryFee", b =>

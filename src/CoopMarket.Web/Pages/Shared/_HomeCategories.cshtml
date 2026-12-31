@@ -1,0 +1,36 @@
+@using CoopMarket.Web.Components
+@using CoopMarket.Web.Services
+@model HomeCategories
+@{
+    async Task ShowChipsAsync(DashboardCategoryDto[] categories, string heading)
+    {
+        <nav class="category-chips" aria-labelledby="@heading">
+            @foreach (DashboardCategoryDto category in categories)
+            {
+                <a class="btn btn-secondary category-chip" asp-page="/Catalogue/Index" asp-route-category="@category.Id">
+                    <span>@category.Name</span> <span aria-hidden="true">→</span>
+                </a>
+            }
+        </nav>
+    }
+}
+
+@if (Model.Frequent is { Length: > 0 } frequent)
+{
+    <section class="card" aria-labelledby="frequent-heading">
+        <h3 id="frequent-heading">Frequent categories</h3>
+        @{ await ShowChipsAsync(frequent, "frequent-heading"); }
+    </section>
+}
+
+<section class="card" aria-labelledby="categories-heading">
+    <h3 id="categories-heading">Browse by category</h3>
+    @if (Model.Categories.Length > 0)
+    {
+        await ShowChipsAsync(Model.Categories, "categories-heading");
+    }
+    else
+    {
+        <p class="hint">No categories have products in stock yet.</p>
+    }
+</section>

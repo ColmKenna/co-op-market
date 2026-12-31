@@ -44,6 +44,11 @@ else
     <p>Nothing needs you right now. Have a look at who you could buy from.</p>
 }
 
+@if (Model.Suggested is { Categories: { } categories } discovery)
+{
+    <partial name="_HomeCategories" model="new HomeCategories(categories, discovery.FrequentCategories)" />
+}
+
 <section class="card" aria-labelledby="wholesalers-heading">
     <h3 id="wholesalers-heading">Suggested wholesalers</h3>
     @if (Model.Suggested is not { } suggested)

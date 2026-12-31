@@ -47,12 +47,12 @@ internal interface ICatalogueDirectory
     /// <returns>How these sellers deliver. Leaves out those who never said.</returns>
     Task<Dictionary<Guid, DeliveryOffer>> FindDeliveryAsync(Guid[] businessIds, CancellationToken token);
 
-    /// <returns>How many products each wholesaler has in stock. It doesn't check who may see them.</returns>
-    /// <param name="county">Leaves out wholesalers that don't deliver there. Null for all of them.</param>
-    Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token);
+    Task<RetailerDiscovery> FindRetailerDiscoveryAsync(
+        Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token);
 
-    /// <summary>Categories, product picks and retailers visible to a Customer on their dashboard.</summary>
-    Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token);
+    Task<CustomerDiscovery> FindCustomerDiscoveryAsync(
+        Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token);
+
     Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token);
 }
 
@@ -61,12 +61,14 @@ internal sealed record DashboardCategory(Guid Id, string Name, int ProductCount)
 internal sealed record DashboardPick(
     Guid Id, string Name, Guid ImageId, string SellerName, decimal UnitPrice, string VatLabel, string Unit);
 
-internal sealed record DashboardRetailerSource(Guid Id, string Name, string Place, int ProductCount);
+internal sealed record DashboardSellerSource(Guid Id, string Name, string Place, int ProductCount);
+
+internal sealed record RetailerDiscovery(HomeCategories Browser, IReadOnlyList<DashboardSellerSource> Wholesalers);
 
 internal sealed record CustomerDiscovery(
-    IReadOnlyList<DashboardCategory> Categories,
+    HomeCategories Browser,
     IReadOnlyList<DashboardPick> Picks,
-    IReadOnlyList<DashboardRetailerSource> Retailers,
+    IReadOnlyList<DashboardSellerSource> Retailers,
     IReadOnlyList<CustomerUpdate> News);
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
@@ -80,7 +82,6 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     AlertSender<CatalogueDbContext> alerts, CategoryTreeCache categories, IServiceScopeFactory scopeFactory, TimeProvider clock)
     : IMemberDataSource, ICatalogueDirectory
 {
-    private const int CategoryLimit = 8;
     private const int PickLimit = 6;
     public async Task CompleteProfileAsync(Guid businessId, CancellationToken token)
     {
@@ -163,45 +164,36 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .ToDictionaryAsync(settings => settings.BusinessId, settings => new DeliveryOffer(
                 settings.Collection, settings.Fees.ToDictionary(fee => fee.County, fee => fee.Amount)), token);
 
-    public Task<Dictionary<Guid, int>> CountWholesaleProductsAsync(string? county, CancellationToken token) =>
-        BuyerCatalogue.Published(db)
-            .Where(product => product.SellerRole == CommerceRole.Wholesaler && product.Available > product.Reserved)
-            .Where(product => county == null || db.DeliverySettings.Any(
-                settings => settings.BusinessId == product.BusinessId && settings.Fees.Any(fee => fee.County == county)))
-            .GroupBy(product => product.BusinessId).Select(group => new { group.Key, Count = group.Count() })
-            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
-
-    public async Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token)
+    public async Task<RetailerDiscovery> FindRetailerDiscoveryAsync(
+        Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token)
     {
-        IQueryable<Product> available = BuyerCatalogue.Published(db).Where(p => p.Available > p.Reserved);
-        BuyerCatalogue.ProductGroup[] groups = await available
-            .GroupBy(p => new { p.BusinessId, p.SellerRole, p.CategoryId })
-            .Select(g => new BuyerCatalogue.ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
-            .ToArrayAsync(token);
-        if (groups.Length == 0)
-            return new CustomerDiscovery([], [], [], []);
-
-        Guid[] businessIds = [.. groups.Select(g => g.BusinessId).Distinct()];
-        var sellers = (await sellersFor.FindAsync(businessIds, buyerId, token))
-            .ToDictionary(s => (s.Id, s.Role));
-        if (sellers.Count == 0)
-            return new CustomerDiscovery([], [], [], []);
-
-        var tree = await categories.GetAsync(db, null, token);
-        if (groups.FirstOrDefault(g => !tree.ContainsKey(g.CategoryId)) is { } missing)
-            tree = await categories.GetAsync(db, missing.CategoryId, token);
-        Dictionary<Guid, int> counts = BuyerCatalogue.CountByCategory(groups, sellers, tree);
-        DashboardCategory[] topCategories =
+        var products = BuyerCatalogue.VisibleForRole(db, CommerceRole.Retailer);
+        var browse = await BuyerCatalogue.BrowseAsync(products, db, sellersFor, categories, buyerId, null, token);
+        HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Retailer, purchases, token);
+        var counts = await products
+            .Where(p => p.SellerRole == CommerceRole.Wholesaler && p.Available > p.Reserved)
+            .Where(p => county == null || db.DeliverySettings.Any(
+                settings => settings.BusinessId == p.BusinessId && settings.Fees.Any(fee => fee.County == county)))
+            .GroupBy(p => p.BusinessId).Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(group => group.Key, group => group.Count, token);
+        return new RetailerDiscovery(browser,
         [
-            .. tree.Values
-                .Where(c => c.ParentId is null && counts.GetValueOrDefault(c.Id) > 0)
-                .Select(c => new DashboardCategory(c.Id, c.Name, counts[c.Id]))
-                .OrderByDescending(c => c.ProductCount)
-                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(CategoryLimit)
-        ];
+            .. browse.Sellers.Values.Where(s => s.Role == CommerceRole.Wholesaler && counts.ContainsKey(s.Id))
+                .Select(s => new DashboardSellerSource(s.Id, s.Name, s.Place, counts[s.Id]))
+        ]);
+    }
 
-        DashboardRetailerSource[] retailers =
+    public async Task<CustomerDiscovery> FindCustomerDiscoveryAsync(
+        Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token)
+    {
+        var available = BuyerCatalogue.VisibleForRole(db, CommerceRole.Customer);
+        var browse = await BuyerCatalogue.BrowseAsync(available, db, sellersFor, categories, buyerId, null, token);
+        HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Customer, purchases, token);
+        var (groups, sellers, _, _) = browse;
+        if (sellers.Count == 0)
+            return new CustomerDiscovery(browser, [], [], []);
+
+        DashboardSellerSource[] retailers =
         [
             .. groups
                 .Where(g => g.SellerRole == CommerceRole.Retailer && sellers.ContainsKey((g.BusinessId, CommerceRole.Retailer)))
@@ -209,7 +201,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 .Select(g =>
                 {
                     VisibleSeller retailer = sellers[(g.Key, CommerceRole.Retailer)];
-                    return new DashboardRetailerSource(retailer.Id, retailer.Name, retailer.Place, g.Sum(x => x.Count));
+                    return new DashboardSellerSource(retailer.Id, retailer.Name, retailer.Place, g.Sum(x => x.Count));
                 })
         ];
 
@@ -225,7 +217,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             await LoadPicksAsync(visibleBusinessIds, PickLimit - picks.Count);
 
         CustomerNewsPage news = await CustomerNews.ReadAsync(available, sellers, county, delivering, today, 1, 6, token);
-        return new CustomerDiscovery(topCategories, picks, retailers, news.Items);
+        return new CustomerDiscovery(browser, picks, retailers, news.Items);
 
         async Task LoadPicksAsync(Guid[] candidateBusinessIds, int needed)
         {
@@ -319,6 +311,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
 
     public async Task EraseAsync(Guid memberId, CancellationToken token)
     {
+        await db.CategoryVisits.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.ProductChanges.Where(c => c.MemberId == memberId)
@@ -338,10 +331,14 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .OrderBy(r => r.RequestedAtUtc).Select(r => new { r.ProductId, r.RequestedAtUtc }).ToArrayAsync(token);
         var changes = await db.ProductChanges.Where(c => c.MemberId == member.Id).OrderBy(c => c.AtUtc)
             .Select(c => new { Product = c.Product.Name, Kind = c.Kind.ToString(), c.AtUtc }).ToArrayAsync(token);
+        var visits = await db.CategoryVisits.AsNoTracking().Where(v => v.MemberId == member.Id)
+            .OrderBy(v => v.Role).ThenBy(v => v.CategoryId)
+            .Select(v => new { Role = v.Role.ToString(), v.CategoryId, v.Visits }).ToArrayAsync(token);
+        var history = new ExportSection("categoryVisits", "Your category visits by role", visits);
         var changed = new ExportSection("productChanges", "Changes you made to products", changes);
         var restock = new ExportSection("restockRequests", "Your restock requests", requests);
         if (await businessTask is not { } business)
-            return PendingExportSections.Ready([changed, restock]);
+            return PendingExportSections.Ready([changed, restock, history]);
 
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
@@ -372,7 +369,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), changed, restock]);
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), changed, restock, history]);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

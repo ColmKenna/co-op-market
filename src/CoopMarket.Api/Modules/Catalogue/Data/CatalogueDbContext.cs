@@ -14,12 +14,18 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
+    public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
         model.AddOutgoingAlerts(Alert.TitleMaxLength);
+        model.Entity<CategoryVisit>(visit =>
+        {
+            visit.HasKey(v => new { v.MemberId, v.Role, v.CategoryId });
+            visit.HasOne<Category>().WithMany().HasForeignKey(v => v.CategoryId);
+        });
         model.Entity<RestockRequest>(request =>
         {
             request.HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
@@ -95,6 +101,14 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             product.ToTable(table => table.HasCheckConstraint("CK_Products_Minimum", "[MinimumOrderQuantity] >= 1"));
         });
     }
+}
+
+internal sealed class CategoryVisit
+{
+    public Guid MemberId { get; init; }
+    public CommerceRole Role { get; init; }
+    public Guid CategoryId { get; init; }
+    public long Visits { get; set; }
 }
 
 internal sealed class Category

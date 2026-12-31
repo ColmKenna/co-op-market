@@ -46,7 +46,8 @@ internal sealed record PurchaseOverview(int PendingCount, IReadOnlyList<PendingO
 
 /// <param name="County">Where the member wants things delivered. Null when they never said.</param>
 /// <param name="Wholesalers">When the county is known, only those that deliver there.</param>
-internal sealed record SuggestedWholesalers(string? County, IReadOnlyList<SuggestedWholesaler> Wholesalers);
+internal sealed record SuggestedWholesalers(string? County, IReadOnlyList<SuggestedWholesaler> Wholesalers,
+    IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardCategory> FrequentCategories);
 
 internal sealed record SuggestedWholesaler(Guid Id, string Name, string Place, int Products, RatingSummary? Rating);
 
@@ -55,7 +56,7 @@ internal sealed record DashboardRetailer(Guid Id, string Name, string Place, int
 internal sealed record CustomerDashboardOverview(
     PurchaseOverview Purchases, int OrderCount, string? County,
     IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardPick> Picks,
-    IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News);
+    IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News, IReadOnlyList<DashboardCategory> FrequentCategories);
 
 /// <summary>What sellers and retailers see on their home page.</summary>
 internal sealed class Dashboards(
@@ -128,8 +129,9 @@ internal sealed class Dashboards(
         string? county = await CustomerCountyAsync(memberId, memberArea, token);
 
         Guid? ownId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
-        CustomerDiscovery discovery = await catalogue.FindCustomerDiscoveryAsync(memberId, county, token);
-        DashboardRetailerSource[] eligibleRetailers =
+        var bought = await PurchasedProductsAsync(memberId, CommerceRole.Customer, token);
+        CustomerDiscovery discovery = await catalogue.FindCustomerDiscoveryAsync(memberId, county, bought, token);
+        DashboardSellerSource[] eligibleRetailers =
             [.. discovery.Retailers.Where(retailer => retailer.Id != ownId)];
         DashboardRetailer[] rankedRetailers = [];
         if (eligibleRetailers.Length > 0)
@@ -149,7 +151,8 @@ internal sealed class Dashboards(
         }
 
         return new CustomerDashboardOverview(
-            purchases, orderCount, county, discovery.Categories, discovery.Picks, rankedRetailers, discovery.News);
+            purchases, orderCount, county, discovery.Browser.Categories, discovery.Picks, rankedRetailers,
+            discovery.News, discovery.Browser.Frequent);
     }
 
     public async Task<CustomerNewsPage> ShowNewsAsync(Guid memberId, string? memberArea, int page, CancellationToken token)
@@ -208,23 +211,26 @@ internal sealed class Dashboards(
     {
         Guid? ownId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
         string? county = await FindCountyAsync(memberId, role, ownId, token);
-        Dictionary<Guid, int> products = await catalogue.CountWholesaleProductsAsync(county, token);
-        if (ownId is { } own)
-            products.Remove(own);
-        VisibleSeller[] sellers =
-        [
-            .. (await catalogue.FindSellersAsync([.. products.Keys], memberId, token))
-                .Where(seller => seller.Role == CommerceRole.Wholesaler)
-        ];
+        var bought = await PurchasedProductsAsync(memberId, role, token);
+        RetailerDiscovery discovery = await catalogue.FindRetailerDiscoveryAsync(memberId, county, bought, token);
+        DashboardSellerSource[] sellers = [.. discovery.Wholesalers.Where(s => s.Id != ownId)];
         var scores = await ratings.SummarizeSellersAsync([.. sellers.Select(seller => seller.Id)], token);
         return new SuggestedWholesalers(county,
         [
             .. sellers.Select(seller => new SuggestedWholesaler(
-                    seller.Id, seller.Name, seller.Place, products[seller.Id], scores.GetValueOrDefault((seller.Id, seller.Role))))
+                    seller.Id, seller.Name, seller.Place, seller.ProductCount,
+                    scores.GetValueOrDefault((seller.Id, CommerceRole.Wholesaler))))
                 .OrderByDescending(seller => seller.Rating?.Average).ThenByDescending(seller => seller.Products)
                 .ThenBy(seller => seller.Name, StringComparer.OrdinalIgnoreCase).Take(WholesalerLimit)
-        ]);
+        ], discovery.Browser.Categories, discovery.Browser.Frequent);
     }
+
+    private Task<Dictionary<Guid, int>> PurchasedProductsAsync(Guid memberId, CommerceRole role, CancellationToken token) =>
+        db.Orders.AsNoTracking()
+            .Where(o => o.BuyerId == memberId && o.BuyerRole == role && o.Status != OrderStatus.Cancelled)
+            .SelectMany(o => o.Lines).Where(line => line.WithdrawalId == null)
+            .GroupBy(line => line.ProductId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, token);
 
     /// <returns>The county that they last had something delivered to, or else the one that their business is in.</returns>
     private async Task<string?> FindCountyAsync(Guid memberId, CommerceRole role, Guid? businessId, CancellationToken token)

@@ -247,6 +247,39 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("4.5 out of 5 (2 ratings)", home);
     }
 
+    [Theory]
+    [InlineData("Customer")]
+    [InlineData("Retailer")]
+    public async Task Should_PutFrequentCategoriesBeforeTheFullBrowser(string role)
+    {
+        const string discovery = """
+            {
+              "purchases":{"pendingCount":0,"pending":[],"onItsWay":null},
+              "wholesalers":[],"picks":[],"retailers":[],
+              "categories":[{"id":"77777777-7777-7777-7777-777777777777","name":"Food","productCount":4}],
+              "frequentCategories":[{"id":"66666666-6666-6666-6666-666666666666","name":"Citrus","productCount":2}]
+            }
+            """;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", role, StringComparison.Ordinal)),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, discovery),
+                ["/api/v1/orders/suggested-wholesalers"] = (HttpStatusCode.OK, discovery),
+                ["/api/v1/orders/purchases"] = (HttpStatusCode.OK, """{"pendingCount":0,"pending":[]}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+
+        string home = await client.GetStringAsync("/");
+        Assert.Contains("Frequent categories", home);
+        Assert.Contains("/catalogue?category=66666666-6666-6666-6666-666666666666", home, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Citrus", home);
+        Assert.True(home.IndexOf("Citrus", StringComparison.Ordinal) < home.IndexOf("Browse by category", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Should_RenderCustomerDashboardWithGreetingSearchCategoriesNewsFeedAndTabs()
     {
@@ -286,6 +319,7 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("No orders yet — start shopping", home);
         Assert.Matches("class=\"count\">0<", home);
         Assert.Contains("Browse by category", home);
+        Assert.DoesNotContain("Frequent categories", home);
         Assert.Contains($"/catalogue?category={categoryId}", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("→", home);
         Assert.Contains("News feed", home);

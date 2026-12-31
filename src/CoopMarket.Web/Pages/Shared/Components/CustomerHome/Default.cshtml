@@ -84,24 +84,7 @@ else
 
 @if (Model.Dashboard is { } data)
 {
-    <section class="card" aria-labelledby="categories-heading">
-        <h3 id="categories-heading">Browse by category</h3>
-        @if (data.Categories.Length > 0)
-        {
-            <nav class="category-chips" aria-label="Browse by category">
-                @foreach (DashboardCategoryDto category in data.Categories)
-                {
-                    <a class="btn btn-secondary category-chip" asp-page="/Catalogue/Index" asp-route-category="@category.Id">
-                        <span>@category.Name</span> <span aria-hidden="true">→</span>
-                    </a>
-                }
-            </nav>
-        }
-        else
-        {
-            <p class="hint">No categories have products in stock yet.</p>
-        }
-    </section>
+    <partial name="_HomeCategories" model="new HomeCategories(data.Categories, data.FrequentCategories)" />
 
     <section class="card dashboard-news-feed" aria-labelledby="news-feed-heading">
         <div class="news-heading">

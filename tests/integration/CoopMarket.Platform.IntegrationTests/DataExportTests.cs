@@ -27,6 +27,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.DeliverySettings"] = "All delivery and collection settings",
         ["catalogue.DeliveryFees"] = "All delivery and collection settings",
         ["catalogue.RestockRequests"] = "Only the requests made by the member",
+        ["catalogue.CategoryVisits"] = "The member's category visit counts by buyer role",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",
         ["catalogue.PriceTier"] = "Volume and role prices for the member’s products",
@@ -126,7 +127,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "carts",
+                "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "categoryVisits", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],
