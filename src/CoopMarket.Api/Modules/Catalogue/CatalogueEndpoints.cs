@@ -108,25 +108,13 @@ internal static class CatalogueEndpoints
             }).ToArrayAsync(token);
 
         var categories = await tree.GetAsync(db, null, token);
-        string PathFor(Category category)
-        {
-            var names = new Stack<string>();
-            names.Push(category.Name);
-            while (category.ParentId is { } parent)
-            {
-                category = categories[parent];
-                names.Push(category.Name);
-            }
-            return string.Join(" / ", names);
-        }
-
         return Results.Ok(new
         {
             complete = catalogue.Business?.IsComplete ?? false,
             represents = catalogue.IsOwner ? null : catalogue.Business?.Name,
             products = summary ? products.Take(pageSize) : products,
             hasMore = summary && products.Length > pageSize,
-            categories = categories.Values.Select(c => new { c.Id, Path = PathFor(c) }).OrderBy(c => c.Path)
+            categories = categories.Values.Select(c => new { c.Id, Path = BuyerCatalogue.PathOf(c, categories) }).OrderBy(c => c.Path)
         });
     }
 

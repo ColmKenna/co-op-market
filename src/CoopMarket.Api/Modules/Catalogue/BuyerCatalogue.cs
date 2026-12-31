@@ -348,6 +348,10 @@ internal static class BuyerCatalogue
         };
     }
 
+    /// <summary>A category's name after those of the categories it is in, as people read it.</summary>
+    internal static string PathOf(Category category, IReadOnlyDictionary<Guid, Category> categories) =>
+        string.Join(" / ", Ancestors(category, categories).Select(c => c.Name));
+
     internal static Category[] Ancestors(Category category, IReadOnlyDictionary<Guid, Category> categories)
     {
         Stack<Category> chain = new();
