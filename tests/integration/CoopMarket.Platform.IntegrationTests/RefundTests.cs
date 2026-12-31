@@ -53,7 +53,7 @@ public sealed class RefundTests(SqlServerFixture sqlServer) : BorrowedLadderTest
             Assert.Equal(0, (await ExchangeAsync(client)).GetProperty("payment").GetProperty("netCents").GetInt32());
         }
 
-        Clock.Advance(TimeSpan.FromDays(2));
+        Clock.AdjustTime(Clock.GetUtcNow().AddDays(2));
         await KeepTimeAsync();
         Assert.Equal((1, 0, 0), (_provider.Tries, _provider.TakenBack.Count, _payouts.Tries));
     }
@@ -259,7 +259,7 @@ public sealed class RefundTests(SqlServerFixture sqlServer) : BorrowedLadderTest
         await PayAsync(await ProposePriceAsync());
         Assert.Equal(HttpStatusCode.NoContent, await CloseAsync(Bob, "Changed my mind"));
         await WaitForAsync(() => Task.FromResult(_provider.Tries == 1));
-        Clock.Advance(TimeSpan.FromMinutes(30));
+        Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(30));
         await KeepTimeAsync();
         Assert.Equal(1, _provider.Tries);
         Assert.Equal(("Started", 1250, false), await RefundAsync(Bob));

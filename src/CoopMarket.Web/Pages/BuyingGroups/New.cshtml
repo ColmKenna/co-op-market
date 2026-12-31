@@ -12,7 +12,10 @@
 <partial name="_ProductSearch" model="@(new GroupSearch(Model.Q, Model.Number, Model.Options?.HasMore == true))" />
 @if (Model.Options is not { } options)
 {
-    <partial name="_ApiFailed" />
+    @if (ViewData.ModelState.IsValid)
+    {
+        <partial name="_ApiFailed" />
+    }
 }
 else
 {

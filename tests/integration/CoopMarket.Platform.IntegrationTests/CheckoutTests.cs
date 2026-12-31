@@ -329,13 +329,11 @@ public sealed class CheckoutTests(SqlServerFixture sqlServer) : OrderTests(sqlSe
         EmailSender.IsFailing = false;
         await SendInvoicesAsync();
         Assert.DoesNotContain(EmailSender.Sent, email => email.Attachment is not null);
-        Clock.Advance(TimeSpan.FromMinutes(5));
+        // Changing the time like this doesn't start the API's own job, so only the two calls here can send it.
+        Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(5));
         await Task.WhenAll(SendInvoicesAsync(), SendInvoicesAsync());
-        // The API's own job runs when the clock moves, and may be the one that sends it. A day may only pass after that.
-        for (int wait = 0; wait < 100 && await WaitingInvoicesAsync() > 0; wait++)
-            await Task.Delay(100);
         Assert.Equal(0, await WaitingInvoicesAsync());
-        Clock.Advance(TimeSpan.FromDays(1));
+        Clock.AdjustTime(Clock.GetUtcNow().AddDays(1));
         await SendInvoicesAsync();
         ApiEmailMessage email = Assert.Single(EmailSender.Sent, email => email.Attachment is not null);
         Assert.Equal("bob@example.com", email.To);

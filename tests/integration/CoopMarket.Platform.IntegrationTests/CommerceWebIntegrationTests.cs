@@ -625,6 +625,38 @@ public sealed class CommerceWebIntegrationTests
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/buying-groups/new")]
+    [InlineData("/buying-groups/33333333-3333-3333-3333-333333333333")]
+    public async Task Should_DistinguishInvalidGroupProductSearchFromAnUnavailableCatalogue(string page)
+    {
+        const string products = "/api/v1/catalogue/products";
+        const string outage = "Part of coop-market isn't responding";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                ["/api/v1" + page] = (HttpStatusCode.OK, """
+                    {"group":{"id":"33333333-3333-3333-3333-333333333333","name":"Cork food club","isMember":true,
+                     "categoryId":"22222222-2222-2222-2222-222222222222","focus":"Food"},"open":true,"preferredProducts":[]}
+                    """),
+                [products] = (HttpStatusCode.BadRequest, """{"errors":{"q":["Shorten your search to 160 characters or fewer."]}}""")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string query = new('a', 161);
+        string invalid = await client.GetStringAsync($"{page}?q={query}");
+        Assert.Contains("role=\"alert\"", invalid);
+        Assert.Contains("Shorten your search to 160 characters or fewer.", invalid);
+        Assert.Contains($"value=\"{query}\"", invalid);
+        Assert.DoesNotContain(outage, invalid);
+
+        api.Responses[products] = (HttpStatusCode.ServiceUnavailable, "");
+        Assert.Contains(outage, await client.GetStringAsync(page));
+    }
+
     [Fact]
     public async Task Should_RenderActiveCustomerRailAndAvailableSellerPages()
     {
