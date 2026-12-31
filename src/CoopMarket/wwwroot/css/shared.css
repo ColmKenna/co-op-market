@@ -306,6 +306,12 @@ ck-responsive-table {
     color: var(--danger);
 }
 
+/* --danger is too light on the grey that the button gets here. */
+.btn-secondary.text-danger:hover,
+.btn-secondary.text-danger:focus-visible {
+    color: var(--danger-strong);
+}
+
 .list-filter > .form-control {
     flex: 1 1 160px;
     min-width: 0;
