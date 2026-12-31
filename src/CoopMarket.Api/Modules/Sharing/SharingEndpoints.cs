@@ -27,6 +27,7 @@ internal static class SharingEndpoints
             .WithTags(SharingModule.Name);
 
         listings.MapGet("/", GetByMemberAsync);
+        listings.MapGet("/interests", GetInterestsAsync);
         listings.MapGet("/nearby", GetNearbyAsync).AllowAnonymous();
         listings.MapGet("/{id:guid}", GetAsync).AllowAnonymous();
         listings.MapGet("/{id:guid}/photos/{photoId:guid}", GetPhotoAsync).AllowAnonymous();
@@ -37,7 +38,48 @@ internal static class SharingEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .DisableAntiforgery();
         listings.MapPut("/{id:guid}/availability", SetAvailabilityAsync);
+        listings.MapPut("/{id:guid}/interest", RegisterInterestAsync);
+        listings.MapDelete("/{id:guid}/interest", WithdrawInterestAsync).AllowWhileSuspended();
         listings.MapDelete("/{id:guid}", DeleteAsync).AllowWhileSuspended();
+    }
+
+    private static async Task<IResult> GetInterestsAsync(
+        ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } viewer)
+            return Results.Ok(Array.Empty<ListingInterestResponse>());
+
+        List<ListingInterestSummary> found = await listings.FindInterestsByMemberAsync(viewer.Id, cancellationToken);
+        return Results.Ok(found.Select(ListingInterestResponse.From).ToArray());
+    }
+
+    private static async Task<IResult> RegisterInterestAsync(
+        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, IBlocks blocks,
+        CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
+            return Results.Forbid();
+
+        ListingDetails? listing = await listings.FindAsync(id, cancellationToken);
+        if (listing is null || listing.IsHidden)
+            return Results.NotFound();
+
+        if (listing.MemberId != memberId && await blocks.AreBlockedAsync(memberId, listing.MemberId, cancellationToken))
+            return Results.Conflict();
+
+        return await listings.RegisterInterestAsync(id, memberId, cancellationToken)
+            ? Results.NoContent()
+            : Results.Conflict();
+    }
+
+    private static async Task<IResult> WithdrawInterestAsync(
+        Guid id, ClaimsPrincipal user, Listings listings, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { } viewer)
+            return Results.Forbid();
+
+        await listings.WithdrawInterestAsync(id, viewer.Id, cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> GetByMemberAsync(
@@ -126,7 +168,11 @@ internal static class SharingEndpoints
         // Like a listing that its owner can't offer at the moment, so that nobody learns who blocked them.
         bool isBlocked = viewer is not null && viewer.Id != member.Id &&
                          await blocks.AreBlockedAsync(viewer.Id, member.Id, cancellationToken);
-        return Results.Ok(ListingResponse.From(listing, member, viewer, listings.Today, isBlocked, await reviewsTask, verified, vouchCount));
+        bool hasRegisteredInterest = viewer is not null && viewer.Id != member.Id && listing.IsOnLoan &&
+                                     await listings.HasInterestAsync(listing.Id, viewer.Id, cancellationToken);
+        return Results.Ok(ListingResponse.From(
+            listing, member, viewer, listings.Today, isBlocked, await reviewsTask, verified, vouchCount,
+            hasRegisteredInterest));
     }
 
     private static bool CanView(ListingDetails listing, ClaimsPrincipal user, MemberSummary? viewer) =>

@@ -52,6 +52,9 @@ internal sealed record NearbySearchQuery(
 internal sealed record ListingSummary(
     Guid Id, ListingKind Kind, string Title, string Area, bool IsAvailable, bool IsOnLoan, DateOnly? UseBy, Guid? PhotoId);
 
+internal sealed record ListingInterestSummary(
+    Guid ListingId, string Title, string Area, bool IsOnLoan, bool IsAvailable, DateTimeOffset CreatedAtUtc);
+
 internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext> alerts, TimeProvider clock) : IListingDirectory
 {
     public const int MemberPageSize = 20;
@@ -86,11 +89,41 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         db.Listings.Where(listing => listing.Id == id)
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsAvailable, false), cancellationToken);
 
-    Task IListingDirectory.ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken) =>
-        db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
+    async Task IListingDirectory.ReleaseAsync(Guid id, Guid exchangeId, CancellationToken cancellationToken)
+    {
+        var released = await db.Listings.AsNoTracking()
+            .Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
+            .Select(listing => new { listing.Title, listing.MemberId, listing.IsOnLoan, listing.IsAvailable, listing.IsHidden })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        int updated = await db.Listings.Where(listing => listing.Id == id && listing.PromisedTo == exchangeId)
             .ExecuteUpdateAsync(
                 update => update.SetProperty(listing => listing.PromisedTo, (Guid?)null).SetProperty(listing => listing.IsOnLoan, false),
                 cancellationToken);
+
+        if (updated != 1 || released is not { IsOnLoan: true, IsAvailable: true, IsHidden: false })
+            return;
+
+        List<ListingInterest> interests = await db.Interests
+            .Where(interest => interest.ListingId == id)
+            .ToListAsync(cancellationToken);
+        if (interests.Count == 0)
+            return;
+
+        DateTimeOffset now = clock.GetUtcNow();
+        db.Interests.RemoveRange(interests);
+        db.OutgoingAlerts.AddRange(interests.Select(interest => new OutgoingAlert
+        {
+            MemberId = interest.MemberId,
+            Kind = AlertKind.ListingAvailableAgain,
+            SubjectId = id,
+            Title = released.Title,
+            ActorId = released.MemberId,
+            CreatedAtUtc = now
+        }));
+        await db.SaveChangesAsync(cancellationToken);
+        await alerts.DeliverAsync(cancellationToken);
+    }
 
     Task IListingDirectory.TakeDownAsync(Guid id, CancellationToken cancellationToken) =>
         db.Listings.Where(listing => listing.Id == id).ExecuteDeleteAsync(cancellationToken);
@@ -99,8 +132,62 @@ internal sealed class Listings(SharingDbContext db, AlertSender<SharingDbContext
         db.Listings.Where(listing => listing.MemberId == memberId && listing.IsHidden != isHidden)
             .ExecuteUpdateAsync(update => update.SetProperty(listing => listing.IsHidden, isHidden), cancellationToken);
 
-    Task IListingDirectory.EraseAsync(Guid memberId, CancellationToken cancellationToken) =>
-        db.Listings.Where(listing => listing.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+    async Task IListingDirectory.EraseAsync(Guid memberId, CancellationToken cancellationToken)
+    {
+        await db.Interests.Where(interest => interest.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+        await db.Listings.Where(listing => listing.MemberId == memberId).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    public Task<bool> HasInterestAsync(Guid listingId, Guid memberId, CancellationToken cancellationToken) =>
+        db.Interests.AsNoTracking()
+            .AnyAsync(interest => interest.ListingId == listingId && interest.MemberId == memberId, cancellationToken);
+
+    public Task<List<ListingInterestSummary>> FindInterestsByMemberAsync(Guid memberId, CancellationToken cancellationToken) =>
+        (from interest in db.Interests.AsNoTracking()
+         join listing in db.Listings.AsNoTracking() on interest.ListingId equals listing.Id
+         where interest.MemberId == memberId && !listing.IsHidden
+         orderby interest.CreatedAtUtc descending, interest.ListingId
+         select new ListingInterestSummary(
+             listing.Id, listing.Title, listing.Area.Name, listing.IsOnLoan,
+             listing.IsAvailable && listing.PromisedTo == null, interest.CreatedAtUtc))
+        .ToListAsync(cancellationToken);
+
+    public async Task<bool> RegisterInterestAsync(Guid listingId, Guid memberId, CancellationToken cancellationToken)
+    {
+        bool eligible = await db.Listings.AsNoTracking().AnyAsync(
+            listing => listing.Id == listingId &&
+                       !listing.IsHidden &&
+                       listing.Kind == ListingKind.Item &&
+                       listing.IsOnLoan &&
+                       listing.MemberId != memberId,
+            cancellationToken);
+        if (!eligible)
+            return false;
+
+        if (await HasInterestAsync(listingId, memberId, cancellationToken))
+            return true;
+
+        db.Interests.Add(new ListingInterest
+        {
+            ListingId = listingId,
+            MemberId = memberId,
+            CreatedAtUtc = clock.GetUtcNow()
+        });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
+        {
+            db.ChangeTracker.Clear();
+        }
+
+        return true;
+    }
+
+    public Task WithdrawInterestAsync(Guid listingId, Guid memberId, CancellationToken cancellationToken) =>
+        db.Interests.Where(interest => interest.ListingId == listingId && interest.MemberId == memberId)
+            .ExecuteDeleteAsync(cancellationToken);
 
     /// <summary>One page of the member's listings, newest first, including any they marked unavailable.</summary>
     /// <param name="memberId">Whose listings to read.</param>

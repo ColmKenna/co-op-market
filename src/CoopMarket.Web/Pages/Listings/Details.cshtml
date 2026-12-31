@@ -83,6 +83,25 @@
         {
             <p><a class="btn btn-primary" asp-page="/Requests/New" asp-route-listing="@listing.Id">@(isProduce ? "Ask for some" : "Ask to borrow")</a></p>
         }
+        @if (User.Identity?.IsAuthenticated == true && !listing.IsYours && listing.Kind == ListingKind.Item && listing.IsOnLoan && Model.OwnRequest?.ExchangeStatus != ExchangeStatus.OnLoan)
+        {
+            @if (listing.HasRegisteredInterest)
+            {
+                <p>You're registered to hear when this item is available again.</p>
+                <form method="post" asp-page-handler="Interest" asp-route-id="@listing.Id">
+                    <input type="hidden" name="register" value="false" />
+                    <button type="submit" class="btn btn-secondary">Withdraw interest</button>
+                </form>
+            }
+            else if (!Model.IsSuspended)
+            {
+                <p>We can alert you in your activity view as soon as the current loan closes.</p>
+                <form method="post" asp-page-handler="Interest" asp-route-id="@listing.Id">
+                    <input type="hidden" name="register" value="true" />
+                    <button type="submit" class="btn btn-secondary">Register interest</button>
+                </form>
+            }
+        }
         @if (!offersHelp && listing.IsAvailable && !listing.HasExpired && User.Identity?.IsAuthenticated != true)
         {
             <details class="prompt">

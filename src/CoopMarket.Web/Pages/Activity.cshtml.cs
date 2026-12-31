@@ -16,6 +16,7 @@ public sealed class ActivityModel(
 
     public AlertsDto? Activity { get; private set; }
     public IReadOnlyList<RequestSummaryDto> Requests { get; private set; } = [];
+    public IReadOnlyList<ListingInterestDto> Interests { get; private set; } = [];
     public bool ApiFailed { get; private set; }
     public bool CanModerate { get; private set; }
     public bool IsAdministrator { get; private set; }
@@ -33,19 +34,32 @@ public sealed class ActivityModel(
         await apiClient.EnsureOwnProfileAsync(displayName, cancellationToken);
         Task<AlertsDto?> alertsTask = LoadAlertsAndMarkSeenAsync(cancellationToken);
         Task<ApiResult<RequestSummaryDto[]>> requestsTask = memberRequests.GetAllAsync(cancellationToken);
+        Task<ApiResult<ListingInterestDto[]>> interestsTask = apiClient.GetListingInterestsAsync(cancellationToken);
         Task<ApiResult<AccountDto>> accountTask = apiClient.GetAccountAsync(cancellationToken);
 
-        await Task.WhenAll(alertsTask, requestsTask, accountTask);
+        await Task.WhenAll(alertsTask, requestsTask, interestsTask, accountTask);
 
         Activity = await alertsTask;
         RequestSummaryDto[]? requests = (await requestsTask).Value;
         Requests = requests ?? [];
+        Interests = (await interestsTask).Value ?? [];
         ApiFailed = Activity is null || requests is null;
         AccountDto? account = (await accountTask).Value;
         CanModerate = account is { CanModerate: true };
         IsAdministrator = account is { IsAdministrator: true };
         HasFailedRefunds = CanModerate &&
                            (await apiClient.GetFailedRefundsAsync(page: 1, cancellationToken)).Value is { Refunds.Count: > 0 };
+        return Page();
+    }
+
+    public async Task<IActionResult> OnPostWithdrawInterestAsync(Guid listingId, CancellationToken cancellationToken)
+    {
+        ApiResult<Done> result = await apiClient.WithdrawInterestAsync(listingId, cancellationToken);
+        if (result.Value is not null)
+            return RedirectToPage(new { pageNumber = PageNumber > 1 ? PageNumber : (int?)null });
+
+        await OnGetAsync(cancellationToken);
+        ApiFailed = true;
         return Page();
     }
 
@@ -134,6 +148,7 @@ public sealed class ActivityModel(
             AlertKind.ProjectWaitlistJoined => $"{who} joined the waiting list for your project: {alert.Title}",
             AlertKind.ProjectCommitmentWithdrawn => $"{who} withdrew from your project: {alert.Title}",
             AlertKind.ProjectSpotOpened => $"A volunteer place opened up on a project you are waiting for: {alert.Title}",
+            AlertKind.ListingAvailableAgain => $"An item you registered interest in is available again: {alert.Title}",
             _ => alert.Title
         };
     }
@@ -169,7 +184,7 @@ public sealed class ActivityModel(
                 or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
                 or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
                 or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn or AlertKind.RatingAsked => "/Orders/Details",
-            AlertKind.ListingChanged => "/Listings/Details",
+            AlertKind.ListingChanged or AlertKind.ListingAvailableAgain => "/Listings/Details",
             AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.OwnRatingTakenDown
                 or AlertKind.WarningReceived =>
                 "/Reports/Details",

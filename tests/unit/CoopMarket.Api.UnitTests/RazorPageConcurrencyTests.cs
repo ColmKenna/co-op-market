@@ -324,6 +324,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
                 "/api/v1/alerts" => JsonResponse(UnseenAlertsJson),
                 "/api/v1/alerts/seen" => new HttpResponseMessage(HttpStatusCode.NoContent),
                 "/api/v1/requests" => JsonResponse("[]"),
+                "/api/v1/listings/interests" => JsonResponse("[]"),
                 "/api/v1/me" => JsonResponse(AccountJson),
                 "/api/v1/moderation/refunds" => JsonResponse("""{"refunds":[],"hasMore":false}"""),
                 _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
@@ -361,6 +362,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me" => JsonResponse(OwnMemberJson),
             "/api/v1/alerts" => JsonResponse(SeenAlertsJson),
             "/api/v1/requests" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            "/api/v1/listings/interests" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             "/api/v1/me" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });

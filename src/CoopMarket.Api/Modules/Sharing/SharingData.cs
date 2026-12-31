@@ -31,6 +31,11 @@ internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
             .OrderBy(review => review.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
+        List<ListingInterest> interests = await db.Interests.AsNoTracking()
+            .Where(interest => interest.MemberId == member.Id)
+            .OrderBy(interest => interest.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
         Guid[] relatedProjectIds =
         [
             .. commitments.Select(commitment => commitment.ProjectId)
@@ -38,6 +43,22 @@ internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
                 .Except(projects.Select(project => project.Id))
                 .Distinct()
         ];
+        Guid[] relatedListingIds =
+        [
+            .. interests.Select(interest => interest.ListingId)
+                .Except(listings.Select(listing => listing.Id))
+                .Distinct()
+        ];
+        Dictionary<Guid, string> listingTitles = listings.ToDictionary(listing => listing.Id, listing => listing.Title);
+        if (relatedListingIds.Length > 0)
+        {
+            var extraListings = await db.Listings.AsNoTracking()
+                .Where(listing => relatedListingIds.Contains(listing.Id))
+                .Select(listing => new { listing.Id, listing.Title })
+                .ToListAsync(cancellationToken);
+            foreach (var extra in extraListings)
+                listingTitles[extra.Id] = extra.Title;
+        }
         Dictionary<Guid, string> titles = projects.ToDictionary(project => project.Id, project => project.Title);
         if (relatedProjectIds.Length > 0)
         {
@@ -79,7 +100,12 @@ internal sealed class SharingData(SharingDbContext db) : IMemberDataSource
                 CommittedAt = commitment.CreatedAtUtc, UpdatedAt = commitment.UpdatedAtUtc
             }).ToArray()),
             new ExportSection("projectReviewsWritten", "Project reviews you wrote", DescribeReviews(review => review.AuthorId == member.Id, names)),
-            new ExportSection("projectReviewsReceived", "Project reviews about you", DescribeReviews(review => review.SubjectId == member.Id, names))
+            new ExportSection("projectReviewsReceived", "Project reviews about you", DescribeReviews(review => review.SubjectId == member.Id, names)),
+            new ExportSection("listingInterests", "On-loan items you're watching", interests.Select(interest => new
+            {
+                Listing = listingTitles.GetValueOrDefault(interest.ListingId, ""),
+                RegisteredAt = interest.CreatedAtUtc
+            }).ToArray())
         ]);
 
         object[] DescribeReviews(Func<ProjectReview, bool> which, ExportedNames names) =>

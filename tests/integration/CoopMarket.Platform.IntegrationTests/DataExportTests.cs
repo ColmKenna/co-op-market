@@ -84,6 +84,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["ordering.SavedAddresses"] = "All",
         ["ordering.SellerLedgers"] = "Left out. It repeats the last numbers",
         ["security.RefusedRequests"] = "None. Security records",
+        ["sharing.Interests"] = "All registered by the member",
         ["sharing.Listings"] = "All",
         ["sharing.OutgoingAlerts"] = "None. Delivered within a minute",
         ["sharing.Photos"] = "All",
@@ -123,7 +124,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
             [
                 "formatVersion", "exportedAt", "account", "profile", "verifications", "vouchesGiven", "vouchesReceived",
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
-                "projectReviewsReceived", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
+                "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
                 "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",

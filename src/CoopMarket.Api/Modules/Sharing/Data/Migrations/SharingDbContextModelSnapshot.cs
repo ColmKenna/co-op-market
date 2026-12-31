@@ -17,7 +17,7 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230223640_AddCommunityProjects";
+    public override string LastMigrationId => "20261231123512_AddListingInterests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -214,6 +214,24 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Listings", "sharing");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ListingInterest", b =>
+            {
+                b.Property<Guid>("ListingId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("ListingId", "MemberId");
+
+                b.HasIndex("MemberId", "CreatedAtUtc");
+
+                b.ToTable("Interests", "sharing");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ListingPhoto", b =>
             {
                 b.Property<Guid>("Id")
@@ -302,6 +320,15 @@ partial class SharingDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MemberId", "Status", "CreatedAtUtc");
 
                 b.ToTable("VolunteerCommitments", "sharing");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ListingInterest", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Sharing.Data.Listing", null)
+                    .WithMany()
+                    .HasForeignKey("ListingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Sharing.Data.ListingPhoto", b =>

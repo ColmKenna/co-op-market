@@ -53,6 +53,25 @@
         </ul>
     </section>
 }
+@if (Model.Interests.Count > 0)
+{
+    <section class="card" id="watching">
+        <h2>Items you're watching</h2>
+        <ul class="activity">
+            @foreach (ListingInterestDto interest in Model.Interests)
+            {
+                <li>
+                    <a asp-page="/Listings/Details" asp-route-id="@interest.ListingId">@interest.Title</a>
+                    <div class="hint">@interest.Area · @(interest.IsOnLoan ? "Currently on loan" : interest.IsAvailable ? "Available now" : "Not available")</div>
+                    <form method="post" asp-page-handler="WithdrawInterest">
+                        <input type="hidden" name="listingId" value="@interest.ListingId" />
+                        <button type="submit" class="btn btn-secondary">Withdraw interest</button>
+                    </form>
+                </li>
+            }
+        </ul>
+    </section>
+}
 @if (Model.Activity is { } all)
 {
     <section class="card">

@@ -10,6 +10,7 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
 
     public DbSet<Listing> Listings => Set<Listing>();
     public DbSet<ListingPhoto> Photos => Set<ListingPhoto>();
+    public DbSet<ListingInterest> Interests => Set<ListingInterest>();
     public DbSet<CommunityProject> Projects => Set<CommunityProject>();
     public DbSet<VolunteerCommitment> VolunteerCommitments => Set<VolunteerCommitment>();
     public DbSet<ProjectReview> ProjectReviews => Set<ProjectReview>();
@@ -52,6 +53,13 @@ internal sealed class SharingDbContext(DbContextOptions<SharingDbContext> option
         {
             photo.Property(x => x.Id).ValueGeneratedNever();
             photo.HasIndex(x => new { x.ListingId, x.Position });
+        });
+
+        modelBuilder.Entity<ListingInterest>(interest =>
+        {
+            interest.HasKey(x => new { x.ListingId, x.MemberId });
+            interest.HasOne<Listing>().WithMany().HasForeignKey(x => x.ListingId).OnDelete(DeleteBehavior.Cascade);
+            interest.HasIndex(x => new { x.MemberId, x.CreatedAtUtc });
         });
 
         modelBuilder.Entity<CommunityProject>(project =>

@@ -36,9 +36,12 @@ public sealed record NearbyListingDto(
 /// <param name="HasMore">Whether another page follows.</param>
 public sealed record NearbyDto(string Place, IReadOnlyList<NearbyListingDto> Listings, bool HasMore);
 
+public sealed record ListingInterestDto(
+    Guid ListingId, string Title, string Area, bool IsOnLoan, bool IsAvailable, DateTimeOffset CreatedAtUtc);
+
 public sealed record ListingDto(
     Guid Id, ListingKind Kind, string Title, string Description, string? Quantity, DateOnly? UseBy, string Area,
     bool IsAvailable, bool HasExpired, DateTimeOffset PublishedAtUtc, IReadOnlyList<Guid> PhotoIds, Guid MemberId, string MemberName, bool IsYours,
     int? DistanceKm = null, bool IsPromised = false, bool IsOnLoan = false,
     ReviewSummaryDto? Reviews = null, VerificationSummaryDto? Verification = null, int VouchCount = 0,
-    string? AvailabilityDescription = null);
+    string? AvailabilityDescription = null, bool HasRegisteredInterest = false);

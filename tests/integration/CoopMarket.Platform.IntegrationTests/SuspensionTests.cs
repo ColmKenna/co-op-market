@@ -72,6 +72,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         string[] allowed =
         [
             "DELETE /api/v1/listings/{id:guid}",
+            "DELETE /api/v1/listings/{id:guid}/interest",
             "DELETE /api/v1/members/me",
             "DELETE /api/v1/members/me/verifications/{id:guid}",
             "DELETE /api/v1/members/{id:guid}/block",
@@ -164,6 +165,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "PUT /api/v1/listings/{id:guid}",
             "PUT /api/v1/listings/{id:guid}/availability",
             "PUT /api/v1/listings/{id:guid}/details",
+            "PUT /api/v1/listings/{id:guid}/interest",
             "PUT /api/v1/members/me/area",
             "PUT /api/v1/members/me/verifications/{id:guid}",
             "PUT /api/v1/members/{id:guid}/champion",

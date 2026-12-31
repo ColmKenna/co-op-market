@@ -6,6 +6,16 @@ public sealed partial class CoopMarketApiClient
         SendAsync<MemberListingsDto>(
             token => httpClient.GetAsync($"/api/v1/listings?memberId={memberId}&page={page}", token), cancellationToken);
 
+    public Task<ApiResult<ListingInterestDto[]>> GetListingInterestsAsync(CancellationToken cancellationToken) =>
+        SendAsync<ListingInterestDto[]>(
+            token => httpClient.GetAsync("/api/v1/listings/interests", token), cancellationToken);
+
+    public Task<ApiResult<Done>> RegisterInterestAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.PutAsync($"/api/v1/listings/{id}/interest", content: null, token), Nothing, cancellationToken);
+
+    public Task<ApiResult<Done>> WithdrawInterestAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync($"/api/v1/listings/{id}/interest", token), Nothing, cancellationToken);
+
     public Task<ApiResult<NearbyDto>> GetNearbyAsync(
         string place, int radiusKm, ListingKind? kind, bool availableOnly, int page, CancellationToken cancellationToken) =>
         SendAsync<NearbyDto>(

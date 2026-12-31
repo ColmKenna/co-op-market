@@ -88,4 +88,15 @@ public sealed class AlertEmailTests
         Assert.Contains($"https://coop-market.example/projects/{projectId}", email.Body);
         Assert.Contains("Garden clean-up", email.Subject);
     }
+
+    [Fact]
+    public void Should_RouteListingAvailableAgainAlertToListingPage()
+    {
+        Guid listingId = Guid.NewGuid();
+        Assert.Equal(AlertEmailGroup.RequestsAndMessages, AlertEmailContent.GroupFor(AlertKind.ListingAvailableAgain));
+        AlertEmailContentData email = AlertEmailContent.Format(
+            AlertKind.ListingAvailableAgain, listingId, "Ladder", "Ally", "https://coop-market.example");
+        Assert.Contains($"https://coop-market.example/listings/{listingId}", email.Body);
+        Assert.Contains("Ladder", email.Subject);
+    }
 }

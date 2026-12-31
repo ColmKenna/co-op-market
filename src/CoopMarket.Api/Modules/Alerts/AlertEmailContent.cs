@@ -35,7 +35,8 @@ internal static class AlertEmailContent
             AlertKind.ProjectCancelled or
             AlertKind.ProjectWaitlistJoined or
             AlertKind.ProjectCommitmentWithdrawn or
-            AlertKind.ProjectSpotOpened => AlertEmailGroup.RequestsAndMessages,
+            AlertKind.ProjectSpotOpened or
+            AlertKind.ListingAvailableAgain => AlertEmailGroup.RequestsAndMessages,
 
         AlertKind.HandoverConfirmed or
             AlertKind.LoanStarted or
@@ -205,6 +206,7 @@ internal static class AlertEmailContent
         AlertKind.ProjectWaitlistJoined => $"{who} joined the waiting list for your project: {title}",
         AlertKind.ProjectCommitmentWithdrawn => $"{who} withdrew from your project: {title}",
         AlertKind.ProjectSpotOpened => $"A volunteer place opened up on a project you are waiting for: {title}",
+        AlertKind.ListingAvailableAgain => $"An item you registered interest in is available again: {title}",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown alert kind.")
     };
 
@@ -216,7 +218,7 @@ internal static class AlertEmailContent
             or AlertKind.OrderCancelled or AlertKind.PaymentRecorded or AlertKind.PaymentUndone or AlertKind.CreditNoteIssued
             or AlertKind.PaymentOverdue or AlertKind.HoldSuggested or AlertKind.ReceiptConfirmed or AlertKind.DisputeRaised or AlertKind.DisputeMessage
             or AlertKind.DisputeClosing or AlertKind.DisputeClosed or AlertKind.PurchaseWithdrawn or AlertKind.RatingAsked => $"/orders/{subjectId}",
-        AlertKind.ListingChanged => $"/listings/{subjectId}",
+        AlertKind.ListingChanged or AlertKind.ListingAvailableAgain => $"/listings/{subjectId}",
         AlertKind.ReportUpheld or AlertKind.ReportDismissed or AlertKind.OwnListingTakenDown or AlertKind.OwnRatingTakenDown
             or AlertKind.WarningReceived =>
             $"/reports/{subjectId}",

@@ -106,6 +106,14 @@ public sealed class DetailsModel(CoopMarketApiClient apiClient, MemberStanding s
             id, await apiClient.SetAvailabilityAsync(id, isAvailable, cancellationToken),
             RedirectToPage(new { id }), cancellationToken);
 
+    public async Task<IActionResult> OnPostInterestAsync(Guid id, bool register, CancellationToken cancellationToken) =>
+        await FinishAsync(
+            id,
+            register
+                ? await apiClient.RegisterInterestAsync(id, cancellationToken)
+                : await apiClient.WithdrawInterestAsync(id, cancellationToken),
+            RedirectToPage(new { id }), cancellationToken);
+
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(
             id, await apiClient.DeleteListingAsync(id, cancellationToken), RedirectToPage("/Index"), cancellationToken);

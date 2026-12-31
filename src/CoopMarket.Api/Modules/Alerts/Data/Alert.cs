@@ -227,7 +227,10 @@ public enum AlertKind
     ProjectCommitmentWithdrawn = 82,
 
     /// <summary>For waitlisted members. A place opened up on a previously full project.</summary>
-    ProjectSpotOpened = 83
+    ProjectSpotOpened = 83,
+
+    /// <summary>For members who registered interest in an on-loan item. The loan closed and the item is available again.</summary>
+    ListingAvailableAgain = 84
 }
 
 /// <summary>Something a member should know about.</summary>
