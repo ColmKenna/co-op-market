@@ -89,6 +89,20 @@
             <section class="card">
                 <h2>You are committed</h2>
                 <p>You have committed to help with this project.</p>
+                @if (project.CanWithdraw && !Model.IsSuspended)
+                {
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Withdraw commitment",
+                        Consequence: "This releases your place and lets the organiser know so they can find a replacement.",
+                        ConfirmText: "Confirm withdrawal",
+                        Handler: "Withdraw",
+                        RouteValues: new Dictionary<string, string> { ["id"] = project.Id.ToString() },
+                        IsPrimary: false)' />
+                }
+                else if (project.HasDatePassed && project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed)
+                {
+                    <p>This project's date has already passed, so you can no longer withdraw online. Please contact @(project.OrganiserName == "A former member" ? "the project organiser" : project.OrganiserName)@if (project.OrganiserName != "A former member" && User.Identity?.IsAuthenticated == true){<text> (<a asp-page="/Members/Profile" asp-route-id="@project.OrganiserId">view profile</a>)</text>}.</p>
+                }
             </section>
         }
         else if (project.YourCommitmentStatus == CommitmentStatus.Waitlisted)
@@ -106,6 +120,12 @@
                             <span id="note-error" asp-validation-for="Note"></span>
                         </div>
                         <div><button type="submit" class="btn btn-primary">Commit to help</button></div>
+                    </form>
+                }
+                @if (project.CanWithdraw && !Model.IsSuspended)
+                {
+                    <form method="post" asp-page-handler="Withdraw" asp-route-id="@project.Id">
+                        <button type="submit" class="btn btn-secondary">Leave waiting list</button>
                     </form>
                 }
             </section>

@@ -81,8 +81,8 @@ internal sealed record ProjectResponse(
     bool IsFullySubscribed, bool HasDatePassed, DateTimeOffset PublishedAtUtc, DateTimeOffset? ClosedAtUtc,
     Guid OrganiserId, string OrganiserName, bool IsYours, int? DistanceKm,
     ReviewSummary? Reviews, VerificationSummary? Verification, int VouchCount,
-    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanJoinWaitlist, int WaitlistCount,
-    bool CanClose, bool CanCancel, bool CanReview,
+    CommitmentStatus? YourCommitmentStatus, bool CanCommit, bool CanJoinWaitlist, bool CanWithdraw,
+    int WaitlistCount, bool CanClose, bool CanCancel, bool CanReview,
     IReadOnlyList<ProjectReviewTargetResponse> ReviewTargets,
     IReadOnlyList<ProjectVolunteerResponse> Volunteers)
 {
@@ -103,6 +103,9 @@ internal sealed record ProjectResponse(
                                !hasDatePassed && isFullySubscribed &&
                                project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed &&
                                yourCommitmentStatus is not (CommitmentStatus.Committed or CommitmentStatus.Waitlisted);
+        bool canWithdraw = viewer is { IsSuspended: false } && !isYours && !hasDatePassed &&
+                           project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed &&
+                           yourCommitmentStatus is CommitmentStatus.Committed or CommitmentStatus.Waitlisted;
         bool canClose = isYours && project.CanClose(today);
         bool canCancel = isYours && project.Status is ProjectStatus.Open or ProjectStatus.FullySubscribed;
         bool canReview = project.Status == ProjectStatus.Closed && isParticipant;
@@ -113,7 +116,7 @@ internal sealed record ProjectResponse(
             isFullySubscribed, hasDatePassed, project.PublishedAtUtc, project.ClosedAtUtc,
             organiser.Id, organiser.DisplayName, isYours, organiser.DistanceKmFrom(viewer),
             reviews.GetValueOrDefault(organiser.Id), verified.GetValueOrDefault(organiser.Id), vouchCount,
-            yourCommitmentStatus, canCommit, canJoinWaitlist, waitlistCount,
+            yourCommitmentStatus, canCommit, canJoinWaitlist, canWithdraw, waitlistCount,
             canClose, canCancel, canReview, reviewTargets, volunteers);
     }
 }

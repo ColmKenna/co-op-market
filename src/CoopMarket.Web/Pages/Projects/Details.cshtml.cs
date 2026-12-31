@@ -60,6 +60,9 @@ public sealed class DetailsModel(
     public async Task<IActionResult> OnPostWaitlistAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.JoinProjectWaitlistAsync(id, Note, cancellationToken), cancellationToken);
 
+    public async Task<IActionResult> OnPostWithdrawAsync(Guid id, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.WithdrawProjectCommitmentAsync(id, cancellationToken), cancellationToken);
+
     public async Task<IActionResult> OnPostCloseAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.CloseProjectAsync(id, cancellationToken), cancellationToken);
 

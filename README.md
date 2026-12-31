@@ -14,7 +14,7 @@ The website (`CoopMarket.Web`) signs members in and calls the API (`CoopMarket.A
 
 A member can ask to borrow an item or collect produce. Its owner says yes or no, and both follow what happens on their activity page. After a yes, the two write to each other and agree terms, or end it. If the terms include money, whoever asked pays it by card before anything changes hands. Once both confirm that an item changed hands, it is on loan until its owner confirms the return. Afterwards, the two can review each other.
 
-Members can also start local **community projects** with a date, area and number of volunteers needed. Once enough volunteers commit, the project is marked fully subscribed. After the project date passes, the organiser can close it so everyone who took part can review each other.
+Members can also start local **community projects** with a date, area and number of volunteers needed. Once enough volunteers commit, the project is marked fully subscribed and offers a waiting list. Organisers can view committed and waitlisted volunteers or cancel a project, and volunteers can withdraw up to the project date (which reopens the place and alerts the waiting list). After the project date passes, the organiser can close it so everyone who took part can review each other.
 
 > [!IMPORTANT]
 > Duende IdentityServer is a commercial product. It is free for development and testing, but production use usually needs a paid license. See [License](#license).

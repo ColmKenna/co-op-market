@@ -22,6 +22,7 @@ internal static class ProjectEndpoints
         projects.MapGet("/{id:guid}", GetAsync).AllowAnonymous();
         projects.MapPut("/{id:guid}", PublishAsync);
         projects.MapPost("/{id:guid}/commitments", CommitAsync);
+        projects.MapDelete("/{id:guid}/commitments/mine", WithdrawAsync);
         projects.MapPost("/{id:guid}/waitlist", JoinWaitlistAsync);
         projects.MapPost("/{id:guid}/close", CloseAsync);
         projects.MapPost("/{id:guid}/cancel", CancelAsync);
@@ -254,6 +255,24 @@ internal static class ProjectEndpoints
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Project full",
                 detail: "This project is fully subscribed."),
+            _ => Results.Conflict()
+        };
+    }
+
+    private static async Task<IResult> WithdrawAsync(
+        Guid id, ClaimsPrincipal user, Projects projects, IMemberDirectory members, CancellationToken cancellationToken)
+    {
+        if (await members.FindAsync(user, cancellationToken) is not { IsSuspended: false, Id: var memberId })
+            return Results.Forbid();
+
+        return await projects.WithdrawAsync(id, memberId, cancellationToken) switch
+        {
+            WithdrawOutcome.Withdrawn => Results.NoContent(),
+            WithdrawOutcome.NotFound => Results.NotFound(),
+            WithdrawOutcome.DatePassed => Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Project date has passed",
+                detail: "This project's date has already passed, so you can no longer withdraw online. Please contact the project organiser."),
             _ => Results.Conflict()
         };
     }

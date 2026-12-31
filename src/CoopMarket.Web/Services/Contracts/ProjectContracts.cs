@@ -62,4 +62,4 @@ public sealed record ProjectDto(
     CommitmentStatus? YourCommitmentStatus = null, bool CanCommit = false, bool CanClose = false,
     bool CanReview = false, IReadOnlyList<ProjectReviewTargetDto>? ReviewTargets = null,
     bool CanCancel = false, IReadOnlyList<ProjectVolunteerDto>? Volunteers = null,
-    bool CanJoinWaitlist = false, int WaitlistCount = 0);
+    bool CanJoinWaitlist = false, int WaitlistCount = 0, bool CanWithdraw = false);

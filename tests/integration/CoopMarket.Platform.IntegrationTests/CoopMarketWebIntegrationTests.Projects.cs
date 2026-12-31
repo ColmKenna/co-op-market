@@ -242,4 +242,46 @@ public sealed partial class CoopMarketWebIntegrationTests
         Assert.Contains("Your community projects", indexHtml);
         Assert.Contains("On waiting list", indexHtml);
     }
+
+    [Fact]
+    public async Task Should_AllowWithdrawalBeforeDate_And_RefuseAfterProjectDate()
+    {
+        string committedJson = OpenProjectJson
+            .Replace("\"canCommit\":true", "\"canCommit\":false")
+            .Replace("\"reviewTargets\":[]", "\"reviewTargets\":[],\"yourCommitmentStatus\":\"Committed\",\"canWithdraw\":true");
+        using var api = new StubApi(HttpStatusCode.OK, committedJson)
+        {
+            Statuses = { [$"/api/v1{ProjectPath}/commitments/mine"] = HttpStatusCode.NoContent }
+        };
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> factory = CreateFactory(api);
+        using HttpClient client = CreateClient(factory, "bob|api||Bob");
+
+        string upcomingHtml = await client.GetStringAsync(ProjectPath);
+        Assert.Contains("Withdraw commitment", upcomingHtml);
+
+        (HttpStatusCode status, _) = await PostFormAsync(
+            api, ProjectPath, ProjectPath + "?handler=Withdraw", new(), "bob|api||Bob");
+        Assert.Equal(HttpStatusCode.Redirect, status);
+        Assert.Contains($"DELETE /api/v1{ProjectPath}/commitments/mine", api.Requests);
+
+        string pastJson = committedJson
+            .Replace("\"hasDatePassed\":false", "\"hasDatePassed\":true")
+            .Replace("\"canWithdraw\":true", "\"canWithdraw\":false");
+        using var pastApi = new StubApi(HttpStatusCode.OK, pastJson);
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> pastFactory = CreateFactory(pastApi);
+        using HttpClient pastClient = CreateClient(pastFactory, "bob|api||Bob");
+        string pastHtml = await pastClient.GetStringAsync(ProjectPath);
+        Assert.DoesNotContain("Withdraw commitment", pastHtml);
+        Assert.Contains("Please contact", pastHtml);
+        Assert.Contains("Ally", pastHtml);
+
+        string reopenedWaitlistJson = OpenProjectJson
+            .Replace("\"reviewTargets\":[]", "\"reviewTargets\":[],\"yourCommitmentStatus\":\"Waitlisted\",\"canWithdraw\":true");
+        using var reopenedApi = new StubApi(HttpStatusCode.OK, reopenedWaitlistJson);
+        await using WebApplicationFactory<CoopMarketWebEntryPoint> reopenedFactory = CreateFactory(reopenedApi);
+        using HttpClient reopenedClient = CreateClient(reopenedFactory, "bob|api||Bob");
+        string reopenedHtml = await reopenedClient.GetStringAsync(ProjectPath);
+        Assert.Contains("Commit to help", reopenedHtml);
+        Assert.Contains("Leave waiting list", reopenedHtml);
+    }
 }

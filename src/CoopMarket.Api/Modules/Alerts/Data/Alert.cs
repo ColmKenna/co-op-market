@@ -221,7 +221,13 @@ public enum AlertKind
     ProjectCancelled = 80,
 
     /// <summary>For a project organiser. A member joined the waiting list for a full project.</summary>
-    ProjectWaitlistJoined = 81
+    ProjectWaitlistJoined = 81,
+
+    /// <summary>For a project organiser. A volunteer withdrew their commitment before the project date.</summary>
+    ProjectCommitmentWithdrawn = 82,
+
+    /// <summary>For waitlisted members. A place opened up on a previously full project.</summary>
+    ProjectSpotOpened = 83
 }
 
 /// <summary>Something a member should know about.</summary>

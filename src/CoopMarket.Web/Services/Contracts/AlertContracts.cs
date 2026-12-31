@@ -87,7 +87,9 @@ public enum AlertKind
     ProjectClosed,
     ProjectReviewReceived,
     ProjectCancelled,
-    ProjectWaitlistJoined
+    ProjectWaitlistJoined,
+    ProjectCommitmentWithdrawn,
+    ProjectSpotOpened
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,

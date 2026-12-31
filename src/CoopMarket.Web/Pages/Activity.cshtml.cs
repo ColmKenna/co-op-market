@@ -132,6 +132,8 @@ public sealed class ActivityModel(
             AlertKind.ProjectReviewReceived => $"{who} reviewed you after the project: {alert.Title}",
             AlertKind.ProjectCancelled => $"{who} cancelled the project: {alert.Title}",
             AlertKind.ProjectWaitlistJoined => $"{who} joined the waiting list for your project: {alert.Title}",
+            AlertKind.ProjectCommitmentWithdrawn => $"{who} withdrew from your project: {alert.Title}",
+            AlertKind.ProjectSpotOpened => $"A volunteer place opened up on a project you are waiting for: {alert.Title}",
             _ => alert.Title
         };
     }
@@ -182,7 +184,8 @@ public sealed class ActivityModel(
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
                 "/Commerce/Wholesalers",
             AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
-                AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined =>
+                AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
+                AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>
                 "/Projects/Details",
             _ => "/Requests/Details"
         };

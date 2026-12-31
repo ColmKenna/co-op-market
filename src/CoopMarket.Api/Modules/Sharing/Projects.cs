@@ -42,6 +42,15 @@ internal enum WaitlistOutcome
     CannotWaitlistSelf
 }
 
+internal enum WithdrawOutcome
+{
+    Withdrawn,
+    NotFound,
+    NotCommitted,
+    NotOpen,
+    DatePassed
+}
+
 internal sealed record MemberCommitmentSummary(
     Guid ProjectId, string Title, DateOnly ProjectDate, string Area,
     int VolunteersNeeded, int CommittedCount, ProjectStatus ProjectStatus, CommitmentStatus CommitmentStatus);
@@ -244,6 +253,85 @@ internal sealed class Projects(SharingDbContext db, AlertSender<SharingDbContext
              project.Id, project.Title, project.ProjectDate, project.Area.Name,
              project.VolunteersNeeded, project.CommittedCount, project.Status, commitment.Status))
         .ToListAsync(cancellationToken);
+
+    public async Task<WithdrawOutcome> WithdrawAsync(
+        Guid projectId, Guid memberId, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; attempt < MaxConcurrencyAttempts; attempt++)
+        {
+            CommunityProject? project = await db.Projects
+                .SingleOrDefaultAsync(candidate => candidate.Id == projectId, cancellationToken);
+            if (project is null)
+                return WithdrawOutcome.NotFound;
+
+            VolunteerCommitment? commitment = await db.VolunteerCommitments
+                .SingleOrDefaultAsync(
+                    row => row.ProjectId == projectId && row.MemberId == memberId,
+                    cancellationToken);
+            if (commitment is null || commitment.Status is not (CommitmentStatus.Committed or CommitmentStatus.Waitlisted))
+                return WithdrawOutcome.NotCommitted;
+            if (project.Status is ProjectStatus.Closed or ProjectStatus.Cancelled)
+                return WithdrawOutcome.NotOpen;
+            if (project.ProjectDate < Today)
+                return WithdrawOutcome.DatePassed;
+
+            DateTimeOffset now = clock.GetUtcNow();
+            bool wasCommitted = commitment.Status == CommitmentStatus.Committed;
+            bool wasFull = project.IsFullySubscribed;
+            commitment.Status = CommitmentStatus.Withdrawn;
+            commitment.UpdatedAtUtc = now;
+
+            if (wasCommitted)
+            {
+                project.CommittedCount = Math.Max(0, project.CommittedCount - 1);
+                if (project.Status == ProjectStatus.FullySubscribed && project.CommittedCount < project.VolunteersNeeded)
+                    project.Status = ProjectStatus.Open;
+
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = project.OrganiserId,
+                    Kind = AlertKind.ProjectCommitmentWithdrawn,
+                    SubjectId = project.Id,
+                    Title = project.Title,
+                    ActorId = memberId,
+                    CreatedAtUtc = now
+                });
+
+                if (wasFull && project.Status == ProjectStatus.Open)
+                {
+                    List<Guid> waitlisted = await db.VolunteerCommitments.AsNoTracking()
+                        .Where(row => row.ProjectId == projectId && row.Status == CommitmentStatus.Waitlisted)
+                        .Select(row => row.MemberId)
+                        .ToListAsync(cancellationToken);
+                    db.OutgoingAlerts.AddRange(waitlisted.Select(waitlistedId => new OutgoingAlert
+                    {
+                        MemberId = waitlistedId,
+                        Kind = AlertKind.ProjectSpotOpened,
+                        SubjectId = project.Id,
+                        Title = project.Title,
+                        ActorId = null,
+                        CreatedAtUtc = now
+                    }));
+                }
+            }
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            if (wasCommitted)
+                await alerts.DeliverAsync(cancellationToken);
+            return WithdrawOutcome.Withdrawn;
+        }
+
+        return WithdrawOutcome.NotOpen;
+    }
 
     public async Task<WaitlistOutcome> JoinWaitlistAsync(
         Guid projectId, Guid memberId, string? note, CancellationToken cancellationToken)

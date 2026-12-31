@@ -370,6 +370,49 @@ public sealed class ProjectTests : IAsyncLifetime
         Assert.Contains("ProjectWaitlistJoined", await AlertKindsAsync(_alice));
     }
 
+    [Fact]
+    public async Task Should_ReopenSpotAndAlertWaitlistOnWithdraw_And_RefuseAfterProjectDate()
+    {
+        Guid id = Guid.NewGuid();
+        await PublishAsync(_alice, id, ProjectBody(title: "Beach clean", daysAhead: 2, place: "Cork", volunteersNeeded: 1));
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _carol.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { })).StatusCode);
+
+        // Bob withdraws before project date: organiser is alerted, spot reopens, waitlist is alerted.
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.DeleteAsync($"/api/v1/projects/{id}/commitments/mine")).StatusCode);
+        JsonElement reopened = await _carol.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal("Open", reopened.GetProperty("status").GetString());
+        Assert.Equal(0, reopened.GetProperty("committedCount").GetInt32());
+        Assert.Equal(1, reopened.GetProperty("remainingNeed").GetInt32());
+        Assert.True(reopened.GetProperty("canCommit").GetBoolean());
+        Assert.True(reopened.GetProperty("canWithdraw").GetBoolean());
+        Assert.Contains("ProjectCommitmentWithdrawn", await AlertKindsAsync(_alice));
+        Assert.Contains("ProjectSpotOpened", await AlertKindsAsync(_carol));
+
+        // Waitlisted Carol commits to claim the reopened spot.
+        Assert.Equal(HttpStatusCode.NoContent, (await _carol.PostAsJsonAsync($"/api/v1/projects/{id}/commitments", new { })).StatusCode);
+        JsonElement claimed = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal("FullySubscribed", claimed.GetProperty("status").GetString());
+        Assert.Equal(1, claimed.GetProperty("committedCount").GetInt32());
+
+        // Leaving waitlist before project date does not affect committedCount or alert spot opened.
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.PostAsJsonAsync($"/api/v1/projects/{id}/waitlist", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _bob.DeleteAsync($"/api/v1/projects/{id}/commitments/mine")).StatusCode);
+        JsonElement afterWaitlistLeave = await _alice.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal(1, afterWaitlistLeave.GetProperty("committedCount").GetInt32());
+        Assert.Equal(0, afterWaitlistLeave.GetProperty("waitlistCount").GetInt32());
+
+        // Once project date passes, withdrawal is refused and directs volunteer to contact the organiser.
+        _clock.Advance(TimeSpan.FromDays(3));
+        using HttpResponseMessage lateWithdraw = await _carol.DeleteAsync($"/api/v1/projects/{id}/commitments/mine");
+        Assert.Equal(HttpStatusCode.Conflict, lateWithdraw.StatusCode);
+        Assert.Contains("contact the project organiser", await lateWithdraw.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+
+        JsonElement stillCommitted = await _carol.GetFromJsonAsync<JsonElement>($"/api/v1/projects/{id}");
+        Assert.Equal("Committed", stillCommitted.GetProperty("yourCommitmentStatus").GetString());
+        Assert.Equal(1, stillCommitted.GetProperty("committedCount").GetInt32());
+    }
+
     private object ProjectBody(
         string title = "Community clean-up", string description = "Bring gloves.", int daysAhead = 7,
         string place = "Cork", int volunteersNeeded = 3) => new
