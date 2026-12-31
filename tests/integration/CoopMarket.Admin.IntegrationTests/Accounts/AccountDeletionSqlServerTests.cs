@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CoopMarket.Admin.IntegrationTests.Accounts;
 
@@ -214,6 +215,61 @@ public sealed class AccountDeletionSqlServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Should_NotSendTheEmailAgain_When_TheServerStopsHalfway()
+    {
+        FakeTimeProvider clock = NewClock();
+        using var sender = ActivatorUtilities.CreateInstance<DeletionNoticeSender>(_site.Services, clock);
+        string[] addresses = await AddNoticesAsync(clock);
+        using var stop = new CancellationTokenSource();
+        _mailbox.WhileSending = stop.CancelAsync;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sender.SendWaitingAsync(stop.Token));
+        _mailbox.WhileSending = null;
+        clock.Advance(TimeSpan.FromMinutes(11));
+        await sender.SendWaitingAsync(CancellationToken.None);
+
+        Assert.Equal(addresses, _mailbox.Sent.Select(email => email.To).Order());
+    }
+
+    [Fact]
+    public async Task Should_KeepAnEmailFromOtherServers_When_TheEmailsBeforeItTookLong()
+    {
+        FakeTimeProvider clock = NewClock();
+        using var sender = ActivatorUtilities.CreateInstance<DeletionNoticeSender>(_site.Services, clock);
+        string[] addresses = await AddNoticesAsync(clock);
+        _mailbox.WhileSending = () =>
+        {
+            clock.Advance(TimeSpan.FromMinutes(20));
+            _mailbox.WhileSending = () =>
+            {
+                _mailbox.WhileSending = null;
+                return sender.SendWaitingAsync(CancellationToken.None); // another server, while the second email is on its way
+            };
+            return Task.CompletedTask;
+        };
+
+        await sender.SendWaitingAsync(CancellationToken.None);
+
+        Assert.Equal(addresses, _mailbox.Sent.Select(email => email.To).Order());
+    }
+
+    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero));
+
+    /// <returns>The two addresses that have to hear that their account is deleted.</returns>
+    private async Task<string[]> AddNoticesAsync(TimeProvider clock)
+    {
+        DateTime dueAtUtc = clock.GetUtcNow().UtcDateTime;
+        string[] addresses = [$"a-{Email}", $"b-{Email}"];
+        await RunAsync<ApplicationDbContext>(db =>
+        {
+            db.DeletionNotices.AddRange(addresses.Select(address =>
+                new DeletionNotice { Email = address, CreatedAtUtc = dueAtUtc, DueAtUtc = dueAtUtc }));
+            return db.SaveChangesAsync();
+        });
+        return addresses;
+    }
+
+    [Fact]
     public async Task Should_KeepTheAccount_When_SomethingFailsHalfway()
     {
         string id = await CreateMemberAsync();
@@ -401,12 +457,16 @@ public sealed class AccountDeletionSqlServerTests : IAsyncLifetime
         public List<EmailMessage> Sent { get; } = [];
         public bool IsDown { get; set; }
 
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        /// <summary>What happens elsewhere while an email is on its way.</summary>
+        public Func<Task>? WhileSending { get; set; }
+
+        public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
         {
             if (IsDown)
                 throw new IOException("The mail server is down.");
+            if (WhileSending is { } happens)
+                await happens();
             Sent.Add(message);
-            return Task.CompletedTask;
         }
     }
 }
