@@ -23,6 +23,10 @@ internal sealed record BuyerDebt(decimal Owed, int Invoices, DateOnly OldestOn);
 
 internal sealed class BuyerAccounts(OrderingDbContext db) : IBuyerAccounts
 {
+    public Task<HashSet<Guid>> PreviousSellersAsync(Guid buyerId, CommerceRole role, CancellationToken token) =>
+        db.Orders.AsNoTracking().Where(o => o.BuyerId == buyerId && o.BuyerRole == role)
+            .Select(o => o.BusinessId).Distinct().ToHashSetAsync(token);
+
     public Task<HashSet<Guid>> FindSellersBlockingAsync(Guid buyerId, CancellationToken token) =>
         db.BuyerAccounts.Where(account => account.BuyerId == buyerId && account.Status == BuyerStatus.Blocked)
             .Select(account => account.BusinessId).ToHashSetAsync(token);

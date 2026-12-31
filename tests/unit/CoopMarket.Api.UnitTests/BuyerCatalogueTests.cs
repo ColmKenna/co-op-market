@@ -381,7 +381,7 @@ public sealed class BuyerCatalogueTests
         BuyerSellers visible = new(new StubCommerceDirectory(), new StubBuyerAccounts());
         using var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
         using var tree = new CategoryTreeCache(memory);
-        object?[] args = [input, context, db, visible, new StubRatings(), members, new FakeTimeProvider(), tree, CancellationToken.None];
+        object?[] args = [input, context, db, visible, new StubRatings(), members, new FakeTimeProvider(), tree, null, CancellationToken.None];
         return await (Task<IResult>)method.Invoke(null, args)!;
     }
 

@@ -57,7 +57,8 @@ public sealed class CatalogueSearchPageTests
         CategoryDto[] categories = [.. Enumerable.Range(1, roots)
             .Select(i => new CategoryDto(Guid.NewGuid(), $"Root {i}", PopularityRank: roots - i + 1))];
         var child = new CategoryDto(Guid.NewGuid(), "Child", ParentId: categories[0].Id);
-        using var client = new CataloguePageTestClient(_ => Json(new SearchPageDto([], 0, false, [], [.. categories, child], sellers)));
+        SellerFilterDto[] options = [.. Enumerable.Range(1, sellers).Select(i => new SellerFilterDto(Guid.NewGuid(), $"Shop {i}", false))];
+        using var client = new CataloguePageTestClient(_ => Json(new SearchPageDto([], 0, false, [], [.. categories, child], options)));
         var page = Page(new IndexModel(client.Api), "?q=eggs&sort=price");
         Assert.IsType<PageResult>(await page.OnGetAsync(2, default));
         Assert.Equal(categories[^1], page.Roots[0]);

@@ -21,6 +21,9 @@ public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configur
     public CategoryDto[] Roots { get; private set; } = [];
     public int CategorySlots { get; private set; }
     public int SellerSlots { get; private set; }
+    public SellerFilterDto[] Sellers { get; private set; } = [];
+    public HashSet<Guid> SelectedSellers { get; } = [];
+    public string SellerName(Guid id) => Sellers.FirstOrDefault(s => s.Id == id)?.Name ?? "Unavailable seller";
     public string[] Counties { get; private set; } = [];
     public int Number { get; private set; }
     public bool HasFilterErrors => !ModelState.IsValid;
@@ -51,7 +54,8 @@ public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configur
         _ => value ?? ""
     };
 
-    public QueryString Query(string? remove = null, int number = 1, bool clear = false, Guid? category = null)
+    public QueryString Query(string? remove = null, int number = 1, bool clear = false, Guid? category = null,
+        Guid? removeSeller = null)
     {
         var values = _values.Where(x => x.Key != remove && (!clear || x.Key is "q" or "sort"))
             .ToDictionary(x => x.Key, x => x.Value);
@@ -59,7 +63,12 @@ public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configur
             values["category"] = id.ToString();
         if (number > 1)
             values["number"] = number.ToString(CultureInfo.InvariantCulture);
-        return QueryString.Create(values);
+        var query = QueryString.Create(values);
+        if (!clear)
+            foreach (Guid seller in SelectedSellers)
+                if (seller != removeSeller)
+                    query = query.Add("business", seller.ToString());
+        return query;
     }
 
     public async Task<IActionResult> OnGetAsync(int? number, CancellationToken token)
@@ -86,6 +95,14 @@ public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configur
         foreach (var field in Fields)
             if (Request.Query[field].ToString().Trim() is { Length: > 0 } value)
                 _values[field] = value;
+
+        foreach (string? seller in Request.Query["business"])
+        {
+            if (Guid.TryParse(seller, out Guid id))
+                SelectedSellers.Add(id);
+            else
+                ModelState.TryAddModelError("business", "Choose a seller from the list.");
+        }
 
         // A malformed query value would fail API parameter binding before it can return field errors.
         CheckFilterFormats();
@@ -123,7 +140,8 @@ public sealed class IndexModel(CoopMarketApiClient api, IConfiguration? configur
         // The two configured baselines together cap the collapsed sidebar. Only roots use slots.
         int categories = Math.Clamp(configuration?.GetValue("CatalogueFilters:CategorySlots", 5) ?? 5, 1, 100);
         int sellers = Math.Clamp(configuration?.GetValue("CatalogueFilters:SellerSlots", 5) ?? 5, 1, 100);
-        CategorySlots = categories + Math.Max(0, sellers - (options?.SellerCount ?? 0));
+        Sellers = options?.Sellers ?? [];
+        CategorySlots = categories + Math.Max(0, sellers - Sellers.Length);
         SellerSlots = sellers + Math.Max(0, categories - Roots.Length);
         return null;
     }

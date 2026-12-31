@@ -55,8 +55,9 @@ public sealed record DeliveryDto(Guid Version, bool Collection, Dictionary<strin
 
 public sealed record SearchCardDto(Guid Id, string Name, Guid ImageId, string Seller, CommerceRole SellerRole,
     decimal? Rating, decimal UnitPrice, string VatLabel, bool Sale, string Unit, int MinimumOrderQuantity, string StockStatus);
+public sealed record SellerFilterDto(Guid Id, string Name, bool Previous);
 public sealed record SearchPageDto(SearchCardDto[] Products, int Total, bool HasMore, string[] Counties, CategoryDto[] Categories,
-    int SellerCount = 0);
+    SellerFilterDto[]? Sellers = null);
 
 public sealed record SellerDto(Guid Id, CommerceRole Role, string Name, string ContactEmail, bool IsNotVatRegistered,
     string? VatNumber, string AddressLine1, string? AddressLine2, string Place, string? Postcode, DateTimeOffset JoinedAtUtc,

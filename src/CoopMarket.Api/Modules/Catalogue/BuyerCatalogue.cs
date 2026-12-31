@@ -17,6 +17,7 @@ internal sealed record SearchCard(Guid Id, string Name, Guid ImageId, string Sel
 internal static class BuyerCatalogue
 {
     private const int PageSize = 24;
+    private sealed record SellerFilter(Guid Id, string Name, bool Previous);
     private sealed record SellerKey(Guid BusinessId, int SellerRole, bool NoVat, [property: Precision(9, 4)] decimal? Rating);
 
     internal sealed class PricedProduct
@@ -75,7 +76,8 @@ internal static class BuyerCatalogue
     }
 
     private static async Task<IResult> SearchAsync([AsParameters] SearchInput input, HttpContext context,
-        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock, CategoryTreeCache tree, CancellationToken token)
+        CatalogueDbContext db, BuyerSellers visible, IRatings ratings, IMemberDirectory members, TimeProvider clock,
+        CategoryTreeCache tree, BuyerAccounts accounts, CancellationToken token)
     {
         if (context.GetActiveCommerceRole() is not { } role || await members.FindAsync(context.User, token) is not { } member)
             return Results.Forbid();
@@ -88,8 +90,14 @@ internal static class BuyerCatalogue
         var paths = categories.Values.Select(c => new CategoryPath(c.Id, Ancestors(c, categories))).ToArray();
 
         var ranks = await CategoryHistory.RankRootsAsync(db, paths, token);
-        int sellerCount = groups.Where(g => sellers.ContainsKey((g.BusinessId, g.SellerRole)))
-            .Select(g => g.BusinessId).Distinct().Count();
+        HashSet<Guid> previous = await accounts.PreviousSellersAsync(member.Id, role, token);
+        SellerFilter[] options =
+        [
+            .. groups.Where(g => sellers.ContainsKey((g.BusinessId, g.SellerRole)))
+                .DistinctBy(g => g.BusinessId)
+                .Select(g => new SellerFilter(g.BusinessId, sellers[(g.BusinessId, g.SellerRole)].Name, previous.Contains(g.BusinessId)))
+                .OrderByDescending(s => s.Previous).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id)
+        ];
 
         string query = input.Q?.Trim() ?? "";
         var filtered = ApplyFilters(products, input, query, paths, db);
@@ -99,7 +107,7 @@ internal static class BuyerCatalogue
             .Where(s => input.Rating is null || s.Rating >= input.Rating).ToArray();
         int number = input.Number ?? 1;
         if (eligible.Length == 0)
-            return Results.Ok(SearchPage([], 0, number, paths, counts, ranks, sellerCount));
+            return Results.Ok(SearchPage([], 0, number, paths, counts, ranks, options));
 
         DateOnly today = Ireland.Today(clock);
         var (page, total) = await PageAsync(db, filtered, eligible, input, role, today, token);
@@ -108,7 +116,7 @@ internal static class BuyerCatalogue
         if (role is CommerceRole.Customer or CommerceRole.Retailer &&
             number == 1 && input.Category is { } category && counts.GetValueOrDefault(category) > 0)
             await CategoryHistory.RecordAsync(db, member.Id, role, category, token);
-        return Results.Ok(SearchPage([.. matches], total, number, paths, counts, ranks, sellerCount));
+        return Results.Ok(SearchPage([.. matches], total, number, paths, counts, ranks, options));
     }
 
     private static async Task<(IQueryable<Product> Page, int Total)> PageAsync(
@@ -251,6 +259,8 @@ internal static class BuyerCatalogue
             var ids = paths.Where(path => path.Chain.Any(c => c.Id == category)).Select(path => path.Id).ToArray();
             products = products.Where(p => ids.Contains(p.CategoryId));
         }
+        if (input.Business is { Length: > 0 } businesses)
+            products = products.Where(p => businesses.Contains(p.BusinessId));
         if (input.Moq is { } limit)
             products = products.Where(p => p.MinimumOrderQuantity <= limit);
         if (input.Stock is { } stock)
@@ -308,7 +318,7 @@ internal static class BuyerCatalogue
         (input.Rating is not { } minimum || rating >= minimum);
 
     private static object SearchPage(SearchCard[] page, int total, int number, CategoryPath[] paths,
-        Dictionary<Guid, int> counts, Dictionary<Guid, int> ranks, int sellerCount)
+        Dictionary<Guid, int> counts, Dictionary<Guid, int> ranks, SellerFilter[] options)
     {
         return new
         {
@@ -316,7 +326,7 @@ internal static class BuyerCatalogue
             Total = total,
             HasMore = number * PageSize < total,
             Counties = DeliveryEndpoints.Counties,
-            SellerCount = sellerCount,
+            Sellers = options,
             Categories = paths.Select(path => new
             {
                 path.Id,

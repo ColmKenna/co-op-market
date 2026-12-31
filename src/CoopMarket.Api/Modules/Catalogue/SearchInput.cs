@@ -1,7 +1,7 @@
 namespace CoopMarket.Api.Modules.Catalogue;
 
 internal sealed record SearchInput(string? Q, decimal? Min, decimal? Max, int? Moq, int? Rating, Guid? Category,
-    string? Seller, string? Stock, string? County, string? Sort, int? Number)
+    string? Seller, string? Stock, string? County, string? Sort, int? Number, Guid[]? Business = null)
 {
     private static readonly string[] ValidSellers = ["Wholesaler", "Retailer"];
     private static readonly string[] ValidStockValues = ["available", "out"];

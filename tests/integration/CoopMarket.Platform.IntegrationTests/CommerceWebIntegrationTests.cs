@@ -1158,6 +1158,45 @@ public sealed class CommerceWebIntegrationTests
             Assert.Contains(text, html);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_KeepMultipleSellersAcrossPagesAndExpandBothFilterLists(bool returning)
+    {
+        var sellers = Enumerable.Range(1, 7).Select(i => new SellerFilterDto(Guid.NewGuid(), $"Shop {i}", returning && i == 1)).ToArray();
+        var roots = Enumerable.Range(1, 7).Select(i => new CategoryDto(Guid.NewGuid(), $"Root {i}", $"Root {i}", null, 2, i)).ToArray();
+        CategoryDto child = new(Guid.NewGuid(), "Root 6 / Lemons", "Lemons", roots[5].Id, 2);
+        var products = Enumerable.Range(1, 4).Select(i => new
+        {
+            id = Guid.NewGuid(), name = $"Lemons {i}", seller = "Shop 1", sellerRole = "Retailer",
+            unitPrice = 3, vatLabel = "Includes VAT", unit = "bag", minimumOrderQuantity = 1,
+            stockStatus = "In stock", imageId = Guid.NewGuid()
+        });
+        string response = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            products, total = 60, hasMore = true, counties = new[] { "Cork" }, sellers, categories = roots.Append(child)
+        });
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                ["/api/v1/catalogue/products"] = (HttpStatusCode.OK, response)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string url = $"/catalogue?q=lemon&business={sellers[0].Id}&business={sellers[6].Id}";
+        string html = WebUtility.HtmlDecode(await client.GetStringAsync(url + "&number=2"));
+        Assert.Equal(returning, html.Contains("Previously ordered from", StringComparison.Ordinal));
+        Assert.Contains("See all categories", html);
+        Assert.Contains("See all retailers", html);
+        Assert.Contains("Remove Shop 7", html);
+        Assert.Contains($"/catalogue?q=lemon&business={sellers[0].Id}\"", html);
+        Assert.Contains($"/catalogue?q=lemon&number=3&business={sellers[0].Id}&business={sellers[6].Id}", html);
+        Assert.Contains($"category={child.Id}&business={sellers[0].Id}&business={sellers[6].Id}", html);
+    }
+
     [Fact]
     public async Task Should_KeepQueryAndSortWhenClearingFilters()
     {

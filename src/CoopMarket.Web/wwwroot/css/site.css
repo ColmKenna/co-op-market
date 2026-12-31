@@ -796,6 +796,8 @@ legend {
 .filter-options h2 { font-size: 1rem; margin: 0 0 0.4rem; }
 .filter-categories a { display: block; padding-block: 0.25rem; }
 .filter-categories [aria-current] { font-weight: 700; }
+.seller-options label { display: block; padding-block: 0.25rem; font-weight: normal; }
+.seller-options hr { width: 100%; border: 0; border-top: 1px solid var(--border); }
 .filter-more summary { cursor: pointer; color: var(--accent); padding-block: 0.5rem; }
 .filter-more[open] > summary span:first-child, .filter-more:not([open]) > summary span:last-child { display: none; }
 @media (min-width: 58rem) {

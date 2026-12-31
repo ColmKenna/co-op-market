@@ -118,6 +118,7 @@
                 {
                     <partial name="_CategoryFilter" model="Model" />
                 }
+                <partial name="_SellerFilter" model="Model" />
                 <div class="field">
                     <label for="stock">Availability</label>
                     <select id="stock" name="stock">
@@ -155,13 +156,18 @@
 <div class="catalogue-results">
 @if (Model.Results is { } results)
 {
-    @if (Model.Filters.Any())
+    @if (Model.Filters.Any() || Model.SelectedSellers.Count > 0)
     {
         <nav class="actions" aria-label="Active filters">
             @foreach (var (key, value) in Model.Filters)
             {
                 var label = Model.Label(key, value);
                 <a class="btn btn-secondary" href="/catalogue@(Model.Query(key))" aria-label="Remove @label">@label ×</a>
+            }
+            @foreach (Guid seller in Model.SelectedSellers)
+            {
+                string name = Model.SellerName(seller);
+                <a class="btn btn-secondary" href="/catalogue@(Model.Query(removeSeller: seller))" aria-label="Remove @name">@name ×</a>
             }
             <a href="/catalogue@(Model.Query(clear: true))">Clear all filters</a>
         </nav>

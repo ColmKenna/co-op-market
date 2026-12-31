@@ -1,0 +1,42 @@
+@model CoopMarket.Web.Pages.Catalogue.IndexModel
+@{
+    int previous = Model.Sellers.Count(s => s.Previous);
+    async Task ShowSellersAsync(int start, int end)
+    {
+        for (int i = start; i < end; i++)
+        {
+            var seller = Model.Sellers[i];
+            if (i == previous && previous > 0)
+            {
+                <hr />
+            }
+            <label>
+                <input type="checkbox" name="business" value="@seller.Id" checked="@Model.SelectedSellers.Contains(seller.Id)" />
+                @seller.Name
+            </label>
+        }
+    }
+}
+@if (Model.Sellers.Length > 0 || Model.SelectedSellers.Count > 0 || ViewData.ModelState.ContainsKey("business"))
+{
+    <fieldset class="field filter-options seller-options">
+        <legend>Sellers</legend>
+        @if (previous > 0)
+        {
+            <small class="hint">Previously ordered from</small>
+        }
+        @{ await ShowSellersAsync(0, Math.Min(Model.Sellers.Length, Model.SellerSlots)); }
+        @if (Model.Sellers.Length > Model.SellerSlots)
+        {
+            <details class="filter-more">
+                <summary><span>See all retailers</span><span>Show fewer retailers</span></summary>
+                @{ await ShowSellersAsync(Model.SellerSlots, Model.Sellers.Length); }
+            </details>
+        }
+        @foreach (Guid id in Model.SelectedSellers.Except(Model.Sellers.Select(s => s.Id)))
+        {
+            <label><input type="checkbox" name="business" value="@id" checked /> Unavailable seller</label>
+        }
+        @Html.ValidationMessage("business")
+    </fieldset>
+}

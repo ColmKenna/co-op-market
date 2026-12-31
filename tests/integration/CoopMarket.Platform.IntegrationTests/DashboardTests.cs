@@ -336,6 +336,33 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         }
     }
 
+    [Fact]
+    public async Task Should_PinPreviousVisibleSellersAndCombineSellerChoicesWithOtherFilters()
+    {
+        const string search = "/api/v1/catalogue/products";
+        JsonElement first = await ReadAsync(Bob, search, "Customer");
+        Assert.Equal([Farm, Bakery], Ids(first.GetProperty("sellers")));
+        Assert.All(first.GetProperty("sellers").EnumerateArray(), s => Assert.False(s.GetProperty("previous").GetBoolean()));
+
+        await OrderAsync(Bread, 1, Bakery);
+        JsonElement filtered = await ReadAsync(Bob, $"{search}?business={Bakery}", "Customer");
+        Assert.Equal([Bakery, Farm], Ids(filtered.GetProperty("sellers")));
+        Assert.True(filtered.GetProperty("sellers")[0].GetProperty("previous").GetBoolean());
+        Assert.Equal([Bread], Ids(filtered.GetProperty("products")));
+        JsonElement both = await ReadAsync(Bob, $"{search}?business={Bakery}&business={Farm}&moq=1");
+        Assert.Equal(new[] { Bread, Parsnips }.Order(), Ids(both.GetProperty("products")).Order());
+        Assert.Equal([Farm, Bakery], Ids((await ReadAsync(Bob, search, "Retailer")).GetProperty("sellers")));
+
+        await WithAsync<CommerceDbContext, int>(async db =>
+        {
+            (await db.Businesses.FindAsync(Bakery))!.IsHidden = true;
+            return await db.SaveChangesAsync();
+        });
+        JsonElement gone = await ReadAsync(Bob, $"{search}?business={Bakery}", "Customer");
+        Assert.Equal([Farm], Ids(gone.GetProperty("sellers")));
+        Assert.Empty(gone.GetProperty("products").EnumerateArray());
+    }
+
     private Task<Guid[]> AddCategoriesAsync(int count) =>
         WithAsync<CatalogueDbContext, Guid[]>(async db =>
         {
