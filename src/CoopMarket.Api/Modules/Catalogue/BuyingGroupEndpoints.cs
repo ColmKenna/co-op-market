@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Alerts;
+using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
@@ -160,11 +162,11 @@ internal static class BuyingGroupEndpoints
         });
 
     private static async Task<IResult> JoinAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
-        CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        return await ChangeAsync(db, id, clock, async group =>
+        var result = await ChangeAsync(db, id, clock, async group =>
         {
             var joined = db.BuyingGroupMembers.Where(m => m.GroupId == id);
             if (await joined.AnyAsync(m => m.MemberId == member.Id, token))
@@ -173,10 +175,18 @@ internal static class BuyingGroupEndpoints
             if (count >= group.TargetSize)
                 return Results.Conflict();
             db.BuyingGroupMembers.Add(new BuyingGroupMember { GroupId = id, MemberId = member.Id });
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = member.Id, Kind = AlertKind.BuyingGroupJoined, SubjectId = id,
+                Title = group.Name, CreatedAtUtc = clock.GetUtcNow()
+            });
             if (count + 1 == group.TargetSize)
                 group.Status = BuyingGroupStatus.Negotiating;
             return null;
         }, token);
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
     }
 
     private static async Task<IResult> SetPreferenceAsync(Guid id, Guid productId, bool preferred, ClaimsPrincipal user,

@@ -133,6 +133,7 @@ public sealed class ActivityModel(
             AlertKind.ClaimQuestion => $"A moderator has a question about a claim. Please answer it: {alert.Title}",
             AlertKind.ClaimDecided => $"A moderator decided the claim about: {alert.Title}",
             AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
+            AlertKind.BuyingGroupJoined => $"You joined the buying group · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -178,6 +179,7 @@ public sealed class ActivityModel(
     public static string PageFor(AlertDto alert) =>
         alert.Kind switch
         {
+            AlertKind.BuyingGroupJoined => "/BuyingGroups/Details",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

@@ -1800,7 +1800,7 @@ public sealed partial class CoopMarketWebIntegrationTests
     public async Task Should_ListEveryAlertAndMarkTheNewOnesSeen()
     {
         string[] kinds =
-            ["RequestReceived", "RequestAccepted", "RequestDeclined", "RequestExpired", "ListingChanged", "ListingRemoved"];
+            ["RequestReceived", "RequestAccepted", "RequestDeclined", "RequestExpired", "ListingChanged", "ListingRemoved", "BuyingGroupJoined"];
         string alerts = string.Join(",", kinds.Select((kind, i) => Alert(kind, i, isSeen: i > 0)));
         using var api = new StubApi(HttpStatusCode.OK, Profile)
         {
@@ -1826,6 +1826,7 @@ public sealed partial class CoopMarketWebIntegrationTests
                  })
             Assert.Contains($">{text}</a>", html);
         Assert.Contains($"href=\"{ListingPath}\"", html);
+        Assert.Contains($"href=\"/buying-groups/{RequestPath.Split('/')[2]}\">You joined the buying group · Ladder</a>", html);
         Assert.Equal(6, System.Text.RegularExpressions.Regex.Count(html, $"href=\"{RequestPath}\""));
         Assert.Contains(">Older</a>", html);
         Assert.Matches("<summary class=\"btn btn-secondary notifications-trigger\">\\s*Notifications\\s*<span class=\"count\">3<span class=\"sr-only\"> new</span></span>\\s*</summary>", html);

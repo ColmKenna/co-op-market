@@ -28,11 +28,6 @@ else
         @if (group.IsMember)
         {
             <p>@(group.IsOrganiser ? "You organise this group." : "You are a member of this group.")</p>
-            @if (details.PendingAction is { } action)
-            {
-                <p><strong>@CoopMarket.Web.Components.CustomerHome.GroupActionLabel(action, group.Name)</strong>
-                    @(details.ActionDueOn is { } due ? $" · Due {due:d MMM yyyy}" : "")</p>
-            }
             @if (details.Open)
             {
                 <div class="field">
@@ -52,6 +47,30 @@ else
             <p>This group is no longer accepting new members.</p>
         }
     </section>
+    @if (group.IsMember)
+    {
+        <section class="card" id="updates" aria-labelledby="updates-heading">
+            <h2 id="updates-heading">Group updates</h2>
+            @if (details.Open)
+            {
+                int remaining = group.TargetSize - group.MemberCount;
+                <p>@(remaining == 1 ? "One more member needed" : $"{remaining} more members needed") to start negotiations.</p>
+            }
+            else if (group.Status == "Negotiating")
+            {
+                <p>The group reached its target of @group.TargetSize members. Negotiations are underway.</p>
+            }
+            else
+            {
+                <p>Recruitment has ended. Group status · @group.Status</p>
+            }
+            @if (details.PendingAction is { } action)
+            {
+                <p><strong>@CoopMarket.Web.Components.CustomerHome.GroupActionLabel(action, group.Name)</strong>
+                    @(details.ActionDueOn is { } due ? $" · Due {due:d MMM yyyy}" : "")</p>
+            }
+        </section>
+    }
     @if (details.Open && group.IsMember && group.ProductId is null)
     {
         <section class="card">

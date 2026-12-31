@@ -69,6 +69,8 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         string path = $"{Groups}/{id}";
         Assert.Equal(HttpStatusCode.Forbidden, await PreferAsync(Alice, id, Bread));
         Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "BuyingGroupJoined");
         Assert.Equal(HttpStatusCode.BadRequest, await PreferAsync(Alice, id, Carrots));
         Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread));
         Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread));
@@ -80,6 +82,38 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread, false));
         Clock.Advance(TimeSpan.FromDays(11));
         Assert.Equal(HttpStatusCode.Conflict, await PreferAsync(Alice, id, Bread));
+    }
+
+    [Fact]
+    public async Task Should_ConfirmOnlyTheCustomerWhoWinsTheLastPlace()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid id = await CreateAsync(Bob, new
+        {
+            name = "Market box", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(3)
+        });
+        string path = $"{Groups}/{id}";
+        SwitchTo(Carol, "Retailer");
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Carol.PostAsync($"{path}/join", null)));
+        await ChooseRolesAsync(Carol, "Retailer", "Customer");
+        SwitchTo(Carol, "Customer");
+        HttpClient[] buyers = [Alice, Carol];
+        var results = await Task.WhenAll(buyers.Select(buyer => StatusOfAsync(buyer.PostAsync($"{path}/join", null))));
+        Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.Conflict], results.Order());
+        for (int i = 0; i < buyers.Length; i++)
+        {
+            bool joined = results[i] == HttpStatusCode.NoContent;
+            var group = (await buyers[i].GetFromJsonAsync<JsonElement>(path)).GetProperty("group");
+            Assert.Equal(joined, group.GetProperty("isMember").GetBoolean());
+            Assert.Equal("Negotiating", group.GetProperty("status").GetString());
+            Assert.Equal(2, group.GetProperty("memberCount").GetInt32());
+            var confirmations = (await AlertsAsync(buyers[i])).Select(Read).Where(a => a.Item1 == "BuyingGroupJoined");
+            if (joined)
+                Assert.Equal(("BuyingGroupJoined", id, "Market box", null), Assert.Single(confirmations));
+            else
+                Assert.Empty(confirmations);
+        }
     }
 
     [Fact]

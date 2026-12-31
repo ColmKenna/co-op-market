@@ -63,6 +63,16 @@ public sealed class AlertEmailTests
     }
 
     [Fact]
+    public void Should_LinkJoinConfirmationToTheBuyingGroup()
+    {
+        Guid group = Guid.NewGuid();
+        Assert.Equal(AlertEmailGroup.Business, AlertEmailContent.GroupFor(AlertKind.BuyingGroupJoined));
+        var email = AlertEmailContent.Format(AlertKind.BuyingGroupJoined, group, "Food club", null, "https://coop-market.example");
+        Assert.Contains("You joined the buying group · Food club", email.Subject);
+        Assert.Contains($"https://coop-market.example/buying-groups/{group}", email.Body);
+    }
+
+    [Fact]
     public void Should_HandleMissingActorName_Gracefully()
     {
         AlertEmailContentData formatted = AlertEmailContent.Format(

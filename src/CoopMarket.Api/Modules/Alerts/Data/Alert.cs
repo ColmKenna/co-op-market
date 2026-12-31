@@ -230,7 +230,8 @@ public enum AlertKind
     ProjectSpotOpened = 83,
 
     /// <summary>For members who registered interest in an on-loan item. The loan closed and the item is available again.</summary>
-    ListingAvailableAgain = 84
+    ListingAvailableAgain = 84,
+    BuyingGroupJoined = 85
 }
 
 /// <summary>Something a member should know about.</summary>

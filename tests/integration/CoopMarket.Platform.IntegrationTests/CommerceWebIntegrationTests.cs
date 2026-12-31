@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using CoopMarket.Web;
 using CoopMarket.Web.Services;
@@ -564,6 +565,60 @@ public sealed class CommerceWebIntegrationTests
         foreach (string label in new[] { "Browse", "Buying groups", "My orders", "Local sharing" })
             Assert.Contains(label, rail);
         Assert.DoesNotContain("Cart", rail);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_ShowGroupBeforeJoiningAndReserveUpdatesForMembers(bool winsLastPlace)
+    {
+        const string id = "33333333-3333-3333-3333-333333333333";
+        const string link = "/buying-groups/" + id;
+        const string endpoint = "/api/v1" + link;
+        static string Details(bool open, bool member) => JsonSerializer.Serialize(new
+        {
+            group = new
+            {
+                id, name = "Food club", focus = "Carrots", scope = "Cork", targetSize = 3,
+                memberCount = open ? 2 : 3, deadline = "2027-01-20", isMember = member,
+                status = open ? "Forming" : "Negotiating"
+            },
+            open, preferredProducts = Array.Empty<Guid>()
+        });
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, Details(true, false)),
+                [endpoint + "/join"] = (winsLastPlace ? HttpStatusCode.NoContent : HttpStatusCode.Conflict, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string preview = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "Carrots", "Cork", "2 of 3 members", "20 Jan 2027", "Join buying group" })
+            Assert.Contains(text, preview);
+        Assert.DoesNotContain("Group updates", preview);
+        using var joined = await SendFormAsync(client, cookies, link + "?handler=Join", new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(preview)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, joined.StatusCode);
+        api.Responses[endpoint] = (HttpStatusCode.OK, Details(false, winsLastPlace));
+        string result = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, joined.Headers.Location!.OriginalString);
+        Assert.Contains("3 of 3 members", result);
+        Assert.DoesNotContain("Join buying group", result);
+        Assert.Contains("no longer accepting new members", result);
+        if (winsLastPlace)
+        {
+            Assert.Contains("You joined the group.", result);
+            Assert.Contains("Group updates", result);
+            Assert.Contains("Negotiations are underway", result);
+        }
+        else
+            Assert.DoesNotContain("Group updates", result);
     }
 
     [Fact]

@@ -35,6 +35,7 @@ public sealed class WebsiteAccessTests : IAsyncLifetime
 
     [Theory]
     [InlineData(ProfilePage, ProfilePage)]
+    [InlineData("/buying-groups/33333333-3333-3333-3333-333333333333", "/buying-groups/33333333-3333-3333-3333-333333333333")]
     [InlineData(ProfilePage + "?tab=reviews&page=2", ProfilePage + "?tab=reviews&page=2")]
     [InlineData("/Account/Login?returnUrl=%2Fmembers%2F1", "/members/1")]
     [InlineData("/Account/Login?returnUrl=https%3A%2F%2Fevil.example", "/")]
