@@ -16,7 +16,7 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230131537_AddCommission";
+    public override string LastMigrationId => "20261231170201_IndexWaitingPayouts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -698,12 +698,14 @@ partial class ExchangesDbContextModelSnapshot : ModelSnapshot
                         b1.HasIndex("NextCheckAtUtc")
                             .HasFilter("[Payment_NextCheckAtUtc] IS NOT NULL");
 
-                        b1.HasIndex("PaidAtUtc")
-                            .HasFilter("[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL");
-
                         b1.HasIndex("SessionId")
                             .IsUnique()
                             .HasFilter("[Payment_SessionId] IS NOT NULL");
+
+                        var index = b1.HasIndex("NextTransferAtUtc", "PaidAtUtc")
+                            .HasFilter("[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL AND [Status] IN (4, 5, 6)");
+
+                        SqlServerIndexBuilderExtensions.IncludeProperties(index, new[] { "TransferId", "NetCents", "RefundCents", "PlatformRefundCents" });
 
                         b1.ToTable("Exchanges", "exchanges");
 

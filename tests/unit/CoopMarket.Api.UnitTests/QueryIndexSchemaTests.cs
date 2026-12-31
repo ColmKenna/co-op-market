@@ -4,6 +4,7 @@ using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Modules.Moderation;
 using CoopMarket.Api.Modules.Moderation.Data;
+using CoopMarket.Api.Modules.Ordering.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -110,6 +111,14 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal("[ClosedById] IS NOT NULL", closedBy.GetFilter());
         Assert.False(closedBy.IsUnique);
 
+        IIndex waitingPayouts = Assert.Single(
+            model.FindEntityTypes(typeof(SharingPayment)).Single().GetIndexes(),
+            i => i.Properties.Select(p => p.Name).SequenceEqual(["NextTransferAtUtc", "PaidAtUtc"]));
+        Assert.Equal(
+            "[Payment_PaidAtUtc] IS NOT NULL AND [Payment_TransferId] IS NULL AND [Status] IN (4, 5, 6)", waitingPayouts.GetFilter());
+        // Without TransferId here, SQL Server reads the whole table instead.
+        Assert.Equal(["TransferId", "NetCents", "RefundCents", "PlatformRefundCents"], waitingPayouts.GetIncludeProperties());
+
         IEntityType review = model.FindEntityType(typeof(Review))!;
         Dictionary<string, IIndex> reviewIndexes = review.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
 
@@ -144,6 +153,26 @@ public sealed class QueryIndexSchemaTests
         Assert.Equal([true, false], closedClaims.IsDescending);
         Assert.Null(closedClaims.GetFilter());
         Assert.False(closedClaims.IsUnique);
+    }
+
+    [Fact]
+    public void Should_IndexOrderListsInTheOrderInWhichTheyAreShown()
+    {
+        var options = new DbContextOptionsBuilder<OrderingDbContext>()
+            .UseSqlServer(DummyConnectionString)
+            .Options;
+        using var db = new OrderingDbContext(options);
+
+        IEntityType order = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Order))!;
+        Dictionary<string, IIndex> indexes = order.GetIndexes().ToDictionary(i => i.GetDatabaseName()!);
+
+        // Without the number, SQL Server sorts every order of the member to show one page.
+        IIndex bought = Assert.Contains("IX_Orders_BuyerId_PlacedAtUtc_Number", indexes);
+        Assert.Equal(["BuyerId", "PlacedAtUtc", "Number"], bought.Properties.Select(p => p.Name).ToArray());
+        IIndex sold = Assert.Contains("IX_Orders_BusinessId_PlacedAtUtc_Number", indexes);
+        Assert.Equal(["BusinessId", "PlacedAtUtc", "Number"], sold.Properties.Select(p => p.Name).ToArray());
+        Assert.DoesNotContain("IX_Orders_BuyerId_PlacedAtUtc", indexes.Keys);
+        Assert.DoesNotContain("IX_Orders_BusinessId_PlacedAtUtc", indexes.Keys);
     }
 
     [Fact]

@@ -173,23 +173,32 @@ internal sealed class Dashboards(
     private async Task<PurchaseOverview> ShowPurchasesAsync(Guid memberId, bool includeSales, CancellationToken token)
     {
         Guid? businessId = includeSales ? (await commerce.FindBusinessAsync(memberId, token))?.Id : null;
-        var relevant = db.Orders.AsNoTracking().Where(order => includeSales || order.BuyerRole == CommerceRole.Customer);
-        var pending = relevant.Where(order => order.BuyerId == memberId || order.BusinessId == businessId)
-            .Select(order => new
-            {
-                Order = order,
-                Task = order.BuyerId == memberId && order.Invoice.Status == InvoiceStatus.Overdue ? OrderTask.Pay
-                    : order.Dispute != null && order.Dispute.ClosedAtUtc == null && order.Dispute.Messages
-                        .OrderByDescending(message => message.SentAtUtc).First().IsFromBuyer != (order.BuyerId == memberId) ? OrderTask.Answer
-                    : order.BusinessId == businessId && order.Status == OrderStatus.Placed ? OrderTask.Send
-                    : order.BuyerId == memberId && order.Status == OrderStatus.Delivered &&
-                      (order.Dispute == null || order.Dispute.ClosedAtUtc != null) ? OrderTask.Confirm
-                    : (OrderTask?)null
-            })
-            .Where(found => found.Task != null);
-        var urgent = await pending.OrderBy(found => found.Task).ThenBy(found => found.Order.PlacedAtUtc)
-            .ThenBy(found => found.Order.Number).Take(PendingLimit + 1)
-            .Select(found => new { found.Order.Id, found.Task }).ToArrayAsync(token);
+        IQueryable<Order> relevant = db.Orders.AsNoTracking();
+        if (!includeSales)
+            relevant = relevant.Where(order => order.BuyerRole == CommerceRole.Customer);
+        IQueryable<Order> bought = relevant.Where(order => order.BuyerId == memberId);
+        IQueryable<Order> notLate = relevant.Where(
+            order => order.BuyerId != memberId || order.Invoice.Status != InvoiceStatus.Overdue);
+
+        // Each order is in one of these at most. They are apart because a single condition for all of them reads every order
+        // of every member. Nobody can dispute an order before it is sent, so one that is placed never waits for an answer.
+        IQueryable<WaitingOrder> pending =
+            Waiting(bought.Where(order => order.Invoice.Status == InvoiceStatus.Overdue), OrderTask.Pay)
+                .Concat(Waiting(
+                    notLate.Where(order => (order.BuyerId == memberId || order.BusinessId == businessId) &&
+                                           order.Dispute != null && order.Dispute.ClosedAtUtc == null &&
+                                           order.Dispute.Messages.OrderByDescending(message => message.SentAtUtc).First()
+                                               .IsFromBuyer != (order.BuyerId == memberId)),
+                    OrderTask.Answer))
+                .Concat(Waiting(
+                    notLate.Where(order => order.BusinessId == businessId && order.Status == OrderStatus.Placed), OrderTask.Send))
+                .Concat(Waiting(
+                    bought.Where(order => order.Status == OrderStatus.Delivered && order.Invoice.Status != InvoiceStatus.Overdue &&
+                                          (order.Dispute == null || order.Dispute.ClosedAtUtc != null)),
+                    OrderTask.Confirm));
+        var urgent = await pending.OrderBy(found => found.Task).ThenBy(found => found.PlacedAtUtc)
+            .ThenBy(found => found.Number).Take(PendingLimit + 1)
+            .Select(found => new { found.Id, found.Task }).ToArrayAsync(token);
         int count = urgent.Length;
         if (count > PendingLimit)
         {
@@ -207,7 +216,18 @@ internal sealed class Dashboards(
             .ThenByDescending(order => order.Number)
             .Select(Orders.Summarize(memberId)).FirstOrDefaultAsync(token);
         return new PurchaseOverview(
-            count, [.. urgent.Select(found => new PendingOrder(found.Task!.Value, orders[found.Id]))], sent);
+            count, [.. urgent.Select(found => new PendingOrder(found.Task, orders[found.Id]))], sent);
+    }
+
+    private static IQueryable<WaitingOrder> Waiting(IQueryable<Order> orders, OrderTask task) => orders.Select(
+        order => new WaitingOrder { Id = order.Id, Number = order.Number, PlacedAtUtc = order.PlacedAtUtc, Task = task });
+
+    private sealed class WaitingOrder
+    {
+        public Guid Id { get; init; }
+        public long Number { get; init; }
+        public DateTimeOffset PlacedAtUtc { get; init; }
+        public OrderTask Task { get; init; }
     }
 
     /// <summary>Wholesalers that have something for sale now, the best rated first.</summary>

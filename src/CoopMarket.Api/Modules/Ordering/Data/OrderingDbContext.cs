@@ -93,8 +93,8 @@ internal sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> opti
             order.HasIndex(o => new { o.BuyerId, o.Status, o.PlacedAtUtc, o.Number });
             order.HasIndex(o => o.Number).IsUnique();
             order.HasIndex(o => new { o.BuyerId, o.CheckoutId, o.BusinessId }).IsUnique();
-            order.HasIndex(o => new { o.BuyerId, o.PlacedAtUtc });
-            order.HasIndex(o => new { o.BusinessId, o.PlacedAtUtc });
+            order.HasIndex(o => new { o.BuyerId, o.PlacedAtUtc, o.Number });
+            order.HasIndex(o => new { o.BusinessId, o.PlacedAtUtc, o.Number });
             order.HasIndex(o => o.BuyerLeftAtUtc).HasFilter("[BuyerLeftAtUtc] IS NOT NULL");
             order.HasIndex(o => o.SellerLeftAtUtc).HasFilter("[SellerLeftAtUtc] IS NOT NULL");
             order.Property(o => o.Reference).HasMaxLength(Order.ReferenceLimit);
