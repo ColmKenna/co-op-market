@@ -1181,6 +1181,9 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("Not yet rated", html);
         Assert.Contains("Minimum 5", html);
         Assert.Contains("Low stock", html);
+        Assert.Contains("aria-label=\"Product layout\"", html);
+        Assert.Contains("value=\"grid\" checked", html);
+        Assert.Contains("value=\"list\"", html);
         Assert.Contains("Remove Delivery to Cork", html);
         Assert.Contains("/catalogue?q=carrots&sort=price&min=6", html);
         Assert.Contains("/catalogue?q=carrots&sort=price\">Clear all filters", html);

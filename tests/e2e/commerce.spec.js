@@ -143,6 +143,15 @@ test('a member takes two roles, completes a business profile, switches roles and
   await expect(page.getByRole('heading', { name: 'No matching products' })).toBeVisible();
   await page.getByRole('link', { name: 'Remove Up to €9' }).click();
   await expect(page.locator('.product-grid')).toContainText('Carrots');
+  const resultsUrl = page.url();
+  const resultCard = page.locator('.product-grid .card').first();
+  await expect(page.getByRole('radio', { name: 'Grid' })).toBeChecked();
+  await page.getByRole('radio', { name: 'List' }).check();
+  await expect(resultCard).toHaveCSS('display', 'grid');
+  await expect(page).toHaveURL(resultsUrl);
+  await page.getByRole('radio', { name: 'Grid' }).check();
+  await expect(resultCard).toHaveCSS('display', 'block');
+  await expect(page).toHaveURL(resultsUrl);
   await page.getByRole('link', { name: 'Clear all filters' }).click();
   await expect(page.getByLabel('Find products')).toHaveValue('Shannon seasonal');
   await page.getByRole('navigation', { name: 'Browse categories' }).getByRole('link', { name: /^Vegetables \(/ }).click();

@@ -800,6 +800,24 @@ legend {
 .product-grid .card { min-width: 0; overflow-wrap: anywhere; margin: 0; }
 .product-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--bg); }
 
+/* Keep the same cards, URL and pagination when switching layouts. */
+.result-heading { justify-content: space-between; margin-block: 0.75rem; }
+.result-view { display: flex; gap: 0.25rem; }
+.result-view label { padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.result-view label:has(:checked) { color: var(--accent); border-color: currentColor; font-weight: 700; }
+.result-heading:has([value="list"]:checked) + .product-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+.result-heading:has([value="list"]:checked) + .product-grid .card {
+    display: grid;
+    grid-template-columns: minmax(0, min(32%, 12rem)) minmax(0, 1fr);
+    gap: 0.4rem 1rem;
+    align-content: start;
+}
+.result-heading:has([value="list"]:checked) + .product-grid .card > a { grid-row: 1 / span 5; }
+.result-heading:has([value="list"]:checked) + .product-grid :is(p, h2) { margin: 0; }
+.result-heading:has([value="list"]:checked) + .product-grid .badge { justify-self: start; }
+
 .category-links, .product-overview { margin-block: 1rem; }
 .product-overview { overflow-wrap: anywhere; }
 .product-overview h1, .product-overview p { margin-block: .6rem; }

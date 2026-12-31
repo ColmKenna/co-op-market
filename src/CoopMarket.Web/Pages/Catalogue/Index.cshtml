@@ -157,7 +157,16 @@
             <a href="/catalogue@(Model.Query(clear: true))">Clear all filters</a>
         </nav>
     }
-    <p role="status">@results.Total @(results.Total == 1 ? "product" : "products")</p>
+    <div class="result-heading actions">
+        <p role="status">@results.Total @(results.Total == 1 ? "product" : "products")</p>
+        @if (results.Products.Length > 0)
+        {
+            <div class="result-view" role="group" aria-label="Product layout">
+                <label><input type="radio" name="layout" value="grid" checked /> Grid</label>
+                <label><input type="radio" name="layout" value="list" /> List</label>
+            </div>
+        }
+    </div>
     @if (results.Products.Length == 0)
     {
         <section class="card">
