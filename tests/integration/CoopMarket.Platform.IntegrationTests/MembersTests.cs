@@ -83,7 +83,7 @@ public sealed class MembersTests : IAsyncLifetime
         Assert.Equal(
             [
                 "id", "displayName", "joinedAtUtc", "area", "isYou", "distanceKm", "verification", "isVerificationPending", "isSuspended",
-                "canSuspend", "vouches", "isBlockedByYou"
+                "canSuspend", "isCommunityChampion", "canManageChampion", "vouches", "isBlockedByYou"
             ],
             seen.EnumerateObject().Select(property => property.Name));
         Assert.Equal("Ally", seen.GetProperty("displayName").GetString());

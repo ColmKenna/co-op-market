@@ -101,7 +101,7 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         Assert.Equal(older, shown.GetProperty("onItsWay").GetProperty("id").GetGuid());
 
         // Private customers pay at once here, so everything is late two days later.
-        Clock.Advance(TimeSpan.FromDays(2));
+        Clock.AdjustTime(Clock.GetUtcNow().AddDays(2));
         await WithAsync<CoopMarket.Api.Modules.Ordering.LatePayments, int>(async payments =>
         {
             await payments.CheckAsync(CancellationToken.None);

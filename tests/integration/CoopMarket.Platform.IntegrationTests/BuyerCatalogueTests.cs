@@ -97,16 +97,34 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
                 new StockInput(current.GetProperty("version").GetString()!, quantity, 10, true));
             result.EnsureSuccessStatusCode();
         }
-        Task DispatchAsync() => WithAsync<AlertEmailDispatcher, int>(async dispatcher =>
+        // Does what the jobs do every minute. Moving the clock would start them as well, and then the job and this test could
+        // both send the same email. The API also looks for restocks after its response, so either may be the first to find one.
+        async Task NotifyAsync(int expected)
         {
-            await dispatcher.SendWaitingAsync(default);
-            return 0;
-        });
+            await WaitUntilAsync(async () =>
+            {
+                await WithAsync<RestockNotifications, int>(async restock =>
+                {
+                    await restock.QueueReadyAsync(null, default);
+                    return 0;
+                });
+                await WithAsync<AlertSender<CatalogueDbContext>, int>(async alerts =>
+                {
+                    await alerts.DeliverAsync(default);
+                    return 0;
+                });
+                return (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock") == expected;
+            });
+            await WithAsync<AlertEmailDispatcher, int>(async dispatcher =>
+            {
+                await dispatcher.SendWaitingAsync(default);
+                return 0;
+            });
+        }
 
         await StockAsync(5);
         await StockAsync(8);
-        await WaitForAsync(async () => (await AlertsAsync(Bob)).Length > 0);
-        await DispatchAsync();
+        await NotifyAsync(expected: 1);
         Assert.Empty((await Bob.GetFromJsonAsync<JsonElement>(mine)).EnumerateArray());
         Assert.Empty(await AlertsAsync(Carol));
         var alert = Read(Assert.Single(await AlertsAsync(Bob)));
@@ -127,8 +145,7 @@ public sealed class BuyerCatalogueTests(SqlServerFixture sqlServer, Xunit.Abstra
         settings.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.NoContent, (await Bob.PutAsync(url, null)).StatusCode);
         await StockAsync(6);
-        await WaitForAsync(async () => (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock") == 2);
-        await DispatchAsync();
+        await NotifyAsync(expected: 2);
         Assert.Single(EmailSender.Sent);
         Assert.Equal(2, (await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "BackInStock"));
     }
