@@ -114,6 +114,38 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
     }
 
     [Fact]
+    public async Task Should_ListEachWaitingOrderOnce_And_CountThoseThatDoNotFit()
+    {
+        List<Guid> orders = [];
+        for (int i = 0; i < 12; i++)
+        {
+            orders.Add(await OrderAsync(Parsnips, 1));
+            Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        await SendAsync(Alice, orders[0]);
+        await SendAsync(Alice, orders[1]);
+        Assert.Equal(HttpStatusCode.NoContent, await MoveAsync(Alice, orders[1], new { status = "Delivered" }));
+        Clock.Advance(TimeSpan.FromDays(2));
+        await WithAsync<CoopMarket.Api.Modules.Ordering.LatePayments, int>(async payments =>
+        {
+            await payments.CheckAsync(CancellationToken.None);
+            return 0;
+        });
+        // All are late, and the second could also be confirmed. A dispute stops the first from being late.
+        foreach (HttpClient client in new[] { Bob, Alice })
+        {
+            using HttpResponseMessage response = await client.PutAsJsonAsync(
+                $"{OrdersPath}/{orders[0]}/dispute/messages/{Guid.NewGuid()}", new { text = "One box is missing" });
+            response.EnsureSuccessStatusCode();
+            Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        JsonElement shown = await ReadAsync(Bob, Purchases, "Retailer");
+        Assert.Equal(orders.Skip(1).Take(10).Select(order => ("Pay", order)), Pending(shown));
+        Assert.Equal(orders.Count, shown.GetProperty("pendingCount").GetInt32());
+    }
+
+    [Fact]
     public async Task Should_AskTheSideThatDidNotWriteLast_InADispute()
     {
         Guid order = await OrderAsync(Bread, 1, Bakery);
