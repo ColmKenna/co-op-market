@@ -51,7 +51,7 @@ internal sealed class SharingPayments(
 
         // Retries for the same version share a session. Never release its URL before the row is saved.
         string key = $"sharing-{termsId:N}-{Convert.ToHexString(exchange.Version)}";
-        if (await checkout.CreateAsync(exchange.Id, payment.GrossCents, key, token) is not { Status: "open" } session)
+        if (await checkout.CreateAsync(exchange.Id, payment.GrossCents, key, token) is not { Status: CheckoutStatus.Open } session)
             return Unavailable();
 
         bool saved = await writer.ChangeAsync(exchange.Id, current =>
@@ -78,14 +78,14 @@ internal sealed class SharingPayments(
         // Stripe doesn't expire a session that was paid in the meantime. Find out whether that is why.
         if (session is null && expire)
             session = await CheckAsync(exchange, expire: false, token);
-        return session is null || (expire && session.Status == "open") ? Unavailable() : Results.NoContent();
+        return session is null || (expire && session.Status == CheckoutStatus.Open) ? Unavailable() : Results.NoContent();
     }
 
     private async Task<CheckoutSession?> CheckAsync(Exchange exchange, bool expire, CancellationToken token)
     {
         SharingPayment payment = exchange.Payment!;
         CheckoutSession? session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, expire, token);
-        if (session is null || session.Status == "open")
+        if (session is null || session.Status == CheckoutStatus.Open)
             return session;
 
         bool canBePaid = (await FindPayableAsync([exchange], token)).Contains(exchange.Request.SharerId);
@@ -108,7 +108,7 @@ internal sealed class SharingPayments(
         if (current.Payment is not { PaidAtUtc: null } payment || payment.SessionId != session.Id)
             return false;
 
-        if (session.Status == "paid")
+        if (session.Status == CheckoutStatus.Paid)
         {
             DateTimeOffset now = clock.GetUtcNow();
             payment.Complete(now);
@@ -120,7 +120,7 @@ internal sealed class SharingPayments(
             return true;
         }
 
-        if (session.Status != "expired")
+        if (session.Status != CheckoutStatus.Expired)
             return false;
         payment.SessionId = null;
         payment.NextCheckAtUtc = null;
@@ -145,7 +145,7 @@ internal sealed class SharingPayments(
         {
             SharingPayment payment = exchange.Payment!;
             CheckoutSession? session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, false, token);
-            if (session is { Status: "open" } && !exchange.IsBeforeHandover)
+            if (session is { Status: CheckoutStatus.Open } && !exchange.IsBeforeHandover)
                 session = await checkout.ReadAsync(exchange.Id, payment.GrossCents, payment.SessionId!, true, token);
             if (session is null || !Apply(exchange, session, payable.Contains(exchange.Request.SharerId)))
                 payment.NextCheckAtUtc = clock.GetUtcNow().AddMinutes(1);

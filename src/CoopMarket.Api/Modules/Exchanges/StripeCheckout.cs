@@ -8,7 +8,14 @@ using Polly;
 
 namespace CoopMarket.Api.Modules.Exchanges;
 
-internal sealed record CheckoutSession(string Id, string Status, string? Url);
+internal enum CheckoutStatus
+{
+    Open,
+    Paid,
+    Expired
+}
+
+internal sealed record CheckoutSession(string Id, CheckoutStatus Status, string? Url);
 
 internal interface ISharingCheckout
 {
@@ -73,12 +80,12 @@ internal sealed class StripeCheckout(
 
             return session switch
             {
-                { Status: "complete", PaymentStatus: "paid" } when expectedId is not null => new(session.Id, "paid", null),
-                { Status: "expired", PaymentStatus: "unpaid" } => new(session.Id, "expired", null),
+                { Status: "complete", PaymentStatus: "paid" } when expectedId is not null => new(session.Id, CheckoutStatus.Paid, null),
+                { Status: "expired", PaymentStatus: "unpaid" } => new(session.Id, CheckoutStatus.Expired, null),
                 { Status: "open", PaymentStatus: "unpaid" } when
                     Uri.TryCreate(session.Url, UriKind.Absolute, out Uri? uri) &&
                     uri is { Scheme: "https", Host: "checkout.stripe.com", IsDefaultPort: true, UserInfo: "" }
-                    => new(session.Id, "open", session.Url),
+                    => new(session.Id, CheckoutStatus.Open, session.Url),
                 _ => null
             };
         }

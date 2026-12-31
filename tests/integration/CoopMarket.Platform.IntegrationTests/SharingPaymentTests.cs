@@ -200,7 +200,8 @@ public sealed class SharingPaymentTests(SqlServerFixture sqlServer) : LadderTest
 
         public Task<CheckoutSession?> ReadAsync(Guid exchangeId, int cents, string sessionId, bool expire, CancellationToken cancellationToken) =>
             // Stripe refuses to expire a session that is paid.
-            Task.FromResult<CheckoutSession?>(expire && (Paid || CannotExpire) ? null : new(sessionId, Paid ? "paid" : expire ? "expired" : "open",
+            Task.FromResult<CheckoutSession?>(expire && (Paid || CannotExpire) ? null : new(sessionId,
+                Paid ? CheckoutStatus.Paid : expire ? CheckoutStatus.Expired : CheckoutStatus.Open,
                 Paid || expire ? null : "https://checkout.stripe.com/test"));
     }
 }

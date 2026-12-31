@@ -23,7 +23,7 @@ public sealed class StripeCheckoutTests
         using var stripe = new Stripe(HttpStatusCode.OK, Open);
         CheckoutSession? session = await Create(stripe).CreateAsync(ExchangeId, 1250, "key-1", CancellationToken.None);
 
-        Assert.Equal(new CheckoutSession("cs_test_1", "open", "https://checkout.stripe.com/c/pay/cs_test_1"), session);
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Open, "https://checkout.stripe.com/c/pay/cs_test_1"), session);
         Assert.Equal("POST https://api.stripe.com/v1/checkout/sessions", stripe.Address);
         Assert.Equal(("Bearer sk_test_1", "key-1"), (stripe.Authorization, stripe.IdempotencyKey));
         Assert.Contains("unit_amount]=1250&", stripe.Body);
@@ -40,7 +40,7 @@ public sealed class StripeCheckoutTests
         using var stripe = new Stripe(HttpStatusCode.OK, Open.Replace("\"open\"", "\"expired\""));
         CheckoutSession? session = await Create(stripe).ReadAsync(ExchangeId, 1250, "cs_test_1", expire, CancellationToken.None);
 
-        Assert.Equal(new CheckoutSession("cs_test_1", "expired", null), session);
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Expired, null), session);
         Assert.Equal(address, stripe.Address);
     }
 
@@ -48,7 +48,7 @@ public sealed class StripeCheckoutTests
     public async Task Should_AcceptAMatchingPayment()
     {
         using var stripe = new Stripe(HttpStatusCode.OK, Paid);
-        Assert.Equal(new CheckoutSession("cs_test_1", "paid", null), await ReadAsync(stripe));
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Paid, null), await ReadAsync(stripe));
     }
 
     [Theory]
