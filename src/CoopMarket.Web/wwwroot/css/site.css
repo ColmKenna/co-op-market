@@ -903,4 +903,11 @@ legend {
 .category-chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 .category-chip { display: inline-flex; align-items: center; gap: 0.45rem; }
 .dashboard-news-feed { margin-top: 1.5rem; }
+.news-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.news-heading h3 { margin: 0 0 0.5rem; }
+.news-preview { height: 15rem; overflow-y: auto; overscroll-behavior-y: contain; }
+.news-items { list-style: none; padding: 0; margin: 0; overflow-wrap: anywhere; }
+.news-items li { padding: 0.75rem 0.25rem; }
+.news-items li + li { border-top: 1px solid var(--border); }
+.news-sale { color: var(--success-text); }
 .dashboard-tabs { margin-bottom: 1rem; }

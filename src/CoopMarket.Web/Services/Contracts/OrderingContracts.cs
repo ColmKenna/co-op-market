@@ -301,6 +301,11 @@ public sealed record DashboardPickDto(
 
 public sealed record DashboardRetailerDto(Guid Id, string Name, string Place, int Products, RatingSummaryDto? Rating);
 
+public sealed record CustomerUpdateDto(Guid Id, string Name, string SellerName, DateOnly ListedOn,
+    decimal UnitPrice, string Unit, string VatLabel, DateOnly? SaleUntil);
+
+public sealed record CustomerNewsPageDto(CustomerUpdateDto[] Items, bool HasMore);
+
 public sealed record CustomerDashboardDto(
     PurchasesDto Purchases, int OrderCount, string? County,
-    DashboardCategoryDto[] Categories, DashboardPickDto[] Picks, DashboardRetailerDto[] Retailers);
+    DashboardCategoryDto[] Categories, DashboardPickDto[] Picks, DashboardRetailerDto[] Retailers, CustomerUpdateDto[]? News = null);

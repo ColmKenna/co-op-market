@@ -187,6 +187,75 @@ public sealed class DashboardTests(SqlServerFixture sqlServer) : OrderTests(sqlS
         Assert.Equal(order, purchases.GetProperty("onItsWay").GetProperty("id").GetGuid());
     }
 
+    [Fact]
+    public async Task Should_ShowOnlyLocalVisibleOffersAtTheCustomerPrice()
+    {
+        const string news = $"{OrdersPath}/customer-news";
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(AsAsync(Bob, "Retailer", news)));
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(AsAsync(Bob, "Customer", news + "?page=0")));
+        Assert.Empty((await ReadAsync(Bob, news)).GetProperty("items").EnumerateArray());
+        await SetAreaAsync(Bob, "Galway");
+        Assert.Empty((await ReadAsync(Bob, CustomerDashboard)).GetProperty("news").EnumerateArray());
+
+        DateOnly today = CoopMarket.Api.Places.Ireland.Today(Clock);
+        await ChangeProductAsync(Carrots, product =>
+        {
+            product.SalePrice = 8;
+            product.SaleFrom = today;
+            product.SaleUntil = today;
+        });
+        await ChangeProductAsync(Parsnips, product => product.Available = 0);
+        await SetAreaAsync(Bob, "Tralee, Co. Kerry");
+        JsonElement sale = Assert.Single((await ReadAsync(Bob, news)).GetProperty("items").EnumerateArray());
+        Assert.Equal(Carrots, sale.GetProperty("id").GetGuid());
+        Assert.Equal(9.84m, sale.GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(Today, sale.GetProperty("saleUntil").GetString());
+
+        await SetAreaAsync(Bob, "Cork");
+        await DeliverAsync(Bakery, collection: true);
+        JsonElement preview = (await ReadAsync(Bob, CustomerDashboard)).GetProperty("news");
+        Assert.Equal([Carrots, Bread], Ids(preview));
+        Assert.Equal(preview.GetRawText(), (await ReadAsync(Bob, news)).GetProperty("items").GetRawText());
+
+        await WithAsync<CommerceDbContext, int>(async db =>
+        {
+            (await db.Businesses.FindAsync(Farm))!.IsHidden = true;
+            return await db.SaveChangesAsync();
+        });
+        Assert.Equal([Bread], Ids((await ReadAsync(Bob, news)).GetProperty("items")));
+    }
+
+    [Fact]
+    public async Task Should_PageTheWholeFeedInTheSameOrderAsItsPreview()
+    {
+        const string news = $"{OrdersPath}/customer-news";
+        await SetAreaAsync(Bob, "Cobh, Co. Cork");
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            Guid category = (await db.Products.FindAsync(Bread))!.CategoryId;
+            for (int i = 0; i < 18; i++)
+            {
+                db.Products.Add(new Product
+                {
+                    Id = Guid.NewGuid(), BusinessId = Bakery, SellerRole = CommerceRole.Retailer, CategoryId = category,
+                    Name = $"Loaf {i}", Sku = $"L{i}", Unit = "loaf", Description = "Bread", MinimumOrderQuantity = 1,
+                    Available = 2, UnitPrice = 3, State = ProductState.Active, CreatedAtUtc = Clock.GetUtcNow(),
+                    PublishedAtUtc = Clock.GetUtcNow(), Images = { new ProductImage { Id = Guid.NewGuid(), Content = [1] } }
+                });
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        JsonElement preview = (await ReadAsync(Bob, CustomerDashboard, "Customer")).GetProperty("news");
+        JsonElement first = await ReadAsync(Bob, news);
+        JsonElement second = await ReadAsync(Bob, news + "?page=2");
+        Assert.True(first.GetProperty("hasMore").GetBoolean());
+        Assert.False(second.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(6, preview.GetArrayLength());
+        Assert.Equal(Ids(preview), Ids(first.GetProperty("items")).Take(6));
+        Assert.Equal(21, Ids(first.GetProperty("items")).Union(Ids(second.GetProperty("items"))).Count());
+    }
+
     private async Task SendAsync(HttpClient seller, Guid order)
     {
         Assert.Equal(HttpStatusCode.NoContent, await MoveAsync(seller, order, new { status = "Processing" }));

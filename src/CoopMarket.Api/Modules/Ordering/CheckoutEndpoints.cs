@@ -53,7 +53,7 @@ internal static class CheckoutEndpoints
         if (own is null)
             return new ContactInput(null, null, null, null, null, null, null);
 
-        (string town, string? county) = Split(own.Place);
+        (string town, string? county) = DeliveryEndpoints.SplitPlace(own.Place);
         return new ContactInput(own.Name, own.Phone, own.AddressLine1, own.AddressLine2, town, county, own.Postcode);
     }
 
@@ -97,12 +97,4 @@ internal static class CheckoutEndpoints
                 _ => Results.Conflict()
             };
         }, token);
-
-    /// <summary>Takes a place like "Cobh, Co. Cork" apart. Places in Northern Ireland don't name their county.</summary>
-    internal static (string Town, string? County) Split(string place)
-    {
-        int at = place.LastIndexOf(", ", StringComparison.Ordinal);
-        string? county = at < 0 ? null : place[(at + 2)..].Replace("Co. ", "", StringComparison.Ordinal);
-        return county is not null && DeliveryEndpoints.Counties.Contains(county) ? (place[..at], county) : (place, null);
-    }
 }

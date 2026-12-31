@@ -290,11 +290,30 @@ public sealed class CommerceWebIntegrationTests
         Assert.Contains("→", home);
         Assert.Contains("News feed", home);
         Assert.Contains("No updates from local sellers yet.", home);
+        Assert.Contains("href=\"/news\"", home, StringComparison.OrdinalIgnoreCase);
+        Assert.True(home.IndexOf("categories-heading", StringComparison.Ordinal) <
+            home.IndexOf("news-feed-heading", StringComparison.Ordinal));
         Assert.Contains("id=\"tab-picks\"", home);
         Assert.Contains("aria-selected=\"true\" aria-controls=\"panel-picks\"", home);
         Assert.Contains($"/catalogue/products/{pickId}/images/{imageId}", home, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Organic Apples", home);
         Assert.Contains("€3.50", home);
+
+        const string update = """
+            {"id":"66666666-6666-6666-6666-666666666666","name":"Sale apples","sellerName":"Corner Grocer",
+             "listedOn":"2026-03-01","unitPrice":2.50,"vatLabel":"Includes VAT","unit":"bag","saleUntil":"2026-03-15"}
+            """;
+        api.Responses["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK,
+            emptyDashboardJson.Replace("\"picks\":", $"\"news\":[{update}],\"picks\":", StringComparison.Ordinal));
+        api.Responses["/api/v1/orders/customer-news"] = (HttpStatusCode.OK, $$"""{"items":[{{update}}],"hasMore":true}""");
+        string preview = await client.GetStringAsync("/");
+        Assert.Contains("news-preview", preview);
+        Assert.Contains("Sale apples", preview);
+        string feed = await client.GetStringAsync("/news");
+        Assert.Contains("Sale through 15 Mar 2026", feed);
+        Assert.Contains("€2.50", feed);
+        Assert.Contains($"/catalogue/{pickId}", feed);
+        Assert.Contains("/news?number=2", feed, StringComparison.OrdinalIgnoreCase);
 
         string retailersTab = await client.GetStringAsync("/?tab=retailers");
         Assert.Contains("aria-selected=\"true\" aria-controls=\"panel-retailers\"", retailersTab);

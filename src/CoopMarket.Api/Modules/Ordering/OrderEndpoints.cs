@@ -32,6 +32,7 @@ internal static class OrderEndpoints
         group.MapGet("/purchases", ShowPurchasesAsync).RequireCommerceRole(CommerceRole.Retailer);
         group.MapGet("/suggested-wholesalers", SuggestWholesalersAsync).RequireCommerceRole(CommerceRole.Retailer);
         group.MapGet("/customer-dashboard", ShowCustomerDashboardAsync).RequireCommerceRole(CommerceRole.Customer);
+        group.MapGet("/customer-news", ShowNewsAsync).RequireCommerceRole(CommerceRole.Customer);
         group.MapGet("/checkouts/{id:guid}", FindCheckoutAsync);
         group.MapGet("/{id:guid}", ShowAsync);
         group.MapGet("/{id:guid}/invoice", DownloadInvoiceAsync);
@@ -98,6 +99,16 @@ internal static class OrderEndpoints
         await members.FindAsync(user, token) is { } member
             ? Results.Ok(await dashboards.ShowCustomerAsync(member.Id, member.Area?.Name, token))
             : Results.Forbid();
+
+    private static async Task<IResult> ShowNewsAsync(
+        int? page, ClaimsPrincipal user, IMemberDirectory members, Dashboards dashboards, CancellationToken token)
+    {
+        if (PageNumberValidation.Validate(page) is { } error)
+            return error;
+        return await members.FindAsync(user, token) is { } member
+            ? Results.Ok(await dashboards.ShowNewsAsync(member.Id, member.Area?.Name, page ?? 1, token))
+            : Results.Forbid();
+    }
 
     private static async Task<IResult> MoveAsync(
         Guid id, ProgressInput input, ClaimsPrincipal user, IMemberDirectory members, Fulfilment fulfilment, TimeProvider clock,

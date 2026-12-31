@@ -1,0 +1,27 @@
+@using CoopMarket.Web.Services
+@model CustomerUpdateDto[]
+@if (Model.Length == 0)
+{
+    <p class="hint">No updates from local sellers yet.</p>
+}
+else
+{
+    <ul class="news-items">
+        @foreach (CustomerUpdateDto item in Model)
+        {
+            <li>
+                <span class="hint">@item.SellerName · </span>
+                @if (item.SaleUntil is { } end)
+                {
+                    <strong class="news-sale">Sale through @end.ToString("d MMM yyyy")</strong>
+                }
+                else
+                {
+                    <span class="hint">Listed @item.ListedOn.ToString("d MMM yyyy")</span>
+                }
+                <div><a asp-page="/Catalogue/Details" asp-route-id="@item.Id">@item.Name</a></div>
+                <strong>€@item.UnitPrice.ToString("F2")</strong> per @item.Unit · @item.VatLabel
+            </li>
+        }
+    </ul>
+}

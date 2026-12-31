@@ -55,7 +55,7 @@ internal sealed record DashboardRetailer(Guid Id, string Name, string Place, int
 internal sealed record CustomerDashboardOverview(
     PurchaseOverview Purchases, int OrderCount, string? County,
     IReadOnlyList<DashboardCategory> Categories, IReadOnlyList<DashboardPick> Picks,
-    IReadOnlyList<DashboardRetailer> Retailers);
+    IReadOnlyList<DashboardRetailer> Retailers, IReadOnlyList<CustomerUpdate> News);
 
 /// <summary>What sellers and retailers see on their home page.</summary>
 internal sealed class Dashboards(
@@ -125,12 +125,7 @@ internal sealed class Dashboards(
     {
         PurchaseOverview purchases = await ShowPurchasesAsync(memberId, includeSales: false, token);
         int orderCount = await db.Orders.AsNoTracking().CountAsync(order => order.BuyerId == memberId, token);
-        string? county = await db.SavedAddresses.AsNoTracking()
-            .Where(address => address.MemberId == memberId && address.Role == CommerceRole.Customer)
-            .Select(address => address.County)
-            .SingleOrDefaultAsync(token);
-        if (county is null && memberArea is not null)
-            county = CheckoutEndpoints.Split(memberArea).County;
+        string? county = await CustomerCountyAsync(memberId, memberArea, token);
 
         Guid? ownId = (await commerce.FindBusinessAsync(memberId, token))?.Id;
         CustomerDiscovery discovery = await catalogue.FindCustomerDiscoveryAsync(memberId, county, token);
@@ -154,8 +149,20 @@ internal sealed class Dashboards(
         }
 
         return new CustomerDashboardOverview(
-            purchases, orderCount, county, discovery.Categories, discovery.Picks, rankedRetailers);
+            purchases, orderCount, county, discovery.Categories, discovery.Picks, rankedRetailers, discovery.News);
     }
+
+    public async Task<CustomerNewsPage> ShowNewsAsync(Guid memberId, string? memberArea, int page, CancellationToken token)
+    {
+        string? county = await CustomerCountyAsync(memberId, memberArea, token);
+        return await catalogue.FindCustomerNewsAsync(memberId, county, page, token);
+    }
+
+    private async Task<string?> CustomerCountyAsync(Guid memberId, string? memberArea, CancellationToken token) =>
+        await db.SavedAddresses.AsNoTracking()
+            .Where(address => address.MemberId == memberId && address.Role == CommerceRole.Customer)
+            .Select(address => address.County)
+            .SingleOrDefaultAsync(token) ?? CustomerNews.CountyOf(memberArea);
 
     private async Task<PurchaseOverview> ShowPurchasesAsync(Guid memberId, bool includeSales, CancellationToken token)
     {
@@ -226,7 +233,7 @@ internal sealed class Dashboards(
                 .Select(address => address.County).SingleOrDefaultAsync(token) is { } saved)
             return saved;
         return businessId is { } id && (await commerce.VisibleSellersAsync([id], token)).FirstOrDefault() is { } business
-            ? CheckoutEndpoints.Split(business.Place).County
+            ? DeliveryEndpoints.SplitPlace(business.Place).County
             : null;
     }
 }

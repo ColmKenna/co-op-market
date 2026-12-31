@@ -1,0 +1,27 @@
+@page "/news"
+@model CoopMarket.Web.Pages.NewsModel
+@{
+    ViewData["Title"] = "News feed";
+}
+<a asp-page="/Index" asp-fragment="news-feed-heading">Back to dashboard</a>
+<h1>News feed</h1>
+@if (Model.Feed is { } feed)
+{
+    <div class="card">
+        <partial name="_CustomerNews" model="feed.Items" />
+    </div>
+    <nav class="actions" aria-label="News pages">
+        @if (Model.Number > 1)
+        {
+            <a asp-page="/News" asp-route-number="@(Model.Number - 1)">Previous</a>
+        }
+        @if (feed.HasMore && Model.Number < PageNumberClamp.LastPage)
+        {
+            <a asp-page="/News" asp-route-number="@(Model.Number + 1)">Next</a>
+        }
+    </nav>
+}
+else
+{
+    <partial name="_ApiFailed" />
+}

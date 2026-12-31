@@ -11,6 +11,14 @@ internal static class DeliveryEndpoints
 {
     internal static readonly string[] Counties = [.. CoopMarket.Modules.DeliveryRegions.Counties];
 
+    /// <summary>Takes a place like "Cobh, Co. Cork" apart. Places in Northern Ireland don't name their county.</summary>
+    internal static (string Town, string? County) SplitPlace(string place)
+    {
+        int at = place.LastIndexOf(", ", StringComparison.Ordinal);
+        string? county = at < 0 ? null : place[(at + 2)..].Replace("Co. ", "", StringComparison.Ordinal);
+        return county is not null && Counties.Contains(county) ? (place[..at], county) : (place, null);
+    }
+
     internal static void Map(RouteGroupBuilder seller)
     {
         seller.MapGet("/delivery", GetAsync);

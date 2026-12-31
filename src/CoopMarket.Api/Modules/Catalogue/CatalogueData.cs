@@ -53,6 +53,7 @@ internal interface ICatalogueDirectory
 
     /// <summary>Categories, product picks and retailers visible to a Customer on their dashboard.</summary>
     Task<CustomerDiscovery> FindCustomerDiscoveryAsync(Guid buyerId, string? county, CancellationToken token);
+    Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token);
 }
 
 internal sealed record DashboardCategory(Guid Id, string Name, int ProductCount);
@@ -65,7 +66,8 @@ internal sealed record DashboardRetailerSource(Guid Id, string Name, string Plac
 internal sealed record CustomerDiscovery(
     IReadOnlyList<DashboardCategory> Categories,
     IReadOnlyList<DashboardPick> Picks,
-    IReadOnlyList<DashboardRetailerSource> Retailers);
+    IReadOnlyList<DashboardRetailerSource> Retailers,
+    IReadOnlyList<CustomerUpdate> News);
 
 /// <param name="Fees">What the buyer pays for one order, by county. Counties that the seller doesn't deliver to are missing.</param>
 internal sealed record DeliveryOffer(bool Collection, IReadOnlyDictionary<string, decimal> Fees);
@@ -177,13 +179,13 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .Select(g => new BuyerCatalogue.ProductGroup(g.Key.BusinessId, g.Key.SellerRole, g.Key.CategoryId, g.Count()))
             .ToArrayAsync(token);
         if (groups.Length == 0)
-            return new CustomerDiscovery([], [], []);
+            return new CustomerDiscovery([], [], [], []);
 
         Guid[] businessIds = [.. groups.Select(g => g.BusinessId).Distinct()];
         var sellers = (await sellersFor.FindAsync(businessIds, buyerId, token))
             .ToDictionary(s => (s.Id, s.Role));
         if (sellers.Count == 0)
-            return new CustomerDiscovery([], [], []);
+            return new CustomerDiscovery([], [], [], []);
 
         var tree = await categories.GetAsync(db, null, token);
         if (groups.FirstOrDefault(g => !tree.ContainsKey(g.CategoryId)) is { } missing)
@@ -215,20 +217,15 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         DateOnly today = Ireland.Today(clock);
         List<DashboardPick> picks = [];
         HashSet<Guid> pickedIds = [];
-        if (county is not null)
-        {
-            Guid[] countyBusinessIds = await db.DeliverySettings.AsNoTracking()
-                .Where(s => visibleBusinessIds.Contains(s.BusinessId) && s.Fees.Any(f => f.County == county))
-                .Select(s => s.BusinessId)
-                .ToArrayAsync(token);
-            if (countyBusinessIds.Length > 0)
-                await LoadPicksAsync(countyBusinessIds, PickLimit);
-        }
+        Guid[] delivering = county is null ? [] : await DeliveringAsync(visibleBusinessIds, county, token);
+        if (delivering.Length > 0)
+            await LoadPicksAsync(delivering, PickLimit);
 
         if (picks.Count < PickLimit)
             await LoadPicksAsync(visibleBusinessIds, PickLimit - picks.Count);
 
-        return new CustomerDiscovery(topCategories, picks, retailers);
+        CustomerNewsPage news = await CustomerNews.ReadAsync(available, sellers, county, delivering, today, 1, 6, token);
+        return new CustomerDiscovery(topCategories, picks, retailers, news.Items);
 
         async Task LoadPicksAsync(Guid[] candidateBusinessIds, int needed)
         {
@@ -259,6 +256,23 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             }
         }
     }
+
+    public async Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token)
+    {
+        if (county is null)
+            return new CustomerNewsPage([], false);
+
+        var available = BuyerCatalogue.Published(db).Where(p => p.Available > p.Reserved);
+        Guid[] ids = await available.Select(p => p.BusinessId).Distinct().ToArrayAsync(token);
+        var sellers = (await sellersFor.FindAsync(ids, buyerId, token)).ToDictionary(s => (s.Id, s.Role));
+        Guid[] delivering = await DeliveringAsync(ids, county, token);
+        return await CustomerNews.ReadAsync(available, sellers, county, delivering, Ireland.Today(clock), page, 20, token);
+    }
+
+    private Task<Guid[]> DeliveringAsync(Guid[] ids, string county, CancellationToken token) =>
+        db.DeliverySettings.AsNoTracking()
+            .Where(s => ids.Contains(s.BusinessId) && s.Fees.Any(f => f.County == county))
+            .Select(s => s.BusinessId).ToArrayAsync(token);
 
     internal static OutgoingAlert LowStock(Product product, Guid ownerId, DateTimeOffset now) => new()
     {

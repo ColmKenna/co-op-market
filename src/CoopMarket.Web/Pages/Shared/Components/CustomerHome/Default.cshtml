@@ -104,8 +104,13 @@ else
     </section>
 
     <section class="card dashboard-news-feed" aria-labelledby="news-feed-heading">
-        <h3 id="news-feed-heading">News feed</h3>
-        <p class="hint">No updates from local sellers yet.</p>
+        <div class="news-heading">
+            <h3 id="news-feed-heading">News feed</h3>
+            <a asp-page="/News" aria-label="View all news">View all</a>
+        </div>
+        <div class="news-preview" role="region" aria-labelledby="news-feed-heading" tabindex="0">
+            <partial name="_CustomerNews" model="@(data.News ?? Array.Empty<CustomerUpdateDto>())" />
+        </div>
     </section>
 
     <section class="card" aria-labelledby="discover-heading">
