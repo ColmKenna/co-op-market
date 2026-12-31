@@ -23,7 +23,7 @@ public sealed class StripeCheckoutTests
         using var stripe = new Stripe(HttpStatusCode.OK, Open);
         CheckoutSession? session = await Create(stripe).CreateAsync(ExchangeId, 1250, "key-1", CancellationToken.None);
 
-        Assert.Equal(new CheckoutSession("cs_test_1", "open", "https://checkout.stripe.com/c/pay/cs_test_1"), session);
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Open, "https://checkout.stripe.com/c/pay/cs_test_1"), session);
         Assert.Equal("POST https://api.stripe.com/v1/checkout/sessions", stripe.Address);
         Assert.Equal(("Bearer sk_test_1", "key-1"), (stripe.Authorization, stripe.IdempotencyKey));
         Assert.Contains("unit_amount]=1250&", stripe.Body);
@@ -40,7 +40,7 @@ public sealed class StripeCheckoutTests
         using var stripe = new Stripe(HttpStatusCode.OK, Open.Replace("\"open\"", "\"expired\""));
         CheckoutSession? session = await Create(stripe).ReadAsync(ExchangeId, 1250, "cs_test_1", expire, CancellationToken.None);
 
-        Assert.Equal(new CheckoutSession("cs_test_1", "expired", null), session);
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Expired, null), session);
         Assert.Equal(address, stripe.Address);
     }
 
@@ -48,7 +48,7 @@ public sealed class StripeCheckoutTests
     public async Task Should_AcceptAMatchingPayment()
     {
         using var stripe = new Stripe(HttpStatusCode.OK, Paid);
-        Assert.Equal(new CheckoutSession("cs_test_1", "paid", null), await ReadAsync(stripe));
+        Assert.Equal(new CheckoutSession("cs_test_1", CheckoutStatus.Paid, null), await ReadAsync(stripe));
     }
 
     [Theory]
@@ -100,19 +100,6 @@ public sealed class StripeCheckoutTests
         Assert.Null(await checkout.CreateAsync(ExchangeId, 1250, "key-1", CancellationToken.None));
         Assert.Null(stripe.Address);
     }
-
-    [Theory]
-    [InlineData("12.50", 1250)]
-    [InlineData(" 0.5 ", 50)]
-    [InlineData("999999.99", 99999999)]
-    [InlineData("0.49", null)]
-    [InlineData("1000000", null)]
-    [InlineData("12.505", null)]
-    [InlineData("12,50", null)]
-    [InlineData("-5", null)]
-    [InlineData("€5", null)]
-    public void Should_ReadAnAmountInEuro(string input, int? cents) =>
-        Assert.Equal(cents, ConversationEndpoints.ParseAmount(input));
 
     private static Task<CheckoutSession?> ReadAsync(Stripe stripe) =>
         Create(stripe).ReadAsync(ExchangeId, 1250, "cs_test_1", expire: false, CancellationToken.None);

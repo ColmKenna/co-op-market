@@ -62,17 +62,10 @@ internal static class RefundEndpoints
         Guid id, ClaimsPrincipal user, IRefundDesk desk, IMemberDirectory members, CancellationToken cancellationToken) =>
         AsModeratorAsync(id, user, desk, members, accountId => desk.SettleAsync(id, accountId, cancellationToken), cancellationToken);
 
-    private static async Task<IResult> AsModeratorAsync(
+    private static Task<IResult> AsModeratorAsync(
         Guid id, ClaimsPrincipal user, IRefundDesk desk, IMemberDirectory members, Func<string, Task<bool>> action,
-        CancellationToken cancellationToken)
-    {
-        if (!user.TryGetAccountId(out string? accountId))
-            return Results.Forbid();
-        if (await desk.FindRequestAsync(id, cancellationToken) is not { } request)
-            return Results.NotFound();
-        if (await members.FindAsync(user, cancellationToken) is { } member && request.IsParty(member.Id))
-            return Results.Forbid();
-
-        return ApiResults.NoContentOrConflict(await action(accountId));
-    }
+        CancellationToken cancellationToken) =>
+        user.AsModeratorAsync(
+            members, () => desk.FindRequestAsync(id, cancellationToken), (request, memberId) => request.IsParty(memberId),
+            async (_, accountId) => ApiResults.NoContentOrConflict(await action(accountId)), cancellationToken);
 }

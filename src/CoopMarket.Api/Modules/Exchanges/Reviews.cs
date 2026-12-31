@@ -2,7 +2,6 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Exchanges.Data;
 using CoopMarket.Api.Modules.Sharing;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Exchanges;
@@ -16,8 +15,6 @@ internal sealed class Reviews(
 
     /// <summary>How many years a decision against a member shows on their profile.</summary>
     private const int YearsDisputesShow = 2;
-
-    private const int DuplicatePrimaryKey = 2627;
 
     /// <returns>The reviews that the two members of an exchange wrote, at most one each.</returns>
     public Task<List<Review>> FindForExchangeAsync(Guid exchangeId, CancellationToken cancellationToken) =>
@@ -133,7 +130,7 @@ internal sealed class Reviews(
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicatePrimaryKey(error))
         {
             // The same form was sent twice.
             db.ChangeTracker.Clear();

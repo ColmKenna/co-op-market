@@ -4,7 +4,6 @@ using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Ordering.Data;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Ordering;
@@ -57,9 +56,6 @@ internal sealed class Ratings(OrderingDbContext db, ICommerceDirectory commerce,
 {
     public const int PageSize = 10;
 
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
-
     private IQueryable<Rating> Shown => db.Ratings.AsNoTracking().Where(rating => rating.RemovedAtUtc == null);
 
     /// <summary>Publishes what one side of an order thinks of the other.</summary>
@@ -98,8 +94,7 @@ internal sealed class Ratings(OrderingDbContext db, ICommerceDirectory commerce,
             await db.SaveChangesAsync(token);
             return RatingResult.Done;
         }
-        catch (DbUpdateException error) when (
-            error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
         {
             // The form was sent twice.
             db.ChangeTracker.Clear();

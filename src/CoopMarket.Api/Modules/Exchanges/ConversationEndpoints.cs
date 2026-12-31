@@ -111,7 +111,7 @@ internal static class ConversationEndpoints
                 {
                     if (!checkout.IsConfigured)
                         errors["amount"] = ["Payments are unavailable. Leave the amount blank or try again later."];
-                    else if (ParseAmount(form.Amount) is { } cents)
+                    else if (EuroAmount.ParseCents(form.Amount) is { } cents)
                         amountCents = cents;
                     else
                         errors["amount"] = ["Enter an amount such as 12.50, from 0.50 to 999999.99, or leave it blank."];
@@ -153,15 +153,6 @@ internal static class ConversationEndpoints
                     cancellationToken));
             },
             cancellationToken);
-
-    internal static int? ParseAmount(string input)
-    {
-        string value = input.Trim();
-        if (value.Length > 9 || !decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal amount)
-            || amount is < 0.50m or > 999999.99m || amount.Scale > 2)
-            return null;
-        return (int)(amount * 100);
-    }
 
     private static Task<IResult> AgreeAsync(
         Guid id, Guid messageId, ClaimsPrincipal user, Conversations conversations, IMemberDirectory members, TimeProvider clock,

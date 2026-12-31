@@ -125,7 +125,7 @@ internal static class BuyingGroupEndpoints
             db, sellers, tree, memberId, token);
         if (input.CategoryId is not { } id || !browse.Counts.ContainsKey(id))
             return null;
-        return (id, string.Join(" / ", BuyerCatalogue.Ancestors(browse.Categories[id], browse.Categories).Select(c => c.Name)));
+        return (id, BuyerCatalogue.PathOf(browse.Categories[id], browse.Categories));
     }
 
     private static async Task<(Guid CategoryId, string Name)?> FindProductAsync(CatalogueDbContext db,
