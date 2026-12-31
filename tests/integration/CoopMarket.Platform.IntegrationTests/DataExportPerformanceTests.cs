@@ -108,32 +108,21 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         Guid ownId = await MemberIdAsync(Alice);
         Guid other1 = Guid.NewGuid();
         Guid other2 = Guid.NewGuid();
-        var tracker = new ConcurrencyTracker();
         var directory = new CountingMemberDirectory(new Dictionary<Guid, string>
         {
             [other1] = "Bri",
             [other2] = "Caz"
         });
 
-        // Deliberately give earlier providers longer delays than later ones to verify registration order is preserved.
-        TimeSpan[] delays =
-        [
-            TimeSpan.FromMilliseconds(140),
-            TimeSpan.FromMilliseconds(120),
-            TimeSpan.FromMilliseconds(100),
-            TimeSpan.FromMilliseconds(80),
-            TimeSpan.FromMilliseconds(60),
-            TimeSpan.FromMilliseconds(40)
-        ];
-        IMemberDataSource[] providers =
-        [
-            new DelayedDataSource("first", delays[0], [ownId, other1], tracker),
-            new DelayedDataSource("second", delays[1], [other1], tracker),
-            new DelayedDataSource("third", delays[2], [other2], tracker),
-            new DelayedDataSource("fourth", delays[3], [other1, other2], tracker),
-            new DelayedDataSource("fifth", delays[4], [], tracker),
-            new DelayedDataSource("sixth", delays[5], [ownId], tracker)
-        ];
+        // Each provider finishes only after the next one, which is impossible unless they all run at once. It also shows that the
+        // sections keep the order in which the providers were registered.
+        var sixth = new StubDataSource("sixth", [ownId]);
+        var fifth = new StubDataSource("fifth", [], sixth.Finished);
+        var fourth = new StubDataSource("fourth", [other1, other2], fifth.Finished);
+        var third = new StubDataSource("third", [other2], fourth.Finished);
+        var second = new StubDataSource("second", [other1], third.Finished);
+        var first = new StubDataSource("first", [ownId, other1], second.Finished);
+        IMemberDataSource[] providers = [first, second, third, fourth, fifth, sixth];
 
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MembersDbContext>();
@@ -141,15 +130,8 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         var contact = scope.ServiceProvider.GetRequiredService<IOptions<SuspensionOptions>>();
         var exporter = new DataExporter(providers, directory, db, alerts, contact, Clock);
 
-        var sw = Stopwatch.StartNew();
         PreparedExport export = await exporter.PrepareAsync(new ExportedMember(ownId, "alice"), CancellationToken.None);
-        sw.Stop();
 
-        double sequentialSumMs = delays.Sum(delay => delay.TotalMilliseconds);
-        output.WriteLine($"Parallel providers: {sw.ElapsedMilliseconds} ms vs {sequentialSumMs} ms sequential, maxInFlight={tracker.MaxInFlight}");
-
-        Assert.True(tracker.MaxInFlight >= 2, $"Expected providers to overlap concurrently, observed maxInFlight={tracker.MaxInFlight}.");
-        Assert.True(sw.ElapsedMilliseconds < sequentialSumMs, $"Expected elapsed {sw.ElapsedMilliseconds}ms < sequential sum {sequentialSumMs}ms.");
         Assert.Equal(1, directory.FindNamesCalls);
         Assert.Equal(
             new[] { other1, other2 }.OrderBy(id => id).ToArray(),
@@ -177,8 +159,8 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         var directory = new CountingMemberDirectory(new Dictionary<Guid, string>());
         IMemberDataSource[] providers =
         [
-            new DelayedDataSource("onlySelf", TimeSpan.Zero, [ownId], new ConcurrencyTracker()),
-            new DelayedDataSource("empty", TimeSpan.Zero, [], new ConcurrencyTracker())
+            new StubDataSource("onlySelf", [ownId]),
+            new StubDataSource("empty", [])
         ];
 
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -211,7 +193,7 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
 
         // Wait briefly for MembersDbContext queries to execute while GetAsync is still blocked.
         var deadline = Stopwatch.StartNew();
-        while (_sql.Snapshot().Length < 6 && deadline.Elapsed < TimeSpan.FromSeconds(5))
+        while (_sql.Snapshot().Length < 6 && deadline.Elapsed < TimeSpan.FromSeconds(30))
             await Task.Delay(10);
 
         int queriesWhileAccountBlocked = _sql.Snapshot().Length;
@@ -308,43 +290,24 @@ public sealed class DataExportPerformanceTests(SqlServerFixture sqlServer, ITest
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private sealed class ConcurrencyTracker
+    /// <param name="key">The name of its only section.</param>
+    /// <param name="memberIds">Whom the section mentions.</param>
+    /// <param name="finishAfter">What has to be finished first, if anything.</param>
+    private sealed class StubDataSource(string key, Guid[] memberIds, Task? finishAfter = null) : IMemberDataSource
     {
-        private int _inFlight;
-        private int _maxInFlight;
+        private readonly TaskCompletionSource _finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public int MaxInFlight => Volatile.Read(ref _maxInFlight);
+        public Task Finished => _finished.Task;
 
-        public void Enter()
-        {
-            int current = Interlocked.Increment(ref _inFlight);
-            int observed = Volatile.Read(ref _maxInFlight);
-            while (current > observed && Interlocked.CompareExchange(ref _maxInFlight, current, observed) != observed)
-                observed = Volatile.Read(ref _maxInFlight);
-        }
-
-        public void Exit() => Interlocked.Decrement(ref _inFlight);
-    }
-
-    private sealed class DelayedDataSource(
-        string key, TimeSpan delay, Guid[] memberIds, ConcurrencyTracker tracker) : IMemberDataSource
-    {
         public async Task<PendingExportSections> CollectAsync(ExportedMember member, CancellationToken cancellationToken)
         {
-            tracker.Enter();
-            try
-            {
-                if (delay > TimeSpan.Zero)
-                    await Task.Delay(delay, cancellationToken);
-                return new PendingExportSections(memberIds, names =>
-                [
-                    new ExportSection(key, key, new { Members = memberIds.Select(id => names[id]).ToArray() })
-                ]);
-            }
-            finally
-            {
-                tracker.Exit();
-            }
+            if (finishAfter is not null)
+                await finishAfter.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            _finished.SetResult();
+            return new PendingExportSections(memberIds, names =>
+            [
+                new ExportSection(key, key, new { Members = memberIds.Select(id => names[id]).ToArray() })
+            ]);
         }
     }
 

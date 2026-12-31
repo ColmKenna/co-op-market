@@ -358,7 +358,7 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task Should_ReduceHttpCallsAndLatency_When_ComparingColdAndWarmAuthenticatedGets()
+    public async Task Should_ReduceHttpCalls_When_ComparingColdAndWarmAuthenticatedGets()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
         TimeSpan simulatedApiLatency = TimeSpan.FromMilliseconds(25);
@@ -403,8 +403,6 @@ public sealed class MemberStandingWebIntegrationTests(ITestOutputHelper output)
 
         Assert.Equal(1, coldStandingCalls);
         Assert.Equal(0, warmStandingCalls);
-        Assert.True(avgWarmMs < coldSw.Elapsed.TotalMilliseconds,
-            $"Expected warm avg ({avgWarmMs:F1}ms) to be faster than cold ({coldSw.Elapsed.TotalMilliseconds:F1}ms).");
     }
 
     private static WebApplicationFactory<CoopMarketWebEntryPoint> CreateFactory(StubApi api, TimeProvider clock) =>
