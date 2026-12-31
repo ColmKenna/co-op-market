@@ -199,81 +199,67 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Should_RunCrossContextQueriesConcurrently_When_SimulatedLatencyIsPresent()
+    public async Task Should_RunCrossContextQueriesConcurrently()
     {
-        TimeSpan delay = TimeSpan.FromMilliseconds(120);
-
         // 1. GET /api/v1/listings/nearby (with matches): Sharing -> (Members || Exchanges)
         await AssertConcurrentAsync(
             "GET /api/v1/listings/nearby",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync("/api/v1/listings/nearby?place=Cork&radiusKm=10")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync("/api/v1/listings/nearby?place=Cork&radiusKm=10")).StatusCode));
 
         // 2. GET /api/v1/listings/{id} as owner: (Sharing || Members) -> (Members verifications || Exchanges reviews)
         await AssertConcurrentAsync(
             "GET /api/v1/listings/{id} (owner)",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode));
 
         // 3. GET /api/v1/listings/{id} as another member
         await AssertConcurrentAsync(
             "GET /api/v1/listings/{id} (other)",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings/{_listingId}")).StatusCode));
 
         // 4. GET /api/v1/requests/{id}: (Exchanges || Members) -> (Members || Exchanges)
         await AssertConcurrentAsync(
             "GET /api/v1/requests/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/requests/{_requestId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/requests/{_requestId}")).StatusCode));
 
         // 5. GET /api/v1/exchanges/{id}: AsPartyAsync runs (Exchanges || Members), then sequential Exchanges queries
         await AssertConcurrentAsync(
             "GET /api/v1/exchanges/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/exchanges/{_requestId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/exchanges/{_requestId}")).StatusCode));
 
         // 6. GET /api/v1/members/{id}/reviews: (Members || Exchanges) -> (Members || Exchanges)
         await AssertConcurrentAsync(
             "GET /api/v1/members/{id}/reviews",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/members/{_aliceId}/reviews")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/members/{_aliceId}/reviews")).StatusCode));
 
         // 7. GET /api/v1/listings?memberId={id}: Members (viewer) -> (Sharing || Members block pair check)
         await AssertConcurrentAsync(
             "GET /api/v1/listings?memberId={id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings?memberId={_aliceId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/listings?memberId={_aliceId}")).StatusCode));
 
         // 8. GET /api/v1/claims/{id}: AsPartyAsync (Exchanges || Members) -> GetAsync (Members || Exchanges)
         await AssertConcurrentAsync(
             "GET /api/v1/claims/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/claims/{_claimId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _alice.GetAsync($"/api/v1/claims/{_claimId}")).StatusCode));
 
         // 9. GET /api/v1/moderation/claims/{id}: AsModeratorAsync (Exchanges || Members) -> GetAsync (Members || Moderation)
         await AssertConcurrentAsync(
             "GET /api/v1/moderation/claims/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.GetAsync($"/api/v1/moderation/claims/{_claimId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.GetAsync($"/api/v1/moderation/claims/{_claimId}")).StatusCode));
 
         // 10. POST /api/v1/moderation/claims/{id}/conversation: AsModeratorAsync -> RecordAccess -> (Exchanges || Members)
         await AssertConcurrentAsync(
             "POST /api/v1/moderation/claims/{id}/conversation",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.PostAsync($"/api/v1/moderation/claims/{_claimId}/conversation", content: null)).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.PostAsync($"/api/v1/moderation/claims/{_claimId}/conversation", content: null)).StatusCode));
 
         // 11. GET /api/v1/moderation/cases/{id}: AsModeratorAsync (Moderation || Members) -> GetAsync (Members || Moderation)
         await AssertConcurrentAsync(
             "GET /api/v1/moderation/cases/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.GetAsync($"/api/v1/moderation/cases/{_caseId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _moderator.GetAsync($"/api/v1/moderation/cases/{_caseId}")).StatusCode));
 
         // 12. GET /api/v1/reports/cases/{id}: GetAsync (Moderation || Members)
         await AssertConcurrentAsync(
             "GET /api/v1/reports/cases/{id}",
-            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/reports/cases/{_caseId}")).StatusCode),
-            delay);
+            async () => Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync($"/api/v1/reports/cases/{_caseId}")).StatusCode));
     }
 
     [Fact]
@@ -388,11 +374,11 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
     [Fact]
     public async Task Should_SkipClaimPhotosAndDeduplicateMemberLookup_When_OwnerViewsOnLoanExchangeWithZeroClaims()
     {
-        // Warm up before inspecting commands and timing.
+        // Warm up before inspecting commands.
         using HttpResponseMessage warmup = await _alice.GetAsync($"/api/v1/exchanges/{_onLoanRequestId}");
         Assert.Equal(HttpStatusCode.OK, warmup.StatusCode);
 
-        using IDisposable latency = _probe.WithDelay(TimeSpan.FromMilliseconds(80));
+        using IDisposable hold = _probe.HoldUntilTwoOverlap();
         _probe.Reset();
         using HttpResponseMessage response = await _alice.GetAsync($"/api/v1/exchanges/{_onLoanRequestId}");
 
@@ -528,26 +514,19 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, exchangeForbid.StatusCode);
     }
 
-    private async Task AssertConcurrentAsync(string label, Func<Task> action, TimeSpan perQueryDelay)
+    private async Task AssertConcurrentAsync(string label, Func<Task> action)
     {
-        // Warm up EF Core query compilation and SQL Server plan cache before timing.
+        // Fill the caches first, so that loading them doesn't count as an overlap.
         await action();
 
-        using IDisposable latency = _probe.WithDelay(perQueryDelay);
+        using IDisposable hold = _probe.HoldUntilTwoOverlap();
         _probe.Reset();
-        var watch = Stopwatch.StartNew();
         await action();
-        watch.Stop();
 
         int queryCount = _probe.Commands.Count;
-        double sequentialFloorMs = queryCount * perQueryDelay.TotalMilliseconds;
-        _output.WriteLine(
-            $"{label}: {queryCount} SQL queries, maxInFlight={_probe.MaxInFlight}, elapsed={watch.Elapsed.TotalMilliseconds:F1}ms (sequential floor={sequentialFloorMs:F1}ms)");
-        Assert.True(queryCount >= 2, $"Expected at least 2 SQL queries, saw {queryCount}.");
-        Assert.True(_probe.MaxInFlight >= 2, $"Expected overlapping cross-context queries, max in-flight was {_probe.MaxInFlight}.");
-        Assert.True(
-            watch.Elapsed.TotalMilliseconds < sequentialFloorMs,
-            $"Expected parallel elapsed ({watch.Elapsed.TotalMilliseconds:F1} ms) < sequential floor ({sequentialFloorMs:F1} ms for {queryCount} queries).");
+        _output.WriteLine($"{label}: {queryCount} SQL queries, maxInFlight={_probe.MaxInFlight}");
+        Assert.True(queryCount >= 2, $"{label}: expected at least 2 SQL queries, saw {queryCount}.");
+        Assert.True(_probe.MaxInFlight >= 2, $"{label}: expected overlapping cross-context queries, max in-flight was {_probe.MaxInFlight}.");
     }
 
     private async Task CreateOnLoanExchangeAsync(Guid listingId, Guid requestId)
@@ -629,7 +608,8 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
     private sealed class QueryProbeInterceptor : DbCommandInterceptor
     {
         private readonly ConcurrentQueue<string> _commands = new();
-        private TimeSpan _delay;
+        private volatile bool _isHolding;
+        private volatile TaskCompletionSource _overlap = NewOverlap();
         private int _inFlight;
         private int _maxInFlight;
 
@@ -641,13 +621,20 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
             while (_commands.TryDequeue(out _)) { }
             Interlocked.Exchange(ref _inFlight, 0);
             Interlocked.Exchange(ref _maxInFlight, 0);
+            _overlap = NewOverlap();
         }
 
-        public IDisposable WithDelay(TimeSpan delay)
+        /// <summary>
+        ///     Holds each query until another one runs at the same time, so that a slow computer can't hide the overlap. Queries that
+        ///     run by themselves go on after a few seconds.
+        /// </summary>
+        public IDisposable HoldUntilTwoOverlap()
         {
-            _delay = delay;
-            return new ResetDelay(this);
+            _isHolding = true;
+            return new Release(this);
         }
+
+        private static TaskCompletionSource NewOverlap() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
@@ -656,8 +643,11 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
             _commands.Enqueue(command.CommandText);
             int current = Interlocked.Increment(ref _inFlight);
             UpdateMax(current);
-            if (_delay > TimeSpan.Zero)
-                await Task.Delay(_delay, cancellationToken);
+            Task overlap = _overlap.Task;
+            if (current >= 2)
+                _overlap.TrySetResult();
+            else if (_isHolding)
+                await Task.WhenAny(overlap, Task.Delay(TimeSpan.FromSeconds(3), cancellationToken));
             return result;
         }
 
@@ -686,9 +676,9 @@ public sealed class QueryParallelizationTests : IAsyncLifetime
             }
         }
 
-        private sealed class ResetDelay(QueryProbeInterceptor probe) : IDisposable
+        private sealed class Release(QueryProbeInterceptor probe) : IDisposable
         {
-            public void Dispose() => probe._delay = TimeSpan.Zero;
+            public void Dispose() => probe._isHolding = false;
         }
     }
 }

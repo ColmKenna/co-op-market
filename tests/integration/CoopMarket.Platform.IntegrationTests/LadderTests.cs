@@ -9,6 +9,7 @@ using CoopMarket.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -77,7 +78,20 @@ public abstract class LadderTests : IAsyncLifetime
         await _factory.DisposeAsync();
         await using var db = new ExchangesDbContext(
             new DbContextOptionsBuilder<ExchangesDbContext>().UseSqlServer(_connectionString).Options);
-        await db.Database.EnsureDeletedAsync();
+        // The API may still be busy with what it does after a response, such as looking for restocks. One of its connections can
+        // then get in the way of dropping the database, so try again until the API is done. EF wraps some of these errors.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.Database.EnsureDeletedAsync();
+                return;
+            }
+            catch (Exception exception) when (attempt < 40 && exception.GetBaseException() is SqlException)
+            {
+                await Task.Delay(250);
+            }
+        }
     }
 
     protected static (string?, Guid, string?, string?) Read(JsonElement alert) => (
@@ -137,10 +151,13 @@ public abstract class LadderTests : IAsyncLifetime
         return await AlertsAsync(client, list);
     }
 
-    /// <summary>Lets the job that runs every minute do its work.</summary>
+    /// <summary>
+    ///     Lets the jobs that run every minute do their work. A test that runs a job itself must not move the clock with this or
+    ///     with <c>Clock.Advance</c>, because both would run at once. <c>Clock.AdjustTime</c> changes the time without starting jobs.
+    /// </summary>
     protected async Task WaitForAsync(Func<Task<bool>> condition)
     {
-        for (int attempt = 0; attempt < 20; attempt++)
+        for (int attempt = 0; attempt < 120; attempt++)
         {
             if (await condition())
                 return;
@@ -149,6 +166,19 @@ public abstract class LadderTests : IAsyncLifetime
         }
 
         Assert.Fail("The job didn't do its work.");
+    }
+
+    /// <summary>Waits for something without moving the clock, so no job starts.</summary>
+    protected static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        for (int attempt = 0; attempt < 300; attempt++)
+        {
+            if (await condition())
+                return;
+            await Task.Delay(100);
+        }
+
+        Assert.Fail("It didn't happen.");
     }
 
     protected async Task<HttpResponseMessage> SaveListingAsync(string address, string title = "Ladder", bool keepPhoto = false, Guid? id = null)

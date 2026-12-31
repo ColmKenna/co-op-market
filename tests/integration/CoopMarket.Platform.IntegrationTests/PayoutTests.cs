@@ -62,7 +62,7 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
         Assert.Equal(new PayoutTransfer(RequestId, 1250, "session", "acct_1"), Assert.Single(_provider.Sent.Values));
         Assert.Null(await PromptAsync(Alice));
 
-        Clock.Advance(TimeSpan.FromHours(3));
+        Clock.AdjustTime(Clock.GetUtcNow().AddHours(3));
         await KeepTimeAsync();
         Assert.Equal(1, _provider.Tries);
     }
@@ -132,7 +132,7 @@ public sealed class PayoutTests(SqlServerFixture sqlServer) : LadderTests(sqlSer
         _provider.Fault = Fault.AnswerLost;
         await PayAndHandOverAsync();
         await WaitForAsync(() => Task.FromResult(_provider.Tries == 1));
-        Clock.Advance(TimeSpan.FromMinutes(30));
+        Clock.AdjustTime(Clock.GetUtcNow().AddMinutes(30));
         await KeepTimeAsync();
         Assert.Equal(("Ready", 1250), await PayoutsAsync());
 

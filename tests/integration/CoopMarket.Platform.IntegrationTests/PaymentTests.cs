@@ -184,7 +184,7 @@ public sealed class PaymentTests(SqlServerFixture sqlServer) : OrderTests(sqlSer
 
     private async Task GoToAsync(DateTimeOffset time)
     {
-        Clock.Advance(time - Clock.GetUtcNow());
+        Clock.AdjustTime(time); // doesn't start the API's own job, which would do the same work at the same time
         await CheckAsync();
     }
 
