@@ -15,14 +15,13 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
-using Xunit.Abstractions;
 using ListingDetailsModel = CoopMarket.Web.Pages.Listings.DetailsModel;
 using NewRequestModel = CoopMarket.Web.Pages.Requests.NewModel;
 using RequestDetailsModel = CoopMarket.Web.Pages.Requests.DetailsModel;
 
 namespace CoopMarket.Api.UnitTests;
 
-public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
+public sealed class RazorPageConcurrencyTests
 {
     private static readonly Guid MemberId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid ListingId = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -65,7 +64,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapFollowUpCalls_When_ProfileLoadsOtherMember()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
@@ -75,13 +74,11 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether("/api/v1/listings", $"/api/v1/members/{MemberId}/reviews", "/api/v1/members/me/area-prompt");
         var model = AttachContext(CreateProfileModel(handler));
         model.PageNumber = 9999;
 
-        var sw = Stopwatch.StartNew();
         await model.OnGetAsync(MemberId, CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Profile (other member): {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.Equal(1000, model.PageNumber);
         Assert.True(model.AskForLocation);
@@ -96,7 +93,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapFollowUpCallsAndSkipAreaPrompt_When_ProfileLoadsOwnMember()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OwnMemberJson),
             "/api/v1/listings" => JsonResponse("""{"listings":[],"hasMore":false}"""),
@@ -107,6 +104,8 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/commerce/me" => JsonResponse("""{"roles":[],"defaultRole":null,"needsBusinessProfile":false,"business":null}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether(
+            "/api/v1/listings", $"/api/v1/members/{MemberId}/reviews", "/api/v1/members/me/verifications", "/api/v1/commerce/me");
         var model = AttachContext(CreateProfileModel(handler));
 
         await model.OnGetAsync(MemberId, CancellationToken.None);
@@ -121,7 +120,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_PreservePartialFailureAndStatusCodes_When_ProfileCallsFail()
     {
-        using var listingsFailHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var listingsFailHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/members/{MemberId}" => JsonResponse(OtherMemberJson),
             "/api/v1/listings" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
@@ -140,14 +139,14 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.Null(partialModel.BuyerRatings);
         Assert.True(partialModel.AskForLocation);
 
-        using var notFoundHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        using var notFoundHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
         var notFoundModel = AttachContext(CreateProfileModel(notFoundHandler));
         await notFoundModel.OnGetAsync(MemberId, CancellationToken.None);
         Assert.False(notFoundModel.ApiFailed);
         Assert.Equal(StatusCodes.Status404NotFound, notFoundModel.Response.StatusCode);
         Assert.Single(notFoundHandler.Paths);
 
-        using var unavailableHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        using var unavailableHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var unavailableModel = AttachContext(CreateProfileModel(unavailableHandler));
         await unavailableModel.OnGetAsync(MemberId, CancellationToken.None);
         Assert.True(unavailableModel.ApiFailed);
@@ -158,7 +157,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     public async Task Should_PropagateCancellation_When_ProfileFollowUpCancelled()
     {
         using var cts = new CancellationTokenSource();
-        using var handler = new DelayedStubHandler(TimeSpan.Zero, request =>
+        using var handler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == $"/api/v1/members/{MemberId}")
                 return JsonResponse(OtherMemberJson);
@@ -173,7 +172,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapFollowUpCalls_When_ListingDetailsLoadsForSignedInNonOwner()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -182,15 +181,14 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether(
+            "/api/v1/members/me/suspension", "/api/v1/requests", "/api/v1/loans", "/api/v1/members/me/area-prompt");
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(
             new ListingDetailsModel(apiClient, CreateMemberStanding(apiClient), EmptyConfig()),
             nickname: "Ally");
 
-        var sw = Stopwatch.StartNew();
         await model.OnGetAsync(ListingId, CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Listings/Details: {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.True(model.CanAsk);
         Assert.False(model.ApiFailed);
@@ -204,7 +202,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_IgnoreLoansResult_When_CanAskIsFalseFromRequestsOrSuspension()
     {
-        using var openRequestHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var openRequestHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -225,7 +223,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.Empty(openModel.Loans);
         Assert.True(openModel.AskForLocation);
 
-        using var suspendedHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var suspendedHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
             "/api/v1/members/me/suspension" => JsonResponse(ActiveSuspensionJson),
@@ -250,7 +248,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_SkipLoansWhenUnavailableAndDisableCanAskWhenOverdue_On_ListingDetails()
     {
-        using var unavailableHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var unavailableHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(UnavailableListingJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -268,7 +266,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.False(unavailableModel.CanAsk);
         Assert.DoesNotContain("/api/v1/loans", unavailableHandler.Paths);
 
-        using var overdueHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var overdueHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -293,7 +291,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     public async Task Should_PropagateCancellation_When_ListingDetailsFollowUpCancelled()
     {
         using var cts = new CancellationTokenSource();
-        using var handler = new DelayedStubHandler(TimeSpan.Zero, request =>
+        using var handler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == $"/api/v1/listings/{ListingId}")
                 return JsonResponse(AvailableListingJson);
@@ -312,12 +310,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapAlertsMarkSeenWithRequestsAndAccount_When_ActivityLoadsWithUnseenAlerts()
     {
-        using var handler = new DelayedStubHandler(
-            path => path switch
-            {
-                "/api/v1/requests" => TimeSpan.FromMilliseconds(140),
-                _ => TimeSpan.FromMilliseconds(50)
-            },
+        using var handler = new StubHandler(
             request => request.RequestUri!.AbsolutePath switch
             {
                 "/api/v1/members/me" => JsonResponse(OwnMemberJson),
@@ -329,16 +322,15 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
                 "/api/v1/moderation/refunds" => JsonResponse("""{"refunds":[],"hasMore":false}"""),
                 _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
             });
+        handler.AnswerTogether("/api/v1/alerts", "/api/v1/requests", "/api/v1/me");
+        handler.AnswerAfter("/api/v1/requests", "/api/v1/alerts/seen");
         using var cache = new MemoryCache(new MemoryCacheOptions());
         CoopMarketApiClient client = CreateApiClient(handler);
         var model = AttachContext(
             new ActivityModel(client, new UnseenAlerts(client, cache, TimeProvider.System), new MemberRequests(client)),
             nickname: "Ally");
 
-        var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Activity (unseen alerts): {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.IsType<PageResult>(result);
         Assert.False(model.ApiFailed);
@@ -357,7 +349,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_PreservePartialFailureAndSkipMarkSeen_When_ActivityAlertsSeenOrFailed()
     {
-        using var seenHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var seenHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/api/v1/members/me" => JsonResponse(OwnMemberJson),
             "/api/v1/alerts" => JsonResponse(SeenAlertsJson),
@@ -385,7 +377,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     public async Task Should_PropagateCancellation_When_ActivityFollowUpCancelled()
     {
         using var cts = new CancellationTokenSource();
-        using var handler = new DelayedStubHandler(TimeSpan.Zero, request =>
+        using var handler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/api/v1/members/me")
                 return JsonResponse(OwnMemberJson);
@@ -404,7 +396,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapFollowUpCalls_When_RequestDetailsLoadsAcceptedRequest()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/requests/{RequestId}" => JsonResponse(AcceptedRequestJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -412,13 +404,11 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/members/me/area-prompt" => JsonResponse(AreaPromptTrueJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether("/api/v1/members/me/suspension", $"/api/v1/exchanges/{RequestId}", "/api/v1/members/me/area-prompt");
         CoopMarketApiClient apiClient = CreateApiClient(handler);
         var model = AttachContext(new RequestDetailsModel(apiClient, CreateMemberStanding(apiClient), TimeProvider.System), nickname: "Ally");
 
-        var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(RequestId, CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Requests/Details (accepted): {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.IsType<PageResult>(result);
         Assert.False(model.ApiFailed);
@@ -434,14 +424,14 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_PreserveRedirectsPartialFailureAndSkipExchange_On_RequestDetails()
     {
-        using var forbiddenHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        using var forbiddenHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
         CoopMarketApiClient forbiddenApi = CreateApiClient(forbiddenHandler);
         var forbiddenModel = AttachContext(new RequestDetailsModel(forbiddenApi, CreateMemberStanding(forbiddenApi), TimeProvider.System), nickname: "Ally");
         var redirect = Assert.IsType<RedirectToPageResult>(await forbiddenModel.OnGetAsync(RequestId, CancellationToken.None));
         Assert.Equal("/Account/AccessDenied", redirect.PageName);
         Assert.Single(forbiddenHandler.Paths);
 
-        using var openHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var openHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/requests/{RequestId}" => JsonResponse(OpenRequestJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -454,7 +444,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.DoesNotContain($"/api/v1/exchanges/{RequestId}", openHandler.Paths);
         Assert.True(openModel.AskForLocation);
 
-        using var exchangeFailHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var exchangeFailHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/requests/{RequestId}" => JsonResponse(AcceptedRequestJson),
             "/api/v1/members/me/suspension" => JsonResponse(NoSuspensionJson),
@@ -474,7 +464,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     public async Task Should_PropagateCancellation_When_RequestDetailsFollowUpCancelled()
     {
         using var cts = new CancellationTokenSource();
-        using var handler = new DelayedStubHandler(TimeSpan.Zero, request =>
+        using var handler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == $"/api/v1/requests/{RequestId}")
                 return JsonResponse(AcceptedRequestJson);
@@ -493,20 +483,18 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapListingAndLoans_When_NewRequestLoadsOnGet()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/api/v1/members/me" => JsonResponse(OwnMemberJson),
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
             "/api/v1/loans" => JsonResponse("[]"),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether($"/api/v1/listings/{ListingId}", "/api/v1/loans");
         var model = AttachContext(new NewRequestModel(CreateApiClient(handler)), nickname: "Ally");
         model.ListingId = ListingId;
 
-        var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnGetAsync(CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Requests/New (GET): {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.IsType<PageResult>(result);
         Assert.False(model.ApiFailed);
@@ -519,7 +507,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_OverlapListingAndLoans_When_NewRequestReloadsAfterFailedPost()
     {
-        using var handler = new DelayedStubHandler(TimeSpan.FromMilliseconds(60), request => request.RequestUri!.AbsolutePath switch
+        using var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             var path when path == $"/api/v1/requests/{RequestId}" =>
                 new HttpResponseMessage(HttpStatusCode.BadRequest)
@@ -530,14 +518,12 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             "/api/v1/loans" => JsonResponse(OverdueLoanJson),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
+        handler.AnswerTogether($"/api/v1/listings/{ListingId}", "/api/v1/loans");
         var model = AttachContext(new NewRequestModel(CreateApiClient(handler)), nickname: "Ally");
         model.Id = RequestId;
         model.ListingId = ListingId;
 
-        var sw = Stopwatch.StartNew();
         IActionResult result = await model.OnPostAsync(CancellationToken.None);
-        sw.Stop();
-        output.WriteLine($"Requests/New (failed POST): {sw.ElapsedMilliseconds} ms, max in-flight: {handler.MaxInFlight}");
 
         Assert.IsType<PageResult>(result);
         Assert.False(model.ApiFailed);
@@ -551,7 +537,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
     [Fact]
     public async Task Should_PreserveApiFailedForbiddenAndCancellation_On_NewRequest()
     {
-        using var notFoundListingHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var notFoundListingHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/api/v1/members/me" => JsonResponse(OwnMemberJson),
             var path when path == $"/api/v1/listings/{ListingId}" => new HttpResponseMessage(HttpStatusCode.NotFound),
@@ -564,7 +550,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.Null(notFoundModel.Listing);
         Assert.False(notFoundModel.ApiFailed);
 
-        using var loansFailHandler = new DelayedStubHandler(TimeSpan.Zero, request => request.RequestUri!.AbsolutePath switch
+        using var loansFailHandler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
         {
             "/api/v1/members/me" => JsonResponse(OwnMemberJson),
             var path when path == $"/api/v1/listings/{ListingId}" => JsonResponse(AvailableListingJson),
@@ -576,7 +562,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         await loansFailModel.OnGetAsync(CancellationToken.None);
         Assert.True(loansFailModel.ApiFailed);
 
-        using var forbiddenHandler = new DelayedStubHandler(TimeSpan.Zero, _ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        using var forbiddenHandler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
         var forbiddenModel = AttachContext(new NewRequestModel(CreateApiClient(forbiddenHandler)), nickname: "Ally");
         forbiddenModel.Id = RequestId;
         forbiddenModel.ListingId = ListingId;
@@ -585,7 +571,7 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         Assert.Single(forbiddenHandler.Paths);
 
         using var cts = new CancellationTokenSource();
-        using var cancelHandler = new DelayedStubHandler(TimeSpan.Zero, request =>
+        using var cancelHandler = new StubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/api/v1/members/me")
                 return JsonResponse(OwnMemberJson);
@@ -632,22 +618,36 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
         return model;
     }
 
-    private sealed class DelayedStubHandler(
-        Func<string, TimeSpan> delayForPath,
-        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    /// <summary>
+    ///     Stands in for the API. Calls that must overlap wait for each other instead of taking some time, so a slow computer can't
+    ///     change the outcome. If one never comes, the others fail after 30 seconds.
+    /// </summary>
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
+        private readonly ConcurrentDictionary<string, TaskCompletionSource> _arrivals = new();
+        private readonly Dictionary<string, List<string>> _awaited = [];
         private readonly ConcurrentQueue<string> _paths = new();
         private readonly ConcurrentDictionary<string, (long Start, long End)> _timings = new();
         private int _inFlight;
         private int _maxInFlight;
 
-        public DelayedStubHandler(TimeSpan delay, Func<HttpRequestMessage, HttpResponseMessage> respond)
-            : this(_ => delay, respond)
-        {
-        }
-
         public int MaxInFlight => Volatile.Read(ref _maxInFlight);
         public IReadOnlyCollection<string> Paths => _paths.ToArray();
+
+        /// <summary>Answers these calls only once all of them have arrived.</summary>
+        public void AnswerTogether(params string[] paths)
+        {
+            foreach (string path in paths)
+                AnswerAfter(path, paths);
+        }
+
+        /// <summary>Answers a call only once the others have arrived.</summary>
+        public void AnswerAfter(string path, params string[] others)
+        {
+            if (!_awaited.TryGetValue(path, out List<string>? awaited))
+                _awaited[path] = awaited = [];
+            awaited.AddRange(others);
+        }
 
         public bool CompletedBefore(string firstPath, string secondPath) =>
             _timings.TryGetValue(firstPath, out (long Start, long End) first) &&
@@ -669,9 +669,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
             long start = Stopwatch.GetTimestamp();
             try
             {
-                TimeSpan delay = delayForPath(path);
-                if (delay > TimeSpan.Zero)
-                    await Task.Delay(delay, cancellationToken);
+                ArrivalOf(path).TrySetResult();
+                foreach (string other in _awaited.GetValueOrDefault(path, []))
+                    await ArrivalOf(other).Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
                 return respond(request);
             }
             finally
@@ -681,6 +681,9 @@ public sealed class RazorPageConcurrencyTests(ITestOutputHelper output)
                 Interlocked.Decrement(ref _inFlight);
             }
         }
+
+        private TaskCompletionSource ArrivalOf(string path) =>
+            _arrivals.GetOrAdd(path, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
         private void UpdateMax(int current)
         {

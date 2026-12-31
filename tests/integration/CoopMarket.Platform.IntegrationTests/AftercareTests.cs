@@ -230,7 +230,7 @@ public sealed class AftercareTests(SqlServerFixture sqlServer) : OrderTests(sqlS
 
     private async Task GoToAsync(DateTimeOffset time)
     {
-        Clock.Advance(time - Clock.GetUtcNow());
+        Clock.AdjustTime(time); // doesn't start the API's own jobs, which would do the same work at the same time
         await CheckAsync();
         await WithAsync<LatePayments, int>(async late =>
         {
