@@ -21,6 +21,9 @@ internal sealed class Departure
     /// <summary>When the pre-deletion warning email was sent for a paused account, or null.</summary>
     public DateTimeOffset? WarningSentAtUtc { get; set; }
 
+    /// <summary>When to try the warning email again if it isn't known to be sent, or null before the first try.</summary>
+    public DateTimeOffset? NextWarningAtUtc { get; init; }
+
     /// <summary>When everything was deleted, the account included, or null.</summary>
     public DateTimeOffset? FinishedAtUtc { get; init; }
 }

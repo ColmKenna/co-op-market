@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231122842_AddCommunityChampionVouches";
+    public override string LastMigrationId => "20261231213907_AddDepartureNextWarning";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -104,6 +104,9 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("MemberId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("NextWarningAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset>("StartedAtUtc")
                     .HasColumnType("datetimeoffset");

@@ -13,8 +13,12 @@ internal sealed class DepartureWarningSender(
     IAccountDetails accountDetails,
     IApiEmailSender emailSender,
     IOptions<ApiEmailOptions> emailOptions,
+    TimeProvider clock,
     ILogger<DepartureWarningSender> logger)
 {
+    /// <summary>How long to wait when a warning isn't known to be sent. By then, no copy of the API is still sending it.</summary>
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+
     public bool IsConfigured => emailSender.IsConfigured;
 
     public static ApiEmailMessage FormatMessage(string recipientEmail, DateTimeOffset deleteAtUtc, string websiteUrl)
@@ -33,32 +37,39 @@ internal sealed class DepartureWarningSender(
              """);
     }
 
-    public async Task SendWarningsAsync(
-        IReadOnlyList<Departure> warnings, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task SendWarningsAsync(IReadOnlyList<Departure> warnings, CancellationToken cancellationToken)
     {
         EmailRecipients recipients = await EmailRecipients.LoadAsync(
             accountDetails, warnings.Select(item => item.AccountId), cancellationToken);
         await using IApiEmailSession session = emailSender.OpenSession();
         foreach (Departure departure in warnings)
-            await SendWarningAsync(departure, recipients, session, now, cancellationToken);
+            await SendWarningAsync(departure, recipients, session, cancellationToken);
     }
 
     private async Task SendWarningAsync(
-        Departure departure, EmailRecipients recipients, IApiEmailSession session, DateTimeOffset now, CancellationToken cancellationToken)
+        Departure departure, EmailRecipients recipients, IApiEmailSession session, CancellationToken cancellationToken)
     {
+        IQueryable<Departure> paused = db.Departures.ActivePauses()
+            .Where(row => row.AccountId == departure.AccountId && row.WarningSentAtUtc == null);
         try
         {
+            // Counted from this moment, because the emails before this one may have taken minutes.
+            DateTimeOffset retryAt = clock.GetUtcNow() + RetryAfter;
+            // Another copy of the API may have read the same departure. Whoever changes the time first sends the warning.
+            if (await paused.Where(row => row.NextWarningAtUtc == departure.NextWarningAtUtc).ExecuteUpdateAsync(
+                    update => update.SetProperty(row => row.NextWarningAtUtc, retryAt), cancellationToken) == 0)
+                return;
+
             string? email = recipients.EmailFor(departure.AccountId);
             if (!string.IsNullOrWhiteSpace(email))
                 await session.SendAsync(
                     FormatMessage(email, departure.DeleteAtUtc!.Value, emailOptions.Value.WebsiteUrl),
                     cancellationToken);
 
-            await db.Departures
-                .Where(row => row.AccountId == departure.AccountId
-                              && row.WarningSentAtUtc == null
-                              && row.FinishedAtUtc == null)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.WarningSentAtUtc, now), cancellationToken);
+            DateTimeOffset sentAt = clock.GetUtcNow();
+            // Even when the API is stopping: a warning that was sent and isn't marked would be sent again.
+            await paused.ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.WarningSentAtUtc, sentAt), CancellationToken.None);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
