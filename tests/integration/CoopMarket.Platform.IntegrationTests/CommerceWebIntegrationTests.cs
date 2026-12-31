@@ -698,6 +698,8 @@ public sealed class CommerceWebIntegrationTests
         string wholesalersHtml = await spClient.GetStringAsync("/commerce/wholesalers");
         Assert.Contains("Emerald Growers", wholesalersHtml);
         Assert.Contains("Ask to represent", wholesalersHtml);
+        // The name of the field starts with the words that people see, so that they can say them to voice control.
+        Assert.Contains(">Note <span class=\"hint\">(optional)</span><span class=\"sr-only\"> for Emerald Growers</span></label>", wholesalersHtml);
         Assert.Contains("Atlantic Catch", wholesalersHtml);
         Assert.Contains("Withdraw request", wholesalersHtml);
         Assert.Contains("You don't represent any wholesalers yet.", WebUtility.HtmlDecode(wholesalersHtml));
