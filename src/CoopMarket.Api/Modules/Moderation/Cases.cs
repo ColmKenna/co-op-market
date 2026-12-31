@@ -2,7 +2,6 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Moderation.Data;
 using CoopMarket.Api.Pagination;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Moderation;
@@ -28,8 +27,6 @@ internal sealed class Cases(
 {
     public const int PageSize = 20;
 
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
     private const int MaxAttempts = 10;
 
     /// <summary>Adds a report to the open case about the same thing, or opens one. Safe to repeat.</summary>
@@ -220,8 +217,7 @@ internal sealed class Cases(
     }
 
     internal static bool IsRetryableReportError(DbUpdateException error) =>
-        error is DbUpdateConcurrencyException ||
-        error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey };
+        error is DbUpdateConcurrencyException || SqlErrorChecks.IsDuplicateKey(error);
 
     private async Task<ModerationCase> FindOrCreateOpenCaseAsync(ReportedSubject subject, CancellationToken cancellationToken)
     {

@@ -4,7 +4,6 @@ using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Photos;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Members;
@@ -24,9 +23,6 @@ internal sealed class Verifications(
 
     /// <summary>After this long without a decision, evidence is deleted.</summary>
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
-
-    private const int DuplicatePrimaryKey = 2627;
-    private const int DuplicateIndexKey = 2601;
 
     public async Task<Dictionary<Guid, VerificationSummary>> FindAsync(
         IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
@@ -93,7 +89,7 @@ internal sealed class Verifications(
             await db.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException error) when (error.InnerException is SqlException { Number: DuplicatePrimaryKey or DuplicateIndexKey })
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error))
         {
             db.ChangeTracker.Clear();
             return await db.Verifications.AnyAsync(sent => sent.Id == id && sent.MemberId == member.Id, cancellationToken);
