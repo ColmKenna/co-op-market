@@ -1,0 +1,87 @@
+@page "/buying-groups/{id:guid}"
+@using CoopMarket.Web.Pages.BuyingGroups
+@model CoopMarket.Web.Pages.BuyingGroups.DetailsModel
+@{
+    ViewData["Title"] = Model.Details?.Group.Name ?? "Buying group";
+}
+<a asp-page="Index">Buying groups</a>
+@if (TempData["GroupStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["GroupError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+@if (Model.Details is not { } details)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    var group = details.Group;
+    <section class="card">
+        <h1>@group.Name</h1>
+        <p><span class="badge">@group.Status</span> @group.Scope</p>
+        <p>@(group.ProductId is null ? "Category" : "Product") · <strong>@group.Focus</strong></p>
+        <p>@group.MemberCount of @group.TargetSize members · Recruitment deadline @group.Deadline.ToString("d MMM yyyy")</p>
+        @if (group.IsMember)
+        {
+            <p>@(group.IsOrganiser ? "You organise this group." : "You are a member of this group.")</p>
+            @if (details.Open)
+            {
+                <div class="field">
+                    <label for="invitation">Share this invitation link</label>
+                    <input type="url" id="invitation" readonly value="@Url.Page("Details", null, new { group.Id }, Request.Scheme)" />
+                </div>
+            }
+        }
+        else if (details.Open)
+        {
+            <form method="post" asp-page-handler="Join" asp-route-id="@group.Id">
+                <button class="btn btn-primary" type="submit">Join buying group</button>
+            </form>
+        }
+        @if (!details.Open)
+        {
+            <p>This group is no longer accepting new members.</p>
+        }
+    </section>
+    @if (details.Open && group.IsMember && group.ProductId is null)
+    {
+        <section class="card">
+            <h2>Preferred products</h2>
+            <p>Choose products in @group.Focus while the group is forming. You can select more than one.</p>
+            <partial name="_ProductSearch" model="@(new GroupSearch(Model.Q, Model.Number, Model.Products?.HasMore == true))" />
+            @if (Model.Products is not { } products)
+            {
+                <partial name="_ApiFailed" />
+            }
+            else if (products.Products.Length == 0)
+            {
+                <p>No matching products are available.</p>
+            }
+            else
+            {
+                var preferred = details.PreferredProducts.ToHashSet();
+                <ul class="activity">
+                    @foreach (var product in products.Products)
+                    {
+                        bool chosen = preferred.Contains(product.Id);
+                        <li>
+                            <a asp-page="/Catalogue/Details" asp-route-id="@product.Id">@product.Name</a> · @product.Seller
+                            <form method="post" asp-page-handler="Preference" asp-route-id="@group.Id">
+                                <input type="hidden" name="productId" value="@product.Id" />
+                                <input type="hidden" name="preferred" value="@((!chosen).ToString())" />
+                                <input type="hidden" asp-for="Q" id="query-@product.Id" />
+                                <input type="hidden" asp-for="Number" id="number-@product.Id" />
+                                <button type="submit" class="btn btn-secondary" aria-pressed="@chosen.ToString().ToLowerInvariant()"
+                                        aria-label="Prefer @product.Name from @product.Seller">@(chosen ? "Remove preference" : "Prefer this product")</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+}

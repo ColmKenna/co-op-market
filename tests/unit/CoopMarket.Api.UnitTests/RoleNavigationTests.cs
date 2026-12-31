@@ -32,7 +32,8 @@ public sealed class RoleNavigationTests
             Visible(CommerceRole.Retailer));
         Assert.Equal([("Wholesalers", "/Commerce/Wholesalers")], Visible(CommerceRole.Salesperson));
         Assert.Equal(
-            [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("Local sharing", "/Listings/Index")],
+            [("Browse", "/Catalogue/Index"), ("Buying groups", "/BuyingGroups/Index"), ("My orders", "/Orders/Index"),
+                ("Local sharing", "/Listings/Index")],
             Visible(CommerceRole.Customer));
 
         static (string, string?)[] Visible(CommerceRole role) =>

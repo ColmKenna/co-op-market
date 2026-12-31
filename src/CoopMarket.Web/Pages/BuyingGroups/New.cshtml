@@ -1,0 +1,74 @@
+@page "/buying-groups/new"
+@using CoopMarket.Web.Pages.BuyingGroups
+@model CoopMarket.Web.Pages.BuyingGroups.NewModel
+@{
+    ViewData["Title"] = "Start a buying group";
+    ViewData["HasForm"] = true;
+}
+<a asp-page="Index">Buying groups</a>
+<h1>Start a buying group</h1>
+<p>Choose a category to let members suggest products, or choose one specific product.</p>
+<partial name="_ValidationAlert" />
+<partial name="_ProductSearch" model="@(new GroupSearch(Model.Q, Model.Number, Model.Options?.HasMore == true))" />
+@if (Model.Options is not { } options)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <form method="post" class="card form-stack">
+        <input type="hidden" asp-for="Q" />
+        <input type="hidden" asp-for="Number" />
+        <div class="field">
+            <label asp-for="Focus">Product or category</label>
+            <select asp-for="Focus" required aria-describedby="focus-error">
+                <option value="">Choose a focus</option>
+                <optgroup label="Categories">
+                    @foreach (var category in options.Categories.Where(c => c.Count > 0))
+                    {
+                        <option value="category:@category.Id">@category.Path</option>
+                    }
+                </optgroup>
+                <optgroup label="Products">
+                    @foreach (var product in options.Products)
+                    {
+                        <option value="product:@product.Id">@product.Name · @product.Seller</option>
+                    }
+                </optgroup>
+            </select>
+            <span id="focus-error" asp-validation-for="Focus"></span>
+        </div>
+        <div class="field">
+            <label asp-for="Name">Group name</label>
+            <input asp-for="Name" required maxlength="120" aria-describedby="name-error" />
+            <span id="name-error" asp-validation-for="Name"></span>
+        </div>
+        <div class="field-grid">
+            <div class="field">
+                <label asp-for="TargetSize">Target members, including you</label>
+                <input asp-for="TargetSize" type="number" min="2" required aria-describedby="target-error" />
+                <span id="target-error" asp-validation-for="TargetSize"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Scope">Geographic scope</label>
+                <select asp-for="Scope" required aria-describedby="scope-error">
+                    <option value="">Choose an area</option>
+                    <option>Nationwide</option>
+                    @foreach (string county in options.Counties)
+                    {
+                        <option>@county</option>
+                    }
+                </select>
+                <span id="scope-error" asp-validation-for="Scope"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Deadline">Recruitment deadline</label>
+                <input asp-for="Deadline" type="date" min="@IrishTime.ToHtmlDate(Model.Today.AddDays(3))"
+                       max="@IrishTime.ToHtmlDate(Model.Today.AddDays(90))" required aria-describedby="deadline-help deadline-error" />
+                <span id="deadline-help" class="hint">Choose a date 3 to 90 days from today.</span>
+                <span id="deadline-error" asp-validation-for="Deadline"></span>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary">Create buying group</button>
+    </form>
+}

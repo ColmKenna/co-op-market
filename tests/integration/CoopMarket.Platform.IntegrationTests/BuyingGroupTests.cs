@@ -1,0 +1,113 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using CoopMarket.Api.Modules.Catalogue;
+using CoopMarket.Api.Modules.Catalogue.Data;
+using CoopMarket.Api.Places;
+
+namespace CoopMarket.Platform.IntegrationTests;
+
+[Collection(SqlServerCollection.Name)]
+public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sqlServer)
+{
+    private const string Groups = "/api/v1/buying-groups";
+    private DateOnly Today => Ireland.Today(Clock);
+
+    [Fact]
+    public async Task Should_RequireCustomerValidFocusSizeAndIrishDeadline()
+    {
+        object Input(int size, int days) => new
+        {
+            name = "Market box", productId = Carrots, targetSize = size, scope = "Cork", deadline = Today.AddDays(days)
+        };
+        SwitchTo(Bob, "Retailer");
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Bob.PostAsJsonAsync(Groups, Input(2, 3))));
+        SwitchTo(Bob, "Customer");
+        foreach (var (size, days) in new[] { (1, 3), (2, 2), (2, 91) })
+        {
+            using var invalid = await Bob.PostAsJsonAsync(Groups, Input(size, days));
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Contains(size == 1 ? "targetSize" : "deadline", await invalid.Content.ReadAsStringAsync());
+        }
+        using var missing = await Bob.PostAsJsonAsync(Groups, new { });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        var errors = (await missing.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        foreach (string field in new[] { "name", "focus", "targetSize", "scope", "deadline" })
+            Assert.True(errors.TryGetProperty(field, out _));
+
+        Guid first = await CreateAsync(Bob, Input(2, 3));
+        Guid second = await CreateAsync(Bob, Input(3, 90));
+        Assert.NotEqual(first, second);
+        JsonElement group = (await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{first}")).GetProperty("group");
+        Assert.Equal("Carrots", group.GetProperty("focus").GetString());
+        Assert.Equal("Forming", group.GetProperty("status").GetString());
+        Assert.Equal(1, group.GetProperty("memberCount").GetInt32());
+        Assert.True(group.GetProperty("isOrganiser").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, await PreferAsync(Bob, first, Bread));
+        await ChangeProductAsync(Carrots, p => p.State = ProductState.Draft);
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(Bob.PostAsJsonAsync(Groups, Input(2, 4))));
+    }
+
+    [Fact]
+    public async Task Should_KeepPreferencesPrivateWithinTheChosenCategoryAndWhileForming()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid category = await WithAsync<CatalogueDbContext, Guid>(async db =>
+        {
+            Product product = (await db.Products.FindAsync(Bread))!;
+            var bakery = new Category { Id = Guid.NewGuid(), Name = "Bakery" };
+            db.Categories.Add(bakery);
+            product.CategoryId = bakery.Id;
+            await db.SaveChangesAsync();
+            return product.CategoryId;
+        });
+        Guid id = await CreateAsync(Bob, new
+        {
+            name = "Bread club", categoryId = category, targetSize = 3, scope = "Nationwide", deadline = Today.AddDays(10)
+        });
+        string path = $"{Groups}/{id}";
+        Assert.Equal(HttpStatusCode.Forbidden, await PreferAsync(Alice, id, Bread));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        Assert.Equal(HttpStatusCode.BadRequest, await PreferAsync(Alice, id, Carrots));
+        Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread));
+        Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread));
+        var details = await Alice.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal(Bread, Assert.Single(details.GetProperty("preferredProducts").EnumerateArray()).GetGuid());
+        Assert.Empty((await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("preferredProducts").EnumerateArray());
+        Guid alice = await MemberIdAsync(Alice);
+        Assert.Contains(Bread.ToString(), await ExportAsync<CatalogueData>(alice, "buyingGroups"));
+        Assert.Equal(HttpStatusCode.NoContent, await PreferAsync(Alice, id, Bread, false));
+        Clock.Advance(TimeSpan.FromDays(11));
+        Assert.Equal(HttpStatusCode.Conflict, await PreferAsync(Alice, id, Bread));
+    }
+
+    [Fact]
+    public async Task Should_CloseRecruitmentWhenTheLastMemberJoins()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid id = await CreateAsync(Bob, new
+        {
+            name = "Market box", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(3)
+        });
+        string path = $"{Groups}/{id}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        var group = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("group");
+        Assert.Equal("Negotiating", group.GetProperty("status").GetString());
+        Assert.Equal(2, group.GetProperty("memberCount").GetInt32());
+        Assert.Empty((await Alice.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray());
+        Assert.Single((await Alice.GetFromJsonAsync<JsonElement>(Groups + "?mine=true")).GetProperty("items").EnumerateArray());
+    }
+
+    private static async Task<Guid> CreateAsync(HttpClient client, object input)
+    {
+        using var response = await client.PostAsJsonAsync(Groups, input);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private static Task<HttpStatusCode> PreferAsync(HttpClient client, Guid id, Guid product, bool preferred = true) =>
+        StatusOfAsync(client.PutAsync($"{Groups}/{id}/preferences/{product}?preferred={preferred}", null));
+}

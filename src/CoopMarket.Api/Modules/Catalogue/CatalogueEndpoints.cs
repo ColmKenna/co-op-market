@@ -50,6 +50,7 @@ internal static class CatalogueEndpoints
     public static void MapCatalogueEndpoints(this IEndpointRouteBuilder app)
     {
         BuyerCatalogue.Map(app);
+        BuyingGroupEndpoints.Map(app);
         RouteGroupBuilder seller = app.MapGroup("/api/v1/catalogue/me")
             .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
             .RequireCommerceRole(CommerceRole.Wholesaler, CommerceRole.Retailer)

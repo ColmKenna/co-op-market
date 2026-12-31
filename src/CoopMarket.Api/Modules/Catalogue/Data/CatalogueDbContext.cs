@@ -14,6 +14,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Category> Categories => Set<Category>();
+    public DbSet<BuyingGroup> BuyingGroups => Set<BuyingGroup>();
+    public DbSet<BuyingGroupMember> BuyingGroupMembers => Set<BuyingGroupMember>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
@@ -21,6 +23,22 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     {
         model.HasDefaultSchema(Schema);
         model.AddOutgoingAlerts(Alert.TitleMaxLength);
+        model.Entity<BuyingGroup>(group =>
+        {
+            group.Property(g => g.Name).HasMaxLength(BuyingGroup.NameLimit);
+            group.Property(g => g.Scope).HasMaxLength(32);
+            group.HasIndex(g => g.OrganiserId);
+            group.HasIndex(g => new { g.Status, g.Deadline, g.Id });
+            group.HasOne<Category>().WithMany().HasForeignKey(g => g.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            group.ToTable(table => table.HasCheckConstraint("CK_BuyingGroups_Target", "[TargetSize] >= 2"));
+        });
+        model.Entity<BuyingGroupMember>(member =>
+        {
+            member.HasKey(m => new { m.GroupId, m.MemberId });
+            member.HasIndex(m => new { m.MemberId, m.PendingAction });
+            member.HasOne(m => m.Group).WithMany(g => g.Members).HasForeignKey(m => m.GroupId);
+            member.Property(m => m.Version).IsRowVersion();
+        });
         model.Entity<CategoryVisit>(visit =>
         {
             visit.HasKey(v => new { v.MemberId, v.Role, v.CategoryId });

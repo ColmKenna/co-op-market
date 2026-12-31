@@ -1,0 +1,11 @@
+@model CoopMarket.Web.Services.BuyingGroupDto[]
+<ul class="activity dashboard-panels">
+    @foreach (var group in Model)
+    {
+        <li>
+            <a asp-page="/BuyingGroups/Details" asp-route-id="@group.Id">@group.Name</a>
+            <div>@group.Focus · @group.Scope</div>
+            <div class="hint">@group.MemberCount of @group.TargetSize members · @group.Status · Recruitment deadline @group.Deadline.ToString("d MMM yyyy")</div>
+        </li>
+    }
+</ul>

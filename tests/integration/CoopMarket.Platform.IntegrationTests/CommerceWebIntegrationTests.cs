@@ -519,6 +519,65 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
+    {
+        const string groups = "/api/v1/buying-groups";
+        const string category = "22222222-2222-2222-2222-222222222222";
+        const string group = "33333333-3333-3333-3333-333333333333";
+        const string summary = $$"""
+            {"id":"{{group}}","name":"Cork food club","scope":"Cork","focus":"Food","categoryId":"{{category}}",
+             "memberCount":1,"targetSize":4,"deadline":"2027-01-20","status":"Forming","isMember":true,"isOrganiser":true}
+            """;
+        using var api = new StubApi
+        {
+            Respond = request => request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == groups
+                ? (HttpStatusCode.Created, $$"""{"id":"{{group}}"}""") : null,
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [groups] = (HttpStatusCode.OK, $$"""{"items":[{{summary}}],"hasMore":false}"""),
+                [$"{groups}/{group}"] = (HttpStatusCode.OK, $$"""{"group":{{summary}},"open":true,"preferredProducts":[]}"""),
+                [$"{groups}/{group}/preferences/{ProductId}"] = (HttpStatusCode.NoContent, ""),
+                ["/api/v1/catalogue/products"] = (HttpStatusCode.OK, $$"""
+                    {"products":[{"id":"{{ProductId}}","name":"Carrots","seller":"Glen Farm","sellerRole":"Retailer"}],
+                     "total":1,"hasMore":true,"counties":["Cork"],
+                     "categories":[{"id":"{{category}}","name":"Food","path":"Food","count":1}]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string list = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/buying-groups");
+        Assert.Contains("Cork food club", list);
+        Assert.Contains("/buying-groups/new", list, StringComparison.OrdinalIgnoreCase);
+        const string create = "/buying-groups/new";
+        string form = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, create);
+        Assert.Contains($"category:{category}", form);
+        Assert.Contains($"product:{ProductId}", form);
+        Assert.Contains("More products", form);
+        using var noToken = await SendFormAsync(client, cookies, create, []);
+        Assert.Equal(HttpStatusCode.BadRequest, noToken.StatusCode);
+        using var created = await SendFormAsync(client, cookies, create, new()
+        {
+            ["Name"] = "Cork food club", ["Focus"] = $"category:{category}", ["TargetSize"] = "4",
+            ["Scope"] = "Cork", ["Deadline"] = "2027-01-20", ["__RequestVerificationToken"] = ExtractToken(form)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
+        string link = $"/buying-groups/{group}";
+        Assert.Equal(link, created.Headers.Location?.OriginalString);
+        string detail = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        Assert.Contains("Share this invitation link", detail);
+        Assert.Contains("https://localhost:7203" + link, detail);
+        Assert.Contains("Prefer this product", detail);
+        using var saved = await SendFormAsync(client, cookies, link + "?handler=Preference", new()
+        {
+            ["productId"] = ProductId, ["preferred"] = "true", ["__RequestVerificationToken"] = ExtractToken(detail)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+    }
+
+    [Fact]
     public async Task Should_RenderActiveCustomerRailAndAvailableSellerPages()
     {
         using var customerApi = new StubApi
