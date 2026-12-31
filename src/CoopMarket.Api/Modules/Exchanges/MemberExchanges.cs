@@ -28,6 +28,9 @@ internal interface IMemberExchanges
     ///     Deletes what a member who left wrote to others. Finished exchanges, agreed terms, how claims were settled and reviews stay. Safe to repeat.
     /// </summary>
     Task EraseAsync(Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Whether the member has completed at least one exchange as sharer or seeker.</summary>
+    Task<bool> HasCompletedExchangeAsync(Guid memberId, CancellationToken cancellationToken);
 }
 
 internal sealed class MemberExchanges(
@@ -62,6 +65,13 @@ internal sealed class MemberExchanges(
 
     public Task<bool> TryLeaveAsync(Guid memberId, CancellationToken cancellationToken) =>
         requests.TryCloseForLeavingAsync(memberId, cancellationToken);
+
+    public Task<bool> HasCompletedExchangeAsync(Guid memberId, CancellationToken cancellationToken) =>
+        db.Exchanges.AsNoTracking()
+            .AnyAsync(
+                exchange => exchange.Status == ExchangeStatus.Completed &&
+                            (exchange.Request.SeekerId == memberId || exchange.Request.SharerId == memberId),
+                cancellationToken);
 
     public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
     {

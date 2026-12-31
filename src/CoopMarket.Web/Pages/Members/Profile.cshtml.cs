@@ -122,6 +122,9 @@ public sealed class ProfileModel(
     public async Task<IActionResult> OnPostVouchAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.VouchAsync(id, cancellationToken), cancellationToken);
 
+    public async Task<IActionResult> OnPostChampionAsync(Guid id, bool isChampion, CancellationToken cancellationToken) =>
+        await FinishAsync(id, await apiClient.SetCommunityChampionAsync(id, isChampion, cancellationToken), cancellationToken);
+
     public async Task<IActionResult> OnPostWithdrawVouchAsync(Guid id, CancellationToken cancellationToken) =>
         await FinishAsync(id, await apiClient.WithdrawVouchAsync(id, cancellationToken), cancellationToken);
 

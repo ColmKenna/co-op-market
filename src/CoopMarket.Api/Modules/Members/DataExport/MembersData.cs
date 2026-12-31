@@ -50,7 +50,8 @@ internal sealed class MembersData(MembersDbContext db, IAccountDetails accounts,
             }),
             new ExportSection("profile", "Your profile", new
             {
-                Name = profile.DisplayName, TownOrVillage = profile.Area?.Name, JoinedAt = profile.JoinedAtUtc
+                Name = profile.DisplayName, TownOrVillage = profile.Area?.Name, JoinedAt = profile.JoinedAtUtc,
+                profile.IsCommunityChampion
             }),
             new ExportSection("verifications", "Checks of who you are and where you live", checks.Select(check => new
             {
@@ -59,11 +60,13 @@ internal sealed class MembersData(MembersDbContext db, IAccountDetails accounts,
             }).ToArray()),
             new ExportSection("vouchesGiven", "Members you vouch for", given.Select(vouch => new
             {
-                Member = names[vouch.SubjectId], Since = vouch.CreatedAtUtc
+                Member = names[vouch.SubjectId], Since = vouch.CreatedAtUtc,
+                vouch.IsChampion, WithdrawnAt = vouch.WithdrawnAtUtc
             }).ToArray()),
             new ExportSection("vouchesReceived", "Members who vouch for you", received.Select(vouch => new
             {
-                Member = names[vouch.AuthorId], Since = vouch.CreatedAtUtc
+                Member = names[vouch.AuthorId], Since = vouch.CreatedAtUtc,
+                vouch.IsChampion, WithdrawnAt = vouch.WithdrawnAtUtc
             }).ToArray()),
             new ExportSection("blockedMembers", "Members you blocked", blocks.Select(block => new
             {

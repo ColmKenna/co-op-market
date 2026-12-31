@@ -82,6 +82,16 @@ internal sealed class MemberProfiles(MembersDbContext db, TimeProvider timeProvi
     public Task<Member?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         db.Members.AsNoTracking().SingleOrDefaultAsync(member => member.Id == id, cancellationToken);
 
+    public Task<bool> IsCommunityChampionAsync(Guid memberId, CancellationToken cancellationToken) =>
+        db.Members.AsNoTracking()
+            .Where(member => member.Id == memberId)
+            .Select(member => member.IsCommunityChampion)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<bool> SetCommunityChampionAsync(Guid memberId, bool isChampion, CancellationToken cancellationToken) =>
+        await db.Members.Where(member => member.Id == memberId)
+            .ExecuteUpdateAsync(update => update.SetProperty(member => member.IsCommunityChampion, isChampion), cancellationToken) == 1;
+
     /// <summary>Returns the account's profile, creating it the first time. An existing profile doesn't change.</summary>
     public async Task<Member> GetOrCreateAsync(string accountId, string displayName, CancellationToken cancellationToken)
     {

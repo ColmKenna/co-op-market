@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Exchanges;
 using CoopMarket.Api.Modules.Members.Data;
 using CoopMarket.Api.Places;
 
@@ -23,6 +24,8 @@ internal static class MembersEndpoints
         members.MapPut("/{id:guid}/block", BlockAsync).AllowWhileSuspended();
         members.MapDelete("/{id:guid}/block", UnblockAsync).AllowWhileSuspended();
         members.MapGet("/{id:guid}", GetProfileAsync);
+        members.MapPut("/{id:guid}/champion", SetChampionAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.AdminApiScopePolicy);
         members.MapPut("/{id:guid}/vouch", VouchAsync);
         members.MapDelete("/{id:guid}/vouch", WithdrawVouchAsync).AllowWhileSuspended();
     }
@@ -122,18 +125,29 @@ internal static class MembersEndpoints
             ? Results.Ok(profile)
             : Results.NotFound();
 
-    /// <summary>The answer is 409 when whoever asks isn't verified.</summary>
+    private static async Task<IResult> SetChampionAsync(
+        Guid id, SetChampionRequest request, MemberProfiles profiles, CancellationToken cancellationToken) =>
+        await profiles.SetCommunityChampionAsync(id, request.IsChampion, cancellationToken)
+            ? Results.NoContent()
+            : Results.NotFound();
+
+    /// <summary>The answer is 409 when whoever asks isn't verified or a Community Champion.</summary>
     private static async Task<IResult> VouchAsync(
-        Guid id, ClaimsPrincipal user, IMemberDirectory directory, Vouches vouches, CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal user, IMemberDirectory directory, MemberProfiles profiles,
+        IMemberExchanges exchanges, Vouches vouches, CancellationToken cancellationToken)
     {
         if (await directory.FindAsync(user, cancellationToken) is not { } author || author.Id == id)
             return Results.Forbid();
         if (await directory.FindVisibleAsync(id, user, cancellationToken) is null)
             return Results.NotFound();
-        if (!await vouches.MayVouchAsync(author.Id, cancellationToken))
+
+        bool isDesignatedChampion = user.HasClaim("role", CoopMarketAuthPolicies.CommunityChampionRole) ||
+                                    await profiles.IsCommunityChampionAsync(author.Id, cancellationToken);
+        bool isChampionVouch = isDesignatedChampion && !await exchanges.HasCompletedExchangeAsync(id, cancellationToken);
+        if (!isChampionVouch && !await vouches.MayVouchAsync(author.Id, cancellationToken))
             return Results.Conflict();
 
-        await vouches.GiveAsync(author.Id, id, cancellationToken);
+        await vouches.GiveAsync(author.Id, id, isChampionVouch, cancellationToken);
         return Results.NoContent();
     }
 
@@ -180,6 +194,8 @@ internal sealed record CreateProfileRequest(string? DisplayName);
 
 internal sealed record SetAreaRequest(string? Place);
 
+internal sealed record SetChampionRequest(bool IsChampion);
+
 /// <param name="Show">Whether to ask the member for their location now.</param>
 internal sealed record AreaPromptResponse(bool Show);
 
@@ -203,6 +219,12 @@ internal sealed record MemberResponse(Guid Id, string DisplayName, DateTimeOffse
 
     /// <summary>Whether whoever asks may suspend or reinstate them.</summary>
     public bool CanSuspend { get; init; }
+
+    /// <summary>Whether the member holds the Community Champion designation.</summary>
+    public bool IsCommunityChampion { get; init; }
+
+    /// <summary>Whether whoever asks may grant or remove Community Champion status.</summary>
+    public bool CanManageChampion { get; init; }
 
     /// <summary>Who vouches for them. Only filled in when a profile is asked for.</summary>
     public VouchesResponse? Vouches { get; init; }

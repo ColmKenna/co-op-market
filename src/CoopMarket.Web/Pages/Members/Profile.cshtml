@@ -10,6 +10,10 @@
 {
     <section class="card">
         <h1>@member.DisplayName</h1>
+        @if (member.IsCommunityChampion)
+        {
+            <p><span class="role-pill role-pill--member">Community Champion</span></p>
+        }
         <p>Joined @member.JoinedAtUtc.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)</p>
         <partial name="_TrustSignals" model="new TrustSignals(member.DistanceKm, Model.AskForLocation, Model.Reviews?.Summary, member.Verification, member.IsVerificationPending, Model.Reviews?.Disputes, member.Vouches?.Count ?? 0)" />
         @if (member.Area is not null)
@@ -66,8 +70,15 @@
         {
             <p><a asp-page="/Suspensions/Member" asp-route-id="@member.Id">@(member.IsSuspended ? "Reinstate this member" : "Suspend this member")</a></p>
         }
+        @if (member.CanManageChampion)
+        {
+            <form method="post" asp-page-handler="Champion" asp-route-id="@member.Id">
+                <input type="hidden" name="isChampion" value="@(member.IsCommunityChampion ? "false" : "true")" />
+                <button type="submit" class="btn btn-secondary">@(member.IsCommunityChampion ? "Remove Community Champion" : "Designate as Community Champion")</button>
+            </form>
+        }
     </section>
-    @if (member.Vouches is { } vouches && (vouches.Count > 0 || vouches.Yours != VouchState.None))
+    @if (member.Vouches is { } vouches && (vouches.Count > 0 || vouches.Shown.Count > 0 || vouches.Yours != VouchState.None))
     {
         <section class="card" id="vouches">
             <h2>Vouches</h2>
@@ -75,17 +86,29 @@
             {
                 <div class="alert alert-error" role="alert">You can't vouch for anyone until an administrator has verified your identity or address.</div>
             }
-            @if (vouches.Count > 0)
+            @if (vouches.Shown.Count > 0)
             {
                 <ul>
                     @foreach (var vouch in vouches.Shown)
                     {
-                        <li><a asp-page="/Members/Profile" asp-route-id="@vouch.AuthorId">@vouch.AuthorName</a>, since @IrishTime.DescribeDay(vouch.CreatedAtUtc)</li>
+                        if (vouch.IsChampion && vouch.IsWithdrawn)
+                        {
+                            <li><span class="hint">Community Champion vouch (withdrawn)</span> · <a asp-page="/Members/Profile" asp-route-id="@vouch.AuthorId">@vouch.AuthorName</a>, since @IrishTime.DescribeDay(vouch.CreatedAtUtc)</li>
+                        }
+                        else if (vouch.IsChampion)
+                        {
+                            <li><strong class="role-pill role-pill--member">Community Champion vouch</strong> · <a asp-page="/Members/Profile" asp-route-id="@vouch.AuthorId">@vouch.AuthorName</a>, since @IrishTime.DescribeDay(vouch.CreatedAtUtc)</li>
+                        }
+                        else
+                        {
+                            <li><a asp-page="/Members/Profile" asp-route-id="@vouch.AuthorId">@vouch.AuthorName</a>, since @IrishTime.DescribeDay(vouch.CreatedAtUtc)</li>
+                        }
                     }
                 </ul>
-                @if (vouches.Count > vouches.Shown.Count)
+                int activeShown = vouches.Shown.Count(vouch => !vouch.IsWithdrawn);
+                if (vouches.Count > activeShown)
                 {
-                    <p>And @(vouches.Count - vouches.Shown.Count) more.</p>
+                    <p>And @(vouches.Count - activeShown) more.</p>
                 }
             }
             @switch (vouches.Yours)

@@ -13,6 +13,7 @@ public static class CoopMarketAuthPolicies
     public const string RequiredScope = "api";
     public const string SysAdminRole = "SysAdmin";
     public const string ModeratorRole = "Moderator";
+    public const string CommunityChampionRole = "CommunityChampion";
 
     /// <summary>Whether someone moderates or runs the site, and so sees what a suspension hides.</summary>
     public static bool IsStaff(ClaimsPrincipal user) =>

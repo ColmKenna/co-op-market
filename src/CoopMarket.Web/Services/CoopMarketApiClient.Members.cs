@@ -49,6 +49,12 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> WithdrawVouchAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.DeleteAsync($"/api/v1/members/{id}/vouch", token), Nothing, cancellationToken);
 
+    /// <summary>Grants or removes the Community Champion designation (administrators only).</summary>
+    public Task<ApiResult<Done>> SetCommunityChampionAsync(Guid id, bool isChampion, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/members/{id}/champion", new { isChampion }, token),
+            Nothing, cancellationToken);
+
     /// <summary>Everyone the signed-in member blocked.</summary>
     public Task<ApiResult<BlockDto[]>> GetBlocksAsync(CancellationToken cancellationToken) =>
         SendAsync<BlockDto[]>(token => httpClient.GetAsync("/api/v1/members/me/blocks", token), cancellationToken);

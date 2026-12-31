@@ -21,4 +21,7 @@ internal sealed class Member
 
     /// <summary>Whether the site has asked for one next to another member's details. It asks only once.</summary>
     public bool WasAskedForArea { get; init; }
+
+    /// <summary>Whether an administrator designated this member as a Community Champion (US-042).</summary>
+    public bool IsCommunityChampion { get; set; }
 }

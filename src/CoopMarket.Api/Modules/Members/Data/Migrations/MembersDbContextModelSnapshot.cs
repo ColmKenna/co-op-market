@@ -17,7 +17,7 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227192527_AddVouchesSubjectCreatedAtIndex";
+    public override string LastMigrationId => "20261231122842_AddCommunityChampionVouches";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -193,6 +193,9 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(50)
                     .HasColumnType("nvarchar(50)");
 
+                b.Property<bool>("IsCommunityChampion")
+                    .HasColumnType("bit");
+
                 b.Property<DateTimeOffset>("JoinedAtUtc")
                     .HasColumnType("datetimeoffset");
 
@@ -355,6 +358,12 @@ partial class MembersDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsChampion")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("WithdrawnAtUtc")
                     .HasColumnType("datetimeoffset");
 
                 b.HasKey("SubjectId", "AuthorId");

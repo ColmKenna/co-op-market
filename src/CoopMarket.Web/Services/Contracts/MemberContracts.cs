@@ -7,7 +7,8 @@ namespace CoopMarket.Web.Services;
 /// <param name="CanSuspend">Whether the member who asks may suspend or reinstate them.</param>
 public sealed record MemberDto(Guid Id, string DisplayName, DateTimeOffset JoinedAtUtc, string? Area, bool IsYou,
     int? DistanceKm = null, VerificationSummaryDto? Verification = null, bool IsVerificationPending = false,
-    bool IsSuspended = false, bool CanSuspend = false, VouchesDto? Vouches = null, bool IsBlockedByYou = false);
+    bool IsSuspended = false, bool CanSuspend = false, VouchesDto? Vouches = null, bool IsBlockedByYou = false,
+    bool IsCommunityChampion = false, bool CanManageChampion = false);
 
 /// <summary>Someone whom the member blocked.</summary>
 public sealed record BlockDto(Guid MemberId, string MemberName, DateTimeOffset CreatedAtUtc);
@@ -25,7 +26,9 @@ public enum VouchState
     Given
 }
 
-public sealed record VouchDto(Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc);
+public sealed record VouchDto(
+    Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc,
+    bool IsChampion = false, bool IsWithdrawn = false);
 
 /// <param name="Count">How many members vouch.</param>
 /// <param name="Shown">The first of them. The viewer comes before the others.</param>

@@ -419,6 +419,9 @@ internal static class MembersLifecycleTestSupport
             callLog?.Add("exchanges:erase");
             return onErase is not null ? onErase(memberId, cancellationToken) : Task.CompletedTask;
         }
+
+        public Task<bool> HasCompletedExchangeAsync(Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(false);
     }
 
     internal sealed class StubOrderingDirectory(

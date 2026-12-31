@@ -63,6 +63,11 @@ internal sealed class Suspensions(
                 sent => sent.Id == suspension.Id && sent.MemberId == suspension.MemberId, cancellationToken);
         }
 
+        await db.Vouches
+            .Where(vouch => vouch.SubjectId == suspension.MemberId && vouch.IsChampion && vouch.WithdrawnAtUtc == null)
+            .ExecuteUpdateAsync(
+                update => update.SetProperty(vouch => vouch.WithdrawnAtUtc, suspension.StartedAtUtc),
+                cancellationToken);
         await effects.ApplyAsync(cancellationToken);
         await alerts.DeliverAsync(cancellationToken);
         return true;

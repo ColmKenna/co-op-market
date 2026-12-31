@@ -30,7 +30,8 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                     verification => verification.MemberId == member.Id && verification.Status == VerificationStatus.Pending),
                 member.Id != id && db.Blocks.Any(block => block.BlockerId == member.Id && block.BlockedId == id),
                 member.Id != id && db.Verifications.Any(
-                    verification => verification.MemberId == member.Id && verification.Status == VerificationStatus.Approved)))
+                    verification => verification.MemberId == member.Id && verification.Status == VerificationStatus.Approved),
+                member.IsCommunityChampion))
             .ToListAsync(cancellationToken);
 
         MemberRow? target = members.SingleOrDefault(member => member.Id == id);
@@ -48,9 +49,15 @@ internal sealed class MemberProfileReader(MembersDbContext db)
         List<VouchRow> vouchRows = await FindVouchesAsync(id, viewer?.Id, cancellationToken);
 
         int vouchCount = vouchRows.Count == 0 ? 0 : vouchRows[0].TotalCount;
-        List<VouchResponse> shown = [.. vouchRows.Select(vouch => new VouchResponse(vouch.AuthorId, vouch.AuthorName, vouch.CreatedAtUtc))];
+        List<VouchResponse> shown =
+        [
+            .. vouchRows.Select(vouch => new VouchResponse(
+                vouch.AuthorId, vouch.AuthorName, vouch.CreatedAtUtc, vouch.IsChampion, vouch.WithdrawnAtUtc is not null))
+        ];
         bool isBlockedByYou = viewer?.IsBlockedByViewer ?? false;
-        VouchState vouchState = DetermineVouchState(id, viewer, isBlockedByYou, shown);
+        bool viewerIsChampion = (viewer?.IsCommunityChampion ?? false) ||
+                                user.HasClaim("role", CoopMarketAuthPolicies.CommunityChampionRole);
+        VouchState vouchState = DetermineVouchState(id, viewer, viewerIsChampion, isBlockedByYou, shown);
 
         return new MemberResponse(
             target.Id,
@@ -64,6 +71,8 @@ internal sealed class MemberProfileReader(MembersDbContext db)
             IsVerificationPending = target.IsVerificationPending,
             IsSuspended = target.IsSuspended,
             CanSuspend = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole) && viewer?.Id != id,
+            IsCommunityChampion = target.IsCommunityChampion,
+            CanManageChampion = user.HasClaim("role", CoopMarketAuthPolicies.SysAdminRole),
             Vouches = new VouchesResponse(vouchCount, shown, vouchState),
             IsBlockedByYou = isBlockedByYou
         };
@@ -104,10 +113,13 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                     r.[AuthorId],
                     r.[AuthorName],
                     r.[CreatedAtUtc],
+                    r.[IsChampion],
+                    r.[WithdrawnAtUtc],
                     (
                         SELECT COUNT(*)
                         FROM [members].[Vouches] AS vc
                         WHERE vc.[SubjectId] = {memberId}
+                          AND vc.[WithdrawnAtUtc] IS NULL
                           AND (
                               vc.[AuthorId] = {activeViewerId}
                               OR NOT EXISTS (
@@ -132,11 +144,14 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                         0 AS [Priority],
                         v.[AuthorId],
                         m.[DisplayName] AS [AuthorName],
-                        v.[CreatedAtUtc]
+                        v.[CreatedAtUtc],
+                        v.[IsChampion],
+                        v.[WithdrawnAtUtc]
                     FROM [members].[Vouches] AS v
                     INNER JOIN [members].[Members] AS m ON v.[AuthorId] = m.[Id]
                     WHERE v.[SubjectId] = {memberId}
                       AND v.[AuthorId] = {activeViewerId}
+                      AND (v.[WithdrawnAtUtc] IS NULL OR v.[IsChampion] = 1)
                       AND NOT EXISTS (
                           SELECT 1
                           FROM [members].[Departures] AS d
@@ -152,11 +167,14 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                         1 AS [Priority],
                         v.[AuthorId],
                         m.[DisplayName] AS [AuthorName],
-                        v.[CreatedAtUtc]
+                        v.[CreatedAtUtc],
+                        v.[IsChampion],
+                        v.[WithdrawnAtUtc]
                     FROM [members].[Vouches] AS v
                     INNER JOIN [members].[Members] AS m ON v.[AuthorId] = m.[Id]
                     WHERE v.[SubjectId] = {memberId}
                       AND v.[AuthorId] <> {activeViewerId}
+                      AND (v.[WithdrawnAtUtc] IS NULL OR v.[IsChampion] = 1)
                       AND NOT EXISTS (
                           SELECT 1
                           FROM [members].[Blocks] AS b
@@ -172,19 +190,22 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                           FROM [members].[Suspensions] AS s
                           WHERE s.[MemberId] = v.[AuthorId] AND s.[EndedAtUtc] IS NULL
                       )
-                    ORDER BY v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
+                    ORDER BY v.[WithdrawnAtUtc] ASC, v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
                 ) AS r
-                ORDER BY r.[Priority] ASC, r.[CreatedAtUtc] DESC, r.[AuthorId] ASC
+                ORDER BY r.[Priority] ASC, CASE WHEN r.[WithdrawnAtUtc] IS NULL THEN 0 ELSE 1 END ASC, r.[CreatedAtUtc] DESC, r.[AuthorId] ASC
                 """).ToListAsync(cancellationToken)
             : db.Database.SqlQuery<VouchRow>($"""
                 SELECT TOP ({Vouches.MaxShown})
                     v.[AuthorId],
                     m.[DisplayName] AS [AuthorName],
                     v.[CreatedAtUtc],
+                    v.[IsChampion],
+                    v.[WithdrawnAtUtc],
                     (
                         SELECT COUNT(*)
                         FROM [members].[Vouches] AS vc
                         WHERE vc.[SubjectId] = {memberId}
+                          AND vc.[WithdrawnAtUtc] IS NULL
                           AND NOT EXISTS (
                               SELECT 1
                               FROM [members].[Blocks] AS b
@@ -204,6 +225,7 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                 FROM [members].[Vouches] AS v
                 INNER JOIN [members].[Members] AS m ON v.[AuthorId] = m.[Id]
                 WHERE v.[SubjectId] = {memberId}
+                  AND (v.[WithdrawnAtUtc] IS NULL OR v.[IsChampion] = 1)
                   AND NOT EXISTS (
                       SELECT 1
                       FROM [members].[Blocks] AS b
@@ -219,17 +241,17 @@ internal sealed class MemberProfileReader(MembersDbContext db)
                       FROM [members].[Suspensions] AS s
                       WHERE s.[MemberId] = v.[AuthorId] AND s.[EndedAtUtc] IS NULL
                   )
-                ORDER BY v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
+                ORDER BY CASE WHEN v.[WithdrawnAtUtc] IS NULL THEN 0 ELSE 1 END ASC, v.[CreatedAtUtc] DESC, v.[AuthorId] ASC
                 """).ToListAsync(cancellationToken);
 
     private static VouchState DetermineVouchState(
-        Guid targetId, MemberRow? viewer, bool isBlockedByYou, List<VouchResponse> shown)
+        Guid targetId, MemberRow? viewer, bool viewerIsChampion, bool isBlockedByYou, List<VouchResponse> shown)
     {
         if (isBlockedByYou || viewer is null or { IsSuspended: true } || viewer.Id == targetId)
             return VouchState.None;
         if (shown.Count > 0 && shown[0].AuthorId == viewer.Id)
-            return VouchState.Given;
-        return viewer.MayVouch ? VouchState.Possible : VouchState.NeedsVerification;
+            return shown[0].IsWithdrawn ? VouchState.None : VouchState.Given;
+        return viewer.MayVouch || viewerIsChampion ? VouchState.Possible : VouchState.NeedsVerification;
     }
 
     private static int? DistanceKm(MemberRow? viewer, MemberRow target) =>
@@ -246,7 +268,10 @@ internal sealed class MemberProfileReader(MembersDbContext db)
         bool IsSuspended,
         bool IsVerificationPending,
         bool IsBlockedByViewer,
-        bool MayVouch);
+        bool MayVouch,
+        bool IsCommunityChampion);
 
-    private sealed record VouchRow(Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc, int TotalCount);
+    private sealed record VouchRow(
+        Guid AuthorId, string AuthorName, DateTimeOffset CreatedAtUtc,
+        bool IsChampion, DateTimeOffset? WithdrawnAtUtc, int TotalCount);
 }
