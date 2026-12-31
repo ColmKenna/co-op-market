@@ -57,10 +57,14 @@ else
         <section class="card">
             <h2>Preferred products</h2>
             <p>Choose products in @group.Focus while the group is forming. You can select more than one.</p>
+            <partial name="_ValidationAlert" />
             <partial name="_ProductSearch" model="@(new GroupSearch(Model.Q, Model.Number, Model.Products?.HasMore == true))" />
             @if (Model.Products is not { } products)
             {
-                <partial name="_ApiFailed" />
+                @if (ViewData.ModelState.IsValid)
+                {
+                    <partial name="_ApiFailed" />
+                }
             }
             else if (products.Products.Length == 0)
             {
