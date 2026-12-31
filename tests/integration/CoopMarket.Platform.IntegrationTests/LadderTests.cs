@@ -311,9 +311,14 @@ internal sealed class FakeAccounts : ISignInAccounts, IAccountDetails
     /// <summary>What reading an account waits for.</summary>
     public Task Delay { get; set; } = Task.CompletedTask;
 
+    /// <summary>What happens elsewhere while an account is read.</summary>
+    public Func<Task>? WhileLookingUp { get; set; }
+
     public async Task<AccountDetails> GetAsync(string accountId, CancellationToken cancellationToken)
     {
         await Delay;
+        if (WhileLookingUp is { } happens)
+            await happens();
         return IsUnreachable
             ? throw new HttpRequestException("The sign-in server can't be reached.")
             : new AccountDetails(
@@ -341,12 +346,16 @@ internal sealed class FakeEmailSender : IApiEmailSender
     public bool IsFailing { get; set; }
     public List<ApiEmailMessage> Sent { get; } = [];
 
-    public Task SendAsync(ApiEmailMessage message, CancellationToken cancellationToken)
+    /// <summary>What happens elsewhere while an email is on its way.</summary>
+    public Func<Task>? WhileSending { get; set; }
+
+    public async Task SendAsync(ApiEmailMessage message, CancellationToken cancellationToken)
     {
         if (IsFailing)
             throw new IOException("SMTP server is down.");
 
+        if (WhileSending is { } happens)
+            await happens();
         Sent.Add(message);
-        return Task.CompletedTask;
     }
 }

@@ -14,6 +14,6 @@ internal sealed class QueuedAlertEmail
     public required string Title { get; init; }
     public Guid? ActorId { get; init; }
     public required DateTimeOffset CreatedAtUtc { get; init; }
-    public required DateTimeOffset DueAtUtc { get; set; }
-    public int Attempts { get; set; }
+    public required DateTimeOffset DueAtUtc { get; init; }
+    public int Attempts { get; init; }
 }

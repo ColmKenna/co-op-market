@@ -28,17 +28,14 @@ internal sealed class AlertEmailDispatcher(
         if (!emailSender.IsConfigured)
             return;
 
-        DateTimeOffset now = clock.GetUtcNow();
-        List<QueuedAlertEmail> waiting = await LoadDueBatchAsync(now, cancellationToken);
+        List<QueuedAlertEmail> waiting = await LoadDueBatchAsync(clock.GetUtcNow(), cancellationToken);
         if (waiting.Count == 0)
             return;
 
         await using IApiEmailSession session = emailSender.OpenSession();
         BatchLookupContext context = await LoadBatchContextAsync(waiting, session, cancellationToken);
         foreach (QueuedAlertEmail item in waiting)
-            await ProcessItemAsync(item, context, now, cancellationToken);
-
-        await db.SaveChangesAsync(cancellationToken);
+            await ProcessItemAsync(item, context, cancellationToken);
     }
 
     internal static bool IsOptedOut(
@@ -66,22 +63,8 @@ internal sealed class AlertEmailDispatcher(
     internal static int CalculateBackoffMinutes(int attempts) =>
         Math.Min(MaxRetryBackoffMinutes, RetryBackoffBaseMinutes * attempts);
 
-    internal static bool ApplyDeliveryFailure(QueuedAlertEmail item, DateTimeOffset now, out int backoffMinutes)
-    {
-        item.Attempts++;
-        if (item.Attempts >= MaxAttempts)
-        {
-            backoffMinutes = 0;
-            return true;
-        }
-
-        backoffMinutes = CalculateBackoffMinutes(item.Attempts);
-        item.DueAtUtc = now.AddMinutes(backoffMinutes);
-        return false;
-    }
-
     private Task<List<QueuedAlertEmail>> LoadDueBatchAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.EmailQueue
+        db.EmailQueue.AsNoTracking()
             .Where(item => item.DueAtUtc <= now)
             .OrderBy(item => item.DueAtUtc)
             .ThenBy(item => item.CreatedAtUtc)
@@ -115,57 +98,66 @@ internal sealed class AlertEmailDispatcher(
             emailOptions.Value.WebsiteUrl);
     }
 
-    private async Task ProcessItemAsync(
-        QueuedAlertEmail item, BatchLookupContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task ProcessItemAsync(QueuedAlertEmail item, BatchLookupContext context, CancellationToken cancellationToken)
     {
+        IQueryable<QueuedAlertEmail> queued = db.EmailQueue.Where(email => email.Id == item.Id);
         if (!TryGetDeliverableAccountId(item, context.Preferences, context.AccountIds, out string? accountId))
         {
-            db.EmailQueue.Remove(item);
+            await queued.ExecuteDeleteAsync(cancellationToken);
             return;
         }
+
+        int attempt = item.Attempts + 1;
+        // Counted from this moment, because the emails before this one may have taken minutes.
+        DateTimeOffset retryAt = clock.GetUtcNow().AddMinutes(CalculateBackoffMinutes(attempt));
+        // Another copy of the API may have read the same email. Whoever changes the time first sends it.
+        if (await queued.Where(email => email.DueAtUtc == item.DueAtUtc).ExecuteUpdateAsync(
+                update => update.SetProperty(email => email.DueAtUtc, retryAt).SetProperty(email => email.Attempts, attempt),
+                cancellationToken) == 0)
+            return;
 
         try
         {
-            await TryDeliverItemAsync(item, context.Recipients.EmailFor(accountId), context, cancellationToken);
+            await SendAsync(item, context.Recipients.EmailFor(accountId), context, cancellationToken);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
-            HandleDeliveryFailure(item, now, error);
+            LogDeliveryFailure(item, attempt, error);
+            if (attempt < MaxAttempts)
+                return;
         }
+
+        // Even when the API is stopping: an email that was sent and stays in the queue would be sent again.
+        await queued.ExecuteDeleteAsync(CancellationToken.None);
     }
 
-    private async Task TryDeliverItemAsync(
+    private static async Task SendAsync(
         QueuedAlertEmail item, string? email, BatchLookupContext context, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(email))
-        {
-            db.EmailQueue.Remove(item);
             return;
-        }
 
         string? actorName = item.ActorId is { } actor ? context.ActorNames.GetValueOrDefault(actor) : null;
         AlertEmailContentData content = AlertEmailContent.Format(
             item.Kind, item.SubjectId, item.Title, actorName, context.WebsiteUrl);
         await context.Session.SendAsync(new ApiEmailMessage(email, content.Subject, content.Body), cancellationToken);
-        db.EmailQueue.Remove(item);
     }
 
-    private void HandleDeliveryFailure(QueuedAlertEmail item, DateTimeOffset now, Exception error)
+    private void LogDeliveryFailure(QueuedAlertEmail item, int attempt, Exception error)
     {
-        if (ApplyDeliveryFailure(item, now, out int backoffMinutes))
+        if (attempt >= MaxAttempts)
         {
             logger.LogError(
                 error,
                 "Alert email {QueuedEmailId} (kind {AlertKind}) for member {MemberId} failed {Attempts} times and was dropped",
-                item.Id, item.Kind, item.MemberId, item.Attempts);
-            db.EmailQueue.Remove(item);
+                item.Id, item.Kind, item.MemberId, attempt);
             return;
         }
 
         logger.LogWarning(
             error,
             "Alert email {QueuedEmailId} (kind {AlertKind}) for member {MemberId} failed (attempt {Attempts}/{MaxAttempts}); retrying in {Minutes} minutes",
-            item.Id, item.Kind, item.MemberId, item.Attempts, MaxAttempts, backoffMinutes);
+            item.Id, item.Kind, item.MemberId, attempt, MaxAttempts, CalculateBackoffMinutes(attempt));
     }
 
     private sealed record BatchLookupContext(
