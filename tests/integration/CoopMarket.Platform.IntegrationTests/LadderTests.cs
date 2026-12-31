@@ -9,6 +9,7 @@ using CoopMarket.Modules;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -77,7 +78,20 @@ public abstract class LadderTests : IAsyncLifetime
         await _factory.DisposeAsync();
         await using var db = new ExchangesDbContext(
             new DbContextOptionsBuilder<ExchangesDbContext>().UseSqlServer(_connectionString).Options);
-        await db.Database.EnsureDeletedAsync();
+        // The API may still be busy with what it does after a response, such as looking for restocks. One of its connections can
+        // then get in the way of dropping the database, so try again until the API is done. EF wraps some of these errors.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.Database.EnsureDeletedAsync();
+                return;
+            }
+            catch (Exception exception) when (attempt < 40 && exception.GetBaseException() is SqlException)
+            {
+                await Task.Delay(250);
+            }
+        }
     }
 
     protected static (string?, Guid, string?, string?) Read(JsonElement alert) => (
