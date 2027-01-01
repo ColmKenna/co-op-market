@@ -66,7 +66,7 @@
                 {
                     <article class="card" id="location-@loc.Id"
                              data-filter="@($"{loc.Name} {loc.County} {loc.Postcode}".ToLowerInvariant())">
-                        <h3>@loc.Name</h3>
+                        <h3><a asp-page="/Locations/Details" asp-route-id="@loc.Id">@loc.Name</a></h3>
                         <p>
                             <span class="badge">@loc.WholesalerName</span>
                             <span class="badge">@(loc.AssignmentSource switch { "AdminAssigned" => "Admin assigned", "SelfAssigned" => "Self assigned", _ => "Territory" })</span>

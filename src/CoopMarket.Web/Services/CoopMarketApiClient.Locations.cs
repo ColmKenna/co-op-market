@@ -71,4 +71,17 @@ public sealed partial class CoopMarketApiClient
             : $"/api/v1/locations/mine/{locationId}";
         return SendAsync(token => httpClient.DeleteAsync(path, token), Nothing, cancellationToken);
     }
+
+    public Task<ApiResult<LocationVisitHistoryDto>> GetLocationVisitsAsync(
+        Guid locationId, CancellationToken cancellationToken) =>
+        SendAsync<LocationVisitHistoryDto>(
+            token => httpClient.GetAsync($"/api/v1/locations/{locationId}/visits", token), cancellationToken);
+
+    public Task<ApiResult<string>> LogLocationVisitAsync(
+        Guid locationId, LogLocationVisitInput input, CancellationToken cancellationToken) =>
+        PostJsonRawAsync($"/api/v1/locations/{locationId}/visits", input, cancellationToken);
+
+    public Task<ApiResult<string>> LinkOrderToVisitAsync(
+        Guid locationId, Guid visitId, Guid orderId, CancellationToken cancellationToken) =>
+        PostJsonRawAsync($"/api/v1/locations/{locationId}/visits/{visitId}/link-order", new { orderId }, cancellationToken);
 }

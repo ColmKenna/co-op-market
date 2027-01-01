@@ -158,6 +158,8 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "POST /api/v1/commerce/affiliations/{id:guid}/ending",
             "POST /api/v1/commerce/locations",
             "POST /api/v1/locations/mine/{locationId:guid}",
+            "POST /api/v1/locations/{id:guid}/visits",
+            "POST /api/v1/locations/{id:guid}/visits/{visitId:guid}/link-order",
             "POST /api/v1/commerce/reports/sales-team/{salespersonId:guid}/coaching-notes",
             "POST /api/v1/commerce/territories",
             "POST /api/v1/commerce/territories/{id:guid}/assignments",

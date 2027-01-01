@@ -209,6 +209,63 @@ public sealed class LocationTests(SqlServerFixture sqlServer) : LadderTests(sqlS
         Assert.Contains(galwayLocId, remainingIds);
     }
 
+    [Fact]
+    public async Task Should_LogVisits_UpdateLastVisited_FlagOutOfTerritoryInReport_AndLinkOrder()
+    {
+        Guid carolId = await MemberIdAsync(Carol);
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+
+        // Assign Carol to Cork territory only.
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage tResp = await Alice.PostAsJsonAsync("/api/v1/commerce/territories", new
+        {
+            name = "Cork Metro",
+            counties = new[] { "Cork" }
+        });
+        Guid corkTerritoryId = (await tResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"/api/v1/commerce/territories/{corkTerritoryId}/assignments", new { salespersonMemberId = carolId })));
+
+        Guid kerryLocId = await CreateLocationAsync(Alice, "Kenmare Farm Shop", "Kerry");
+
+        // Log NoOrder visit to out-of-territory Kerry location.
+        SwitchTo(Carol, "Salesperson");
+        DateTimeOffset visitedAt = Clock.GetUtcNow().AddHours(-1);
+        using HttpResponseMessage visitResp = await Carol.PostAsJsonAsync($"/api/v1/locations/{kerryLocId}/visits", new
+        {
+            visitedAtUtc = visitedAt,
+            outcome = "NoOrder",
+            notes = "Introduced spring catalogue"
+        });
+        Assert.Equal(HttpStatusCode.Created, visitResp.StatusCode);
+        JsonElement visit = await visitResp.Content.ReadFromJsonAsync<JsonElement>();
+        Guid visitId = visit.GetProperty("id").GetGuid();
+        Assert.True(visit.GetProperty("isOutOfTerritory").GetBoolean());
+        Assert.Equal("NoOrder", visit.GetProperty("outcome").GetString());
+
+        // LastVisitedAtUtc updated immediately.
+        JsonElement history = await Carol.GetFromJsonAsync<JsonElement>($"/api/v1/locations/{kerryLocId}/visits");
+        Assert.NotEqual(JsonValueKind.Null, history.GetProperty("location").GetProperty("lastVisitedAtUtc").ValueKind);
+        Assert.Single(history.GetProperty("visits").EnumerateArray());
+
+        // Surfaces immediately in US-133 Out-of-Territory Report.
+        SwitchTo(Alice, "Wholesaler");
+        JsonElement ootReport = await Alice.GetFromJsonAsync<JsonElement>("/api/v1/commerce/reports/out-of-territory");
+        Assert.True(ootReport.GetProperty("hasActivity").GetBoolean());
+        Assert.Contains(ootReport.GetProperty("visits").EnumerateArray(),
+            v => v.GetProperty("visitId").GetGuid() == visitId);
+
+        // Link an order to the visit -> outcome auto-updates to OrderPlaced.
+        Guid orderId = Guid.NewGuid();
+        SwitchTo(Carol, "Salesperson");
+        using HttpResponseMessage linkResp = await Carol.PostAsJsonAsync(
+            $"/api/v1/locations/{kerryLocId}/visits/{visitId}/link-order", new { orderId });
+        Assert.Equal(HttpStatusCode.OK, linkResp.StatusCode);
+        JsonElement linked = await linkResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("OrderPlaced", linked.GetProperty("outcome").GetString());
+        Assert.Equal(orderId, linked.GetProperty("linkedOrderId").GetGuid());
+    }
+
     private async Task<Guid> CreateLocationAsync(HttpClient client, string name, string county)
     {
         using HttpResponseMessage resp = await client.PostAsJsonAsync(WholesalerLocationsPath, new

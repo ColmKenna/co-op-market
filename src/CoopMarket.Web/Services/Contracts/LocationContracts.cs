@@ -82,3 +82,28 @@ public sealed record MyLocationsViewDto(
     TerritoryBoundaryDto[] TerritoryBoundaries,
     int InsideBoundaryCount,
     int OutsideBoundaryCount);
+
+public sealed record LogLocationVisitInput(
+    DateTimeOffset? VisitedAtUtc,
+    string Outcome,
+    string? Notes,
+    Guid? LinkedOrderId = null);
+
+public sealed record LocationVisitDto(
+    Guid Id,
+    Guid LocationId,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    DateTimeOffset VisitedAtUtc,
+    VisitOutcome Outcome,
+    string? Notes,
+    bool IsOutOfTerritory,
+    Guid? LinkedOrderId,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record LocationVisitHistoryDto(
+    TradeLocationDto Location,
+    string WholesalerName,
+    bool IsOutsidePrimaryTerritory,
+    LocationVisitDto[] Visits);

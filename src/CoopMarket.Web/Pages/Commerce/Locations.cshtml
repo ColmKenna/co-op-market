@@ -102,7 +102,7 @@ else
             @foreach (var location in view.Locations)
             {
                 <article class="card" id="location-@location.Id">
-                    <h3>@location.Name</h3>
+                    <h3><a asp-page="/Locations/Details" asp-route-id="@location.Id">@location.Name</a></h3>
                     <p>@location.AddressLine1, @location.Town, Co. @location.County @location.Postcode</p>
                     <p>
                         <strong>Primary contact:</strong> @(location.PrimarySalespersonName ?? "Unassigned")

@@ -1,0 +1,113 @@
+@page "/locations/{id:guid}"
+@model CoopMarket.Web.Pages.Locations.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = Model.History?.Location.Name ?? "Location";
+    ViewData["HasForm"] = true;
+}
+
+<p>
+    @if (Model.ActiveRole == CommerceRole.Wholesaler)
+    {
+        <a asp-page="/Commerce/Locations">Back to customer locations</a>
+    }
+    else
+    {
+        <a asp-page="/Locations/Index">Back to my locations</a>
+    }
+</p>
+
+@if (TempData["VisitStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+
+@if (Model.History is not { } history)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    var loc = history.Location;
+    <h1>@loc.Name</h1>
+    <p>
+        <span class="badge">@history.WholesalerName</span>
+        @if (history.IsOutsidePrimaryTerritory)
+        {
+            <span class="badge">Outside your primary territory</span>
+        }
+    </p>
+    <p>@loc.AddressLine1, @loc.Town, Co. @loc.County @loc.Postcode</p>
+    <p class="hint">Last visited: @(loc.LastVisitedAtUtc is { } lv ? IrishTime.Describe(lv) : "Never")</p>
+
+    @if (Model.ActiveRole == CommerceRole.Salesperson)
+    {
+        <section class="card" aria-labelledby="log-visit-heading">
+            <h2 id="log-visit-heading">Log a visit</h2>
+            <partial name="_ValidationAlert" />
+            <form method="post" asp-page-handler="LogVisit" class="form-stack">
+                <div class="field-grid">
+                    <div class="field">
+                        <label asp-for="VisitedAt">Visit date &amp; time</label>
+                        <input asp-for="VisitedAt" type="datetime-local"
+                               value="@(Model.VisitedAt ?? Model.DefaultVisitTime.ToString("yyyy-MM-ddTHH:mm"))"
+                               aria-describedby="visited-at-error" />
+                        <span id="visited-at-error" asp-validation-for="VisitedAt" role="alert"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="Outcome">Outcome</label>
+                        <select asp-for="Outcome" aria-describedby="visit-outcome-error">
+                            <option value="NoOrder">No Order</option>
+                            <option value="OrderPlaced">Order Placed</option>
+                            <option value="FollowUpRequired">Follow-Up Required</option>
+                        </select>
+                        <span id="visit-outcome-error" asp-validation-for="Outcome" role="alert"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="LinkedOrderId">Linked order ID (optional)</label>
+                        <input asp-for="LinkedOrderId" aria-describedby="linked-order-error" />
+                        <span id="linked-order-error" asp-validation-for="LinkedOrderId" role="alert"></span>
+                    </div>
+                </div>
+                <div class="field">
+                    <label asp-for="Notes">Visit notes</label>
+                    <textarea asp-for="Notes" rows="3" maxlength="2000" aria-describedby="visit-notes-error"></textarea>
+                    <span id="visit-notes-error" asp-validation-for="Notes" role="alert"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">Save visit</button>
+            </form>
+        </section>
+    }
+
+    <section class="card" aria-labelledby="visit-history-heading">
+        <h2 id="visit-history-heading">Visit history (@history.Visits.Length)</h2>
+        @if (history.Visits.Length == 0)
+        {
+            <p>No visits have been logged for this location yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var visit in history.Visits)
+                {
+                    <li id="visit-@visit.Id">
+                        <strong>@IrishTime.Describe(visit.VisitedAtUtc)</strong> · @visit.SalespersonName ·
+                        <span class="badge">@visit.Outcome</span>
+                        @if (visit.IsOutOfTerritory)
+                        {
+                            <span class="badge">Out of Territory</span>
+                        }
+                        @if (visit.LinkedOrderId is { } oid)
+                        {
+                            <span class="hint">· Linked order: @oid</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(visit.Notes))
+                        {
+                            <div class="multiline">@visit.Notes</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}

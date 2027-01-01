@@ -89,6 +89,33 @@ internal sealed record MyLocationsViewDto(
     int InsideBoundaryCount,
     int OutsideBoundaryCount);
 
+internal sealed record LogLocationVisitInput(
+    DateTimeOffset? VisitedAtUtc,
+    string? Outcome,
+    string? Notes,
+    Guid? LinkedOrderId = null);
+
+internal sealed record LinkOrderToVisitInput(Guid OrderId);
+
+internal sealed record LocationVisitDto(
+    Guid Id,
+    Guid LocationId,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    DateTimeOffset VisitedAtUtc,
+    VisitOutcome Outcome,
+    string? Notes,
+    bool IsOutOfTerritory,
+    Guid? LinkedOrderId,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+internal sealed record LocationVisitHistoryDto(
+    TradeLocationDto Location,
+    string WholesalerName,
+    bool IsOutsidePrimaryTerritory,
+    LocationVisitDto[] Visits);
+
 /// <summary>Manages Wholesaler trade Locations and primary Salesperson assignments (including out-of-territory).</summary>
 internal sealed class TradeLocations(
     CommerceDbContext db,
@@ -754,6 +781,207 @@ internal sealed class TradeLocations(
             .Replace("%", "\\%", StringComparison.Ordinal)
             .Replace("_", "\\_", StringComparison.Ordinal)
             .Replace("[", "\\[", StringComparison.Ordinal);
+
+    public async Task<IResult> LogVisitAsync(
+        Guid locationId, Guid salespersonMemberId, LogLocationVisitInput input, CancellationToken token)
+    {
+        TradeLocation? location = await db.TradeLocations
+            .SingleOrDefaultAsync(l => l.Id == locationId && l.IsActive, token);
+        if (location is null)
+            return Results.NotFound();
+
+        bool affiliated = await db.Affiliations.AsNoTracking().AnyAsync(
+            a => a.BusinessId == location.WholesalerBusinessId
+                 && a.SalespersonMemberId == salespersonMemberId
+                 && a.Status == AffiliationStatus.Accepted,
+            token);
+        if (!affiliated)
+            return Results.Forbid();
+
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset visitedAt = input.VisitedAtUtc ?? now;
+        if (visitedAt > now.AddDays(1))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["visitedAtUtc"] = ["Visit date cannot be more than one day in the future."]
+            });
+        }
+
+        string? notes = NormalizeOptional(input.Notes);
+        if (notes?.Length > LocationVisit.NotesMaxLength)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["notes"] = [$"Notes must be at most {LocationVisit.NotesMaxLength:N0} characters."]
+            });
+        }
+
+        VisitOutcome outcome;
+        Guid? linkedOrderId = input.LinkedOrderId is { } oid && oid != Guid.Empty ? oid : null;
+        if (linkedOrderId is not null)
+        {
+            outcome = VisitOutcome.OrderPlaced;
+        }
+        else if (!Enum.TryParse(input.Outcome, ignoreCase: true, out outcome) || !Enum.IsDefined(outcome))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["outcome"] = ["Choose a valid visit outcome."]
+            });
+        }
+
+        bool isOot = await IsCountyOutsidePrimaryTerritoryAsync(
+            salespersonMemberId, location.WholesalerBusinessId, location.County, token);
+
+        var visit = new LocationVisit
+        {
+            Id = Guid.NewGuid(),
+            LocationId = location.Id,
+            WholesalerBusinessId = location.WholesalerBusinessId,
+            SalespersonMemberId = salespersonMemberId,
+            VisitedAtUtc = visitedAt,
+            Outcome = outcome,
+            Notes = notes,
+            IsOutOfTerritory = isOot,
+            LinkedOrderId = linkedOrderId,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        db.LocationVisits.Add(visit);
+
+        if (location.LastVisitedAtUtc is null || visitedAt > location.LastVisitedAtUtc)
+        {
+            location.LastVisitedAtUtc = visitedAt;
+            location.UpdatedAtUtc = now;
+        }
+
+        await db.SaveChangesAsync(token);
+        Dictionary<Guid, string> names = await members.FindNamesAsync([salespersonMemberId], token);
+        return Results.Created(
+            $"/api/v1/locations/{location.Id}/visits/{visit.Id}",
+            new LocationVisitDto(
+                visit.Id,
+                visit.LocationId,
+                visit.SalespersonMemberId,
+                names.GetValueOrDefault(salespersonMemberId) ?? "Salesperson",
+                visit.VisitedAtUtc,
+                visit.Outcome,
+                visit.Notes,
+                visit.IsOutOfTerritory,
+                visit.LinkedOrderId,
+                visit.CreatedAtUtc,
+                visit.UpdatedAtUtc));
+    }
+
+    public async Task<IResult> LinkOrderToVisitAsync(
+        Guid locationId, Guid visitId, Guid salespersonMemberId, LinkOrderToVisitInput input, CancellationToken token)
+    {
+        if (input.OrderId == Guid.Empty)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["orderId"] = ["Provide a valid order ID."]
+            });
+        }
+
+        LocationVisit? visit = await db.LocationVisits
+            .SingleOrDefaultAsync(v => v.Id == visitId && v.LocationId == locationId, token);
+        if (visit is null)
+            return Results.NotFound();
+        if (visit.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+
+        visit.LinkedOrderId = input.OrderId;
+        visit.Outcome = VisitOutcome.OrderPlaced;
+        visit.UpdatedAtUtc = clock.GetUtcNow();
+        await db.SaveChangesAsync(token);
+
+        Dictionary<Guid, string> names = await members.FindNamesAsync([visit.SalespersonMemberId], token);
+        return Results.Ok(new LocationVisitDto(
+            visit.Id,
+            visit.LocationId,
+            visit.SalespersonMemberId,
+            names.GetValueOrDefault(visit.SalespersonMemberId) ?? "Salesperson",
+            visit.VisitedAtUtc,
+            visit.Outcome,
+            visit.Notes,
+            visit.IsOutOfTerritory,
+            visit.LinkedOrderId,
+            visit.CreatedAtUtc,
+            visit.UpdatedAtUtc));
+    }
+
+    public async Task<IResult> GetVisitHistoryAsync(
+        Guid locationId, Guid viewerMemberId, CommerceRole activeRole, CancellationToken token)
+    {
+        TradeLocation? location = await db.TradeLocations.AsNoTracking()
+            .SingleOrDefaultAsync(l => l.Id == locationId, token);
+        if (location is null)
+            return Results.NotFound();
+
+        Business? wholesaler = await db.Businesses.AsNoTracking()
+            .SingleOrDefaultAsync(b => b.Id == location.WholesalerBusinessId, token);
+        if (wholesaler is null)
+            return Results.NotFound();
+
+        bool authorized = activeRole == CommerceRole.Wholesaler
+            ? wholesaler.OwnerMemberId == viewerMemberId
+            : await db.Affiliations.AsNoTracking().AnyAsync(
+                a => a.BusinessId == location.WholesalerBusinessId
+                     && a.SalespersonMemberId == viewerMemberId
+                     && a.Status == AffiliationStatus.Accepted,
+                token);
+        if (!authorized)
+            return Results.Forbid();
+
+        LocationVisit[] visits = await db.LocationVisits.AsNoTracking()
+            .Where(v => v.LocationId == locationId)
+            .OrderByDescending(v => v.VisitedAtUtc)
+            .ThenByDescending(v => v.CreatedAtUtc)
+            .ToArrayAsync(token);
+
+        Guid[] memberIds =
+        [
+            .. visits.Select(v => v.SalespersonMemberId)
+                .Concat(location.PrimarySalespersonMemberId is { } pid ? [pid] : [])
+                .Distinct()
+        ];
+        Dictionary<Guid, string> names = memberIds.Length == 0
+            ? []
+            : await members.FindNamesAsync(memberIds, token);
+
+        bool viewerOot = activeRole == CommerceRole.Salesperson
+            ? await IsCountyOutsidePrimaryTerritoryAsync(viewerMemberId, location.WholesalerBusinessId, location.County, token)
+            : location.PrimarySalespersonMemberId is { } repId &&
+              await IsCountyOutsidePrimaryTerritoryAsync(repId, location.WholesalerBusinessId, location.County, token);
+
+        string? primaryName = location.PrimarySalespersonMemberId is { } pId
+            ? names.GetValueOrDefault(pId) ?? "Former member"
+            : null;
+
+        LocationVisitDto[] visitDtos =
+        [
+            .. visits.Select(v => new LocationVisitDto(
+                v.Id,
+                v.LocationId,
+                v.SalespersonMemberId,
+                names.GetValueOrDefault(v.SalespersonMemberId) ?? "Former member",
+                v.VisitedAtUtc,
+                v.Outcome,
+                v.Notes,
+                v.IsOutOfTerritory,
+                v.LinkedOrderId,
+                v.CreatedAtUtc,
+                v.UpdatedAtUtc))
+        ];
+
+        return Results.Ok(new LocationVisitHistoryDto(
+            ToDto(location, primaryName, viewerOot),
+            wholesaler.Name,
+            viewerOot,
+            visitDtos));
+    }
 
     private static TradeLocationDto ToDto(TradeLocation l, string? primaryName, bool isOutOfTerritory) => new(
         l.Id,

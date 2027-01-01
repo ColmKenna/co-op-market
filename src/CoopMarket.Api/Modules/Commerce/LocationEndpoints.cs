@@ -27,6 +27,13 @@ internal static class LocationEndpoints
         salesperson.MapGet("/search", SearchAsync);
         salesperson.MapPost("/mine/{locationId:guid}", SelfAssignAsync);
         salesperson.MapDelete("/mine/{locationId:guid}", RemoveMineAsync);
+        salesperson.MapPost("/{id:guid}/visits", LogVisitAsync);
+        salesperson.MapPost("/{id:guid}/visits/{visitId:guid}/link-order", LinkOrderAsync);
+
+        app.MapGet("/api/v1/locations/{id:guid}/visits", GetVisitsAsync)
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .RequireCommerceRole(CommerceRole.Salesperson, CommerceRole.Wholesaler)
+            .WithTags(CommerceModule.Name);
     }
 
     private static async Task<IResult> ListForWholesalerAsync(
@@ -90,5 +97,33 @@ internal static class LocationEndpoints
             return Results.Forbid();
 
         return await locations.RemoveMineAsync(locationId, member.Id, confirmAdminAssigned ?? false, token);
+    }
+
+    private static async Task<IResult> LogVisitAsync(
+        Guid id, LogLocationVisitInput input, ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.LogVisitAsync(id, member.Id, input, token);
+    }
+
+    private static async Task<IResult> LinkOrderAsync(
+        Guid id, Guid visitId, LinkOrderToVisitInput input, ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.LinkOrderToVisitAsync(id, visitId, member.Id, input, token);
+    }
+
+    private static async Task<IResult> GetVisitsAsync(
+        Guid id, HttpContext context, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(context.User, token) is not { } member ||
+            context.GetActiveCommerceRole() is not { } activeRole)
+            return Results.Forbid();
+
+        return await locations.GetVisitHistoryAsync(id, member.Id, activeRole, token);
     }
 }
