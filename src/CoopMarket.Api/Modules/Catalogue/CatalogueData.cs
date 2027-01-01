@@ -316,6 +316,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         await db.BuyingGroups.Where(g => g.OrganiserId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMessages.Where(m => m.AuthorId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupOfferVotes.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.BuyingGroupCommitments.Where(c => c.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMembers.Where(m => m.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.DismissedGroupSuggestions.Where(d => d.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.CategoryVisits.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
@@ -356,6 +357,14 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 Votes = db.BuyingGroupOfferVotes.Where(v => v.Request.GroupId == m.GroupId && v.MemberId == member.Id)
                     .Select(v => new { v.OfferId, v.Accepted, v.CastAtUtc })
                     .ToArray(),
+                Commitment = db.BuyingGroupCommitments.Where(c => c.Request.GroupId == m.GroupId && c.MemberId == member.Id)
+                    .Select(c => new
+                    {
+                        Status = c.Status.ToString(), c.Quantity, c.UnitPrice, c.TotalAmount,
+                        c.RecipientName, c.Phone, c.AddressLine1, c.AddressLine2, c.Town, c.County, c.Postcode,
+                        c.PaymentInvoiceReference, c.ConfirmedAtUtc, c.ExcludedAtUtc
+                    })
+                    .SingleOrDefault(),
                 Messages = db.BuyingGroupMessages.Where(post => post.GroupId == m.GroupId && post.AuthorId == member.Id)
                     .OrderBy(post => post.Id).Select(post => new { post.Text, post.SentAtUtc }).ToArray()
             }).ToArrayAsync(token);

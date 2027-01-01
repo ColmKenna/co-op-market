@@ -8,6 +8,10 @@ internal enum BuyingGroupAction { Pay, Confirm, Vote }
 
 internal enum BulkPurchaseTargetStatus { Pending, Responded, Declined, NoResponse }
 
+internal enum CommitmentStatus { Pending, Confirmed, Excluded, Withdrawn }
+
+internal enum ShortfallDecision { None, HonourLowerVolume, Renegotiate, Withdraw }
+
 internal sealed class BuyingGroup
 {
     public const int NameLimit = 120;
@@ -70,9 +74,16 @@ internal sealed class BulkPurchaseRequest
     public bool IsSingleOfferReview { get; set; }
     public Guid? WinningOfferId { get; set; }
     public DateTimeOffset? VotingFinalisedAtUtc { get; set; }
+    public DateTimeOffset? CommitmentOpensAtUtc { get; set; }
+    public DateTimeOffset? CommitmentDeadlineUtc { get; set; }
+    public DateTimeOffset? CommitmentFinalisedAtUtc { get; set; }
+    public bool MoqShortfallDetected { get; set; }
+    public ShortfallDecision SellerShortfallDecision { get; set; }
+    public ShortfallDecision GroupShortfallDecision { get; set; }
     public List<BulkPurchaseRequestTarget> Targets { get; } = [];
     public List<SellerGroupOffer> Offers { get; } = [];
     public List<BuyingGroupOfferVote> Votes { get; } = [];
+    public List<BuyingGroupCommitment> Commitments { get; } = [];
 }
 
 internal sealed class BulkPurchaseRequestTarget
@@ -120,6 +131,33 @@ internal sealed class BuyingGroupOfferVote
     // Used in single-offer 48-hour accept/reject review; null for multi-offer votes.
     public bool? Accepted { get; set; }
     public DateTimeOffset CastAtUtc { get; set; }
+}
+
+internal sealed class BuyingGroupCommitment
+{
+    public const int NameLimit = 120;
+    public const int PhoneLimit = 40;
+    public const int LineLimit = 160;
+    public const int PostcodeLimit = 20;
+    public const int ReferenceLimit = 64;
+
+    public Guid RequestId { get; init; }
+    public BulkPurchaseRequest Request { get; init; } = null!;
+    public Guid MemberId { get; init; }
+    public CommitmentStatus Status { get; set; } = CommitmentStatus.Pending;
+    public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TotalAmount { get; set; }
+    public string? RecipientName { get; set; }
+    public string? Phone { get; set; }
+    public string? AddressLine1 { get; set; }
+    public string? AddressLine2 { get; set; }
+    public string? Town { get; set; }
+    public string? County { get; set; }
+    public string? Postcode { get; set; }
+    public string? PaymentInvoiceReference { get; set; }
+    public DateTimeOffset? ConfirmedAtUtc { get; set; }
+    public DateTimeOffset? ExcludedAtUtc { get; set; }
 }
 
 internal sealed class DismissedGroupSuggestion

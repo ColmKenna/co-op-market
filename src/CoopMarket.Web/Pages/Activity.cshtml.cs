@@ -142,6 +142,10 @@ public sealed class ActivityModel(
             AlertKind.BuyingGroupExpired => $"The buying group expired before reaching its target · {alert.Title}",
             AlertKind.GroupVotingOpened => $"Seller offers are ready for your vote · {alert.Title}",
             AlertKind.GroupOfferSelected => $"A winning seller offer was selected · {alert.Title}",
+            AlertKind.GroupCommitmentRequested => $"Confirm your commitment within 5 days · {alert.Title}",
+            AlertKind.GroupCommitmentExcluded => $"You were excluded after missing the commitment deadline · {alert.Title}",
+            AlertKind.GroupMoqShortfall => $"Group volume fell below the seller's MOQ · {alert.Title}",
+            AlertKind.GroupMoqShortfallSeller => $"Committed group volume fell below your MOQ · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -189,8 +193,10 @@ public sealed class ActivityModel(
         {
             AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved
                 or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired
-                or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected => "/BuyingGroups/Details",
-            AlertKind.BulkPurchaseRequestReceived => "/Products/GroupRequests",
+                or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected
+                or AlertKind.GroupCommitmentRequested or AlertKind.GroupCommitmentExcluded
+                or AlertKind.GroupMoqShortfall => "/BuyingGroups/Details",
+            AlertKind.BulkPurchaseRequestReceived or AlertKind.GroupMoqShortfallSeller => "/Products/GroupRequests",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

@@ -78,6 +78,10 @@ internal static class AlertEmailContent
             AlertKind.BuyingGroupExpired or
             AlertKind.GroupVotingOpened or
             AlertKind.GroupOfferSelected or
+            AlertKind.GroupCommitmentRequested or
+            AlertKind.GroupCommitmentExcluded or
+            AlertKind.GroupMoqShortfall or
+            AlertKind.GroupMoqShortfallSeller or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -209,6 +213,10 @@ internal static class AlertEmailContent
         AlertKind.BuyingGroupExpired => $"The buying group expired before reaching its target · {title}",
         AlertKind.GroupVotingOpened => $"Seller offers are ready for your vote · {title}",
         AlertKind.GroupOfferSelected => $"A winning seller offer was selected · {title}",
+        AlertKind.GroupCommitmentRequested => $"Confirm your commitment within 5 days · {title}",
+        AlertKind.GroupCommitmentExcluded => $"You were excluded after missing the commitment deadline · {title}",
+        AlertKind.GroupMoqShortfall => $"Group volume fell below the seller's MOQ · {title}",
+        AlertKind.GroupMoqShortfallSeller => $"Committed group volume fell below your MOQ · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -236,8 +244,10 @@ internal static class AlertEmailContent
     {
         AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved
             or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired
-            or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected => $"/buying-groups/{subjectId}",
-        AlertKind.BulkPurchaseRequestReceived => "/products/group-requests",
+            or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected
+            or AlertKind.GroupCommitmentRequested or AlertKind.GroupCommitmentExcluded
+            or AlertKind.GroupMoqShortfall => $"/buying-groups/{subjectId}",
+        AlertKind.BulkPurchaseRequestReceived or AlertKind.GroupMoqShortfallSeller => "/products/group-requests",
         AlertKind.BackInStock => $"/catalogue/{subjectId}",
         AlertKind.LowStock => $"/products/{subjectId}/inventory",
         AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

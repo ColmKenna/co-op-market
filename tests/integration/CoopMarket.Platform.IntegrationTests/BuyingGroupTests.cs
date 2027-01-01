@@ -906,6 +906,72 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BulkPurchaseNoOffers");
     }
 
+    [Fact]
+    public async Task Should_ConfirmCommitmentExcludeNonRespondersAndHandleMoqShortfall()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Commit club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), quantity = 3
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=3", null)));
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 6.00m, minQuantity = 5, maxQuantity = 20, deliveryTimeline = "3 days", expiryDate = Today.AddDays(20)
+        });
+        offer.EnsureSuccessStatusCode();
+        Guid offerId = (await offer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Trigger 48h single-offer review -> both accept -> Committed (5-day commitment window opens).
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Clock.Advance(TimeSpan.FromHours(49));
+        await CheckDeadlinesAsync();
+
+        // Bob confirms 3 units; Alice does NOT confirm.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 3, recipientName = "Bob Byrne", phone = "021 555 0100",
+            line1 = "1 Main Street", town = "Cobh", county = "Cork", postcode = "P24 AB12"
+        })));
+        var bobCommit = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("commitment");
+        Assert.Equal("Confirmed", bobCommit.GetProperty("status").GetString());
+        Assert.Equal(18.00m, bobCommit.GetProperty("totalAmount").GetDecimal());
+        Assert.StartsWith("GP-", bobCommit.GetProperty("paymentInvoiceReference").GetString());
+
+        // Advance past 5-day commitment deadline -> Alice excluded, MOQ shortfall (3 < 5) flagged.
+        Clock.Advance(TimeSpan.FromDays(6));
+        await CheckDeadlinesAsync();
+        var afterDeadline = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("commitment");
+        Assert.True(afterDeadline.GetProperty("moqShortfallDetected").GetBoolean());
+        Assert.Equal(1, afterDeadline.GetProperty("excludedCount").GetInt32());
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupCommitmentExcluded");
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupMoqShortfall");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupMoqShortfallSeller");
+
+        // Winning seller honours lower volume -> MOQ lowered to 3 and shortfall cleared.
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PostAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/shortfall-decision",
+                new { decision = "HonourLowerVolume" })));
+        SwitchTo(Bob, "Customer");
+        var honoured = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("commitment");
+        Assert.False(honoured.GetProperty("moqShortfallDetected").GetBoolean());
+        Assert.Equal(3, honoured.GetProperty("offerMinQuantity").GetInt32());
+        Assert.Contains("GP-", await ExportAsync<CatalogueData>(await MemberIdAsync(Bob), "buyingGroups"));
+    }
+
     private async Task RunLifecycleAsync()
     {
         await WithAsync<BuyingGroupLifecycle, int>(async lifecycle =>

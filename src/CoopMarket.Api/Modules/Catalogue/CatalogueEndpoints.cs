@@ -71,6 +71,7 @@ internal static class CatalogueEndpoints
         seller.MapGet("/group-requests", BulkPurchaseRequests.ListForSellerAsync);
         seller.MapPut("/group-requests/{requestId:guid}/offer", BulkPurchaseRequests.SubmitOfferAsync);
         seller.MapPost("/group-requests/{requestId:guid}/decline", BulkPurchaseRequests.DeclineRequestAsync);
+        seller.MapPost("/group-requests/{requestId:guid}/shortfall-decision", BulkPurchaseRequests.SellerShortfallDecisionAsync);
         DeliveryEndpoints.Map(seller);
     }
 

@@ -119,6 +119,19 @@ else
                 </form>
             }
 
+            @if (request.MoqShortfallDetected)
+            {
+                <div class="alert alert-error" role="status">
+                    <strong>MOQ shortfall:</strong> Committed volume is @request.CommittedQuantity units (below your MOQ).
+                </div>
+                <form method="post" asp-page-handler="ShortfallDecision" class="actions">
+                    <input type="hidden" name="RequestId" value="@request.RequestId" />
+                    <button type="submit" name="decision" value="HonourLowerVolume" class="btn btn-primary">Honour lower volume</button>
+                    <button type="submit" name="decision" value="Renegotiate" class="btn btn-secondary">Renegotiate terms</button>
+                    <button type="submit" name="decision" value="Withdraw" class="btn btn-secondary">Withdraw without penalty</button>
+                </form>
+            }
+
             @if (offer is null)
             {
                 <form method="post" asp-page-handler="Decline" class="form-stack">

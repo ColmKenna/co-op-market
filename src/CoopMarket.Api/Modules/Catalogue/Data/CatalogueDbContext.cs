@@ -21,6 +21,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<BulkPurchaseRequestTarget> BulkPurchaseRequestTargets => Set<BulkPurchaseRequestTarget>();
     public DbSet<SellerGroupOffer> SellerGroupOffers => Set<SellerGroupOffer>();
     public DbSet<BuyingGroupOfferVote> BuyingGroupOfferVotes => Set<BuyingGroupOfferVote>();
+    public DbSet<BuyingGroupCommitment> BuyingGroupCommitments => Set<BuyingGroupCommitment>();
     public DbSet<DismissedGroupSuggestion> DismissedGroupSuggestions => Set<DismissedGroupSuggestion>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
@@ -69,6 +70,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             request.HasIndex(r => new { r.ResponseDeadline, r.Id }).HasFilter("[DeadlineCheckedAtUtc] IS NULL");
             request.HasIndex(r => new { r.VotingClosesAtUtc, r.Id })
                 .HasFilter("[VotingFinalisedAtUtc] IS NULL AND [VotingClosesAtUtc] IS NOT NULL");
+            request.HasIndex(r => new { r.CommitmentDeadlineUtc, r.Id })
+                .HasFilter("[CommitmentFinalisedAtUtc] IS NULL AND [CommitmentDeadlineUtc] IS NOT NULL");
             request.HasOne(r => r.Group).WithOne().HasForeignKey<BulkPurchaseRequest>(r => r.GroupId).OnDelete(DeleteBehavior.Cascade);
             request.ToTable(table => table.HasCheckConstraint(
                 "CK_BulkPurchaseRequests_Values",
@@ -98,6 +101,25 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             vote.HasKey(v => new { v.RequestId, v.MemberId });
             vote.HasIndex(v => v.MemberId);
             vote.HasOne(v => v.Request).WithMany(r => r.Votes).HasForeignKey(v => v.RequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<BuyingGroupCommitment>(commitment =>
+        {
+            commitment.HasKey(c => new { c.RequestId, c.MemberId });
+            commitment.HasIndex(c => new { c.MemberId, c.Status });
+            commitment.Property(c => c.UnitPrice).HasPrecision(12, 2);
+            commitment.Property(c => c.TotalAmount).HasPrecision(12, 2);
+            commitment.Property(c => c.RecipientName).HasMaxLength(BuyingGroupCommitment.NameLimit);
+            commitment.Property(c => c.Phone).HasMaxLength(BuyingGroupCommitment.PhoneLimit);
+            commitment.Property(c => c.AddressLine1).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            commitment.Property(c => c.AddressLine2).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            commitment.Property(c => c.Town).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            commitment.Property(c => c.County).HasMaxLength(32);
+            commitment.Property(c => c.Postcode).HasMaxLength(BuyingGroupCommitment.PostcodeLimit);
+            commitment.Property(c => c.PaymentInvoiceReference).HasMaxLength(BuyingGroupCommitment.ReferenceLimit);
+            commitment.HasOne(c => c.Request).WithMany(r => r.Commitments).HasForeignKey(c => c.RequestId).OnDelete(DeleteBehavior.Cascade);
+            commitment.ToTable(table => table.HasCheckConstraint(
+                "CK_BuyingGroupCommitments_Values",
+                "[Quantity] >= 1 AND [UnitPrice] > 0 AND [TotalAmount] >= 0"));
         });
         model.Entity<DismissedGroupSuggestion>(dismissed =>
         {

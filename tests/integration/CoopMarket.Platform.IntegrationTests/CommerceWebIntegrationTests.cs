@@ -1015,6 +1015,54 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderCommitmentFormAndMoqShortfallControls()
+    {
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string link = "/buying-groups/" + groupId;
+        const string endpoint = "/api/v1" + link;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, $$"""
+                    {"group":{"id":"{{groupId}}","name":"Commit club","focus":"Carrots","scope":"Cork","targetSize":2,
+                      "memberCount":2,"deadline":"2027-01-20","isMember":true,"isOrganiser":true,"status":"Committed"},
+                     "open":false,"preferredProducts":[],
+                     "commitment":{"status":"Pending","quantity":3,"unitPrice":6.00,"totalAmount":18.00,
+                      "offerMinQuantity":5,"offerMaxQuantity":20,"committedTotalQuantity":3,"confirmedCount":1,
+                      "pendingCount":1,"excludedCount":0,"deadlineUtc":"2027-01-06T10:00:00Z","windowOpen":true,
+                      "moqShortfallDetected":true,"sellerShortfallDecision":"None","groupShortfallDecision":"None"} }
+                    """),
+                [endpoint + "/commit"] = (HttpStatusCode.NoContent, ""),
+                [endpoint + "/shortfall-decision"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "Your individual commitment", "18.00", "Confirm binding commitment",
+                     "MOQ shortfall detected.", "Request lower volume", "Renegotiate terms", "Withdraw without penalty" })
+            Assert.Contains(text, html);
+
+        string token = ExtractToken(html);
+        using var committed = await SendFormAsync(client, cookies, link + "?handler=Commit", new()
+        {
+            ["CommitQuantity"] = "3", ["RecipientName"] = "Alice", ["Phone"] = "021 555 0100",
+            ["AddressLine1"] = "1 Main St", ["Town"] = "Cobh", ["County"] = "Cork",
+            ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, committed.StatusCode);
+
+        using var decision = await SendFormAsync(client, cookies, link + "?handler=ShortfallDecision", new()
+        {
+            ["decision"] = "Renegotiate", ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, decision.StatusCode);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

@@ -1,0 +1,108 @@
+@model CoopMarket.Web.Pages.BuyingGroups.DetailsModel
+@{
+    var details = Model.Details!;
+    var group = details.Group;
+    var commitment = details.Commitment!;
+}
+<section class="card" id="commitment" aria-labelledby="commitment-heading">
+    <h2 id="commitment-heading">Your individual commitment</h2>
+    <p>
+        Status <span class="badge">@commitment.Status</span> ·
+        Agreed unit price <strong>€@commitment.UnitPrice.ToString("0.00")</strong> ·
+        Your total <strong>€@commitment.TotalAmount.ToString("0.00")</strong> ·
+        Offer MOQ <strong>@commitment.OfferMinQuantity</strong>
+    </p>
+    <p class="hint">
+        @commitment.ConfirmedCount confirmed · @commitment.PendingCount awaiting confirmation · @commitment.ExcludedCount excluded ·
+        Committed total <strong>@commitment.CommittedTotalQuantity units</strong>
+        @if (commitment.DeadlineUtc is { } deadline && commitment.WindowOpen)
+        {
+            @: · 5-day commitment deadline <time datetime="@deadline.ToString("O")">@IrishTime.Describe(deadline)</time>
+        }
+    </p>
+
+    @if (commitment.Status == "Excluded")
+    {
+        <p class="alert alert-error" role="status">You missed the 5-day commitment deadline and were excluded from this group order.</p>
+    }
+    else if (commitment.Status == "Confirmed" && commitment.PaymentInvoiceReference is { } reference)
+    {
+        <p class="alert alert-success" role="status">
+            Binding commitment recorded. Payment/invoice reference <strong>@reference</strong>.
+        </p>
+    }
+
+    @if (commitment.WindowOpen && commitment.Status is "Pending" or "Confirmed")
+    {
+        <form method="post" asp-page-handler="Commit" asp-route-id="@group.Id" asp-fragment="commitment" class="form-stack">
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="CommitQuantity">Your quantity</label>
+                    <input asp-for="CommitQuantity" type="number" min="1" max="100000" required aria-describedby="commit-qty-error" />
+                    <span id="commit-qty-error" asp-validation-for="CommitQuantity" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="RecipientName">Recipient name</label>
+                    <input asp-for="RecipientName" maxlength="120" required aria-describedby="commit-name-error" />
+                    <span id="commit-name-error" asp-validation-for="RecipientName" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Phone">Phone number</label>
+                    <input asp-for="Phone" type="tel" maxlength="40" required aria-describedby="commit-phone-error" />
+                    <span id="commit-phone-error" asp-validation-for="Phone" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="AddressLine1">Address line 1</label>
+                    <input asp-for="AddressLine1" maxlength="160" required aria-describedby="commit-line1-error" />
+                    <span id="commit-line1-error" asp-validation-for="AddressLine1" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="AddressLine2">Address line 2 (optional)</label>
+                    <input asp-for="AddressLine2" maxlength="160" aria-describedby="commit-line2-error" />
+                    <span id="commit-line2-error" asp-validation-for="AddressLine2" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Town">Town or village</label>
+                    <input asp-for="Town" maxlength="160" required aria-describedby="commit-town-error" />
+                    <span id="commit-town-error" asp-validation-for="Town" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="County">County</label>
+                    <select asp-for="County" required aria-describedby="commit-county-error">
+                        <option value="">Choose a county</option>
+                        @foreach (string county in CoopMarket.Web.Pages.BuyingGroups.DetailsModel.IrishCounties)
+                        {
+                            <option>@county</option>
+                        }
+                    </select>
+                    <span id="commit-county-error" asp-validation-for="County" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Postcode">Eircode (optional)</label>
+                    <input asp-for="Postcode" maxlength="20" aria-describedby="commit-postcode-error" />
+                    <span id="commit-postcode-error" asp-validation-for="Postcode" role="alert"></span>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">@(commitment.Status == "Confirmed" ? "Update commitment" : "Confirm binding commitment")</button>
+        </form>
+    }
+
+    @if (commitment.MoqShortfallDetected)
+    {
+        <div class="alert alert-error" role="status">
+            <strong>MOQ shortfall detected.</strong> Combined committed quantity (@commitment.CommittedTotalQuantity) is below the seller's MOQ (@commitment.OfferMinQuantity).
+        </div>
+        @if (group.IsOrganiser)
+        {
+            <form method="post" asp-page-handler="ShortfallDecision" asp-route-id="@group.Id" asp-fragment="commitment" class="actions">
+                <button type="submit" name="decision" value="HonourLowerVolume" class="btn btn-primary">Request lower volume</button>
+                <button type="submit" name="decision" value="Renegotiate" class="btn btn-secondary">Renegotiate terms</button>
+                <button type="submit" name="decision" value="Withdraw" class="btn btn-secondary">Withdraw without penalty</button>
+            </form>
+        }
+        else
+        {
+            <p class="hint">The group organiser and winning seller can honour the lower volume, renegotiate terms, or withdraw without penalty.</p>
+        }
+    }
+</section>

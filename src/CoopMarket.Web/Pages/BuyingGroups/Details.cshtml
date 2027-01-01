@@ -129,6 +129,10 @@ else
     {
         <partial name="_BulkPurchaseRequest" model="Model" />
     }
+    @if (group.IsMember && details.Commitment is not null)
+    {
+        <partial name="_GroupCommitment" model="Model" />
+    }
     @if (group.IsMember && details.Feed is not null)
     {
         <partial name="_GroupMessages" model="Model" />

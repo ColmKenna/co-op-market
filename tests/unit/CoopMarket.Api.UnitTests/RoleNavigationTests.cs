@@ -92,6 +92,10 @@ public sealed class RoleNavigationTests
     [InlineData(AlertKind.BuyingGroupExpired, "/BuyingGroups/Details", "The buying group expired before reaching its target · Food club")]
     [InlineData(AlertKind.GroupVotingOpened, "/BuyingGroups/Details", "Seller offers are ready for your vote · Food club")]
     [InlineData(AlertKind.GroupOfferSelected, "/BuyingGroups/Details", "A winning seller offer was selected · Food club")]
+    [InlineData(AlertKind.GroupCommitmentRequested, "/BuyingGroups/Details", "Confirm your commitment within 5 days · Food club")]
+    [InlineData(AlertKind.GroupCommitmentExcluded, "/BuyingGroups/Details", "You were excluded after missing the commitment deadline · Food club")]
+    [InlineData(AlertKind.GroupMoqShortfall, "/BuyingGroups/Details", "Group volume fell below the seller's MOQ · Food club")]
+    [InlineData(AlertKind.GroupMoqShortfallSeller, "/Products/GroupRequests", "Committed group volume fell below your MOQ · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

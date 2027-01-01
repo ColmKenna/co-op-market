@@ -103,4 +103,18 @@ public sealed class GroupRequestsModel(CoopMarketApiClient api, TimeProvider clo
                 : "Unable to decline this request. Try again.";
         return RedirectToPage();
     }
+
+    public async Task<IActionResult> OnPostShortfallDecisionAsync(string decision, CancellationToken token)
+    {
+        var result = await api.SellerShortfallDecisionAsync(RequestId, decision, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupRequestStatus"] = "Your MOQ shortfall decision has been saved.";
+        else
+            TempData["GroupRequestError"] = result.Status == HttpStatusCode.Conflict
+                ? "This shortfall cannot be updated right now."
+                : "Unable to save your decision. Try again.";
+        return RedirectToPage();
+    }
 }

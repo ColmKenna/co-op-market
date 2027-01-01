@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101112738_AddGroupOfferVoting";
+    public override string LastMigrationId => "20270101113148_AddGroupCommitments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -73,17 +73,32 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("CombinedQuantity")
                     .HasColumnType("int");
 
+                b.Property<DateTimeOffset?>("CommitmentDeadlineUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("CommitmentFinalisedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("CommitmentOpensAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<DateTimeOffset?>("DeadlineCheckedAtUtc")
                     .HasColumnType("datetimeoffset");
 
                 b.Property<Guid>("GroupId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<int>("GroupShortfallDecision")
+                    .HasColumnType("int");
+
                 b.Property<bool>("IsSingleOfferReview")
                     .HasColumnType("bit");
 
                 b.Property<int>("MemberCount")
                     .HasColumnType("int");
+
+                b.Property<bool>("MoqShortfallDetected")
+                    .HasColumnType("bit");
 
                 b.Property<bool>("NoOffersPrompted")
                     .HasColumnType("bit");
@@ -98,6 +113,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(32)
                     .HasColumnType("nvarchar(32)");
+
+                b.Property<int>("SellerShortfallDecision")
+                    .HasColumnType("int");
 
                 b.Property<DateTimeOffset>("SentAtUtc")
                     .HasColumnType("datetimeoffset");
@@ -122,6 +140,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("GroupId")
                     .IsUnique();
+
+                b.HasIndex("CommitmentDeadlineUtc", "Id")
+                    .HasFilter("[CommitmentFinalisedAtUtc] IS NULL AND [CommitmentDeadlineUtc] IS NOT NULL");
 
                 b.HasIndex("ResponseDeadline", "Id")
                     .HasFilter("[DeadlineCheckedAtUtc] IS NULL");
@@ -227,6 +248,76 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_BuyingGroups_Target", "[TargetSize] >= 2");
 
                         t.HasCheckConstraint("CK_BuyingGroups_TargetPrice", "[TargetPrice] IS NULL OR [TargetPrice] > 0");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupCommitment", b =>
+            {
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AddressLine1")
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<string>("AddressLine2")
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<DateTimeOffset?>("ConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("County")
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
+                b.Property<DateTimeOffset?>("ExcludedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("PaymentInvoiceReference")
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("Phone")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Postcode")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("int");
+
+                b.Property<string>("RecipientName")
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("TotalAmount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<string>("Town")
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<decimal>("UnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.HasKey("RequestId", "MemberId");
+
+                b.HasIndex("MemberId", "Status");
+
+                b.ToTable("BuyingGroupCommitments", "catalogue", t =>
+                    {
+                        t.HasCheckConstraint("CK_BuyingGroupCommitments_Values", "[Quantity] >= 1 AND [UnitPrice] > 0 AND [TotalAmount] >= 0");
                     });
             });
 
@@ -771,6 +862,17 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupCommitment", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "Request")
+                    .WithMany("Commitments")
+                    .HasForeignKey("RequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Request");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupMember", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", "Group")
@@ -903,6 +1005,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
             {
+                b.Navigation("Commitments");
+
                 b.Navigation("Offers");
 
                 b.Navigation("Targets");

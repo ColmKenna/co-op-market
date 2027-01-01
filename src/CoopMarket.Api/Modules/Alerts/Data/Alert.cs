@@ -239,7 +239,11 @@ public enum AlertKind
     GroupOfferRevised = 90,
     BuyingGroupExpired = 91,
     GroupVotingOpened = 92,
-    GroupOfferSelected = 93
+    GroupOfferSelected = 93,
+    GroupCommitmentRequested = 94,
+    GroupCommitmentExcluded = 95,
+    GroupMoqShortfall = 96,
+    GroupMoqShortfallSeller = 97
 }
 
 /// <summary>Something a member should know about.</summary>

@@ -76,6 +76,8 @@ internal static class BuyingGroupEndpoints
         groups.MapPost("/{id:guid}/dismiss", DismissSuggestionAsync);
         groups.MapPost("/{id:guid}/voting/open", OpenVotingAsync);
         groups.MapPut("/{id:guid}/vote", VoteAsync);
+        groups.MapPost("/{id:guid}/commit", ConfirmCommitmentAsync);
+        groups.MapPost("/{id:guid}/shortfall-decision", GroupShortfallDecisionAsync);
         groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
@@ -139,6 +141,7 @@ internal static class BuyingGroupEndpoints
             .SingleOrDefaultAsync(token);
         GroupOfferSummary[] offers = [];
         GroupVotingSummary? voting = null;
+        GroupCommitmentSummary? commitment = null;
         if (membership is not null && bulkRequest is not null)
         {
             var voteState = await db.BulkPurchaseRequests.AsNoTracking()
@@ -219,6 +222,57 @@ internal static class BuyingGroupEndpoints
                 BulkPurchaseRequests.TieBreakerRule,
                 group.IsOrganiser && group.Status == nameof(BuyingGroupStatus.Negotiating) &&
                     voteState.VotingOpenedAtUtc is null && rawOffers.Length >= 2);
+            var myCommitment = await db.BuyingGroupCommitments.AsNoTracking()
+                .Where(c => c.RequestId == bulkRequest.Id && c.MemberId == member.Id)
+                .SingleOrDefaultAsync(token);
+            if (myCommitment is not null)
+            {
+                var commitState = await db.BulkPurchaseRequests.AsNoTracking()
+                    .Where(r => r.Id == bulkRequest.Id)
+                    .Select(r => new
+                    {
+                        r.CommitmentDeadlineUtc,
+                        r.CommitmentFinalisedAtUtc,
+                        r.MoqShortfallDetected,
+                        r.SellerShortfallDecision,
+                        r.GroupShortfallDecision,
+                        CommittedTotal = r.Commitments.Where(c => c.Status == CommitmentStatus.Confirmed).Sum(c => c.Quantity),
+                        ConfirmedCount = r.Commitments.Count(c => c.Status == CommitmentStatus.Confirmed),
+                        PendingCount = r.Commitments.Count(c => c.Status == CommitmentStatus.Pending),
+                        ExcludedCount = r.Commitments.Count(c => c.Status == CommitmentStatus.Excluded)
+                    })
+                    .SingleAsync(token);
+                var winningOffer = rawOffers.FirstOrDefault(o => o.Id == voteState.WinningOfferId);
+                bool windowOpen = commitState.CommitmentFinalisedAtUtc is null &&
+                                  commitState.CommitmentDeadlineUtc is { } deadline &&
+                                  clock.GetUtcNow() < deadline &&
+                                  group.Status == nameof(BuyingGroupStatus.Committed);
+                commitment = new GroupCommitmentSummary(
+                    myCommitment.Status.ToString(),
+                    myCommitment.Quantity,
+                    myCommitment.UnitPrice,
+                    myCommitment.TotalAmount,
+                    winningOffer?.MinQuantity ?? 1,
+                    winningOffer?.MaxQuantity ?? myCommitment.Quantity,
+                    commitState.CommittedTotal,
+                    commitState.ConfirmedCount,
+                    commitState.PendingCount,
+                    commitState.ExcludedCount,
+                    commitState.CommitmentDeadlineUtc,
+                    windowOpen,
+                    commitState.MoqShortfallDetected,
+                    commitState.SellerShortfallDecision.ToString(),
+                    commitState.GroupShortfallDecision.ToString(),
+                    myCommitment.RecipientName,
+                    myCommitment.Phone,
+                    myCommitment.AddressLine1,
+                    myCommitment.AddressLine2,
+                    myCommitment.Town,
+                    myCommitment.County,
+                    myCommitment.Postcode,
+                    myCommitment.PaymentInvoiceReference,
+                    myCommitment.ConfirmedAtUtc);
+            }
         }
         bool open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock);
         string? supportEmail = group.IsOrganiser &&
@@ -237,7 +291,8 @@ internal static class BuyingGroupEndpoints
             membership?.ActionDueOn,
             BulkRequest = bulkRequest,
             Offers = offers,
-            Voting = voting
+            Voting = voting,
+            Commitment = commitment
         });
     }
 
@@ -601,6 +656,97 @@ internal static class BuyingGroupEndpoints
                 return null;
             },
             token);
+    }
+
+    private static async Task<IResult> ConfirmCommitmentAsync(Guid id, ConfirmCommitmentInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        if (input.Validate() is { Count: > 0 } errors)
+            return Results.ValidationProblem(errors);
+
+        return await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Committed,
+            async group =>
+            {
+                var membership = await db.BuyingGroupMembers.SingleOrDefaultAsync(
+                    m => m.GroupId == id && m.MemberId == member.Id, token);
+                if (membership is null)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Commitments)
+                    .SingleOrDefaultAsync(r => r.GroupId == id, token);
+                DateTimeOffset now = clock.GetUtcNow();
+                if (request is null || request.CommitmentFinalisedAtUtc is not null ||
+                    request.CommitmentDeadlineUtc is not { } deadline || now >= deadline)
+                    return Results.Conflict();
+
+                BuyingGroupCommitment? commitment = request.Commitments.FirstOrDefault(c => c.MemberId == member.Id);
+                if (commitment is null || commitment.Status is CommitmentStatus.Excluded or CommitmentStatus.Withdrawn)
+                    return Results.Conflict();
+
+                commitment.Status = CommitmentStatus.Confirmed;
+                commitment.Quantity = input.Quantity;
+                commitment.TotalAmount = decimal.Round(input.Quantity * commitment.UnitPrice, 2);
+                commitment.RecipientName = input.RecipientName!.Trim();
+                commitment.Phone = input.Phone!.Trim();
+                commitment.AddressLine1 = input.Line1!.Trim();
+                commitment.AddressLine2 = string.IsNullOrWhiteSpace(input.Line2) ? null : input.Line2.Trim();
+                commitment.Town = input.Town!.Trim();
+                commitment.County = input.County!.Trim();
+                commitment.Postcode = string.IsNullOrWhiteSpace(input.Postcode) ? null : input.Postcode.Trim().ToUpperInvariant();
+                commitment.PaymentInvoiceReference ??= $"GP-{request.Id:N}"[..11].ToUpperInvariant() + "-" + $"{member.Id:N}"[..6].ToUpperInvariant();
+                commitment.ConfirmedAtUtc = now;
+
+                membership.Quantity = input.Quantity;
+                membership.PendingAction = null;
+                membership.ActionDueOn = null;
+                return null;
+            },
+            token);
+    }
+
+    private static async Task<IResult> GroupShortfallDecisionAsync(Guid id, ShortfallDecisionInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce,
+        AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        if (!Enum.TryParse<ShortfallDecision>(input.Decision, ignoreCase: true, out ShortfallDecision decision) ||
+            decision == ShortfallDecision.None)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["decision"] = ["Choose HonourLowerVolume, Renegotiate, or Withdraw."]
+            });
+        }
+
+        IResult result = await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Committed,
+            async group =>
+            {
+                if (group.OrganiserId != member.Id)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Offers)
+                    .Include(r => r.Commitments)
+                    .SingleOrDefaultAsync(r => r.GroupId == id, token);
+                SellerGroupOffer? winner = request?.Offers.FirstOrDefault(o => o.Id == request.WinningOfferId);
+                if (request is null || winner is null || !request.MoqShortfallDetected)
+                    return Results.Conflict();
+                await BulkPurchaseRequests.ApplyShortfallDecisionAsync(
+                    db, group, request, winner, decision, isSeller: false, clock, commerce, token);
+                return null;
+            },
+            token);
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
     }
 
     private static async Task<IResult> DissolveAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,

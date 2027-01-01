@@ -26,6 +26,23 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public decimal? AdjustedTargetPrice { get; set; }
     [BindProperty] public bool ClearTargetPrice { get; set; }
 
+    [BindProperty] public int? CommitQuantity { get; set; }
+    [BindProperty] public string? RecipientName { get; set; }
+    [BindProperty] public string? Phone { get; set; }
+    [BindProperty] public string? AddressLine1 { get; set; }
+    [BindProperty] public string? AddressLine2 { get; set; }
+    [BindProperty] public string? Town { get; set; }
+    [BindProperty] public string? County { get; set; }
+    [BindProperty] public string? Postcode { get; set; }
+
+    public static readonly string[] IrishCounties =
+    [
+        "Carlow", "Cavan", "Clare", "Cork", "Donegal", "Dublin", "Galway", "Kerry", "Kildare",
+        "Kilkenny", "Laois", "Leitrim", "Limerick", "Longford", "Louth", "Mayo", "Meath",
+        "Monaghan", "Offaly", "Roscommon", "Sligo", "Tipperary", "Waterford", "Westmeath",
+        "Wexford", "Wicklow"
+    ];
+
     public bool EarlyTriggerOpen =>
         ModelState[nameof(ConfirmEarlyTrigger)]?.Errors.Count > 0 ||
         ModelState[nameof(EarlyTargetPrice)]?.Errors.Count > 0;
@@ -33,7 +50,10 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     public bool ShowPreferenceValidation =>
         ModelState.Any(entry => entry.Value?.Errors.Count > 0 &&
             entry.Key is not (nameof(Message) or nameof(ConfirmEarlyTrigger) or nameof(EarlyTargetPrice)
-                or nameof(ExtendDays) or nameof(AdjustedTargetPrice) or nameof(ClearTargetPrice)));
+                or nameof(ExtendDays) or nameof(AdjustedTargetPrice) or nameof(ClearTargetPrice)
+                or nameof(CommitQuantity) or nameof(RecipientName) or nameof(Phone)
+                or nameof(AddressLine1) or nameof(AddressLine2) or nameof(Town)
+                or nameof(County) or nameof(Postcode)));
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
@@ -43,6 +63,17 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
         if (result.Status == HttpStatusCode.NotFound)
             return NotFound();
         Details = result.Value;
+        if (Details?.Commitment is { } commit && HttpMethods.IsGet(Request.Method))
+        {
+            CommitQuantity ??= commit.Quantity;
+            RecipientName ??= commit.RecipientName;
+            Phone ??= commit.Phone;
+            AddressLine1 ??= commit.AddressLine1;
+            AddressLine2 ??= commit.AddressLine2;
+            Town ??= commit.Town;
+            County ??= commit.County;
+            Postcode ??= commit.Postcode;
+        }
         if (Details is { Open: true, Group: { IsMember: true, ProductId: null } group })
         {
             Number = PageNumberClamp.Clamp(Number);
@@ -219,6 +250,70 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
                 ? "The 48-hour review window is closed."
                 : "Unable to save your response. Try again.";
         return RedirectToPage("Details", null, new { id }, "bulk-request");
+    }
+
+    public async Task<IActionResult> OnPostCommitAsync(Guid id, CancellationToken token)
+    {
+        if (CommitQuantity is null or < 1 or > 100_000)
+            ModelState.AddModelError(nameof(CommitQuantity), "Enter a quantity from 1 to 100,000.");
+        if (string.IsNullOrWhiteSpace(RecipientName))
+            ModelState.AddModelError(nameof(RecipientName), "Enter the recipient name.");
+        if (string.IsNullOrWhiteSpace(Phone))
+            ModelState.AddModelError(nameof(Phone), "Enter a phone number.");
+        if (string.IsNullOrWhiteSpace(AddressLine1))
+            ModelState.AddModelError(nameof(AddressLine1), "Enter the first line of the delivery address.");
+        if (string.IsNullOrWhiteSpace(Town))
+            ModelState.AddModelError(nameof(Town), "Enter the town or village.");
+        if (string.IsNullOrWhiteSpace(County) || !IrishCounties.Contains(County))
+            ModelState.AddModelError(nameof(County), "Choose a valid county.");
+        if (ModelState.Any(e => e.Value?.Errors.Count > 0 &&
+            e.Key is nameof(CommitQuantity) or nameof(RecipientName) or nameof(Phone)
+                or nameof(AddressLine1) or nameof(AddressLine2) or nameof(Town)
+                or nameof(County) or nameof(Postcode)))
+            return await OnGetAsync(id, token);
+
+        var result = await api.ConfirmGroupCommitmentAsync(
+            id,
+            new ConfirmCommitmentInput(
+                CommitQuantity!.Value, RecipientName, Phone, AddressLine1, AddressLine2, Town, County, Postcode),
+            token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+        {
+            TempData["GroupStatus"] = "Your binding commitment has been recorded.";
+            return RedirectToPage("Details", null, new { id }, "commitment");
+        }
+        bool mapped = false;
+        mapped |= MapValidationError(result, "quantity", nameof(CommitQuantity));
+        mapped |= MapValidationError(result, "recipientName", nameof(RecipientName));
+        mapped |= MapValidationError(result, "phone", nameof(Phone));
+        mapped |= MapValidationError(result, "line1", nameof(AddressLine1));
+        mapped |= MapValidationError(result, "line2", nameof(AddressLine2));
+        mapped |= MapValidationError(result, "town", nameof(Town));
+        mapped |= MapValidationError(result, "county", nameof(County));
+        mapped |= MapValidationError(result, "postcode", nameof(Postcode));
+        if (mapped)
+            return await OnGetAsync(id, token);
+
+        TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+            ? "The commitment window is closed."
+            : "Unable to save your commitment. Try again.";
+        return RedirectToPage("Details", null, new { id }, "commitment");
+    }
+
+    public async Task<IActionResult> OnPostShortfallDecisionAsync(Guid id, string decision, CancellationToken token)
+    {
+        var result = await api.GroupShortfallDecisionAsync(id, decision, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = "Your shortfall decision has been recorded.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "This shortfall cannot be updated right now."
+                : "Unable to save your decision. Try again.";
+        return RedirectToPage("Details", null, new { id }, "commitment");
     }
 
     public async Task<IActionResult> OnPostPreferenceAsync(Guid id, Guid productId, bool preferred, CancellationToken token)

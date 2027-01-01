@@ -18,7 +18,7 @@ public sealed record GroupDetailsDto(BuyingGroupDto Group, bool Open, Guid[] Pre
     string? PendingAction, DateOnly? ActionDueOn, GroupFeedDto? Feed = null,
     BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null,
     bool InvitationActive = true, string? SupportEmail = null,
-    GroupVotingDto? Voting = null);
+    GroupVotingDto? Voting = null, GroupCommitmentDto? Commitment = null);
 public sealed record GroupFeedDto(GroupPostDto[] Posts, long? OlderThan);
 public sealed record GroupPostDto(string Text, DateTimeOffset SentAtUtc, bool IsSystem, bool IsOrganiser, GroupAuthorDto? Author);
 public sealed record GroupAuthorDto(string FirstName, DateOnly MemberSince);
@@ -37,8 +37,20 @@ public sealed record VoteOfferInput(Guid OfferId, bool? Accept = null);
 public sealed record SellerGroupRequestDto(Guid RequestId, Guid GroupId, string GroupName, string Focus,
     Guid CategoryId, Guid? ProductId, int CombinedQuantity, int MemberCount, string Scope,
     decimal? TargetPrice, DateOnly ResponseDeadline, DateTimeOffset SentAtUtc, string Status,
-    int CurrentInventory, bool CanRespond, SellerOfferDto? Offer);
+    int CurrentInventory, bool CanRespond, SellerOfferDto? Offer,
+    bool MoqShortfallDetected = false, int CommittedQuantity = 0,
+    string SellerShortfallDecision = "None", string GroupShortfallDecision = "None");
 public sealed record SellerGroupRequestPageDto(SellerGroupRequestDto[] Items);
 public sealed record SubmitGroupOfferInput(decimal UnitPrice, int MinQuantity, int MaxQuantity,
     string? DeliveryTimeline, DateOnly? ExpiryDate, string? Notes = null);
 public sealed record DeclineGroupRequestInput(string? Reason = null);
+public sealed record ConfirmCommitmentInput(int Quantity, string? RecipientName, string? Phone,
+    string? Line1, string? Line2, string? Town, string? County, string? Postcode);
+public sealed record ShortfallDecisionInput(string Decision);
+public sealed record GroupCommitmentDto(string Status, int Quantity, decimal UnitPrice, decimal TotalAmount,
+    int OfferMinQuantity, int OfferMaxQuantity, int CommittedTotalQuantity, int ConfirmedCount,
+    int PendingCount, int ExcludedCount, DateTimeOffset? DeadlineUtc, bool WindowOpen,
+    bool MoqShortfallDetected, string SellerShortfallDecision, string GroupShortfallDecision,
+    string? RecipientName, string? Phone, string? AddressLine1, string? AddressLine2,
+    string? Town, string? County, string? Postcode, string? PaymentInvoiceReference,
+    DateTimeOffset? ConfirmedAtUtc);
