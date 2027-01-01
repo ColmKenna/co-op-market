@@ -79,6 +79,84 @@ public sealed class LocationTests(SqlServerFixture sqlServer) : LadderTests(sqlS
         Assert.Contains(await AlertsAsync(secondRep), a => Read(a).Item1 == "LocationPrimaryAssigned");
     }
 
+    [Fact]
+    public async Task Should_AllowSalespersonSelfManagement_FlagOutOfTerritory_AndWarnOnAdminAssignedRemoval()
+    {
+        await GrantRoleAsync(Bob, "Wholesaler");
+        Guid betaId = await SaveCompleteBusinessAsync(Bob, "Beta Wholesaler", "Cobh, Co. Cork", "IE1234567WA");
+        Guid carolId = await MemberIdAsync(Carol);
+
+        // Alice creates an in-territory (Cork) and out-of-territory (Kerry) location; Bob creates an unaffiliated one.
+        SwitchTo(Alice, "Wholesaler");
+        Guid corkLocId = await CreateLocationAsync(Alice, "Cork Harbour Grocer", "Cork");
+        Guid kerryLocId = await CreateLocationAsync(Alice, "Tralee Market", "Kerry");
+
+        SwitchTo(Bob, "Wholesaler");
+        Guid betaLocId = await CreateLocationAsync(Bob, "Unaffiliated Store", "Cork");
+
+        // Affiliate Carol with Alice only and assign Cork territory.
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage tResp = await Alice.PostAsJsonAsync("/api/v1/commerce/territories", new
+        {
+            name = "Cork Primary",
+            counties = new[] { "Cork" }
+        });
+        Guid corkTerritoryId = (await tResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"/api/v1/commerce/territories/{corkTerritoryId}/assignments", new { salespersonMemberId = carolId })));
+
+        // Search returns only Alice's locations (never Bob's unaffiliated store).
+        SwitchTo(Carol, "Salesperson");
+        JsonElement search = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/locations/search");
+        Guid[] foundIds = [.. search.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetGuid())];
+        Assert.Contains(corkLocId, foundIds);
+        Assert.Contains(kerryLocId, foundIds);
+        Assert.DoesNotContain(betaLocId, foundIds);
+
+        // Self-assign in-territory -> LocationSelfAssigned alert.
+        using HttpResponseMessage addIn = await Carol.PostAsJsonAsync($"/api/v1/locations/mine/{corkLocId}", new { });
+        Assert.Equal(HttpStatusCode.Created, addIn.StatusCode);
+        Assert.False((await addIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isOutsidePrimaryTerritory").GetBoolean());
+        Assert.Contains(await AlertsAsync(Alice), a => Read(a).Item1 == "LocationSelfAssigned");
+
+        // Self-assign out-of-territory -> permitted, flagged, LocationSelfAssignedOutOfTerritory alert.
+        using HttpResponseMessage addOot = await Carol.PostAsJsonAsync($"/api/v1/locations/mine/{kerryLocId}", new { });
+        Assert.Equal(HttpStatusCode.Created, addOot.StatusCode);
+        Assert.True((await addOot.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("isOutsidePrimaryTerritory").GetBoolean());
+        Assert.Contains(await AlertsAsync(Alice), a => Read(a).Item1 == "LocationSelfAssignedOutOfTerritory");
+
+        // Remove self-assigned location -> 204 + alert.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Carol.DeleteAsync($"/api/v1/locations/mine/{kerryLocId}")));
+        Assert.Contains(await AlertsAsync(Alice), a => Read(a).Item1 == "LocationAssignmentRemovedBySalesperson");
+
+        // Admin assigns Kerry location -> removing without confirm returns 409 warning; with confirm succeeds.
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Alice.PutAsJsonAsync(
+            $"{WholesalerLocationsPath}/{kerryLocId}/primary-salesperson", new { salespersonMemberId = carolId })));
+
+        SwitchTo(Carol, "Salesperson");
+        using HttpResponseMessage warnResp = await Carol.DeleteAsync($"/api/v1/locations/mine/{kerryLocId}");
+        Assert.Equal(HttpStatusCode.Conflict, warnResp.StatusCode);
+        Assert.True((await warnResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requiresAdminWarning").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Carol.DeleteAsync($"/api/v1/locations/mine/{kerryLocId}?confirmAdminAssigned=true")));
+    }
+
+    private async Task<Guid> CreateLocationAsync(HttpClient client, string name, string county)
+    {
+        using HttpResponseMessage resp = await client.PostAsJsonAsync(WholesalerLocationsPath, new
+        {
+            name,
+            addressLine1 = "1 Main Street",
+            town = county == "Cork" ? "Cobh" : "Tralee",
+            county
+        });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
     private async Task<Guid> MemberIdAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
 

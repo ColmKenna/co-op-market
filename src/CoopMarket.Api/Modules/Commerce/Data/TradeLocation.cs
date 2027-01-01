@@ -31,3 +31,13 @@ internal sealed class TradeLocation
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
 }
+
+/// <summary>A customer trade Location self-added by an affiliated Salesperson to their active call list.</summary>
+internal sealed class SalespersonLocationAssignment
+{
+    public Guid LocationId { get; init; }
+    public Guid SalespersonMemberId { get; init; }
+    public Guid WholesalerBusinessId { get; init; }
+    public bool IsOutOfTerritory { get; init; }
+    public DateTimeOffset AssignedAtUtc { get; init; }
+}

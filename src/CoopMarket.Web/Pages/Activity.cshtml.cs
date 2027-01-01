@@ -165,6 +165,9 @@ public sealed class ActivityModel(
             AlertKind.TerritoryUnassigned => $"You were removed from territory · {alert.Title}",
             AlertKind.LocationPrimaryAssigned => $"You were assigned as primary contact for location · {alert.Title}",
             AlertKind.LocationPrimaryUnassigned => $"You were unassigned as primary contact for location · {alert.Title}",
+            AlertKind.LocationSelfAssigned => $"{who} added a location to their active call list · {alert.Title}",
+            AlertKind.LocationSelfAssignedOutOfTerritory => $"{who} added an out-of-territory location to their active call list · {alert.Title}",
+            AlertKind.LocationAssignmentRemovedBySalesperson => $"{who} removed a location from their active call list · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -238,8 +241,10 @@ public sealed class ActivityModel(
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
-                or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned
-                or AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/Commerce/Wholesalers",
+                or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned => "/Commerce/Wholesalers",
+            AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/Locations/Index",
+            AlertKind.LocationSelfAssigned or AlertKind.LocationSelfAssignedOutOfTerritory
+                or AlertKind.LocationAssignmentRemovedBySalesperson => "/Commerce/Locations",
             AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
                 or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
                 or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/Meetings/Index",

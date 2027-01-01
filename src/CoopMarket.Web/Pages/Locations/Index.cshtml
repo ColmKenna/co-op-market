@@ -1,0 +1,111 @@
+@page "/locations"
+@model CoopMarket.Web.Pages.Locations.IndexModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "My Locations";
+}
+
+<h1>My Locations</h1>
+<p>Search trade locations across your affiliated wholesalers and manage your active call list.</p>
+
+@if (TempData["LocationStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["LocationError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+<section class="card">
+    <h2>Find locations</h2>
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="query">Name, town, county, or Eircode</label>
+            <input id="query" name="query" value="@Model.Query" placeholder="Search affiliated locations" />
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+</section>
+
+@{
+    SalespersonLocationSearchItemDto[] activeList = [.. Model.Results.Where(r => r.IsOnActiveList)];
+    SalespersonLocationSearchItemDto[] available = [.. Model.Results.Where(r => !r.IsOnActiveList)];
+}
+
+<section class="card">
+    <h2>Your active locations (@activeList.Length)</h2>
+    @if (activeList.Length == 0)
+    {
+        <p>No locations are on your active list yet. Search above to add locations or ask a wholesaler admin to assign a territory.</p>
+    }
+    else
+    {
+        @foreach (var loc in activeList)
+        {
+            <article class="card" id="location-@loc.Id">
+                <h3>@loc.Name</h3>
+                <p>
+                    <span class="badge">@loc.WholesalerName</span>
+                    <span class="badge">@(loc.AssignmentSource == "AdminAssigned" ? "Admin assigned" : "Self assigned")</span>
+                    @if (loc.IsOutsidePrimaryTerritory)
+                    {
+                        <span class="badge">Outside your primary territory</span>
+                    }
+                </p>
+                <p>@loc.AddressLine1, @loc.Town, Co. @loc.County @loc.Postcode</p>
+                @if (loc.AssignmentSource == "AdminAssigned")
+                {
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Remove",
+                        Consequence: "Warning: this location was explicitly assigned to you by a Wholesaler Admin. Removing it notifies them.",
+                        ConfirmText: "Confirm remove admin-assigned location",
+                        Handler: "Remove",
+                        HiddenFields: new Dictionary<string, string?>
+                        {
+                            ["locationId"] = loc.Id.ToString(),
+                            ["confirmAdminAssigned"] = "true"
+                        }) { Context = loc.Name }' />
+                }
+                else
+                {
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Remove",
+                        Consequence: "Removes this location from your active list and notifies the wholesaler admin.",
+                        ConfirmText: "Confirm remove",
+                        Handler: "Remove",
+                        HiddenFields: new Dictionary<string, string?> { ["locationId"] = loc.Id.ToString() }) { Context = loc.Name }' />
+                }
+            </article>
+        }
+    }
+</section>
+
+<section class="card">
+    <h2>Available locations (@available.Length)</h2>
+    @if (available.Length == 0)
+    {
+        <p class="hint">No additional locations match your search across your affiliated wholesalers.</p>
+    }
+    else
+    {
+        @foreach (var loc in available)
+        {
+            <article class="card">
+                <h3>@loc.Name</h3>
+                <p>
+                    <span class="badge">@loc.WholesalerName</span>
+                    @if (loc.IsOutsidePrimaryTerritory)
+                    {
+                        <span class="badge">Outside your primary territory</span>
+                    }
+                </p>
+                <p>@loc.AddressLine1, @loc.Town, Co. @loc.County @loc.Postcode</p>
+                <form method="post" asp-page-handler="Add">
+                    <input type="hidden" name="locationId" value="@loc.Id" />
+                    <button type="submit" class="btn btn-primary">Add to my locations</button>
+                </form>
+            </article>
+        }
+    }
+</section>

@@ -38,4 +38,28 @@ public sealed partial class CoopMarketApiClient
             return new ApiResult<string>(null, null);
         }
     }
+
+    public Task<ApiResult<SalespersonLocationSearchPageDto>> SearchSalespersonLocationsAsync(
+        string? query, Guid? wholesalerId, CancellationToken cancellationToken)
+    {
+        var qs = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(query))
+            qs.Add($"query={Uri.EscapeDataString(query.Trim())}");
+        if (wholesalerId is { } wid && wid != Guid.Empty)
+            qs.Add($"wholesalerId={wid}");
+        string path = qs.Count == 0 ? "/api/v1/locations/search" : $"/api/v1/locations/search?{string.Join('&', qs)}";
+        return SendAsync<SalespersonLocationSearchPageDto>(token => httpClient.GetAsync(path, token), cancellationToken);
+    }
+
+    public Task<ApiResult<string>> SelfAssignLocationAsync(Guid locationId, CancellationToken cancellationToken) =>
+        PostJsonRawAsync($"/api/v1/locations/mine/{locationId}", new { }, cancellationToken);
+
+    public Task<ApiResult<Done>> RemoveMyLocationAsync(
+        Guid locationId, bool confirmAdminAssigned, CancellationToken cancellationToken)
+    {
+        string path = confirmAdminAssigned
+            ? $"/api/v1/locations/mine/{locationId}?confirmAdminAssigned=true"
+            : $"/api/v1/locations/mine/{locationId}";
+        return SendAsync(token => httpClient.DeleteAsync(path, token), Nothing, cancellationToken);
+    }
 }

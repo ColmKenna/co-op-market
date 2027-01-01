@@ -113,6 +113,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
         [
             "DELETE /api/v1/commerce/territories/{id:guid}/assignments/{salespersonId:guid}",
             "DELETE /api/v1/exchanges/{id:guid}/handover",
+            "DELETE /api/v1/locations/mine/{locationId:guid}",
             "DELETE /api/v1/meetings/blocked-time/{id:guid}",
             "DELETE /api/v1/projects/{id:guid}/commitments/mine",
             "DELETE /api/v1/cart/products/{id:guid}",
@@ -156,6 +157,7 @@ public sealed class SuspensionTests(SqlServerFixture sqlServer) : LadderTests(sq
             "POST /api/v1/commerce/affiliations/{id:guid}/decision",
             "POST /api/v1/commerce/affiliations/{id:guid}/ending",
             "POST /api/v1/commerce/locations",
+            "POST /api/v1/locations/mine/{locationId:guid}",
             "POST /api/v1/commerce/reports/sales-team/{salespersonId:guid}/coaching-notes",
             "POST /api/v1/commerce/territories",
             "POST /api/v1/commerce/territories/{id:guid}/assignments",

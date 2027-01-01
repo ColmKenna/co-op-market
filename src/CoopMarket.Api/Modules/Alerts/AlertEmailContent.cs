@@ -101,6 +101,9 @@ internal static class AlertEmailContent
             AlertKind.TerritoryUnassigned or
             AlertKind.LocationPrimaryAssigned or
             AlertKind.LocationPrimaryUnassigned or
+            AlertKind.LocationSelfAssigned or
+            AlertKind.LocationSelfAssignedOutOfTerritory or
+            AlertKind.LocationAssignmentRemovedBySalesperson or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -255,6 +258,9 @@ internal static class AlertEmailContent
         AlertKind.TerritoryUnassigned => $"You were removed from territory · {title}",
         AlertKind.LocationPrimaryAssigned => $"You were assigned as primary contact for location · {title}",
         AlertKind.LocationPrimaryUnassigned => $"You were unassigned as primary contact for location · {title}",
+        AlertKind.LocationSelfAssigned => $"{who} added a location to their active call list · {title}",
+        AlertKind.LocationSelfAssignedOutOfTerritory => $"{who} added an out-of-territory location to their active call list · {title}",
+        AlertKind.LocationAssignmentRemovedBySalesperson => $"{who} removed a location from their active call list · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -308,8 +314,10 @@ internal static class AlertEmailContent
             or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => $"/claims/{subjectId}",
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
-            or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned
-            or AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/commerce/wholesalers",
+            or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned => "/commerce/wholesalers",
+        AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/locations",
+        AlertKind.LocationSelfAssigned or AlertKind.LocationSelfAssignedOutOfTerritory
+            or AlertKind.LocationAssignmentRemovedBySalesperson => "/commerce/locations",
         AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
             or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
             or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/meetings",

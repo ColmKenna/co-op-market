@@ -89,6 +89,21 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 .Where(location => location.WholesalerBusinessId == business.Id)
                 .OrderBy(location => location.Name)
                 .ToListAsync(cancellationToken);
+        var locationAssignments = await (
+            from assignment in db.SalespersonLocationAssignments.AsNoTracking()
+            join location in db.TradeLocations.AsNoTracking() on assignment.LocationId equals location.Id
+            join wholesaler in db.Businesses.AsNoTracking() on assignment.WholesalerBusinessId equals wholesaler.Id
+            where assignment.SalespersonMemberId == member.Id
+            orderby wholesaler.Name, location.Name
+            select new
+            {
+                LocationName = location.Name,
+                location.County,
+                WholesalerName = wholesaler.Name,
+                assignment.IsOutOfTerritory,
+                assignment.AssignedAtUtc
+            })
+            .ToArrayAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -276,6 +291,14 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 location.IsActive,
                 location.LastVisitedAtUtc,
                 location.CreatedAtUtc
+            }).ToArray()),
+            new ExportSection("locationAssignments", "Your self-assigned locations", locationAssignments.Select(a => new
+            {
+                a.LocationName,
+                a.County,
+                a.WholesalerName,
+                a.IsOutOfTerritory,
+                a.AssignedAtUtc
             }).ToArray())
         ]);
     }

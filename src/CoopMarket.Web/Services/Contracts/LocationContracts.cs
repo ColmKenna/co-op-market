@@ -38,3 +38,19 @@ public sealed record WholesalerLocationsViewDto(
     TradeLocationDto[] Locations,
     TerritorySalespersonOptionDto[] ActiveAffiliatedSalespeople,
     string[] AvailableCounties);
+
+public sealed record SalespersonLocationSearchItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string Name,
+    string AddressLine1,
+    string Town,
+    string County,
+    string? Postcode,
+    bool IsOutsidePrimaryTerritory,
+    bool IsOnActiveList,
+    string AssignmentSource,
+    DateTimeOffset? LastVisitedAtUtc);
+
+public sealed record SalespersonLocationSearchPageDto(SalespersonLocationSearchItemDto[] Items);

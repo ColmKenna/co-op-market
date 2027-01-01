@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101174335_AddTradeLocations";
+    public override string LastMigrationId => "20270101174605_AddSalespersonLocationAssignments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -866,6 +866,32 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalespersonLocationAssignment", b =>
+            {
+                b.Property<Guid>("LocationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AssignedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsOutOfTerritory")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("LocationId", "SalespersonMemberId");
+
+                b.HasIndex("SalespersonMemberId", "WholesalerBusinessId");
+
+                b.HasIndex("WholesalerBusinessId", "LocationId");
+
+                b.ToTable("SalespersonLocationAssignments", "commerce");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.TradeLocation", b =>
             {
                 b.Property<Guid>("Id")
@@ -1023,6 +1049,15 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", null)
                     .WithMany("Counties")
                     .HasForeignKey("TerritoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalespersonLocationAssignment", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.TradeLocation", null)
+                    .WithMany()
+                    .HasForeignKey("LocationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

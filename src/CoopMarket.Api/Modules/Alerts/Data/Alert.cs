@@ -262,7 +262,10 @@ public enum AlertKind
     TerritoryAssigned = 113,
     TerritoryUnassigned = 114,
     LocationPrimaryAssigned = 115,
-    LocationPrimaryUnassigned = 116
+    LocationPrimaryUnassigned = 116,
+    LocationSelfAssigned = 117,
+    LocationSelfAssignedOutOfTerritory = 118,
+    LocationAssignmentRemovedBySalesperson = 119
 }
 
 /// <summary>Something a member should know about.</summary>

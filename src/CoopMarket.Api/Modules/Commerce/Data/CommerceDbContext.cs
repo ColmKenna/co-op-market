@@ -26,6 +26,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesTerritoryAssignment> SalesTerritoryAssignments => Set<SalesTerritoryAssignment>();
     public DbSet<SalesTerritoryAssignmentAudit> SalesTerritoryAssignmentAudits => Set<SalesTerritoryAssignmentAudit>();
     public DbSet<TradeLocation> TradeLocations => Set<TradeLocation>();
+    public DbSet<SalespersonLocationAssignment> SalespersonLocationAssignments => Set<SalespersonLocationAssignment>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -263,6 +264,17 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             location.Property(x => x.ContactPhone).HasMaxLength(TradeLocation.ContactPhoneMaxLength);
             location.HasIndex(x => new { x.WholesalerBusinessId, x.IsActive, x.Name });
             location.HasIndex(x => new { x.PrimarySalespersonMemberId, x.WholesalerBusinessId });
+        });
+
+        modelBuilder.Entity<SalespersonLocationAssignment>(assignment =>
+        {
+            assignment.HasKey(x => new { x.LocationId, x.SalespersonMemberId });
+            assignment.HasOne<TradeLocation>()
+                .WithMany()
+                .HasForeignKey(x => x.LocationId)
+                .OnDelete(DeleteBehavior.Cascade);
+            assignment.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId });
+            assignment.HasIndex(x => new { x.WholesalerBusinessId, x.LocationId });
         });
 
         modelBuilder.AddOutgoingAlerts();

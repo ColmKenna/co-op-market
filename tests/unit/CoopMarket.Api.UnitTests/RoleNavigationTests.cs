@@ -30,7 +30,7 @@ public sealed class RoleNavigationTests
         Assert.Equal(
             [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("Meetings", "/Meetings/Index"), ("My catalogue", "/Products/Index")],
             Visible(CommerceRole.Retailer));
-        Assert.Equal([("Wholesalers", "/Commerce/Wholesalers"), ("Meetings", "/Meetings/Index"), ("Pipeline", "/Pipeline/Index")], Visible(CommerceRole.Salesperson));
+        Assert.Equal([("Wholesalers", "/Commerce/Wholesalers"), ("Meetings", "/Meetings/Index"), ("Pipeline", "/Pipeline/Index"), ("Locations", "/Locations/Index")], Visible(CommerceRole.Salesperson));
         Assert.Equal(
             [("Browse", "/Catalogue/Index"), ("Buying groups", "/BuyingGroups/Index"), ("My orders", "/Orders/Index"),
                 ("Local sharing", "/Listings/Index")],
@@ -62,6 +62,7 @@ public sealed class RoleNavigationTests
     [InlineData("/Commerce/Affiliations", "/Commerce/Affiliations", true)]
     [InlineData("/Commerce/Wholesalers", "/Commerce/Wholesalers", true)]
     [InlineData("/Pipeline/Details", "/Pipeline/Index", true)]
+    [InlineData("/Locations/Details", "/Locations/Index", true)]
     [InlineData("/Commerce/Affiliations", "/Commerce/Wholesalers", false)]
     [InlineData("/Activity", "/Listings/Index", false)]
     [InlineData(null, "/Listings/Index", false)]

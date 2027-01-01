@@ -35,7 +35,7 @@ public static class RoleNavigation
         new("Wholesalers", "/Commerce/Wholesalers"),
         new("Meetings", "/Meetings/Index"),
         new("Pipeline", "/Pipeline/Index"),
-        new("Locations", null)
+        new("Locations", "/Locations/Index")
     ];
 
     public static IReadOnlyList<RoleNavItem> EntriesFor(CommerceRole role) => role switch
@@ -92,6 +92,8 @@ public static class RoleNavigation
                (string.Equals(itemPage, "/Meetings/Index", StringComparison.OrdinalIgnoreCase) &&
                 currentPage.StartsWith("/Meetings/", StringComparison.OrdinalIgnoreCase)) ||
                (string.Equals(itemPage, "/Pipeline/Index", StringComparison.OrdinalIgnoreCase) &&
-                currentPage.StartsWith("/Pipeline/", StringComparison.OrdinalIgnoreCase));
+                currentPage.StartsWith("/Pipeline/", StringComparison.OrdinalIgnoreCase)) ||
+               (string.Equals(itemPage, "/Locations/Index", StringComparison.OrdinalIgnoreCase) &&
+                currentPage.StartsWith("/Locations/", StringComparison.OrdinalIgnoreCase));
     }
 }

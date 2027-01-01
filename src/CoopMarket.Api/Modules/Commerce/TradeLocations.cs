@@ -46,6 +46,20 @@ internal sealed record WholesalerLocationsViewDto(
     TerritorySalespersonOptionDto[] ActiveAffiliatedSalespeople,
     string[] AvailableCounties);
 
+internal sealed record SalespersonLocationSearchItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string Name,
+    string AddressLine1,
+    string Town,
+    string County,
+    string? Postcode,
+    bool IsOutsidePrimaryTerritory,
+    bool IsOnActiveList,
+    string AssignmentSource,
+    DateTimeOffset? LastVisitedAtUtc);
+
 /// <summary>Manages Wholesaler trade Locations and primary Salesperson assignments (including out-of-territory).</summary>
 internal sealed class TradeLocations(
     CommerceDbContext db,
@@ -350,6 +364,237 @@ internal sealed class TradeLocations(
             : null;
         return Results.Ok(ToDto(location, primaryName, isOot));
     }
+
+    public async Task<IResult> SearchForSalespersonAsync(
+        Guid salespersonMemberId, string? query, Guid? wholesalerId, CancellationToken token)
+    {
+        Guid[] affiliatedIds = await db.Affiliations.AsNoTracking()
+            .Where(a => a.SalespersonMemberId == salespersonMemberId && a.Status == AffiliationStatus.Accepted)
+            .Select(a => a.BusinessId)
+            .Distinct()
+            .ToArrayAsync(token);
+        if (affiliatedIds.Length == 0)
+            return Results.Ok(new { Items = Array.Empty<SalespersonLocationSearchItemDto>() });
+
+        if (wholesalerId is { } filterId && filterId != Guid.Empty)
+        {
+            if (!affiliatedIds.Contains(filterId))
+                return Results.Ok(new { Items = Array.Empty<SalespersonLocationSearchItemDto>() });
+            affiliatedIds = [filterId];
+        }
+
+        IQueryable<TradeLocation> q = db.TradeLocations.AsNoTracking()
+            .Where(l => l.IsActive && affiliatedIds.Contains(l.WholesalerBusinessId));
+
+        string trimmed = query?.Trim() ?? "";
+        if (trimmed.Length > 0)
+        {
+            string pattern = $"%{EscapeLike(trimmed)}%";
+            q = q.Where(l =>
+                EF.Functions.Like(l.Name, pattern, "\\") ||
+                EF.Functions.Like(l.Town, pattern, "\\") ||
+                EF.Functions.Like(l.County, pattern, "\\") ||
+                (l.Postcode != null && EF.Functions.Like(l.Postcode, pattern, "\\")));
+        }
+
+        TradeLocation[] rows = await q.OrderBy(l => l.Name).Take(50).ToArrayAsync(token);
+        if (rows.Length == 0)
+            return Results.Ok(new { Items = Array.Empty<SalespersonLocationSearchItemDto>() });
+
+        Guid[] wholesalerIds = [.. rows.Select(r => r.WholesalerBusinessId).Distinct()];
+        Dictionary<Guid, string> wholesalerNames = await db.Businesses.AsNoTracking()
+            .Where(b => wholesalerIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Name, token);
+
+        Guid[] locIds = [.. rows.Select(r => r.Id)];
+        HashSet<Guid> selfAssignedIds = [.. await db.SalespersonLocationAssignments.AsNoTracking()
+            .Where(a => a.SalespersonMemberId == salespersonMemberId && locIds.Contains(a.LocationId))
+            .Select(a => a.LocationId)
+            .ToArrayAsync(token)];
+
+        Dictionary<Guid, HashSet<string>> territoryCounties =
+            await LoadTerritoryCountiesByWholesalerAsync(salespersonMemberId, wholesalerIds, token);
+
+        SalespersonLocationSearchItemDto[] items =
+        [
+            .. rows.Select(l =>
+            {
+                bool isAdmin = l.PrimarySalespersonMemberId == salespersonMemberId;
+                bool isSelf = selfAssignedIds.Contains(l.Id);
+                string source = isAdmin ? "AdminAssigned" : isSelf ? "SelfAssigned" : "None";
+                bool isOot = !territoryCounties.TryGetValue(l.WholesalerBusinessId, out HashSet<string>? c)
+                             || !c.Contains(l.County);
+                return new SalespersonLocationSearchItemDto(
+                    l.Id,
+                    l.WholesalerBusinessId,
+                    wholesalerNames.GetValueOrDefault(l.WholesalerBusinessId) ?? "Wholesaler",
+                    l.Name,
+                    l.AddressLine1,
+                    l.Town,
+                    l.County,
+                    l.Postcode,
+                    isOot,
+                    isAdmin || isSelf,
+                    source,
+                    l.LastVisitedAtUtc);
+            })
+        ];
+        return Results.Ok(new { Items = items });
+    }
+
+    public async Task<IResult> SelfAssignAsync(Guid locationId, Guid salespersonMemberId, CancellationToken token)
+    {
+        TradeLocation? location = await db.TradeLocations.AsNoTracking()
+            .SingleOrDefaultAsync(l => l.Id == locationId && l.IsActive, token);
+        if (location is null)
+            return Results.NotFound();
+
+        var affiliation = await (
+            from aff in db.Affiliations.AsNoTracking()
+            join biz in db.Businesses.AsNoTracking() on aff.BusinessId equals biz.Id
+            where aff.BusinessId == location.WholesalerBusinessId
+                  && aff.SalespersonMemberId == salespersonMemberId
+                  && aff.Status == AffiliationStatus.Accepted
+                  && !biz.IsHidden
+            select new { biz.OwnerMemberId, biz.Name })
+            .FirstOrDefaultAsync(token);
+        if (affiliation is null)
+            return Results.Forbid();
+
+        if (location.PrimarySalespersonMemberId == salespersonMemberId)
+            return Results.Conflict(new { message = "This location is already assigned to you." });
+
+        bool exists = await db.SalespersonLocationAssignments.AsNoTracking().AnyAsync(
+            a => a.LocationId == locationId && a.SalespersonMemberId == salespersonMemberId, token);
+        if (exists)
+            return Results.Conflict(new { message = "This location is already on your active list." });
+
+        bool isOot = await IsCountyOutsidePrimaryTerritoryAsync(
+            salespersonMemberId, location.WholesalerBusinessId, location.County, token);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        db.SalespersonLocationAssignments.Add(new SalespersonLocationAssignment
+        {
+            LocationId = location.Id,
+            SalespersonMemberId = salespersonMemberId,
+            WholesalerBusinessId = location.WholesalerBusinessId,
+            IsOutOfTerritory = isOot,
+            AssignedAtUtc = now
+        });
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = affiliation.OwnerMemberId,
+            Kind = isOot ? AlertKind.LocationSelfAssignedOutOfTerritory : AlertKind.LocationSelfAssigned,
+            SubjectId = location.Id,
+            Title = Truncate($"{location.Name} ({location.County})", OutgoingAlert.DefaultTitleLimit),
+            ActorId = salespersonMemberId,
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(token);
+        await alerts.DeliverAsync(token);
+
+        return Results.Created($"/api/v1/locations/mine/{location.Id}", new
+        {
+            locationId = location.Id,
+            isOutsidePrimaryTerritory = isOot,
+            assignmentSource = "SelfAssigned"
+        });
+    }
+
+    public async Task<IResult> RemoveMineAsync(
+        Guid locationId, Guid salespersonMemberId, bool confirmAdminAssigned, CancellationToken token)
+    {
+        TradeLocation? location = await db.TradeLocations
+            .SingleOrDefaultAsync(l => l.Id == locationId, token);
+        if (location is null)
+            return Results.NotFound();
+
+        Guid? wholesalerOwnerId = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == location.WholesalerBusinessId)
+            .Select(b => (Guid?)b.OwnerMemberId)
+            .SingleOrDefaultAsync(token);
+
+        SalespersonLocationAssignment? selfRow = await db.SalespersonLocationAssignments
+            .SingleOrDefaultAsync(a => a.LocationId == locationId && a.SalespersonMemberId == salespersonMemberId, token);
+
+        bool isAdminAssigned = location.PrimarySalespersonMemberId == salespersonMemberId;
+        if (!isAdminAssigned && selfRow is null)
+            return Results.NotFound();
+
+        if (isAdminAssigned && !confirmAdminAssigned)
+        {
+            return Results.Conflict(new
+            {
+                requiresAdminWarning = true,
+                message = "This location was assigned to you by a Wholesaler Admin. Confirm removal to proceed."
+            });
+        }
+
+        DateTimeOffset now = clock.GetUtcNow();
+        if (isAdminAssigned)
+        {
+            location.PrimarySalespersonMemberId = null;
+            location.PrimaryAssignedAtUtc = null;
+            location.PrimaryAssignedByMemberId = null;
+            location.UpdatedAtUtc = now;
+        }
+        if (selfRow is not null)
+            db.SalespersonLocationAssignments.Remove(selfRow);
+
+        if (wholesalerOwnerId is { } ownerId)
+        {
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = ownerId,
+                Kind = AlertKind.LocationAssignmentRemovedBySalesperson,
+                SubjectId = location.Id,
+                Title = Truncate($"{location.Name} ({location.County})", OutgoingAlert.DefaultTitleLimit),
+                ActorId = salespersonMemberId,
+                CreatedAtUtc = now
+            });
+        }
+
+        await db.SaveChangesAsync(token);
+        if (wholesalerOwnerId is not null)
+            await alerts.DeliverAsync(token);
+        return Results.NoContent();
+    }
+
+    internal async Task<Dictionary<Guid, HashSet<string>>> LoadTerritoryCountiesByWholesalerAsync(
+        Guid salespersonMemberId, Guid[] wholesalerIds, CancellationToken token)
+    {
+        if (wholesalerIds.Length == 0)
+            return [];
+
+        var rows = await (
+            from assignment in db.SalesTerritoryAssignments.AsNoTracking()
+            join territory in db.SalesTerritories.AsNoTracking() on assignment.TerritoryId equals territory.Id
+            join county in db.SalesTerritoryCounties.AsNoTracking() on territory.Id equals county.TerritoryId
+            where assignment.SalespersonMemberId == salespersonMemberId
+                  && territory.IsActive
+                  && wholesalerIds.Contains(assignment.WholesalerBusinessId)
+            select new { assignment.WholesalerBusinessId, county.County })
+            .ToArrayAsync(token);
+
+        var result = new Dictionary<Guid, HashSet<string>>();
+        foreach (var row in rows)
+        {
+            if (!result.TryGetValue(row.WholesalerBusinessId, out HashSet<string>? set))
+            {
+                set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                result[row.WholesalerBusinessId] = set;
+            }
+            set.Add(row.County);
+        }
+        return result;
+    }
+
+    private static string EscapeLike(string value) =>
+        value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal)
+            .Replace("[", "\\[", StringComparison.Ordinal);
 
     private static TradeLocationDto ToDto(TradeLocation l, string? primaryName, bool isOutOfTerritory) => new(
         l.Id,
