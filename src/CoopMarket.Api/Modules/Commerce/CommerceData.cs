@@ -70,6 +70,19 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 .OrderBy(t => t.Name)
                 .AsSplitQuery()
                 .ToListAsync(cancellationToken);
+        var myAssignments = await (
+            from assignment in db.SalesTerritoryAssignments.AsNoTracking()
+            join territory in db.SalesTerritories.AsNoTracking() on assignment.TerritoryId equals territory.Id
+            join wholesaler in db.Businesses.AsNoTracking() on assignment.WholesalerBusinessId equals wholesaler.Id
+            where assignment.SalespersonMemberId == member.Id
+            orderby wholesaler.Name, territory.Name
+            select new
+            {
+                TerritoryName = territory.Name,
+                WholesalerName = wholesaler.Name,
+                assignment.AssignedAtUtc
+            })
+            .ToArrayAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -237,6 +250,12 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 t.IsActive,
                 t.CreatedAtUtc,
                 t.DeactivatedAtUtc
+            }).ToArray()),
+            new ExportSection("salesTerritoryAssignments", "Your territory assignments", myAssignments.Select(a => new
+            {
+                a.TerritoryName,
+                a.WholesalerName,
+                a.AssignedAtUtc
             }).ToArray())
         ]);
     }

@@ -382,11 +382,21 @@ public sealed class AffiliationsTests
         Guid expectedRecipientId = activeRole == CommerceRole.Wholesaler ? salespersonId : wholesalerId;
         var clock = new FakeTimeProvider(BaseTime);
 
-        var commandInterceptor = new ScriptedCommandInterceptor(
-            CreateAffiliationEntityTable(affiliationId, businessId, wholesalerId, salespersonId, initialStatus),
-            CreateBusinessNameTable("Valley Foods"),
-            CreateSaveBatchDataSet(includeVersion: true, version: [3, 0, 0, 0, 0, 0, 0, 1], alertId: 9L),
-            CreateEmptyOutgoingAlertsTable());
+        DataSet[] responses = initialStatus == AffiliationStatus.Accepted
+            ? [
+                CreateAffiliationEntityTable(affiliationId, businessId, wholesalerId, salespersonId, initialStatus),
+                CreateEmptyTerritoryAssignmentsTable(),
+                CreateBusinessNameTable("Valley Foods"),
+                CreateSaveBatchDataSet(includeVersion: true, version: [3, 0, 0, 0, 0, 0, 0, 1], alertId: 9L),
+                CreateEmptyOutgoingAlertsTable()
+            ]
+            : [
+                CreateAffiliationEntityTable(affiliationId, businessId, wholesalerId, salespersonId, initialStatus),
+                CreateBusinessNameTable("Valley Foods"),
+                CreateSaveBatchDataSet(includeVersion: true, version: [3, 0, 0, 0, 0, 0, 0, 1], alertId: 9L),
+                CreateEmptyOutgoingAlertsTable()
+            ];
+        var commandInterceptor = new ScriptedCommandInterceptor(responses);
         (Affiliations sut, CommerceDbContext db) = CreateScriptedSut(commandInterceptor, clock: clock);
         await using CommerceDbContext _ = db;
 
@@ -415,6 +425,7 @@ public sealed class AffiliationsTests
 
         var commandInterceptor = new ScriptedCommandInterceptor(
             CreateAffiliationEntityTable(affiliationId, businessId, wholesalerId, salespersonId, AffiliationStatus.Accepted),
+            CreateEmptyTerritoryAssignmentsTable(),
             CreateBusinessNameTable("Valley Foods"),
             CreateConcurrencyConflictDataSet());
         (Affiliations sut, CommerceDbContext db) = CreateScriptedSut(commandInterceptor);
@@ -655,6 +666,19 @@ public sealed class AffiliationsTests
         protected override DbConnection DbConnection => connection;
         public override void Commit() { }
         public override void Rollback() { }
+    }
+
+    private static DataSet CreateEmptyTerritoryAssignmentsTable()
+    {
+        var table = new DataTable();
+        table.Columns.Add("TerritoryId", typeof(Guid));
+        table.Columns.Add("SalespersonMemberId", typeof(Guid));
+        table.Columns.Add("AssignedAtUtc", typeof(DateTimeOffset));
+        table.Columns.Add("AssignedByMemberId", typeof(Guid));
+        table.Columns.Add("WholesalerBusinessId", typeof(Guid));
+        var set = new DataSet();
+        set.Tables.Add(table);
+        return set;
     }
 
     private sealed record RecordedCommand(string CommandText, object?[] ParameterValues);

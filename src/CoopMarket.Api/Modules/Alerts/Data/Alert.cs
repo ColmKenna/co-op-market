@@ -258,7 +258,9 @@ public enum AlertKind
     MeetingExpired = 109,
     MeetingLogReminder = 110,
     ProductProposedToRetailer = 111,
-    TerritoryUpdated = 112
+    TerritoryUpdated = 112,
+    TerritoryAssigned = 113,
+    TerritoryUnassigned = 114
 }
 
 /// <summary>Something a member should know about.</summary>

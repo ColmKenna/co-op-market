@@ -23,6 +23,8 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesCoachingNote> SalesCoachingNotes => Set<SalesCoachingNote>();
     public DbSet<SalesTerritory> SalesTerritories => Set<SalesTerritory>();
     public DbSet<SalesTerritoryCounty> SalesTerritoryCounties => Set<SalesTerritoryCounty>();
+    public DbSet<SalesTerritoryAssignment> SalesTerritoryAssignments => Set<SalesTerritoryAssignment>();
+    public DbSet<SalesTerritoryAssignmentAudit> SalesTerritoryAssignmentAudits => Set<SalesTerritoryAssignmentAudit>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -223,6 +225,28 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
         {
             county.HasKey(x => new { x.TerritoryId, x.County });
             county.Property(x => x.County).HasMaxLength(SalesTerritory.CountyMaxLength);
+        });
+
+        modelBuilder.Entity<SalesTerritoryAssignment>(assignment =>
+        {
+            assignment.HasKey(x => new { x.TerritoryId, x.SalespersonMemberId });
+            assignment.HasOne<SalesTerritory>()
+                .WithMany()
+                .HasForeignKey(x => x.TerritoryId)
+                .OnDelete(DeleteBehavior.Cascade);
+            assignment.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId });
+            assignment.HasIndex(x => new { x.WholesalerBusinessId, x.TerritoryId });
+        });
+
+        modelBuilder.Entity<SalesTerritoryAssignmentAudit>(audit =>
+        {
+            audit.ToTable(table => table.HasCheckConstraint("CK_SalesTerritoryAssignmentAudits_ValidAction", "[Action] IN (1, 2)"));
+            audit.Property(x => x.Id).ValueGeneratedNever();
+            audit.HasOne<SalesTerritory>()
+                .WithMany()
+                .HasForeignKey(x => x.TerritoryId)
+                .OnDelete(DeleteBehavior.Cascade);
+            audit.HasIndex(x => new { x.WholesalerBusinessId, x.OccurredAtUtc });
         });
 
         modelBuilder.AddOutgoingAlerts();

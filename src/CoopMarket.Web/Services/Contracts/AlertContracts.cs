@@ -118,7 +118,9 @@ public enum AlertKind
     MeetingExpired,
     MeetingLogReminder,
     ProductProposedToRetailer,
-    TerritoryUpdated
+    TerritoryUpdated,
+    TerritoryAssigned,
+    TerritoryUnassigned
 }
 
 /// <param name="SubjectId">The listing when it changed, the case for a report or a warning, the member's profile for a verification, a vouch or a download of their data,

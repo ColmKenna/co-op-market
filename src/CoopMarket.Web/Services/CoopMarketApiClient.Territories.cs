@@ -38,4 +38,22 @@ public sealed partial class CoopMarketApiClient
 
     public Task<ApiResult<string>> DeactivateTerritoryAsync(Guid id, CancellationToken cancellationToken) =>
         PostJsonRawAsync($"/api/v1/commerce/territories/{id}/deactivate", new { }, cancellationToken);
+
+    public Task<ApiResult<string>> AssignSalespersonToTerritoryAsync(
+        Guid territoryId, Guid salespersonMemberId, CancellationToken cancellationToken) =>
+        PostJsonRawAsync(
+            $"/api/v1/commerce/territories/{territoryId}/assignments",
+            new AssignTerritorySalespersonInput(salespersonMemberId),
+            cancellationToken);
+
+    public Task<ApiResult<Done>> RemoveSalespersonFromTerritoryAsync(
+        Guid territoryId, Guid salespersonMemberId, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.DeleteAsync($"/api/v1/commerce/territories/{territoryId}/assignments/{salespersonMemberId}", token),
+            Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<SalespersonAssignedTerritoriesPageDto>> GetMyTerritoriesAsync(CancellationToken cancellationToken) =>
+        SendAsync<SalespersonAssignedTerritoriesPageDto>(
+            token => httpClient.GetAsync("/api/v1/commerce/me/territories", token), cancellationToken);
 }

@@ -590,6 +590,7 @@ public sealed class OwnProfileCacheTests(ITestOutputHelper output)
                 ("GET", "/api/v1/commerce/me/affiliations") => JsonResponse(WholesalerAffiliationsJson),
                 ("GET", "/api/v1/commerce/wholesalers") => JsonResponse(WholesalerSearchJson),
                 ("GET", "/api/v1/commerce/me/wholesalers") => JsonResponse(SalespersonAffiliationsJson),
+                ("GET", "/api/v1/commerce/me/territories") => JsonResponse("""{"items":[]}"""),
                 _ => throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}")
             });
 

@@ -77,4 +77,26 @@ public sealed class TerritoriesModel(CoopMarketApiClient api) : PageModel
                     : "Could not deactivate territory.";
         return RedirectToPage();
     }
+
+    public async Task<IActionResult> OnPostAssignAsync(Guid id, Guid salespersonMemberId, CancellationToken token)
+    {
+        ApiResult<string> result = await api.AssignSalespersonToTerritoryAsync(id, salespersonMemberId, token);
+        TempData[result.Status is HttpStatusCode.Created or HttpStatusCode.OK ? "TerritoryStatus" : "TerritoryError"] =
+            result.Status is HttpStatusCode.Created or HttpStatusCode.OK
+                ? "Salesperson assigned to territory."
+                : result.Status == HttpStatusCode.Conflict
+                    ? "That salesperson is already assigned to this territory."
+                    : result.Errors?.Values.FirstOrDefault()?.FirstOrDefault() ?? "Could not assign salesperson.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostUnassignAsync(Guid id, Guid salespersonMemberId, CancellationToken token)
+    {
+        ApiResult<Done> result = await api.RemoveSalespersonFromTerritoryAsync(id, salespersonMemberId, token);
+        TempData[result.Status == HttpStatusCode.NoContent ? "TerritoryStatus" : "TerritoryError"] =
+            result.Status == HttpStatusCode.NoContent
+                ? "Salesperson removed from territory."
+                : "Could not remove salesperson from territory.";
+        return RedirectToPage();
+    }
 }

@@ -23,6 +23,22 @@
 <h1>Wholesalers</h1>
 <p>Find a wholesaler by business name and ask to represent them. Only wholesalers with a complete business profile are listed.</p>
 
+@if (Model.AssignedTerritories.Length > 0)
+{
+    <section class="card" aria-labelledby="assigned-territories-heading">
+        <h2 id="assigned-territories-heading">Your assigned territories</h2>
+        <ul>
+            @foreach (var territory in Model.AssignedTerritories)
+            {
+                <li>
+                    <strong>@territory.TerritoryName</strong> · @territory.WholesalerName
+                    <div class="hint">Counties: @string.Join(", ", territory.Counties)</div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
 <partial name="_ValidationAlert" model="Model.SummaryErrorMessage" />
 
 <section class="card">

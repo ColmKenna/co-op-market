@@ -76,6 +76,44 @@ else
                         <p>@territory.Description</p>
                     }
                     <p><strong>Counties:</strong> @string.Join(", ", territory.Counties)</p>
+                    <div>
+                        <h4>Assigned salespeople (@territory.AssignedSalespersonCount)</h4>
+                        @if (territory.AssignedSalespeople is { Length: > 0 } assigned)
+                        {
+                            <ul>
+                                @foreach (var sp in assigned)
+                                {
+                                    <li>
+                                        <strong>@sp.SalespersonName</strong>
+                                        <span class="hint">· Assigned @IrishTime.Describe(sp.AssignedAtUtc)</span>
+                                        <form method="post" asp-page-handler="Unassign" class="inline-form">
+                                            <input type="hidden" name="id" value="@territory.Id" />
+                                            <input type="hidden" name="salespersonMemberId" value="@sp.SalespersonMemberId" />
+                                            <button type="submit" class="btn btn-secondary">Remove</button>
+                                        </form>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <p class="hint">No salespeople assigned yet.</p>
+                        }
+                        @if (view.ActiveAffiliatedSalespeople is { Length: > 0 } options)
+                        {
+                            <form method="post" asp-page-handler="Assign" class="actions">
+                                <input type="hidden" name="id" value="@territory.Id" />
+                                <select name="salespersonMemberId" aria-label="Salesperson to assign to @territory.Name" required asp-validation-aria="false">
+                                    <option value="">Choose affiliated salesperson</option>
+                                    @foreach (var opt in options)
+                                    {
+                                        <option value="@opt.SalespersonMemberId">@opt.SalespersonName</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-primary">Assign salesperson</button>
+                            </form>
+                        }
+                    </div>
                     <form method="post" asp-page-handler="Update" class="form-stack">
                         <input type="hidden" name="id" value="@territory.Id" />
                         <div class="field">
@@ -126,6 +164,23 @@ else
                         {
                             <span class="hint">· Deactivated @IrishTime.Describe(when)</span>
                         }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    @if (view.AuditTrail is { Length: > 0 } auditTrail)
+    {
+        <section class="card">
+            <h2>Assignment history</h2>
+            <ul>
+                @foreach (var entry in auditTrail)
+                {
+                    <li>
+                        <strong>@entry.SalespersonName</strong> @entry.Action.ToString().ToLowerInvariant()
+                        · @entry.TerritoryName
+                        <span class="hint">· @IrishTime.Describe(entry.OccurredAtUtc)</span>
                     </li>
                 }
             </ul>

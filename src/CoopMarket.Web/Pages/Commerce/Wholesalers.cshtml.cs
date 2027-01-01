@@ -21,6 +21,7 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
     [BindProperty(SupportsGet = true)] public int PendingPage { get; set; } = 1;
 
     public SalespersonAffiliationsDto? Affiliations { get; private set; }
+    public SalespersonAssignedTerritoryDto[] AssignedTerritories { get; private set; } = [];
     public Guid? FailedBusinessId { get; private set; }
     public string? FailedNote { get; private set; }
     public bool ApiFailed { get; private set; }
@@ -141,10 +142,12 @@ public sealed class WholesalersModel(CoopMarketApiClient apiClient) : PageModel
 
         Task<ApiResult<WholesalerSearchDto>> searchTask = apiClient.SearchWholesalersAsync(Query, PageNumber, cancellationToken);
         Task<ApiResult<SalespersonAffiliationsDto>> affiliationsTask = apiClient.GetSalespersonAffiliationsAsync(cancellationToken, ActivePage, PendingPage);
-        await Task.WhenAll(searchTask, affiliationsTask);
+        Task<ApiResult<SalespersonAssignedTerritoriesPageDto>> territoriesTask = apiClient.GetMyTerritoriesAsync(cancellationToken);
+        await Task.WhenAll(searchTask, affiliationsTask, territoriesTask);
 
         ApiResult<WholesalerSearchDto> search = await searchTask;
         ApiResult<SalespersonAffiliationsDto> affiliations = await affiliationsTask;
+        AssignedTerritories = (await territoriesTask).Value?.Items ?? [];
 
         if (search.Status == HttpStatusCode.BadRequest)
             ModelState.AddErrors(search);

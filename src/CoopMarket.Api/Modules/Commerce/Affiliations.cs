@@ -235,6 +235,13 @@ internal sealed class Affiliations(
         if (failure is not null)
             return failure;
 
+        SalesTerritoryAssignment[] activeAssignments = affiliation.Status == AffiliationStatus.Accepted
+            ? await db.SalesTerritoryAssignments
+                .Where(a => a.WholesalerBusinessId == affiliation.BusinessId
+                            && a.SalespersonMemberId == affiliation.SalespersonMemberId)
+                .ToArrayAsync(cancellationToken)
+            : [];
+
         return await PersistTransitionWithAlertAsync(
             affiliation,
             recipientId,
@@ -245,6 +252,20 @@ internal sealed class Affiliations(
                 item.Status = AffiliationStatus.Ended;
                 item.EndedAtUtc = now;
                 item.EndedByMemberId = actorMemberId;
+                foreach (SalesTerritoryAssignment assignment in activeAssignments)
+                {
+                    db.SalesTerritoryAssignments.Remove(assignment);
+                    db.SalesTerritoryAssignmentAudits.Add(new SalesTerritoryAssignmentAudit
+                    {
+                        Id = Guid.NewGuid(),
+                        TerritoryId = assignment.TerritoryId,
+                        WholesalerBusinessId = assignment.WholesalerBusinessId,
+                        SalespersonMemberId = assignment.SalespersonMemberId,
+                        Action = TerritoryAssignmentAction.Unassigned,
+                        ActorMemberId = actorMemberId,
+                        OccurredAtUtc = now
+                    });
+                }
             },
             cancellationToken);
     }

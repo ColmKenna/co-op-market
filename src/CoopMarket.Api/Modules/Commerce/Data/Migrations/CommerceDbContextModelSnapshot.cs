@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101164003_AddSalesTerritories";
+    public override string LastMigrationId => "20270101164326_AddSalesTerritoryAssignments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -737,6 +737,67 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SalesTerritories", "commerce");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryAssignment", b =>
+            {
+                b.Property<Guid>("TerritoryId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("AssignedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("AssignedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("TerritoryId", "SalespersonMemberId");
+
+                b.HasIndex("SalespersonMemberId", "WholesalerBusinessId");
+
+                b.HasIndex("WholesalerBusinessId", "TerritoryId");
+
+                b.ToTable("SalesTerritoryAssignments", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryAssignmentAudit", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Action")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("ActorMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("TerritoryId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TerritoryId");
+
+                b.HasIndex("WholesalerBusinessId", "OccurredAtUtc");
+
+                b.ToTable("SalesTerritoryAssignmentAudits", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_SalesTerritoryAssignmentAudits_ValidAction", "[Action] IN (1, 2)");
+                    });
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryCounty", b =>
             {
                 b.Property<Guid>("TerritoryId")
@@ -855,6 +916,24 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", null)
                     .WithMany("Transitions")
                     .HasForeignKey("OpportunityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryAssignment", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", null)
+                    .WithMany()
+                    .HasForeignKey("TerritoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryAssignmentAudit", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", null)
+                    .WithMany()
+                    .HasForeignKey("TerritoryId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -92,6 +92,130 @@ public sealed class TerritoryTests(SqlServerFixture sqlServer) : LadderTests(sql
         Assert.Single(list.GetProperty("territories").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Should_AssignNonExclusively_Audit_Notify_BlockDeactivateWhileAssigned_AndExposeAcrossWholesalers()
+    {
+        HttpClient secondRep = await SignInAsync("rep2", "Rep Two");
+        await GrantRoleAsync(secondRep, "Salesperson");
+
+        Guid alphaId = await GetBusinessIdAsync(Alice, "Wholesaler");
+        Guid betaId = await GetBusinessIdAsync(Bob, "Wholesaler");
+        Guid carolId = await MemberIdAsync(Carol);
+        Guid rep2Id = await MemberIdAsync(secondRep);
+
+        // Create territories for Alpha and Beta.
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage t1Resp = await Alice.PostAsJsonAsync(TerritoriesPath, new
+        {
+            name = "Alpha South",
+            counties = new[] { "Cork", "Kerry" }
+        });
+        Guid t1Id = (await t1Resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using HttpResponseMessage t2Resp = await Alice.PostAsJsonAsync(TerritoriesPath, new
+        {
+            name = "Alpha West",
+            counties = new[] { "Clare" }
+        });
+        Guid t2Id = (await t2Resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        SwitchTo(Bob, "Wholesaler");
+        using HttpResponseMessage tbResp = await Bob.PostAsJsonAsync(TerritoriesPath, new
+        {
+            name = "Beta North",
+            counties = new[] { "Donegal" }
+        });
+        Guid tbId = (await tbResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Unaffiliated salesperson rejected.
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"{TerritoriesPath}/{t1Id}/assignments", new { salespersonMemberId = carolId })));
+
+        // Affiliate Carol with both Alpha and Beta, and rep2 with Alpha.
+        await AffiliateAsync(Carol, Alice, alphaId);
+        await AffiliateAsync(Carol, Bob, betaId);
+        await AffiliateAsync(secondRep, Alice, alphaId);
+
+        // Non-exclusive: assign Carol to t1, t2, and tb; assign rep2 to t1 as well.
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"{TerritoriesPath}/{t1Id}/assignments", new { salespersonMemberId = carolId })));
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"{TerritoriesPath}/{t2Id}/assignments", new { salespersonMemberId = carolId })));
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"{TerritoriesPath}/{t1Id}/assignments", new { salespersonMemberId = rep2Id })));
+        // Duplicate assignment rejected.
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"{TerritoriesPath}/{t1Id}/assignments", new { salespersonMemberId = carolId })));
+
+        SwitchTo(Bob, "Wholesaler");
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Bob.PostAsJsonAsync(
+            $"{TerritoriesPath}/{tbId}/assignments", new { salespersonMemberId = carolId })));
+
+        // Salesperson sees assigned territories across all affiliated Wholesalers.
+        SwitchTo(Carol, "Salesperson");
+        JsonElement mine = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me/territories");
+        Assert.Equal(3, mine.GetProperty("items").GetArrayLength());
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "TerritoryAssigned");
+
+        // Editing territory notifies assigned salespeople.
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Alice.PutAsJsonAsync($"{TerritoriesPath}/{t1Id}", new
+        {
+            name = "Alpha South Updated",
+            counties = new[] { "Cork", "Waterford" }
+        })));
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "TerritoryUpdated");
+        Assert.Contains(await AlertsAsync(secondRep), a => Read(a).Item1 == "TerritoryUpdated");
+
+        // Deactivation blocked while salespeople are assigned (409 Conflict).
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(
+            Alice.PostAsJsonAsync($"{TerritoriesPath}/{t1Id}/deactivate", new { })));
+
+        // Remove both assignments -> writes Unassigned audit + alerts -> deactivation succeeds.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.DeleteAsync($"{TerritoriesPath}/{t1Id}/assignments/{carolId}")));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.DeleteAsync($"{TerritoriesPath}/{t1Id}/assignments/{rep2Id}")));
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "TerritoryUnassigned");
+
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(
+            Alice.PostAsJsonAsync($"{TerritoriesPath}/{t1Id}/deactivate", new { })));
+
+        JsonElement view = await Alice.GetFromJsonAsync<JsonElement>(TerritoriesPath);
+        Assert.True(view.GetProperty("auditTrail").GetArrayLength() >= 5);
+        Assert.Contains(view.GetProperty("auditTrail").EnumerateArray(),
+            e => e.GetProperty("action").GetString() == "Unassigned");
+    }
+
+    private async Task<Guid> MemberIdAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
+
+    private async Task<Guid> GetBusinessIdAsync(HttpClient client, string role)
+    {
+        SwitchTo(client, role);
+        JsonElement me = await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me");
+        return me.GetProperty("business").GetProperty("id").GetGuid();
+    }
+
+    private async Task AffiliateAsync(HttpClient salesperson, HttpClient wholesaler, Guid businessId)
+    {
+        Guid affiliationId = Guid.NewGuid();
+        SwitchTo(salesperson, "Salesperson");
+        using HttpResponseMessage req = await salesperson.PutAsJsonAsync($"/api/v1/commerce/affiliations/{affiliationId}", new
+        {
+            businessId,
+            note = "Territory rep"
+        });
+        req.EnsureSuccessStatusCode();
+        SwitchTo(wholesaler, "Wholesaler");
+        using HttpResponseMessage dec = await wholesaler.PostAsJsonAsync($"/api/v1/commerce/affiliations/{affiliationId}/decision", new
+        {
+            accept = true
+        });
+        dec.EnsureSuccessStatusCode();
+    }
+
     private async Task GrantRoleAsync(HttpClient client, string role)
     {
         JsonElement profile = await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me");

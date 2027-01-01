@@ -311,6 +311,7 @@ public sealed class PageModelHandlerCharacterizationTests
             },
             "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
             "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            "/api/v1/commerce/me/territories" => JsonResponse("""{"items":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel badReq = AttachContext(new WholesalersModel(CreateApiClient(badRequestHandler)), nickname: "Ally");
@@ -332,6 +333,7 @@ public sealed class PageModelHandlerCharacterizationTests
             var p when p.EndsWith("/ending", StringComparison.Ordinal) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
             "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
             "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            "/api/v1/commerce/me/territories" => JsonResponse("""{"items":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel endFail = AttachContext(new WholesalersModel(CreateApiClient(endFailHandler)), nickname: "Ally");
@@ -351,6 +353,7 @@ public sealed class PageModelHandlerCharacterizationTests
             },
             "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
             "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            "/api/v1/commerce/me/territories" => JsonResponse("""{"items":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
@@ -374,6 +377,7 @@ public sealed class PageModelHandlerCharacterizationTests
             },
             "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
             "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            "/api/v1/commerce/me/territories" => JsonResponse("""{"items":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
@@ -397,6 +401,7 @@ public sealed class PageModelHandlerCharacterizationTests
             },
             "/api/v1/commerce/wholesalers" => JsonResponse(WholesalerSearchJson),
             "/api/v1/commerce/me/wholesalers" => JsonResponse(SalespersonAffiliationsJson),
+            "/api/v1/commerce/me/territories" => JsonResponse("""{"items":[]}"""),
             _ => throw new InvalidOperationException($"Unexpected path: {request.RequestUri}")
         });
         WholesalersModel model = AttachContext(new WholesalersModel(CreateApiClient(handler)), nickname: "Ally");
