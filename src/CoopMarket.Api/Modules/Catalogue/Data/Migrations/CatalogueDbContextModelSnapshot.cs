@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101094430_AddBulkPurchaseRequests";
+    public override string LastMigrationId => "20270101100837_AddSellerGroupOffers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -127,6 +127,10 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("SellerRole")
                     .HasColumnType("int");
+
+                b.Property<string>("DeclineReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
 
                 b.Property<int>("Status")
                     .HasColumnType("int");
@@ -593,6 +597,68 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("RestockRequests", "catalogue");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.SellerGroupOffer", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("DeliveryTimeline")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<DateOnly>("ExpiryDate")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("MaxQuantity")
+                    .HasColumnType("int");
+
+                b.Property<int>("MinQuantity")
+                    .HasColumnType("int");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("int");
+
+                b.Property<int>("SellerRole")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("SubmittedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal>("UnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GroupId");
+
+                b.HasIndex("RequestId", "BusinessId", "SellerRole")
+                    .IsUnique();
+
+                b.ToTable("SellerGroupOffers", "catalogue", t =>
+                    {
+                        t.HasCheckConstraint("CK_SellerGroupOffers_Values", "[UnitPrice] > 0 AND [MinQuantity] >= 1 AND [MaxQuantity] >= [MinQuantity] AND [Revision] >= 1");
+                    });
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", "Group")
@@ -721,8 +787,21 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Product");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.SellerGroupOffer", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "Request")
+                    .WithMany("Offers")
+                    .HasForeignKey("RequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Request");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
             {
+                b.Navigation("Offers");
+
                 b.Navigation("Targets");
             });
 

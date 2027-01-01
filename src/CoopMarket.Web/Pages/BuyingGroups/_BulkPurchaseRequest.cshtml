@@ -19,6 +19,39 @@
         @request.RespondedSellerCount responded ·
         @request.NoResponseSellerCount marked No Response
     </p>
+    @if (details.Offers is { Length: > 0 } offers)
+    {
+        <h3>Seller offers</h3>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Seller</th>
+                        <th scope="col">Unit price</th>
+                        <th scope="col">Quantity range</th>
+                        <th scope="col">Delivery timeline</th>
+                        <th scope="col">Offer expires</th>
+                        <th scope="col">Target price</th>
+                        <th scope="col">Notes</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var offer in offers)
+                    {
+                        <tr>
+                            <td>@offer.SellerName@(offer.Revision > 1 ? $" (rev {offer.Revision})" : "")</td>
+                            <td>€@offer.UnitPrice.ToString("0.00")</td>
+                            <td>@offer.MinQuantity–@offer.MaxQuantity</td>
+                            <td>@offer.DeliveryTimeline</td>
+                            <td>@offer.ExpiryDate.ToString("d MMM yyyy")</td>
+                            <td>@(offer.MeetsTargetPrice switch { true => "Meets target", false => "Above target", _ => "—" })</td>
+                            <td>@(offer.Notes ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
     @if (request.NoOffersPrompted && group.Status == "Negotiating")
     {
         <div class="alert alert-error" role="status">

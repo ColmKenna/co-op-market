@@ -778,6 +778,79 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderSellerGroupRequestsAndComparisonTable()
+    {
+        const string requestId = "55555555-5555-5555-5555-555555555555";
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string requestsJson = $$"""
+            {"items":[{"requestId":"{{requestId}}","groupId":"{{groupId}}","groupName":"Carrot co-op","focus":"Carrots",
+              "categoryId":"22222222-2222-2222-2222-222222222222","productId":null,"combinedQuantity":15,"memberCount":3,
+              "scope":"Cork","targetPrice":7.50,"responseDeadline":"2027-01-08","sentAtUtc":"2027-01-01T10:00:00Z",
+              "status":"Pending","currentInventory":40,"canRespond":true,"offer":null}]}
+            """;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/me/group-requests"] = (HttpStatusCode.OK, requestsJson),
+                [$"/api/v1/catalogue/me/group-requests/{requestId}/offer"] = (HttpStatusCode.OK, $$"""
+                    {"id":"66666666-6666-6666-6666-666666666666","unitPrice":7.00,"minQuantity":10,"maxQuantity":20,
+                     "deliveryTimeline":"3 days","expiryDate":"2027-01-15","notes":"Fresh harvest","revision":1,
+                     "submittedAtUtc":"2027-01-01T10:05:00Z","updatedAtUtc":"2027-01-01T10:05:00Z"}
+                    """),
+                [$"/api/v1/catalogue/me/group-requests/{requestId}/decline"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/products/group-requests");
+        foreach (string text in new[] { "Carrot co-op", "40", "7.50", "8 Jan 2027", "Submit offer", "Decline request" })
+            Assert.Contains(text, html);
+
+        string token = ExtractToken(html);
+        using var offerResp = await SendFormAsync(client, cookies, "/products/group-requests?handler=Offer", new()
+        {
+            ["RequestId"] = requestId, ["UnitPrice"] = "7.00", ["MinQuantity"] = "10", ["MaxQuantity"] = "20",
+            ["DeliveryTimeline"] = "3 days", ["ExpiryDate"] = "2027-01-15", ["Notes"] = "Fresh harvest",
+            ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, offerResp.StatusCode);
+
+        using var declineResp = await SendFormAsync(client, cookies, "/products/group-requests?handler=Decline", new()
+        {
+            ["RequestId"] = requestId, ["Reason"] = "Out of season", ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, declineResp.StatusCode);
+
+        using var groupApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [$"/api/v1/buying-groups/{groupId}"] = (HttpStatusCode.OK, $$"""
+                    {"group":{"id":"{{groupId}}","name":"Carrot co-op","focus":"Carrots","scope":"Cork","targetSize":3,
+                      "memberCount":3,"deadline":"2027-01-20","isMember":true,"isOrganiser":false,"status":"Negotiating","targetPrice":7.50},
+                     "open":false,"preferredProducts":[],
+                     "bulkRequest":{"id":"{{requestId}}","combinedQuantity":15,"memberCount":3,"scope":"Cork","targetPrice":7.50,
+                      "sentAtUtc":"2027-01-01T10:00:00Z","responseDeadline":"2027-01-08","round":1,"noOffersPrompted":false,
+                      "targetedSellerCount":1,"pendingSellerCount":0,"respondedSellerCount":1,"declinedSellerCount":0,"noResponseSellerCount":0},
+                     "offers":[{"id":"66666666-6666-6666-6666-666666666666","businessId":"11111111-1111-1111-1111-111111111111",
+                      "sellerName":"Emerald Growers","sellerRole":"Wholesaler","unitPrice":7.00,"minQuantity":10,"maxQuantity":20,
+                      "deliveryTimeline":"3 days","expiryDate":"2027-01-15","notes":"Fresh harvest","revision":2,
+                      "updatedAtUtc":"2027-01-01T10:05:00Z","meetsTargetPrice":true}]}
+                    """)
+            }
+        };
+        await using var groupFactory = CreateFactory(groupApi);
+        using var groupClient = CreateClient(groupFactory, Alice);
+        string groupHtml = await groupClient.GetStringAsync($"/buying-groups/{groupId}");
+        foreach (string text in new[] { "Seller offers", "Emerald Growers", "rev 2", "7.00", "10–20", "3 days", "Meets target", "Fresh harvest" })
+            Assert.Contains(text, groupHtml);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

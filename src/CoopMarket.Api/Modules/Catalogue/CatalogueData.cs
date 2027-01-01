@@ -323,6 +323,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.MemberId, (Guid?)null), token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
+            await db.SellerGroupOffers.Where(o => o.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.BulkPurchaseRequestTargets.Where(t => t.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.DeliverySettings.Where(s => s.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.Products.Where(p => p.BusinessId == business.Id).ExecuteDeleteAsync(token);
@@ -396,8 +397,17 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 t.Request.ResponseDeadline,
                 SellerRole = t.SellerRole.ToString(),
                 Status = t.Status.ToString(),
+                t.DeclineReason,
                 t.Request.SentAtUtc,
-                t.UpdatedAtUtc
+                t.UpdatedAtUtc,
+                Offers = db.SellerGroupOffers
+                    .Where(o => o.RequestId == t.RequestId && o.BusinessId == business.Id && o.SellerRole == t.SellerRole)
+                    .Select(o => new
+                    {
+                        o.UnitPrice, o.MinQuantity, o.MaxQuantity, o.DeliveryTimeline, o.ExpiryDate,
+                        o.Notes, o.Revision, o.SubmittedAtUtc, o.UpdatedAtUtc
+                    })
+                    .ToArray()
             }).ToArrayAsync(token);
         return PendingExportSections.Ready([new ExportSection("products", "Your products", products.Select(p => new
         {

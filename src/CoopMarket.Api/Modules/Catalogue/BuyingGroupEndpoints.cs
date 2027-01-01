@@ -99,7 +99,7 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> ShowAsync(Guid id, long? before, ClaimsPrincipal user, IMemberDirectory members, MemberProfiles profiles,
-        CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
@@ -129,6 +129,34 @@ internal static class BuyingGroupEndpoints
                 r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.Declined),
                 r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.NoResponse)))
             .SingleOrDefaultAsync(token);
+        GroupOfferSummary[] offers = [];
+        if (membership is not null && bulkRequest is not null)
+        {
+            var rawOffers = await db.SellerGroupOffers.AsNoTracking()
+                .Where(o => o.RequestId == bulkRequest.Id)
+                .OrderBy(o => o.UnitPrice)
+                .ThenBy(o => o.Id)
+                .ToArrayAsync(token);
+            if (rawOffers.Length > 0)
+            {
+                var visible = await commerce.VisibleSellersAsync([.. rawOffers.Select(o => o.BusinessId).Distinct()], token);
+                var names = visible.ToDictionary(s => (s.Id, s.Role), s => s.Name);
+                offers = [.. rawOffers.Select(o => new GroupOfferSummary(
+                    o.Id,
+                    o.BusinessId,
+                    names.GetValueOrDefault((o.BusinessId, o.SellerRole)) ?? "Seller",
+                    o.SellerRole,
+                    o.UnitPrice,
+                    o.MinQuantity,
+                    o.MaxQuantity,
+                    o.DeliveryTimeline,
+                    o.ExpiryDate,
+                    o.Notes,
+                    o.Revision,
+                    o.UpdatedAtUtc,
+                    bulkRequest.TargetPrice is { } target ? o.UnitPrice <= target : null))];
+            }
+        }
         return Results.Ok(new
         {
             Group = group,
@@ -137,7 +165,8 @@ internal static class BuyingGroupEndpoints
             PreferredProducts = membership?.PreferredProducts ?? [],
             PendingAction = membership?.PendingAction?.ToString(),
             membership?.ActionDueOn,
-            BulkRequest = bulkRequest
+            BulkRequest = bulkRequest,
+            Offers = offers
         });
     }
 

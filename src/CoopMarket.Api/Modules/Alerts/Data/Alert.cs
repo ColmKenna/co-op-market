@@ -234,7 +234,9 @@ public enum AlertKind
     BuyingGroupJoined = 85,
     BulkPurchaseRequestReceived = 86,
     BulkPurchaseNoOffers = 87,
-    BuyingGroupDissolved = 88
+    BuyingGroupDissolved = 88,
+    GroupOfferReceived = 89,
+    GroupOfferRevised = 90
 }
 
 /// <summary>Something a member should know about.</summary>

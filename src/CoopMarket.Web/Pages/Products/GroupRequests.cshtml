@@ -1,0 +1,137 @@
+@page "/products/group-requests"
+@model CoopMarket.Web.Pages.Products.GroupRequestsModel
+@{
+    ViewData["Title"] = "Group requests";
+    ViewData["HasForm"] = true;
+}
+<a asp-page="/Products/Index">My products</a>
+<h1>Group purchase requests</h1>
+<p>Respond to active buying group requests with competitive offers.</p>
+
+@if (TempData["GroupRequestStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["GroupRequestError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.Requests is not { } pageData)
+{
+    <partial name="_ApiFailed" />
+}
+else if (pageData.Items.Length == 0)
+{
+    <section class="card">
+        <p>No active group purchase requests right now.</p>
+    </section>
+}
+else
+{
+    @foreach (var request in pageData.Items)
+    {
+        bool isFailed = Model.FailedRequestId == request.RequestId;
+        var offer = request.Offer;
+        decimal? unitPriceValue = isFailed ? Model.UnitPrice : offer?.UnitPrice ?? request.TargetPrice;
+        int? minQtyValue = isFailed ? Model.MinQuantity : offer?.MinQuantity ?? 1;
+        int? maxQtyValue = isFailed ? Model.MaxQuantity : offer?.MaxQuantity ?? request.CombinedQuantity;
+        string? timelineValue = isFailed ? Model.DeliveryTimeline : offer?.DeliveryTimeline;
+        string expiryValue = IrishTime.ToHtmlDate(isFailed && Model.ExpiryDate.HasValue
+            ? Model.ExpiryDate.Value
+            : offer?.ExpiryDate ?? Model.Today.AddDays(14));
+        string? notesValue = isFailed ? Model.Notes : offer?.Notes;
+        string? reasonValue = isFailed ? Model.Reason : null;
+        string? priceError = isFailed ? ViewData.ModelState["UnitPrice"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["unitPrice"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? minError = isFailed ? ViewData.ModelState["MinQuantity"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["minQuantity"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? maxError = isFailed ? ViewData.ModelState["MaxQuantity"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["maxQuantity"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? timelineError = isFailed ? ViewData.ModelState["DeliveryTimeline"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["deliveryTimeline"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? expiryError = isFailed ? ViewData.ModelState["ExpiryDate"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["expiryDate"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? notesError = isFailed ? ViewData.ModelState["Notes"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["notes"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+        string? reasonError = isFailed ? ViewData.ModelState["Reason"]?.Errors.FirstOrDefault()?.ErrorMessage ?? ViewData.ModelState["reason"]?.Errors.FirstOrDefault()?.ErrorMessage : null;
+
+        <section class="card" id="request-@request.RequestId" aria-labelledby="heading-@request.RequestId">
+            <h2 id="heading-@request.RequestId">@request.GroupName</h2>
+            <p><span class="badge">@request.Status</span> @request.Focus · @request.Scope</p>
+            <p>
+                Combined quantity <strong>@request.CombinedQuantity</strong> ·
+                Members <strong>@request.MemberCount</strong> ·
+                Target unit price <strong>@(request.TargetPrice is { } target ? $"€{target:0.00}" : "None set")</strong> ·
+                Response deadline <strong>@request.ResponseDeadline.ToString("d MMM yyyy")</strong> ·
+                Your current inventory <strong>@request.CurrentInventory</strong>
+            </p>
+
+            @if (offer is not null)
+            {
+                <p class="hint">
+                    Current offer (revision @offer.Revision): €@offer.UnitPrice.ToString("0.00") per unit ·
+                    Quantity @offer.MinQuantity–@offer.MaxQuantity · @offer.DeliveryTimeline ·
+                    Valid until @offer.ExpiryDate.ToString("d MMM yyyy")
+                </p>
+            }
+
+            @if (request.CanRespond)
+            {
+                <form method="post" asp-page-handler="Offer" class="form-stack">
+                    <input type="hidden" name="RequestId" value="@request.RequestId" />
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="unit-price-@request.RequestId">Proposed unit price (€)</label>
+                            <input id="unit-price-@request.RequestId" name="UnitPrice" type="number" step="0.01" min="0.01"
+                                   value="@unitPriceValue?.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                                   required asp-validation-aria="false" aria-describedby="unit-price-error-@request.RequestId" />
+                            <span id="unit-price-error-@request.RequestId" class="field-validation-error" role="alert">@priceError</span>
+                        </div>
+                        <div class="field">
+                            <label for="min-qty-@request.RequestId">Minimum quantity</label>
+                            <input id="min-qty-@request.RequestId" name="MinQuantity" type="number" min="1" max="100000"
+                                   value="@minQtyValue" required asp-validation-aria="false" aria-describedby="min-qty-error-@request.RequestId" />
+                            <span id="min-qty-error-@request.RequestId" class="field-validation-error" role="alert">@minError</span>
+                        </div>
+                        <div class="field">
+                            <label for="max-qty-@request.RequestId">Maximum quantity</label>
+                            <input id="max-qty-@request.RequestId" name="MaxQuantity" type="number" min="1" max="100000"
+                                   value="@maxQtyValue" required asp-validation-aria="false" aria-describedby="max-qty-error-@request.RequestId" />
+                            <span id="max-qty-error-@request.RequestId" class="field-validation-error" role="alert">@maxError</span>
+                        </div>
+                        <div class="field">
+                            <label for="timeline-@request.RequestId">Delivery timeline</label>
+                            <input id="timeline-@request.RequestId" name="DeliveryTimeline" type="text" maxlength="120"
+                                   value="@timelineValue" required placeholder="e.g. Within 5 business days"
+                                   asp-validation-aria="false" aria-describedby="timeline-error-@request.RequestId" />
+                            <span id="timeline-error-@request.RequestId" class="field-validation-error" role="alert">@timelineError</span>
+                        </div>
+                        <div class="field">
+                            <label for="expiry-@request.RequestId">Offer expiry date</label>
+                            <input id="expiry-@request.RequestId" name="ExpiryDate" type="date"
+                                   min="@IrishTime.ToHtmlDate(Model.Today)" max="@IrishTime.ToHtmlDate(Model.Today.AddDays(180))"
+                                   value="@expiryValue" required asp-validation-aria="false" aria-describedby="expiry-error-@request.RequestId" />
+                            <span id="expiry-error-@request.RequestId" class="field-validation-error" role="alert">@expiryError</span>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="notes-@request.RequestId">Notes (optional)</label>
+                        <textarea id="notes-@request.RequestId" name="Notes" rows="2" maxlength="1000"
+                                  asp-validation-aria="false" aria-describedby="notes-error-@request.RequestId">@notesValue</textarea>
+                        <span id="notes-error-@request.RequestId" class="field-validation-error" role="alert">@notesError</span>
+                    </div>
+                    <button type="submit" class="btn btn-primary">@(offer is null ? "Submit offer" : "Revise offer")</button>
+                </form>
+            }
+
+            @if (offer is null)
+            {
+                <form method="post" asp-page-handler="Decline" class="form-stack">
+                    <input type="hidden" name="RequestId" value="@request.RequestId" />
+                    <div class="field">
+                        <label for="reason-@request.RequestId">Decline reason (optional)</label>
+                        <textarea id="reason-@request.RequestId" name="Reason" rows="2" maxlength="500"
+                                  asp-validation-aria="false" aria-describedby="reason-error-@request.RequestId">@reasonValue</textarea>
+                        <span id="reason-error-@request.RequestId" class="field-validation-error" role="alert">@reasonError</span>
+                    </div>
+                    <button type="submit" class="btn btn-secondary">Decline request</button>
+                </form>
+            }
+        </section>
+    }
+}

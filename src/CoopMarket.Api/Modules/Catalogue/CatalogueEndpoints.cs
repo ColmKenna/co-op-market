@@ -69,6 +69,8 @@ internal static class CatalogueEndpoints
         InventoryEndpoints.Map(manager);
         seller.MapGet("/low-stock", InventoryEndpoints.FindLowStockAsync);
         seller.MapGet("/group-requests", BulkPurchaseRequests.ListForSellerAsync);
+        seller.MapPut("/group-requests/{requestId:guid}/offer", BulkPurchaseRequests.SubmitOfferAsync);
+        seller.MapPost("/group-requests/{requestId:guid}/decline", BulkPurchaseRequests.DeclineRequestAsync);
         DeliveryEndpoints.Map(seller);
     }
 

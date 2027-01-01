@@ -32,6 +32,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.BuyingGroupMembers"] = "Only the member's own preferences and actions",
         ["catalogue.BulkPurchaseRequests"] = "Summary for groups the member belongs to",
         ["catalogue.BulkPurchaseRequestTargets"] = "Requests sent to the member's business",
+        ["catalogue.SellerGroupOffers"] = "Offers submitted by the member's business",
         ["catalogue.CategoryVisits"] = "The member's category visit counts by buyer role",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",

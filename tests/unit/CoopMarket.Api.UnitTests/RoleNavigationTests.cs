@@ -84,9 +84,11 @@ public sealed class RoleNavigationTests
     }
 
     [Theory]
-    [InlineData(AlertKind.BulkPurchaseRequestReceived, "/Products/Index", "New bulk purchase request · Food club")]
+    [InlineData(AlertKind.BulkPurchaseRequestReceived, "/Products/GroupRequests", "New bulk purchase request · Food club")]
     [InlineData(AlertKind.BulkPurchaseNoOffers, "/BuyingGroups/Details", "No seller offers were received in time · Food club")]
     [InlineData(AlertKind.BuyingGroupDissolved, "/BuyingGroups/Details", "The buying group was dissolved · Food club")]
+    [InlineData(AlertKind.GroupOfferReceived, "/BuyingGroups/Details", "A seller submitted an offer · Food club")]
+    [InlineData(AlertKind.GroupOfferRevised, "/BuyingGroups/Details", "A seller revised their offer · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

@@ -535,6 +535,87 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.DoesNotContain(await AlertsAsync(Bob), a => Read(a).Item1 == "BulkPurchaseNoOffers");
     }
 
+    [Fact]
+    public async Task Should_LetSellerViewInventorySubmitReviseAndDeclineGroupRequests()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        await ChooseRolesAsync(Carol, "Retailer");
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            Product carrots = (await db.Products.FindAsync(Carrots))!;
+            db.Products.Add(new Product
+            {
+                Id = Guid.NewGuid(), BusinessId = Bakery, SellerRole = CommerceRole.Retailer,
+                CategoryId = carrots.CategoryId, Name = "Shop Carrots", Description = "Fresh",
+                Sku = "SHOP-CAR", Unit = "box", MinimumOrderQuantity = 1, Available = 12, Reserved = 2,
+                UnitPrice = 9m, VatRate = 0m, State = ProductState.Active,
+                CreatedAtUtc = Clock.GetUtcNow(), PublishedAtUtc = Clock.GetUtcNow(),
+                Images = { new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] } }
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Offer club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), targetPrice = 7.50m, quantity = 6
+        });
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{Groups}/{groupId}/join?quantity=4", null)));
+
+        SwitchTo(Alice, "Wholesaler");
+        var aliceQueue = (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests")).GetProperty("items");
+        var aliceReq = Assert.Single(aliceQueue.EnumerateArray());
+        Guid requestId = aliceReq.GetProperty("requestId").GetGuid();
+        Assert.Equal(25, aliceReq.GetProperty("currentInventory").GetInt32());
+        Assert.True(aliceReq.GetProperty("canRespond").GetBoolean());
+
+        using var badOffer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 7.00m, minQuantity = 10, maxQuantity = 5, deliveryTimeline = "3 days", expiryDate = Today.AddDays(10)
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, badOffer.StatusCode);
+
+        using var submitted = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 8.00m, minQuantity = 5, maxQuantity = 20, deliveryTimeline = "3 business days",
+            expiryDate = Today.AddDays(14), notes = "Delivered chilled"
+        });
+        Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
+        Assert.Equal(1, (await submitted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revision").GetInt32());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupOfferReceived");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupOfferReceived");
+
+        using var revised = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 7.25m, minQuantity = 5, maxQuantity = 25, deliveryTimeline = "2 business days",
+            expiryDate = Today.AddDays(14), notes = "Revised best price"
+        });
+        Assert.Equal(HttpStatusCode.OK, revised.StatusCode);
+        Assert.Equal(2, (await revised.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revision").GetInt32());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupOfferRevised");
+
+        SwitchTo(Bob, "Customer");
+        var details = await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{groupId}");
+        var offer = Assert.Single(details.GetProperty("offers").EnumerateArray());
+        Assert.Equal("Market farm", offer.GetProperty("sellerName").GetString());
+        Assert.Equal(7.25m, offer.GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(2, offer.GetProperty("revision").GetInt32());
+        Assert.True(offer.GetProperty("meetsTargetPrice").GetBoolean());
+
+        SwitchTo(Carol, "Retailer");
+        var carolQueue = (await Carol.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests")).GetProperty("items");
+        var carolReq = Assert.Single(carolQueue.EnumerateArray());
+        // Carol's Bakery owns Shop Carrots (10 sellable) + Bread (3 sellable) in the same Food category.
+        Assert.Equal(13, carolReq.GetProperty("currentInventory").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Carol.PostAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/decline", new { reason = "Fully booked" })));
+        var afterDecline = (await Carol.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests")).GetProperty("items");
+        Assert.Empty(afterDecline.EnumerateArray());
+        Assert.Contains("Fully booked", await ExportAsync<CatalogueData>(await MemberIdAsync(Carol), "groupRequests"));
+        Assert.Contains("Revised best price", await ExportAsync<CatalogueData>(await MemberIdAsync(Alice), "groupRequests"));
+    }
+
     private async Task CheckDeadlinesAsync()
     {
         await WithAsync<BulkPurchaseRequests, int>(async service =>

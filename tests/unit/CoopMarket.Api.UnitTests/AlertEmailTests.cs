@@ -73,9 +73,11 @@ public sealed class AlertEmailTests
     }
 
     [Theory]
-    [InlineData(AlertKind.BulkPurchaseRequestReceived, "New bulk purchase request · Food club", "/products")]
+    [InlineData(AlertKind.BulkPurchaseRequestReceived, "New bulk purchase request · Food club", "/products/group-requests")]
     [InlineData(AlertKind.BulkPurchaseNoOffers, "No seller offers were received in time · Food club", "/buying-groups/")]
     [InlineData(AlertKind.BuyingGroupDissolved, "The buying group was dissolved · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOfferReceived, "A seller submitted an offer · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOfferRevised, "A seller revised their offer · Food club", "/buying-groups/")]
     public void Should_RouteBulkPurchaseAlertsToBusinessGroup(AlertKind kind, string expectedSubject, string expectedPath)
     {
         Guid subjectId = Guid.NewGuid();

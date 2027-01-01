@@ -19,6 +19,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<BuyingGroupMember> BuyingGroupMembers => Set<BuyingGroupMember>();
     public DbSet<BulkPurchaseRequest> BulkPurchaseRequests => Set<BulkPurchaseRequest>();
     public DbSet<BulkPurchaseRequestTarget> BulkPurchaseRequestTargets => Set<BulkPurchaseRequestTarget>();
+    public DbSet<SellerGroupOffer> SellerGroupOffers => Set<SellerGroupOffer>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
@@ -71,7 +72,20 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
         {
             target.HasKey(t => new { t.RequestId, t.BusinessId, t.SellerRole });
             target.HasIndex(t => new { t.BusinessId, t.SellerRole, t.Status });
+            target.Property(t => t.DeclineReason).HasMaxLength(SellerGroupOffer.DeclineReasonLimit);
             target.HasOne(t => t.Request).WithMany(r => r.Targets).HasForeignKey(t => t.RequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SellerGroupOffer>(offer =>
+        {
+            offer.Property(o => o.UnitPrice).HasPrecision(12, 2);
+            offer.Property(o => o.DeliveryTimeline).HasMaxLength(SellerGroupOffer.DeliveryTimelineLimit);
+            offer.Property(o => o.Notes).HasMaxLength(SellerGroupOffer.NotesLimit);
+            offer.HasIndex(o => new { o.RequestId, o.BusinessId, o.SellerRole }).IsUnique();
+            offer.HasIndex(o => o.GroupId);
+            offer.HasOne(o => o.Request).WithMany(r => r.Offers).HasForeignKey(o => o.RequestId).OnDelete(DeleteBehavior.Cascade);
+            offer.ToTable(table => table.HasCheckConstraint(
+                "CK_SellerGroupOffers_Values",
+                "[UnitPrice] > 0 AND [MinQuantity] >= 1 AND [MaxQuantity] >= [MinQuantity] AND [Revision] >= 1"));
         });
         model.Entity<CategoryVisit>(visit =>
         {

@@ -137,6 +137,8 @@ public sealed class ActivityModel(
             AlertKind.BulkPurchaseRequestReceived => $"New bulk purchase request · {alert.Title}",
             AlertKind.BulkPurchaseNoOffers => $"No seller offers were received in time · {alert.Title}",
             AlertKind.BuyingGroupDissolved => $"The buying group was dissolved · {alert.Title}",
+            AlertKind.GroupOfferReceived => $"A seller submitted an offer · {alert.Title}",
+            AlertKind.GroupOfferRevised => $"A seller revised their offer · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -182,8 +184,9 @@ public sealed class ActivityModel(
     public static string PageFor(AlertDto alert) =>
         alert.Kind switch
         {
-            AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved => "/BuyingGroups/Details",
-            AlertKind.BulkPurchaseRequestReceived => "/Products/Index",
+            AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved
+                or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised => "/BuyingGroups/Details",
+            AlertKind.BulkPurchaseRequestReceived => "/Products/GroupRequests",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

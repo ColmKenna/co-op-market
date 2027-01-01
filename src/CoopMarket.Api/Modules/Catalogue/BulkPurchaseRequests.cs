@@ -26,6 +26,62 @@ internal sealed record BulkPurchaseRequestSummary(
     int DeclinedSellerCount,
     int NoResponseSellerCount);
 
+internal sealed record SellerOfferView(
+    Guid Id,
+    decimal UnitPrice,
+    int MinQuantity,
+    int MaxQuantity,
+    string DeliveryTimeline,
+    DateOnly ExpiryDate,
+    string? Notes,
+    int Revision,
+    DateTimeOffset SubmittedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+internal sealed record GroupOfferSummary(
+    Guid Id,
+    Guid BusinessId,
+    string SellerName,
+    CommerceRole SellerRole,
+    decimal UnitPrice,
+    int MinQuantity,
+    int MaxQuantity,
+    string DeliveryTimeline,
+    DateOnly ExpiryDate,
+    string? Notes,
+    int Revision,
+    DateTimeOffset UpdatedAtUtc,
+    bool? MeetsTargetPrice);
+
+internal sealed record SubmitGroupOfferInput(
+    decimal UnitPrice,
+    int MinQuantity,
+    int MaxQuantity,
+    string? DeliveryTimeline,
+    DateOnly? ExpiryDate,
+    string? Notes = null)
+{
+    internal Dictionary<string, string[]> Validate(DateOnly today)
+    {
+        Dictionary<string, string[]> errors = [];
+        if (!BulkPurchaseRequests.IsValidPrice(UnitPrice))
+            errors["unitPrice"] = ["Enter a positive euro unit price with up to two decimal places."];
+        if (MinQuantity is < 1 or > BulkPurchaseRequests.MaxQuantity)
+            errors["minQuantity"] = [$"Enter a minimum quantity from 1 to {BulkPurchaseRequests.MaxQuantity:N0}."];
+        if (MaxQuantity is < 1 or > BulkPurchaseRequests.MaxQuantity || MaxQuantity < MinQuantity)
+            errors["maxQuantity"] = ["Enter a maximum quantity greater than or equal to the minimum quantity."];
+        if (string.IsNullOrWhiteSpace(DeliveryTimeline) || DeliveryTimeline.Trim().Length > SellerGroupOffer.DeliveryTimelineLimit)
+            errors["deliveryTimeline"] = [$"Enter a delivery timeline of up to {SellerGroupOffer.DeliveryTimelineLimit} characters."];
+        if (ExpiryDate is null || ExpiryDate < today || ExpiryDate > today.AddDays(180))
+            errors["expiryDate"] = ["Choose an offer expiry date from today up to 180 days away."];
+        if (Notes?.Trim().Length > SellerGroupOffer.NotesLimit)
+            errors["notes"] = [$"Use up to {SellerGroupOffer.NotesLimit:N0} characters for notes."];
+        return errors;
+    }
+}
+
+internal sealed record DeclineGroupRequestInput(string? Reason = null);
+
 internal sealed record SellerGroupRequestSummary(
     Guid RequestId,
     Guid GroupId,
@@ -39,7 +95,10 @@ internal sealed record SellerGroupRequestSummary(
     decimal? TargetPrice,
     DateOnly ResponseDeadline,
     DateTimeOffset SentAtUtc,
-    string Status);
+    string Status,
+    int CurrentInventory = 0,
+    bool CanRespond = false,
+    SellerOfferView? Offer = null);
 
 internal sealed class BulkPurchaseRequests(
     CatalogueDbContext db,
@@ -364,32 +423,279 @@ internal sealed class BulkPurchaseRequests(
         HttpContext context,
         SellerCatalogues catalogues,
         CatalogueDbContext db,
+        CategoryTreeCache tree,
+        TimeProvider clock,
         CancellationToken token)
     {
         if (await catalogues.FindAsync(context, null, token) is not { Business: { } business } catalogue)
             return Results.Forbid();
 
         CommerceRole sellerRole = catalogue.SellerRole;
-        var items = await db.BulkPurchaseRequestTargets.AsNoTracking()
-            .Where(t => t.BusinessId == business.Id && t.SellerRole == sellerRole)
+        DateOnly today = Ireland.Today(clock);
+        var rows = await db.BulkPurchaseRequestTargets.AsNoTracking()
+            .Where(t => t.BusinessId == business.Id && t.SellerRole == sellerRole &&
+                        t.Status != BulkPurchaseTargetStatus.Declined)
             .OrderBy(t => t.Request.ResponseDeadline)
             .ThenBy(t => t.RequestId)
-            .Select(t => new SellerGroupRequestSummary(
+            .Select(t => new
+            {
                 t.RequestId,
                 t.Request.GroupId,
-                t.Request.Group.Name,
+                GroupName = t.Request.Group.Name,
                 t.Request.Group.Focus,
                 t.Request.Group.CategoryId,
                 t.Request.Group.ProductId,
+                GroupStatus = t.Request.Group.Status,
                 t.Request.CombinedQuantity,
                 t.Request.MemberCount,
                 t.Request.Scope,
                 t.Request.TargetPrice,
                 t.Request.ResponseDeadline,
                 t.Request.SentAtUtc,
-                t.Status.ToString()))
+                t.Status
+            })
             .ToArrayAsync(token);
+        if (rows.Length == 0)
+            return Results.Ok(new { Items = Array.Empty<SellerGroupRequestSummary>() });
+
+        Guid[] requestIds = [.. rows.Select(r => r.RequestId)];
+        Dictionary<Guid, SellerOfferView> offers = await db.SellerGroupOffers.AsNoTracking()
+            .Where(o => requestIds.Contains(o.RequestId) && o.BusinessId == business.Id && o.SellerRole == sellerRole)
+            .Select(o => new
+            {
+                o.RequestId,
+                Offer = new SellerOfferView(
+                    o.Id, o.UnitPrice, o.MinQuantity, o.MaxQuantity, o.DeliveryTimeline,
+                    o.ExpiryDate, o.Notes, o.Revision, o.SubmittedAtUtc, o.UpdatedAtUtc)
+            })
+            .ToDictionaryAsync(x => x.RequestId, x => x.Offer, token);
+
+        var products = await db.Products.AsNoTracking()
+            .Where(p => p.BusinessId == business.Id && p.SellerRole == sellerRole && p.State == ProductState.Active)
+            .Select(p => new { p.Id, p.CategoryId, Sellable = p.Available - p.Reserved })
+            .ToArrayAsync(token);
+        var byProduct = products.ToDictionary(p => p.Id, p => p.Sellable);
+        var categories = await tree.GetAsync(db, null, token);
+
+        var items = rows.Select(r =>
+        {
+            int inventory;
+            if (r.ProductId is { } pid && byProduct.TryGetValue(pid, out int exact))
+                inventory = exact;
+            else
+            {
+                HashSet<Guid> categoryIds = [.. DescendantIds(categories, r.CategoryId)];
+                inventory = products.Where(p => categoryIds.Contains(p.CategoryId)).Sum(p => p.Sellable);
+            }
+            bool canRespond = r.GroupStatus == BuyingGroupStatus.Negotiating &&
+                              (r.Status == BulkPurchaseTargetStatus.Responded || r.ResponseDeadline >= today);
+            return new SellerGroupRequestSummary(
+                r.RequestId,
+                r.GroupId,
+                r.GroupName,
+                r.Focus,
+                r.CategoryId,
+                r.ProductId,
+                r.CombinedQuantity,
+                r.MemberCount,
+                r.Scope,
+                r.TargetPrice,
+                r.ResponseDeadline,
+                r.SentAtUtc,
+                r.Status.ToString(),
+                inventory,
+                canRespond,
+                offers.GetValueOrDefault(r.RequestId));
+        }).ToArray();
         return Results.Ok(new { Items = items });
+    }
+
+    internal static async Task<IResult> SubmitOfferAsync(
+        Guid requestId,
+        SubmitGroupOfferInput input,
+        HttpContext context,
+        SellerCatalogues catalogues,
+        CatalogueDbContext db,
+        AlertSender<CatalogueDbContext> alerts,
+        TimeProvider clock,
+        CancellationToken token)
+    {
+        if (await catalogues.FindAsync(context, null, token) is not { Business: { IsComplete: true } business } catalogue)
+            return Results.Forbid();
+
+        DateOnly today = Ireland.Today(clock);
+        if (input.Validate(today) is { Count: > 0 } errors)
+            return Results.ValidationProblem(errors);
+
+        Guid? groupId = await db.BulkPurchaseRequests.AsNoTracking()
+            .Where(r => r.Id == requestId)
+            .Select(r => (Guid?)r.GroupId)
+            .SingleOrDefaultAsync(token);
+        if (groupId is not { } gid)
+            return Results.NotFound();
+
+        CommerceRole sellerRole = catalogue.SellerRole;
+        string? trimmedNotes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+        string trimmedTimeline = input.DeliveryTimeline!.Trim();
+        SellerOfferView? saved = null;
+
+        IResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var group = await db.BuyingGroups
+                .FromSql($"SELECT * FROM [catalogue].[BuyingGroups] WITH (UPDLOCK) WHERE Id = {gid}")
+                .SingleOrDefaultAsync(token);
+            if (group is null)
+                return Results.NotFound();
+            if (group.Status != BuyingGroupStatus.Negotiating)
+                return Results.Conflict();
+
+            var request = await db.BulkPurchaseRequests.SingleOrDefaultAsync(r => r.Id == requestId, token);
+            var target = await db.BulkPurchaseRequestTargets.SingleOrDefaultAsync(
+                t => t.RequestId == requestId && t.BusinessId == business.Id && t.SellerRole == sellerRole, token);
+            if (request is null || target is null)
+                return Results.NotFound();
+            if (target.Status == BulkPurchaseTargetStatus.Declined)
+                return Results.Conflict();
+
+            DateTimeOffset now = clock.GetUtcNow();
+            SellerGroupOffer? existing = await db.SellerGroupOffers.SingleOrDefaultAsync(
+                o => o.RequestId == requestId && o.BusinessId == business.Id && o.SellerRole == sellerRole, token);
+            AlertKind alertKind;
+            string feedMessage;
+
+            if (existing is null)
+            {
+                if (target.Status != BulkPurchaseTargetStatus.Pending || request.ResponseDeadline < today)
+                    return Results.Conflict();
+
+                existing = new SellerGroupOffer
+                {
+                    Id = Guid.NewGuid(),
+                    RequestId = requestId,
+                    GroupId = gid,
+                    BusinessId = business.Id,
+                    SellerRole = sellerRole,
+                    UnitPrice = input.UnitPrice,
+                    MinQuantity = input.MinQuantity,
+                    MaxQuantity = input.MaxQuantity,
+                    DeliveryTimeline = trimmedTimeline,
+                    ExpiryDate = input.ExpiryDate!.Value,
+                    Notes = trimmedNotes,
+                    SubmittedAtUtc = now,
+                    UpdatedAtUtc = now,
+                    Revision = 1
+                };
+                db.SellerGroupOffers.Add(existing);
+                target.Status = BulkPurchaseTargetStatus.Responded;
+                target.UpdatedAtUtc = now;
+                alertKind = AlertKind.GroupOfferReceived;
+                feedMessage = $"{business.Name} submitted an offer of €{input.UnitPrice:0.00} per unit.";
+            }
+            else
+            {
+                existing.UnitPrice = input.UnitPrice;
+                existing.MinQuantity = input.MinQuantity;
+                existing.MaxQuantity = input.MaxQuantity;
+                existing.DeliveryTimeline = trimmedTimeline;
+                existing.ExpiryDate = input.ExpiryDate!.Value;
+                existing.Notes = trimmedNotes;
+                existing.UpdatedAtUtc = now;
+                existing.Revision++;
+                target.Status = BulkPurchaseTargetStatus.Responded;
+                target.UpdatedAtUtc = now;
+                alertKind = AlertKind.GroupOfferRevised;
+                feedMessage = $"{business.Name} revised their offer to €{input.UnitPrice:0.00} per unit.";
+            }
+
+            GroupFeed.Record(db, gid, feedMessage, clock);
+            Guid[] memberIds = await db.BuyingGroupMembers.AsNoTracking()
+                .Where(m => m.GroupId == gid)
+                .Select(m => m.MemberId)
+                .ToArrayAsync(token);
+            foreach (Guid memberId in memberIds)
+            {
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = memberId,
+                    Kind = alertKind,
+                    SubjectId = gid,
+                    Title = group.Name,
+                    CreatedAtUtc = now
+                });
+            }
+
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            saved = new SellerOfferView(
+                existing.Id, existing.UnitPrice, existing.MinQuantity, existing.MaxQuantity,
+                existing.DeliveryTimeline, existing.ExpiryDate, existing.Notes, existing.Revision,
+                existing.SubmittedAtUtc, existing.UpdatedAtUtc);
+            return Results.Ok(saved);
+        });
+
+        if (saved is not null)
+            await alerts.DeliverAsync(token);
+        return result;
+    }
+
+    internal static async Task<IResult> DeclineRequestAsync(
+        Guid requestId,
+        DeclineGroupRequestInput? input,
+        HttpContext context,
+        SellerCatalogues catalogues,
+        CatalogueDbContext db,
+        TimeProvider clock,
+        CancellationToken token)
+    {
+        if (await catalogues.FindAsync(context, null, token) is not { Business: { } business } catalogue)
+            return Results.Forbid();
+
+        string? reason = string.IsNullOrWhiteSpace(input?.Reason) ? null : input.Reason.Trim();
+        if (reason?.Length > SellerGroupOffer.DeclineReasonLimit)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["reason"] = [$"Use up to {SellerGroupOffer.DeclineReasonLimit} characters for a reason."]
+            });
+        }
+
+        Guid? groupId = await db.BulkPurchaseRequests.AsNoTracking()
+            .Where(r => r.Id == requestId)
+            .Select(r => (Guid?)r.GroupId)
+            .SingleOrDefaultAsync(token);
+        if (groupId is not { } gid)
+            return Results.NotFound();
+
+        CommerceRole sellerRole = catalogue.SellerRole;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var group = await db.BuyingGroups
+                .FromSql($"SELECT * FROM [catalogue].[BuyingGroups] WITH (UPDLOCK) WHERE Id = {gid}")
+                .SingleOrDefaultAsync(token);
+            if (group is null)
+                return Results.NotFound();
+
+            var target = await db.BulkPurchaseRequestTargets.SingleOrDefaultAsync(
+                t => t.RequestId == requestId && t.BusinessId == business.Id && t.SellerRole == sellerRole, token);
+            if (target is null)
+                return Results.NotFound();
+            if (target.Status == BulkPurchaseTargetStatus.Declined)
+                return Results.NoContent();
+            if (group.Status != BuyingGroupStatus.Negotiating ||
+                target.Status is not (BulkPurchaseTargetStatus.Pending or BulkPurchaseTargetStatus.NoResponse))
+                return Results.Conflict();
+
+            target.Status = BulkPurchaseTargetStatus.Declined;
+            target.DeclineReason = reason;
+            target.UpdatedAtUtc = clock.GetUtcNow();
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return Results.NoContent();
+        });
     }
 
     private static Guid[] DescendantIds(IReadOnlyDictionary<Guid, Category> categories, Guid rootId) =>

@@ -15,7 +15,22 @@ public sealed record BulkPurchaseRequestDto(Guid Id, int CombinedQuantity, int M
 public sealed record GroupPageDto(BuyingGroupDto[] Items, bool HasMore);
 public sealed record GroupDetailsDto(BuyingGroupDto Group, bool Open, Guid[] PreferredProducts,
     string? PendingAction, DateOnly? ActionDueOn, GroupFeedDto? Feed = null,
-    BulkPurchaseRequestDto? BulkRequest = null);
+    BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null);
 public sealed record GroupFeedDto(GroupPostDto[] Posts, long? OlderThan);
 public sealed record GroupPostDto(string Text, DateTimeOffset SentAtUtc, bool IsSystem, bool IsOrganiser, GroupAuthorDto? Author);
 public sealed record GroupAuthorDto(string FirstName, DateOnly MemberSince);
+
+public sealed record SellerOfferDto(Guid Id, decimal UnitPrice, int MinQuantity, int MaxQuantity,
+    string DeliveryTimeline, DateOnly ExpiryDate, string? Notes, int Revision,
+    DateTimeOffset SubmittedAtUtc, DateTimeOffset UpdatedAtUtc);
+public sealed record GroupOfferDto(Guid Id, Guid BusinessId, string SellerName, CommerceRole SellerRole,
+    decimal UnitPrice, int MinQuantity, int MaxQuantity, string DeliveryTimeline, DateOnly ExpiryDate,
+    string? Notes, int Revision, DateTimeOffset UpdatedAtUtc, bool? MeetsTargetPrice);
+public sealed record SellerGroupRequestDto(Guid RequestId, Guid GroupId, string GroupName, string Focus,
+    Guid CategoryId, Guid? ProductId, int CombinedQuantity, int MemberCount, string Scope,
+    decimal? TargetPrice, DateOnly ResponseDeadline, DateTimeOffset SentAtUtc, string Status,
+    int CurrentInventory, bool CanRespond, SellerOfferDto? Offer);
+public sealed record SellerGroupRequestPageDto(SellerGroupRequestDto[] Items);
+public sealed record SubmitGroupOfferInput(decimal UnitPrice, int MinQuantity, int MaxQuantity,
+    string? DeliveryTimeline, DateOnly? ExpiryDate, string? Notes = null);
+public sealed record DeclineGroupRequestInput(string? Reason = null);

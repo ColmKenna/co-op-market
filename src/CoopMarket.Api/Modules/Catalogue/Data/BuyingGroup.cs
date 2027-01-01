@@ -64,6 +64,7 @@ internal sealed class BulkPurchaseRequest
     public DateTimeOffset? DeadlineCheckedAtUtc { get; set; }
     public bool NoOffersPrompted { get; set; }
     public List<BulkPurchaseRequestTarget> Targets { get; } = [];
+    public List<SellerGroupOffer> Offers { get; } = [];
 }
 
 internal sealed class BulkPurchaseRequestTarget
@@ -73,5 +74,29 @@ internal sealed class BulkPurchaseRequestTarget
     public Guid BusinessId { get; init; }
     public CommerceRole SellerRole { get; init; }
     public BulkPurchaseTargetStatus Status { get; set; } = BulkPurchaseTargetStatus.Pending;
+    public string? DeclineReason { get; set; }
     public DateTimeOffset? UpdatedAtUtc { get; set; }
+}
+
+internal sealed class SellerGroupOffer
+{
+    public const int DeliveryTimelineLimit = 120;
+    public const int NotesLimit = 1000;
+    public const int DeclineReasonLimit = 500;
+
+    public Guid Id { get; init; }
+    public Guid RequestId { get; init; }
+    public BulkPurchaseRequest Request { get; init; } = null!;
+    public Guid GroupId { get; init; }
+    public Guid BusinessId { get; init; }
+    public CommerceRole SellerRole { get; init; }
+    public decimal UnitPrice { get; set; }
+    public int MinQuantity { get; set; }
+    public int MaxQuantity { get; set; }
+    public required string DeliveryTimeline { get; set; }
+    public DateOnly ExpiryDate { get; set; }
+    public string? Notes { get; set; }
+    public DateTimeOffset SubmittedAtUtc { get; init; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public int Revision { get; set; } = 1;
 }
