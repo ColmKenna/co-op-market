@@ -18,7 +18,7 @@ public static class RoleNavigation
     [
         new("Browse", "/Catalogue/Index"),
         new("My orders", "/Orders/Index"),
-        new("Meetings", null),
+        new("Meetings", "/Meetings/Index"),
         new("My catalogue", "/Products/Index")
     ];
 

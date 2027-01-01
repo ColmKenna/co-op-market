@@ -55,6 +55,12 @@ internal sealed record SendMeetingRequestInput(
 
 internal sealed record CancelMeetingInput(string? Reason = null);
 
+internal sealed record AcceptMeetingInput(bool ConfirmConflict = false);
+
+internal sealed record DeclineMeetingInput(string? Reason = null);
+
+internal sealed record RescheduleMeetingInput(DateTimeOffset? ProposedStartUtc, int? DurationMinutes = null, string? Note = null);
+
 /// <summary>Structured Salesperson-to-Retailer meeting requests scoped to a single represented Wholesaler.</summary>
 internal sealed class Meetings(
     CommerceDbContext db,
@@ -354,6 +360,235 @@ internal sealed class Meetings(
         await db.SaveChangesAsync(token);
         await alerts.DeliverAsync(token);
         return Results.NoContent();
+    }
+
+    public async Task<IResult> AcceptAsync(
+        Guid id, Guid actorMemberId, CommerceRole activeRole, AcceptMeetingInput? input, CancellationToken token)
+    {
+        MeetingRequest? meeting = await db.MeetingRequests.SingleOrDefaultAsync(m => m.Id == id, token);
+        if (meeting is null)
+            return Results.NotFound();
+
+        bool isRetailer = activeRole == CommerceRole.Retailer;
+        bool isSalesperson = activeRole == CommerceRole.Salesperson;
+        if (isRetailer && meeting.RetailerMemberId != actorMemberId)
+            return Results.Forbid();
+        if (isSalesperson && meeting.SalespersonMemberId != actorMemberId)
+            return Results.Forbid();
+
+        bool allowed = isRetailer
+            ? meeting.Status == MeetingStatus.Pending ||
+              (meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByMemberId != actorMemberId)
+            : isSalesperson && meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByMemberId != actorMemberId;
+        if (!allowed)
+            return Results.Conflict();
+
+        if (isSalesperson && !(input?.ConfirmConflict ?? false))
+        {
+            MeetingConflictDto[] conflicts = await FindConfirmedConflictsAsync(
+                actorMemberId, meeting.ProposedStartUtc, meeting.DurationMinutes, excludeId: meeting.Id, token);
+            if (conflicts.Length > 0)
+            {
+                return Results.Conflict(new
+                {
+                    conflict = true,
+                    message = "This proposed time overlaps an existing confirmed meeting on your calendar.",
+                    conflictingMeetings = conflicts
+                });
+            }
+        }
+
+        string wholesalerName = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.WholesalerBusinessId)
+            .Select(b => b.Name)
+            .SingleOrDefaultAsync(token) ?? "Wholesaler";
+
+        DateTimeOffset now = clock.GetUtcNow();
+        meeting.Status = MeetingStatus.Confirmed;
+        meeting.ConfirmedAtUtc = now;
+        meeting.UpdatedAtUtc = now;
+
+        Guid recipientId = isRetailer ? meeting.SalespersonMemberId : meeting.RetailerMemberId;
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = recipientId,
+            Kind = AlertKind.MeetingAccepted,
+            SubjectId = meeting.Id,
+            Title = Truncate(wholesalerName, OutgoingAlert.DefaultTitleLimit),
+            ActorId = actorMemberId,
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(token);
+        await alerts.DeliverAsync(token);
+        return Results.NoContent();
+    }
+
+    public async Task<IResult> DeclineAsync(
+        Guid id, Guid retailerMemberId, DeclineMeetingInput? input, CancellationToken token)
+    {
+        string? reason = string.IsNullOrWhiteSpace(input?.Reason) ? null : input.Reason.Trim();
+        if (reason?.Length > MeetingRequest.ReasonMaxLength)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["reason"] = [$"Use up to {MeetingRequest.ReasonMaxLength} characters for a reason."]
+            });
+        }
+
+        MeetingRequest? meeting = await db.MeetingRequests.SingleOrDefaultAsync(m => m.Id == id, token);
+        if (meeting is null)
+            return Results.NotFound();
+        if (meeting.RetailerMemberId != retailerMemberId)
+            return Results.Forbid();
+        if (meeting.Status is not (MeetingStatus.Pending or MeetingStatus.Rescheduling))
+            return Results.Conflict();
+
+        string wholesalerName = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.WholesalerBusinessId)
+            .Select(b => b.Name)
+            .SingleOrDefaultAsync(token) ?? "Wholesaler";
+
+        DateTimeOffset now = clock.GetUtcNow();
+        meeting.Status = MeetingStatus.Declined;
+        meeting.DeclineReason = reason;
+        meeting.UpdatedAtUtc = now;
+
+        string alertTitle = reason is null
+            ? wholesalerName
+            : $"{wholesalerName}: {reason}";
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = meeting.SalespersonMemberId,
+            Kind = AlertKind.MeetingDeclined,
+            SubjectId = meeting.Id,
+            Title = Truncate(alertTitle, OutgoingAlert.DefaultTitleLimit),
+            ActorId = retailerMemberId,
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(token);
+        await alerts.DeliverAsync(token);
+        return Results.NoContent();
+    }
+
+    public async Task<IResult> RescheduleAsync(
+        Guid id, Guid actorMemberId, CommerceRole activeRole, RescheduleMeetingInput input, CancellationToken token)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        Dictionary<string, string[]> errors = [];
+        if (input.ProposedStartUtc is not { } proposedStart || proposedStart <= now)
+            errors["proposedStartUtc"] = ["Choose a future date and time."];
+        if (input.DurationMinutes is { } dur && dur is < MeetingRequest.MinDurationMinutes or > MeetingRequest.MaxDurationMinutes)
+            errors["durationMinutes"] = [$"Choose a duration between {MeetingRequest.MinDurationMinutes} and {MeetingRequest.MaxDurationMinutes} minutes."];
+        if (input.Note is { Length: > MeetingRequest.ReasonMaxLength })
+            errors["note"] = [$"Use up to {MeetingRequest.ReasonMaxLength} characters."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        MeetingRequest? meeting = await db.MeetingRequests.SingleOrDefaultAsync(m => m.Id == id, token);
+        if (meeting is null)
+            return Results.NotFound();
+
+        bool isRetailer = activeRole == CommerceRole.Retailer;
+        bool isSalesperson = activeRole == CommerceRole.Salesperson;
+        if (isRetailer && meeting.RetailerMemberId != actorMemberId)
+            return Results.Forbid();
+        if (isSalesperson && meeting.SalespersonMemberId != actorMemberId)
+            return Results.Forbid();
+
+        bool allowed = isRetailer
+            ? meeting.Status == MeetingStatus.Pending ||
+              (meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByMemberId != actorMemberId)
+            : isSalesperson && meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByMemberId != actorMemberId;
+        if (!allowed)
+            return Results.Conflict();
+
+        string wholesalerName = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.WholesalerBusinessId)
+            .Select(b => b.Name)
+            .SingleOrDefaultAsync(token) ?? "Wholesaler";
+
+        meeting.RescheduleRoundCount++;
+        meeting.UpdatedAtUtc = now;
+
+        if (meeting.RescheduleRoundCount > MeetingRequest.MaxRescheduleRounds)
+        {
+            meeting.RescheduleRoundCount = MeetingRequest.MaxRescheduleRounds;
+            meeting.Status = MeetingStatus.Expired;
+            meeting.ExpiredAtUtc = now;
+            foreach (Guid recipientId in new[] { meeting.SalespersonMemberId, meeting.RetailerMemberId })
+            {
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = recipientId,
+                    Kind = AlertKind.MeetingExpired,
+                    SubjectId = meeting.Id,
+                    Title = Truncate(wholesalerName, OutgoingAlert.DefaultTitleLimit),
+                    CreatedAtUtc = now
+                });
+            }
+            await db.SaveChangesAsync(token);
+            await alerts.DeliverAsync(token);
+            return Results.Ok(new { status = meeting.Status.ToString(), rescheduleRoundCount = meeting.RescheduleRoundCount });
+        }
+
+        meeting.ProposedStartUtc = input.ProposedStartUtc!.Value;
+        if (input.DurationMinutes is { } duration)
+            meeting.DurationMinutes = duration;
+        meeting.ProposedByMemberId = actorMemberId;
+        meeting.Status = MeetingStatus.Rescheduling;
+
+        Guid otherParty = isRetailer ? meeting.SalespersonMemberId : meeting.RetailerMemberId;
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = otherParty,
+            Kind = AlertKind.MeetingRescheduled,
+            SubjectId = meeting.Id,
+            Title = Truncate(wholesalerName, OutgoingAlert.DefaultTitleLimit),
+            ActorId = actorMemberId,
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(token);
+        await alerts.DeliverAsync(token);
+        return Results.Ok(new { status = meeting.Status.ToString(), rescheduleRoundCount = meeting.RescheduleRoundCount });
+    }
+
+    public async Task ExpirePendingAsync(CancellationToken token)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset cutoff = now.AddDays(-MeetingRequest.PendingExpiryDays);
+        MeetingRequest[] stale = await db.MeetingRequests
+            .Where(m => (m.Status == MeetingStatus.Pending && m.CreatedAtUtc <= cutoff) ||
+                        (m.Status == MeetingStatus.Rescheduling && m.UpdatedAtUtc <= cutoff))
+            .OrderBy(m => m.CreatedAtUtc)
+            .Take(200)
+            .ToArrayAsync(token);
+        if (stale.Length == 0)
+            return;
+
+        Guid[] wholesalerIds = [.. stale.Select(m => m.WholesalerBusinessId).Distinct()];
+        Dictionary<Guid, string> names = await db.Businesses.AsNoTracking()
+            .Where(b => wholesalerIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Name, token);
+
+        foreach (MeetingRequest meeting in stale)
+        {
+            meeting.Status = MeetingStatus.Expired;
+            meeting.ExpiredAtUtc = now;
+            meeting.UpdatedAtUtc = now;
+            string title = Truncate(names.GetValueOrDefault(meeting.WholesalerBusinessId) ?? "Wholesaler", OutgoingAlert.DefaultTitleLimit);
+            foreach (Guid recipientId in new[] { meeting.SalespersonMemberId, meeting.RetailerMemberId })
+            {
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = recipientId,
+                    Kind = AlertKind.MeetingExpired,
+                    SubjectId = meeting.Id,
+                    Title = title,
+                    CreatedAtUtc = now
+                });
+            }
+        }
+        await db.SaveChangesAsync(token);
     }
 
     internal async Task<MeetingConflictDto[]> FindConfirmedConflictsAsync(

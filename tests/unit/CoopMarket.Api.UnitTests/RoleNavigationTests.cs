@@ -28,7 +28,7 @@ public sealed class RoleNavigationTests
             [("Products", "/Products/Index"), ("Orders", "/Orders/Received"), ("Customers", "/Credit/Index"), ("Affiliations", "/Commerce/Affiliations")],
             Visible(CommerceRole.Wholesaler));
         Assert.Equal(
-            [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("My catalogue", "/Products/Index")],
+            [("Browse", "/Catalogue/Index"), ("My orders", "/Orders/Index"), ("Meetings", "/Meetings/Index"), ("My catalogue", "/Products/Index")],
             Visible(CommerceRole.Retailer));
         Assert.Equal([("Wholesalers", "/Commerce/Wholesalers"), ("Meetings", "/Meetings/Index")], Visible(CommerceRole.Salesperson));
         Assert.Equal(
@@ -104,6 +104,10 @@ public sealed class RoleNavigationTests
     [InlineData(AlertKind.GroupOrderDisputeRaised, "/Products/GroupRequests", "A dispute was raised on a group order portion · Food club")]
     [InlineData(AlertKind.MeetingRequested, "/Meetings/Index", "A former member sent a meeting request representing Food club")]
     [InlineData(AlertKind.MeetingCancelled, "/Meetings/Index", "A former member cancelled a meeting request for Food club")]
+    [InlineData(AlertKind.MeetingAccepted, "/Meetings/Index", "A former member accepted a meeting request · Food club")]
+    [InlineData(AlertKind.MeetingDeclined, "/Meetings/Index", "A former member declined a meeting request · Food club")]
+    [InlineData(AlertKind.MeetingRescheduled, "/Meetings/Index", "A former member proposed a new meeting time · Food club")]
+    [InlineData(AlertKind.MeetingExpired, "/Meetings/Index", "A meeting request expired · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

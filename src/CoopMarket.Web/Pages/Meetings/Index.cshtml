@@ -20,6 +20,137 @@
 {
     <partial name="_ApiFailed" />
 }
+else if (Model.ActiveRole == CommerceRole.Retailer)
+{
+    MeetingSummaryDto[] pending =
+    [
+        .. view.Items.Where(m => m.Status == MeetingStatus.Pending ||
+                                 (m.Status == MeetingStatus.Rescheduling && m.ProposedByOther))
+    ];
+    MeetingSummaryDto[] confirmed = [.. view.Items.Where(m => m.Status == MeetingStatus.Confirmed)];
+    MeetingSummaryDto[] other =
+    [
+        .. view.Items.Where(m => !pending.Contains(m) && !confirmed.Contains(m))
+    ];
+
+    <section class="card" aria-labelledby="retailer-pending-heading">
+        <h2 id="retailer-pending-heading">Pending meeting requests</h2>
+        @if (pending.Length == 0)
+        {
+            <p>No pending meeting requests right now.</p>
+        }
+        else
+        {
+            @foreach (var meeting in pending)
+            {
+                <article class="card" id="meeting-@meeting.Id">
+                    <h3>@meeting.SalespersonName · @meeting.WholesalerName <span class="badge">@meeting.Status</span></h3>
+                    <p>
+                        @IrishTime.Describe(meeting.ProposedStartUtc) (@meeting.DurationMinutes min) ·
+                        @(meeting.LocationType == MeetingLocationType.InPerson ? "In person" : "Virtual")
+                        @if (meeting.RescheduleRoundCount > 0)
+                        {
+                            @: · Reschedule round @meeting.RescheduleRoundCount of 3
+                        }
+                    </p>
+                    <p>@meeting.Agenda</p>
+                    @if (meeting.ProductReferences.Length > 0)
+                    {
+                        <ul class="product-refs">
+                            @foreach (var p in meeting.ProductReferences)
+                            {
+                                <li>
+                                    @if (p.ImageId is { } imageId)
+                                    {
+                                        <img src="/catalogue/images/@imageId" alt="@p.Name" width="48" height="48" />
+                                    }
+                                    <a asp-page="/Catalogue/Details" asp-route-id="@p.ProductId">@p.Name</a>
+                                    @if (p.RetailerUnitPrice is { } price)
+                                    {
+                                        @: · €@price.ToString("0.00")
+                                    }
+                                    @if (!p.IsAvailable)
+                                    {
+                                        <span class="badge">Currently Unavailable</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    <div class="actions">
+                        <form method="post" asp-page-handler="Accept">
+                            <input type="hidden" name="id" value="@meeting.Id" />
+                            <button type="submit" class="btn btn-primary">Accept</button>
+                        </form>
+                    </div>
+                    <form method="post" asp-page-handler="Decline" class="actions">
+                        <input type="hidden" name="id" value="@meeting.Id" />
+                        <input type="text" name="reason" maxlength="500" placeholder="Optional decline reason"
+                               aria-label="Decline reason for @meeting.WholesalerName" asp-validation-aria="false" />
+                        <button type="submit" class="btn btn-secondary">Decline</button>
+                    </form>
+                    <form method="post" asp-page-handler="Reschedule" class="actions">
+                        <input type="hidden" name="id" value="@meeting.Id" />
+                        <input type="datetime-local" name="alternativeStart"
+                               value="@Model.DefaultStart.ToString("yyyy-MM-ddTHH:mm")"
+                               aria-label="Alternative date and time for @meeting.WholesalerName"
+                               required asp-validation-aria="false" />
+                        <input type="number" name="durationMinutes" min="15" max="240" value="@meeting.DurationMinutes"
+                               aria-label="Alternative duration for @meeting.WholesalerName"
+                               asp-validation-aria="false" />
+                        <button type="submit" class="btn btn-secondary">Propose alternative time</button>
+                    </form>
+                </article>
+            }
+        }
+    </section>
+
+    <section class="card" aria-labelledby="retailer-calendar-heading">
+        <h2 id="retailer-calendar-heading">Confirmed meetings</h2>
+        @if (confirmed.Length == 0)
+        {
+            <p>No confirmed meetings on your calendar yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var meeting in confirmed)
+                {
+                    <li id="meeting-@meeting.Id">
+                        <strong>@meeting.WholesalerName</strong> with @meeting.SalespersonName —
+                        @IrishTime.Describe(meeting.ProposedStartUtc) (@meeting.DurationMinutes min,
+                        @(meeting.LocationType == MeetingLocationType.InPerson ? "In person" : "Virtual"))
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    @if (other.Length > 0)
+    {
+        <section class="card" aria-labelledby="retailer-history-heading">
+            <h2 id="retailer-history-heading">History</h2>
+            <ul>
+                @foreach (var meeting in other)
+                {
+                    <li>
+                        <strong>@meeting.WholesalerName</strong> (@meeting.SalespersonName) —
+                        <span class="badge">@meeting.Status</span>
+                        @IrishTime.Describe(meeting.ProposedStartUtc)
+                        @if (meeting.DeclineReason is { } dr)
+                        {
+                            <span class="hint">· @dr</span>
+                        }
+                        @if (meeting.CancelReason is { } cr)
+                        {
+                            <span class="hint">· @cr</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
 else if (!view.HasActiveAffiliation)
 {
     <section class="card">
@@ -166,6 +297,10 @@ else
                         Representing <strong>@meeting.WholesalerName</strong> ·
                         @IrishTime.Describe(meeting.ProposedStartUtc) (@meeting.DurationMinutes min) ·
                         @(meeting.LocationType == MeetingLocationType.InPerson ? "In person" : "Virtual")
+                        @if (meeting.RescheduleRoundCount > 0)
+                        {
+                            @: · Reschedule round @meeting.RescheduleRoundCount of 3
+                        }
                     </p>
                     <p>@meeting.Agenda</p>
                     @if (meeting.ProductReferences.Length > 0)
@@ -186,6 +321,21 @@ else
                                 </li>
                             }
                         </ul>
+                    }
+                    @if (meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByOther)
+                    {
+                        <form method="post" asp-page-handler="Accept" class="actions">
+                            <input type="hidden" name="id" value="@meeting.Id" />
+                            <button type="submit" class="btn btn-primary">Accept proposed time</button>
+                        </form>
+                        <form method="post" asp-page-handler="Reschedule" class="actions">
+                            <input type="hidden" name="id" value="@meeting.Id" />
+                            <input type="datetime-local" name="alternativeStart"
+                                   value="@Model.DefaultStart.ToString("yyyy-MM-ddTHH:mm")"
+                                   aria-label="Counter-proposal date and time for @meeting.RetailerName"
+                                   required asp-validation-aria="false" />
+                            <button type="submit" class="btn btn-secondary">Counter-propose time</button>
+                        </form>
                     }
                     @if (meeting.Status is MeetingStatus.Pending or MeetingStatus.Rescheduling)
                     {

@@ -90,6 +90,10 @@ internal static class AlertEmailContent
             AlertKind.GroupOrderDisputeRaised or
             AlertKind.MeetingRequested or
             AlertKind.MeetingCancelled or
+            AlertKind.MeetingAccepted or
+            AlertKind.MeetingDeclined or
+            AlertKind.MeetingRescheduled or
+            AlertKind.MeetingExpired or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -233,6 +237,10 @@ internal static class AlertEmailContent
         AlertKind.GroupOrderDisputeRaised => $"A dispute was raised on a group order portion · {title}",
         AlertKind.MeetingRequested => $"{who} sent a meeting request representing {title}",
         AlertKind.MeetingCancelled => $"{who} cancelled a meeting request for {title}",
+        AlertKind.MeetingAccepted => $"{who} accepted a meeting request · {title}",
+        AlertKind.MeetingDeclined => $"{who} declined a meeting request · {title}",
+        AlertKind.MeetingRescheduled => $"{who} proposed a new meeting time · {title}",
+        AlertKind.MeetingExpired => $"A meeting request expired · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -287,7 +295,8 @@ internal static class AlertEmailContent
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
             "/commerce/wholesalers",
-        AlertKind.MeetingRequested or AlertKind.MeetingCancelled => "/meetings",
+        AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
+            or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired => "/meetings",
         AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
             AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
             AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

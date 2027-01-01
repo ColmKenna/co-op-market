@@ -12,15 +12,25 @@ public sealed class RetailerHomeViewComponent(CoopMarketApiClient api, TimeProvi
         CancellationToken token = HttpContext.RequestAborted;
         Task<ApiResult<PurchasesDto>> purchases = api.GetPurchasesAsync(token);
         Task<ApiResult<SuggestedWholesalersDto>> wholesalers = api.GetSuggestedWholesalersAsync(token);
+        Task<ApiResult<MeetingsViewDto>> meetings = api.GetMeetingsAsync(token);
         var sales = includeSales ? api.GetSalesAsync(token) : null;
         if (sales is null)
-            await Task.WhenAll(purchases, wholesalers);
+            await Task.WhenAll(purchases, wholesalers, meetings);
         else
-            await Task.WhenAll(purchases, wholesalers, sales);
+            await Task.WhenAll(purchases, wholesalers, meetings, sales);
+
+        MeetingSummaryDto[] pendingMeetings =
+        [
+            .. (await meetings).Value?.Items
+                .Where(m => m.Status == MeetingStatus.Pending ||
+                            (m.Status == MeetingStatus.Rescheduling && m.ProposedByOther))
+                ?? []
+        ];
         return View(new RetailerHome((await purchases).Value, (await wholesalers).Value, IrishTime.Today(clock))
         {
             IncludeSales = includeSales,
-            Sales = sales is null ? null : (await sales).Value
+            Sales = sales is null ? null : (await sales).Value,
+            PendingMeetings = pendingMeetings
         });
     }
 }
@@ -31,4 +41,5 @@ public sealed record RetailerHome(PurchasesDto? Purchases, SuggestedWholesalersD
 {
     public bool IncludeSales { get; init; }
     public SalesDto? Sales { get; init; }
+    public MeetingSummaryDto[] PendingMeetings { get; init; } = [];
 }

@@ -162,6 +162,98 @@ public sealed class MeetingTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
             m => m.GetProperty("id").GetGuid() == meetingId && m.GetProperty("status").GetString() == "Cancelled");
     }
 
+    [Fact]
+    public async Task Should_AcceptDeclineRescheduleThreeRounds_AndAutoExpireAfter7Days()
+    {
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        DateTimeOffset start = Clock.GetUtcNow().AddDays(5);
+
+        // 1. Accept flow
+        Guid acceptId = await SendMeetingAsync(start, "Initial pitch", [_productId]);
+        SwitchTo(Bob, "Retailer");
+        JsonElement pendingList = await Bob.GetFromJsonAsync<JsonElement>(MeetingsPath);
+        JsonElement item = pendingList.GetProperty("items").EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == acceptId);
+        Assert.Equal("Emerald Growers", item.GetProperty("wholesalerName").GetString());
+        Assert.Single(item.GetProperty("productReferences").EnumerateArray());
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{MeetingsPath}/{acceptId}/accept", new { })));
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "MeetingAccepted");
+
+        // 2. Decline with reason
+        Guid declineId = await SendMeetingAsync(start.AddDays(1), "Second pitch", []);
+        SwitchTo(Bob, "Retailer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{MeetingsPath}/{declineId}/decline", new
+        {
+            reason = "Already stocked"
+        })));
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "MeetingDeclined" && Read(a).Item3?.Contains("Already stocked") == true);
+
+        // 3. Reschedule through 3 rounds; 4th attempt auto-expires notifying BOTH parties
+        Guid rescheduleId = await SendMeetingAsync(start.AddDays(2), "Reschedule test", []);
+        for (int round = 1; round <= 3; round++)
+        {
+            bool retailerTurn = round % 2 == 1;
+            SwitchTo(retailerTurn ? Bob : Carol, retailerTurn ? "Retailer" : "Salesperson");
+            using HttpResponseMessage r = await (retailerTurn ? Bob : Carol).PostAsJsonAsync($"{MeetingsPath}/{rescheduleId}/reschedule", new
+            {
+                proposedStartUtc = start.AddDays(2 + round),
+                durationMinutes = 30
+            });
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            JsonElement body = await r.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("Rescheduling", body.GetProperty("status").GetString());
+            Assert.Equal(round, body.GetProperty("rescheduleRoundCount").GetInt32());
+        }
+        // 4th attempt (Carol's turn) -> Expired!
+        SwitchTo(Carol, "Salesperson");
+        using HttpResponseMessage expiredRound = await Carol.PostAsJsonAsync($"{MeetingsPath}/{rescheduleId}/reschedule", new
+        {
+            proposedStartUtc = start.AddDays(10),
+            durationMinutes = 30
+        });
+        Assert.Equal(HttpStatusCode.OK, expiredRound.StatusCode);
+        Assert.Equal("Expired", (await expiredRound.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Contains(await AlertsAsync(Bob), a => Read(a).Item1 == "MeetingExpired");
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "MeetingExpired");
+
+        // 4. Unanswered 7-day auto-expiry
+        Guid staleId = await SendMeetingAsync(start.AddDays(20), "No response meeting", []);
+        Clock.Advance(TimeSpan.FromDays(8));
+        await WithAsync<CoopMarket.Api.Modules.Commerce.Meetings, int>(async service =>
+        {
+            await service.ExpirePendingAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CommerceDbContext>, int>(async alerts =>
+        {
+            await alerts.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+        SwitchTo(Bob, "Retailer");
+        JsonElement afterExpiry = await Bob.GetFromJsonAsync<JsonElement>(MeetingsPath);
+        Assert.Contains(
+            afterExpiry.GetProperty("items").EnumerateArray(),
+            m => m.GetProperty("id").GetGuid() == staleId && m.GetProperty("status").GetString() == "Expired");
+        Assert.True((await AlertsAsync(Bob)).Count(a => Read(a).Item1 == "MeetingExpired") >= 2);
+        Assert.True((await AlertsAsync(Carol)).Count(a => Read(a).Item1 == "MeetingExpired") >= 2);
+    }
+
+    private async Task<Guid> SendMeetingAsync(DateTimeOffset start, string agenda, Guid[] productIds)
+    {
+        SwitchTo(Carol, "Salesperson");
+        using HttpResponseMessage resp = await Carol.PostAsJsonAsync(MeetingsPath, new
+        {
+            wholesalerBusinessId = _wholesalerId,
+            retailerBusinessId = _retailerId,
+            proposedStartUtc = start,
+            durationMinutes = 30,
+            locationType = "InPerson",
+            agenda,
+            productIds
+        });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
     private async Task<Guid> MemberIdAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
 

@@ -18,6 +18,9 @@ internal static class MeetingEndpoints
         group.MapGet("/wholesaler-products", ListWholesalerProductsAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPost("/", SendAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPost("/{id:guid}/cancel", CancelAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapPost("/{id:guid}/accept", AcceptAsync).RequireCommerceRole(CommerceRole.Retailer, CommerceRole.Salesperson);
+        group.MapPost("/{id:guid}/decline", DeclineAsync).RequireCommerceRole(CommerceRole.Retailer);
+        group.MapPost("/{id:guid}/reschedule", RescheduleAsync).RequireCommerceRole(CommerceRole.Retailer, CommerceRole.Salesperson);
     }
 
     private static async Task<IResult> ListAsync(
@@ -65,5 +68,34 @@ internal static class MeetingEndpoints
             return Results.Forbid();
 
         return await meetings.CancelAsync(id, member.Id, input, token);
+    }
+
+    private static async Task<IResult> AcceptAsync(
+        Guid id, AcceptMeetingInput? input, HttpContext context, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(context.User, token) is not { } member ||
+            context.GetActiveCommerceRole() is not { } activeRole)
+            return Results.Forbid();
+
+        return await meetings.AcceptAsync(id, member.Id, activeRole, input, token);
+    }
+
+    private static async Task<IResult> DeclineAsync(
+        Guid id, DeclineMeetingInput? input, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.DeclineAsync(id, member.Id, input, token);
+    }
+
+    private static async Task<IResult> RescheduleAsync(
+        Guid id, RescheduleMeetingInput input, HttpContext context, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(context.User, token) is not { } member ||
+            context.GetActiveCommerceRole() is not { } activeRole)
+            return Results.Forbid();
+
+        return await meetings.RescheduleAsync(id, member.Id, activeRole, input, token);
     }
 }

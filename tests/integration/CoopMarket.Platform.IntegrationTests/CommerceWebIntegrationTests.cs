@@ -1222,6 +1222,80 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderRetailerMeetingRequestsWithThumbnailsAndActions()
+    {
+        const string meetingId = "77777777-7777-7777-7777-777777777777";
+        const string productId = "88888888-8888-8888-8888-888888888888";
+        const string imageId = "99999999-9999-9999-9999-999999999999";
+
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Retailer", StringComparison.Ordinal)),
+                ["/api/v1/meetings"] = (HttpStatusCode.OK, $$"""
+                    {"items":[{"id":"{{meetingId}}","salespersonMemberId":"11111111-1111-1111-1111-111111111111",
+                      "salespersonName":"Sam Rep","wholesalerBusinessId":"22222222-2222-2222-2222-222222222222",
+                      "wholesalerName":"Emerald Growers","retailerBusinessId":"33333333-3333-3333-3333-333333333333",
+                      "retailerName":"Cobh Corner Shop","retailerPlace":"Cobh",
+                      "proposedStartUtc":"2027-01-10T10:00:00Z","durationMinutes":30,"locationType":"InPerson",
+                      "agenda":"Spring catalogue preview","status":"Pending","rescheduleRoundCount":0,
+                      "proposedByOther":true,"cancelReason":null,"declineReason":null,"createdAtUtc":"2027-01-01T10:00:00Z",
+                      "productReferences":[{"productId":"{{productId}}","name":"Organic Apples","imageId":"{{imageId}}","retailerUnitPrice":10.00,"isAvailable":false}]}],
+                     "hasActiveAffiliation":false,"affiliatedWholesalers":[]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync("/meetings");
+        foreach (string text in new[] { "Pending meeting requests", "Sam Rep", "Emerald Growers", "Organic Apples", "Currently Unavailable", "Accept", "Decline", "Propose alternative time", $"/catalogue/images/{imageId}" })
+            Assert.Contains(text, html);
+    }
+
+    [Fact]
+    public async Task Should_SurfacePendingMeetingRequestsInRetailerDashboardTopZone()
+    {
+        const string meetingId = "77777777-7777-7777-7777-777777777777";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Retailer", StringComparison.Ordinal)),
+                ["/api/v1/orders/purchases"] = (HttpStatusCode.OK, """{"pendingCount":0,"pending":[],"onItsWay":null}"""),
+                ["/api/v1/orders/suggested-wholesalers"] = (HttpStatusCode.OK, """{"county":"Cork","wholesalers":[]}"""),
+                ["/api/v1/meetings"] = (HttpStatusCode.OK, $$"""
+                    {"items":[
+                      {"id":"{{meetingId}}","salespersonMemberId":"11111111-1111-1111-1111-111111111111",
+                       "salespersonName":"Sam Rep","wholesalerBusinessId":"22222222-2222-2222-2222-222222222222",
+                       "wholesalerName":"Emerald Growers","retailerBusinessId":"33333333-3333-3333-3333-333333333333",
+                       "retailerName":"Cobh Corner Shop","retailerPlace":"Cobh",
+                       "proposedStartUtc":"2027-01-10T10:00:00Z","durationMinutes":30,"locationType":"InPerson",
+                       "agenda":"Spring intro","status":"Pending","rescheduleRoundCount":0,
+                       "proposedByOther":true,"cancelReason":null,"declineReason":null,"createdAtUtc":"2027-01-01T10:00:00Z",
+                       "productReferences":[]},
+                      {"id":"66666666-6666-6666-6666-666666666666","salespersonMemberId":"11111111-1111-1111-1111-111111111111",
+                       "salespersonName":"Pat Rep","wholesalerBusinessId":"22222222-2222-2222-2222-222222222222",
+                       "wholesalerName":"Munster Foods","retailerBusinessId":"33333333-3333-3333-3333-333333333333",
+                       "retailerName":"Cobh Corner Shop","retailerPlace":"Cobh",
+                       "proposedStartUtc":"2027-01-11T10:00:00Z","durationMinutes":45,"locationType":"Virtual",
+                       "agenda":"Summer lines","status":"Pending","rescheduleRoundCount":0,
+                       "proposedByOther":true,"cancelReason":null,"declineReason":null,"createdAtUtc":"2027-01-01T10:00:00Z",
+                       "productReferences":[]}
+                    ],"hasActiveAffiliation":false,"affiliatedWholesalers":[]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync("/");
+        Assert.Contains("Needs you now", html);
+        Assert.Contains("Meeting request from Sam Rep (Emerald Growers)", html);
+        Assert.Contains("+1 more pending", html);
+        Assert.Contains("Pat Rep", html);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

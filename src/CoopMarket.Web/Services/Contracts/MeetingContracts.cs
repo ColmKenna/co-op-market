@@ -69,3 +69,9 @@ public sealed record SendMeetingRequestInput(
     bool ConfirmConflict = false);
 
 public sealed record CancelMeetingInput(string? Reason = null);
+
+public sealed record AcceptMeetingInput(bool ConfirmConflict = false);
+
+public sealed record DeclineMeetingInput(string? Reason = null);
+
+public sealed record RescheduleMeetingInput(DateTimeOffset ProposedStartUtc, int? DurationMinutes = null, string? Note = null);

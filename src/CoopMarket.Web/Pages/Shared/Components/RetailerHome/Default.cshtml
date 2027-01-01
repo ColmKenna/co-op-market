@@ -6,28 +6,55 @@
 {
     <partial name="_ApiFailed" />
 }
-else if (purchases.Pending is [var first, .. var others])
+else if (Model.PendingMeetings.Length > 0 || purchases.Pending.Length > 0)
 {
-    <section class="card@(first.Task == OrderTask.Pay ? " urgent" : "")" aria-labelledby="next-heading">
+    int totalPending = purchases.PendingCount + Model.PendingMeetings.Length;
+    <section class="card@(purchases.Pending is [var urgentFirst, ..] && urgentFirst.Task == OrderTask.Pay ? " urgent" : "")" aria-labelledby="next-heading">
         <h3 id="next-heading">Needs you now</h3>
-        <p><strong>@OrderWords.Describe(first)</strong></p>
-        <p class="hint">€@first.Order.Total.ToString("N2")@(first.Task == OrderTask.Pay ? $" · {OrderWords.DescribeDue(first.Order, Model.Today)}" : "")</p>
-        <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@first.Order.Id">Open order @first.Order.Number</a></p>
-        @if (others.Length > 0)
+        @if (purchases.Pending is [var first, .. var others])
         {
-            <details>
-                <summary>+@(purchases.PendingCount - 1) more pending</summary>
-                <ul>
-                    @foreach (PendingOrderDto other in others)
+            <p><strong>@OrderWords.Describe(first)</strong></p>
+            <p class="hint">€@first.Order.Total.ToString("N2")@(first.Task == OrderTask.Pay ? $" · {OrderWords.DescribeDue(first.Order, Model.Today)}" : "")</p>
+            <p><a class="btn btn-primary" asp-page="/Orders/Details" asp-route-id="@first.Order.Id">Open order @first.Order.Number</a></p>
+            @if (totalPending > 1)
+            {
+                <details>
+                    <summary>+@(totalPending - 1) more pending</summary>
+                    <ul>
+                        @foreach (PendingOrderDto other in others)
+                        {
+                            <li><a asp-page="/Orders/Details" asp-route-id="@other.Order.Id">@OrderWords.Describe(other)</a></li>
+                        }
+                        @foreach (MeetingSummaryDto meeting in Model.PendingMeetings)
+                        {
+                            <li><a asp-page="/Meetings/Index">Meeting request from @meeting.SalespersonName (@meeting.WholesalerName)</a></li>
+                        }
+                    </ul>
+                    @if (purchases.PendingCount > purchases.Pending.Length)
                     {
-                        <li><a asp-page="/Orders/Details" asp-route-id="@other.Order.Id">@OrderWords.Describe(other)</a></li>
+                        <p>These are the most urgent. See the others in <a asp-page="/Orders/Index">what you ordered</a> and <a asp-page="/Orders/Received">what you sold</a>.</p>
                     }
-                </ul>
-                @if (purchases.PendingCount > purchases.Pending.Length)
-                {
-                    <p>These are the most urgent. See the others in <a asp-page="/Orders/Index">what you ordered</a> and <a asp-page="/Orders/Received">what you sold</a>.</p>
-                }
-            </details>
+                </details>
+            }
+        }
+        else
+        {
+            MeetingSummaryDto firstMeeting = Model.PendingMeetings[0];
+            <p><strong>Meeting request from @firstMeeting.SalespersonName (@firstMeeting.WholesalerName)</strong></p>
+            <p class="hint">@IrishTime.Describe(firstMeeting.ProposedStartUtc) · @firstMeeting.DurationMinutes min</p>
+            <p><a class="btn btn-primary" asp-page="/Meetings/Index">Review meeting requests</a></p>
+            @if (Model.PendingMeetings.Length > 1)
+            {
+                <details>
+                    <summary>+@(Model.PendingMeetings.Length - 1) more pending</summary>
+                    <ul>
+                        @foreach (MeetingSummaryDto otherMeeting in Model.PendingMeetings.Skip(1))
+                        {
+                            <li><a asp-page="/Meetings/Index">Meeting request from @otherMeeting.SalespersonName (@otherMeeting.WholesalerName)</a></li>
+                        }
+                    </ul>
+                </details>
+            }
         }
     </section>
 }

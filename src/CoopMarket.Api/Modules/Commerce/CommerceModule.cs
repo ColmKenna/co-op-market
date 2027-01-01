@@ -18,8 +18,11 @@ internal static class CommerceModule
         builder.Services.AddScoped<ICommerceDirectory>(services => services.GetRequiredService<CommerceProfiles>());
         builder.Services.AddScoped<IMemberDataSource, CommerceData>();
         builder.AddModuleDatabase<CommerceDbContext>(CommerceDbContext.Schema, bundleName: "commerce");
-        builder.Services.AddEveryMinute((services, cancellationToken) =>
-            services.GetRequiredService<AlertSender<CommerceDbContext>>().DeliverAsync(cancellationToken));
+        builder.Services.AddEveryMinute(async (services, cancellationToken) =>
+        {
+            await services.GetRequiredService<Meetings>().ExpirePendingAsync(cancellationToken);
+            await services.GetRequiredService<AlertSender<CommerceDbContext>>().DeliverAsync(cancellationToken);
+        });
         return builder;
     }
 }

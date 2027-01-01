@@ -154,6 +154,10 @@ public sealed class ActivityModel(
             AlertKind.GroupOrderDisputeRaised => $"A dispute was raised on a group order portion · {alert.Title}",
             AlertKind.MeetingRequested => $"{who} sent a meeting request representing {alert.Title}",
             AlertKind.MeetingCancelled => $"{who} cancelled a meeting request for {alert.Title}",
+            AlertKind.MeetingAccepted => $"{who} accepted a meeting request · {alert.Title}",
+            AlertKind.MeetingDeclined => $"{who} declined a meeting request · {alert.Title}",
+            AlertKind.MeetingRescheduled => $"{who} proposed a new meeting time · {alert.Title}",
+            AlertKind.MeetingExpired => $"A meeting request expired · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -228,7 +232,8 @@ public sealed class ActivityModel(
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
                 "/Commerce/Wholesalers",
-            AlertKind.MeetingRequested or AlertKind.MeetingCancelled => "/Meetings/Index",
+            AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
+                or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired => "/Meetings/Index",
             AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
                 AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
                 AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

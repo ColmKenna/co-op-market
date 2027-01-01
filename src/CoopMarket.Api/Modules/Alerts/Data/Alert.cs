@@ -251,7 +251,11 @@ public enum AlertKind
     GroupOrderCompletedSeller = 102,
     GroupOrderDisputeRaised = 103,
     MeetingRequested = 104,
-    MeetingCancelled = 105
+    MeetingCancelled = 105,
+    MeetingAccepted = 106,
+    MeetingDeclined = 107,
+    MeetingRescheduled = 108,
+    MeetingExpired = 109
 }
 
 /// <summary>Something a member should know about.</summary>

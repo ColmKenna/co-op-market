@@ -52,4 +52,44 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.PostAsJsonAsync($"/api/v1/meetings/{id}/cancel", new CancelMeetingInput(reason), token),
             Nothing,
             cancellationToken);
+
+    public Task<ApiResult<Done>> AcceptMeetingAsync(
+        Guid id, bool confirmConflict, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/meetings/{id}/accept", new AcceptMeetingInput(confirmConflict), token),
+            Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<Done>> DeclineMeetingAsync(
+        Guid id, string? reason, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/meetings/{id}/decline", new DeclineMeetingInput(reason), token),
+            Nothing,
+            cancellationToken);
+
+    public Task<ApiResult<string>> RescheduleMeetingAsync(
+        Guid id, RescheduleMeetingInput input, CancellationToken cancellationToken) =>
+        PostJsonRawAsync($"/api/v1/meetings/{id}/reschedule", input, cancellationToken);
+
+    private async Task<ApiResult<string>> PostJsonRawAsync(
+        string path, object body, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using HttpResponseMessage response = await httpClient.PostAsJsonAsync(path, body, cancellationToken);
+            string text = await response.Content.ReadAsStringAsync(cancellationToken);
+            Dictionary<string, string[]>? errors = response.StatusCode == HttpStatusCode.BadRequest && !string.IsNullOrWhiteSpace(text)
+                ? JsonSerializer.Deserialize<Problem>(text)?.Errors
+                : null;
+            return new ApiResult<string>(response.StatusCode, text, errors);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or ExecutionRejectedException)
+        {
+            return new ApiResult<string>(null, null);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ApiResult<string>(null, null);
+        }
+    }
 }

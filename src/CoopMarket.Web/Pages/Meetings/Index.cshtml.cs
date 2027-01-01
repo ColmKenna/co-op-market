@@ -8,9 +8,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace CoopMarket.Web.Pages.Meetings;
 
 [Authorize]
-[RequireCommerceRole(CommerceRole.Salesperson)]
-public sealed class IndexModel(CoopMarketApiClient api, TimeProvider clock) : PageModel
+[RequireCommerceRole(CommerceRole.Salesperson, CommerceRole.Retailer)]
+public sealed class IndexModel(
+    CoopMarketApiClient api, ActiveCommerceSession commerceSession, TimeProvider clock) : PageModel
 {
+    public CommerceRole ActiveRole { get; private set; }
     public MeetingsViewDto? MeetingsView { get; private set; }
     public MeetingRetailerDto[] Retailers { get; private set; } = [];
     public MeetingProductOptionDto[] WholesalerProducts { get; private set; } = [];
@@ -80,7 +82,7 @@ public sealed class IndexModel(CoopMarketApiClient api, TimeProvider clock) : Pa
 
         if (result.Status == HttpStatusCode.Conflict && !string.IsNullOrWhiteSpace(result.Value))
         {
-            ConflictWarning = ParseConflictMessage(result.Value) ??
+            ConflictWarning = ParseJsonProperty(result.Value, "message") ??
                 "This time overlaps an existing confirmed meeting on your calendar. Confirm to proceed anyway.";
             WholesalerId = SelectedWholesalerId;
             await LoadAsync(token);
@@ -104,19 +106,70 @@ public sealed class IndexModel(CoopMarketApiClient api, TimeProvider clock) : Pa
     public async Task<IActionResult> OnPostCancelAsync(Guid id, string? reason, CancellationToken token)
     {
         ApiResult<Done> result = await api.CancelMeetingAsync(id, reason, token);
-        if (result.Status == HttpStatusCode.NoContent)
-            TempData["MeetingStatus"] = "Meeting request cancelled.";
+        TempData[result.Status == HttpStatusCode.NoContent ? "MeetingStatus" : "MeetingError"] =
+            result.Status == HttpStatusCode.NoContent ? "Meeting request cancelled." : "Could not cancel that meeting request.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostAcceptAsync(Guid id, bool confirmConflict, CancellationToken token)
+    {
+        ApiResult<Done> result = await api.AcceptMeetingAsync(id, confirmConflict, token);
+        TempData[result.Status == HttpStatusCode.NoContent ? "MeetingStatus" : "MeetingError"] =
+            result.Status == HttpStatusCode.NoContent
+                ? "Meeting confirmed and added to your calendar."
+                : result.Status == HttpStatusCode.Conflict
+                    ? "This meeting conflicts with an existing confirmed meeting or is no longer open."
+                    : "Could not accept that meeting request.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDeclineAsync(Guid id, string? reason, CancellationToken token)
+    {
+        ApiResult<Done> result = await api.DeclineMeetingAsync(id, reason, token);
+        TempData[result.Status == HttpStatusCode.NoContent ? "MeetingStatus" : "MeetingError"] =
+            result.Status == HttpStatusCode.NoContent ? "Meeting request declined." : "Could not decline that meeting request.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostRescheduleAsync(
+        Guid id, string? alternativeStart, int? durationMinutes, CancellationToken token)
+    {
+        if (!DateTime.TryParse(alternativeStart, out DateTime parsedLocal))
+        {
+            TempData["MeetingError"] = "Enter a valid future date and time to reschedule.";
+            return RedirectToPage();
+        }
+
+        DateTimeOffset proposedUtc = new DateTimeOffset(DateTime.SpecifyKind(parsedLocal, DateTimeKind.Utc));
+        if (proposedUtc <= clock.GetUtcNow())
+        {
+            TempData["MeetingError"] = "Choose a future date and time to reschedule.";
+            return RedirectToPage();
+        }
+
+        ApiResult<string> result = await api.RescheduleMeetingAsync(
+            id, new RescheduleMeetingInput(proposedUtc, durationMinutes), token);
+        if (result.Status == HttpStatusCode.OK)
+        {
+            string? status = result.Value is null ? null : ParseJsonProperty(result.Value, "status");
+            TempData["MeetingStatus"] = string.Equals(status, "Expired", StringComparison.OrdinalIgnoreCase)
+                ? "Maximum reschedule rounds reached. The meeting request has expired."
+                : "Alternative meeting time proposed.";
+        }
         else
-            TempData["MeetingError"] = "Could not cancel that meeting request.";
+        {
+            TempData["MeetingError"] = "Could not propose an alternative time for that meeting.";
+        }
         return RedirectToPage();
     }
 
     private async Task LoadAsync(CancellationToken token)
     {
+        ActiveRole = (await commerceSession.GetAsync(HttpContext, token))?.ActiveRole ?? CommerceRole.Salesperson;
         ApiResult<MeetingsViewDto> viewResult = await api.GetMeetingsAsync(token);
         MeetingsView = viewResult.Value;
 
-        if (MeetingsView is { HasActiveAffiliation: true } view)
+        if (ActiveRole == CommerceRole.Salesperson && MeetingsView is { HasActiveAffiliation: true } view)
         {
             ApiResult<MeetingRetailerPageDto> retailerResult = await api.GetMeetingRetailersAsync(null, token);
             Retailers = retailerResult.Value?.Items ?? [];
@@ -137,12 +190,12 @@ public sealed class IndexModel(CoopMarketApiClient api, TimeProvider clock) : Pa
         }
     }
 
-    private static string? ParseConflictMessage(string json)
+    private static string? ParseJsonProperty(string json, string name)
     {
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("message", out JsonElement message) ? message.GetString() : null;
+            return doc.RootElement.TryGetProperty(name, out JsonElement element) ? element.GetString() : null;
         }
         catch (JsonException)
         {
