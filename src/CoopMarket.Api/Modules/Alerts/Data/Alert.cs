@@ -237,7 +237,9 @@ public enum AlertKind
     BuyingGroupDissolved = 88,
     GroupOfferReceived = 89,
     GroupOfferRevised = 90,
-    BuyingGroupExpired = 91
+    BuyingGroupExpired = 91,
+    GroupVotingOpened = 92,
+    GroupOfferSelected = 93
 }
 
 /// <summary>Something a member should know about.</summary>

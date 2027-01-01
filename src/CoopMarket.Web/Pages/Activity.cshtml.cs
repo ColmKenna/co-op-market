@@ -140,6 +140,8 @@ public sealed class ActivityModel(
             AlertKind.GroupOfferReceived => $"A seller submitted an offer · {alert.Title}",
             AlertKind.GroupOfferRevised => $"A seller revised their offer · {alert.Title}",
             AlertKind.BuyingGroupExpired => $"The buying group expired before reaching its target · {alert.Title}",
+            AlertKind.GroupVotingOpened => $"Seller offers are ready for your vote · {alert.Title}",
+            AlertKind.GroupOfferSelected => $"A winning seller offer was selected · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -186,7 +188,8 @@ public sealed class ActivityModel(
         alert.Kind switch
         {
             AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved
-                or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired => "/BuyingGroups/Details",
+                or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired
+                or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected => "/BuyingGroups/Details",
             AlertKind.BulkPurchaseRequestReceived => "/Products/GroupRequests",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",

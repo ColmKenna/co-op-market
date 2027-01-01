@@ -20,6 +20,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<BulkPurchaseRequest> BulkPurchaseRequests => Set<BulkPurchaseRequest>();
     public DbSet<BulkPurchaseRequestTarget> BulkPurchaseRequestTargets => Set<BulkPurchaseRequestTarget>();
     public DbSet<SellerGroupOffer> SellerGroupOffers => Set<SellerGroupOffer>();
+    public DbSet<BuyingGroupOfferVote> BuyingGroupOfferVotes => Set<BuyingGroupOfferVote>();
     public DbSet<DismissedGroupSuggestion> DismissedGroupSuggestions => Set<DismissedGroupSuggestion>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
@@ -66,6 +67,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             request.Property(r => r.TargetPrice).HasPrecision(12, 2);
             request.HasIndex(r => r.GroupId).IsUnique();
             request.HasIndex(r => new { r.ResponseDeadline, r.Id }).HasFilter("[DeadlineCheckedAtUtc] IS NULL");
+            request.HasIndex(r => new { r.VotingClosesAtUtc, r.Id })
+                .HasFilter("[VotingFinalisedAtUtc] IS NULL AND [VotingClosesAtUtc] IS NOT NULL");
             request.HasOne(r => r.Group).WithOne().HasForeignKey<BulkPurchaseRequest>(r => r.GroupId).OnDelete(DeleteBehavior.Cascade);
             request.ToTable(table => table.HasCheckConstraint(
                 "CK_BulkPurchaseRequests_Values",
@@ -89,6 +92,12 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             offer.ToTable(table => table.HasCheckConstraint(
                 "CK_SellerGroupOffers_Values",
                 "[UnitPrice] > 0 AND [MinQuantity] >= 1 AND [MaxQuantity] >= [MinQuantity] AND [Revision] >= 1"));
+        });
+        model.Entity<BuyingGroupOfferVote>(vote =>
+        {
+            vote.HasKey(v => new { v.RequestId, v.MemberId });
+            vote.HasIndex(v => v.MemberId);
+            vote.HasOne(v => v.Request).WithMany(r => r.Votes).HasForeignKey(v => v.RequestId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<DismissedGroupSuggestion>(dismissed =>
         {

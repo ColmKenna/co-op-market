@@ -76,6 +76,8 @@ internal static class AlertEmailContent
             AlertKind.GroupOfferReceived or
             AlertKind.GroupOfferRevised or
             AlertKind.BuyingGroupExpired or
+            AlertKind.GroupVotingOpened or
+            AlertKind.GroupOfferSelected or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -205,6 +207,8 @@ internal static class AlertEmailContent
         AlertKind.GroupOfferReceived => $"A seller submitted an offer · {title}",
         AlertKind.GroupOfferRevised => $"A seller revised their offer · {title}",
         AlertKind.BuyingGroupExpired => $"The buying group expired before reaching its target · {title}",
+        AlertKind.GroupVotingOpened => $"Seller offers are ready for your vote · {title}",
+        AlertKind.GroupOfferSelected => $"A winning seller offer was selected · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -231,7 +235,8 @@ internal static class AlertEmailContent
     private static string PathFor(AlertKind kind, Guid subjectId) => kind switch
     {
         AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved
-            or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired => $"/buying-groups/{subjectId}",
+            or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired
+            or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected => $"/buying-groups/{subjectId}",
         AlertKind.BulkPurchaseRequestReceived => "/products/group-requests",
         AlertKind.BackInStock => $"/catalogue/{subjectId}",
         AlertKind.LowStock => $"/products/{subjectId}/inventory",

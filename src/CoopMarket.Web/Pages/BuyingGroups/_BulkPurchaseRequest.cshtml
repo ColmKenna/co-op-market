@@ -21,31 +21,94 @@
     </p>
     @if (details.Offers is { Length: > 0 } offers)
     {
+        var voting = details.Voting;
         <h3>Seller offers</h3>
+        @if (voting?.CanOpenVotingEarly == true)
+        {
+            <form method="post" asp-page-handler="OpenVoting" asp-route-id="@group.Id" asp-fragment="bulk-request">
+                <button type="submit" class="btn btn-primary">Open voting on offers</button>
+            </form>
+        }
+        @if (voting is { VotingOpen: true })
+        {
+            <p class="hint">
+                @if (voting.IsSingleOfferReview)
+                {
+                    @:Single-offer review window (48 hours). Respond before @(voting.VotingClosesAtUtc is { } closes ? IrishTime.Describe(closes) : "the deadline").
+                }
+                else
+                {
+                    @:Voting is open until @(voting.VotingClosesAtUtc is { } closes ? IrishTime.Describe(closes) : "the deadline"). @voting.TieBreakerRule
+                }
+            </p>
+        }
         <div class="table-wrap">
             <table>
                 <thead>
                     <tr>
                         <th scope="col">Seller</th>
+                        <th scope="col">Rating</th>
                         <th scope="col">Unit price</th>
+                        <th scope="col">Est. your cost</th>
                         <th scope="col">Quantity range</th>
                         <th scope="col">Delivery timeline</th>
                         <th scope="col">Offer expires</th>
                         <th scope="col">Target price</th>
                         <th scope="col">Notes</th>
+                        @if (offers.Any(o => o.VoteCount.HasValue))
+                        {
+                            <th scope="col">Votes</th>
+                        }
+                        @if (voting is { VotingOpen: true })
+                        {
+                            <th scope="col">Your choice</th>
+                        }
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var offer in offers)
                     {
+                        bool myChoice = voting?.MyVoteOfferId == offer.Id;
                         <tr>
-                            <td>@offer.SellerName@(offer.Revision > 1 ? $" (rev {offer.Revision})" : "")</td>
+                            <td>
+                                @offer.SellerName@(offer.Revision > 1 ? $" (rev {offer.Revision})" : "")
+                                @if (offer.IsWinningOffer)
+                                {
+                                    <span class="badge">Winning offer</span>
+                                }
+                            </td>
+                            <td>@(offer.SellerRating is { } rating ? $"{rating:0.0}/5 ({offer.SellerRatingCount})" : "No ratings")</td>
                             <td>€@offer.UnitPrice.ToString("0.00")</td>
+                            <td>@(offer.EstimatedIndividualCost is { } est ? $"€{est:0.00}" : "—")</td>
                             <td>@offer.MinQuantity–@offer.MaxQuantity</td>
                             <td>@offer.DeliveryTimeline</td>
                             <td>@offer.ExpiryDate.ToString("d MMM yyyy")</td>
                             <td>@(offer.MeetsTargetPrice switch { true => "Meets target", false => "Above target", _ => "—" })</td>
                             <td>@(offer.Notes ?? "—")</td>
+                            @if (offers.Any(o => o.VoteCount.HasValue))
+                            {
+                                <td>@(offer.VoteCount?.ToString() ?? "—")</td>
+                            }
+                            @if (voting is { VotingOpen: true })
+                            {
+                                <td>
+                                    @if (voting.IsSingleOfferReview)
+                                    {
+                                        <form method="post" asp-page-handler="RespondSingleOffer" asp-route-id="@group.Id" asp-fragment="bulk-request" class="actions">
+                                            <input type="hidden" name="offerId" value="@offer.Id" />
+                                            <button type="submit" name="accept" value="true" class="btn @(voting.MyVoteAccepted == true ? "btn-primary" : "btn-secondary")">Accept</button>
+                                            <button type="submit" name="accept" value="false" class="btn @(voting.MyVoteAccepted == false ? "btn-primary" : "btn-secondary")">Reject</button>
+                                        </form>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" asp-page-handler="Vote" asp-route-id="@group.Id" asp-fragment="bulk-request">
+                                            <input type="hidden" name="offerId" value="@offer.Id" />
+                                            <button type="submit" class="btn @(myChoice ? "btn-primary" : "btn-secondary")">@(myChoice ? "Your vote" : "Vote")</button>
+                                        </form>
+                                    }
+                                </td>
+                            }
                         </tr>
                     }
                 </tbody>

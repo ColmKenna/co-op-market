@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101101628_AddGroupSuggestionMatching";
+    public override string LastMigrationId => "20270101112738_AddGroupOfferVoting";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -79,6 +79,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("GroupId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<bool>("IsSingleOfferReview")
+                    .HasColumnType("bit");
+
                 b.Property<int>("MemberCount")
                     .HasColumnType("int");
 
@@ -103,6 +106,18 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(12, 2)
                     .HasColumnType("decimal(12,2)");
 
+                b.Property<DateTimeOffset?>("VotingClosesAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("VotingFinalisedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("VotingOpenedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("WinningOfferId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.HasKey("Id");
 
                 b.HasIndex("GroupId")
@@ -110,6 +125,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("ResponseDeadline", "Id")
                     .HasFilter("[DeadlineCheckedAtUtc] IS NULL");
+
+                b.HasIndex("VotingClosesAtUtc", "Id")
+                    .HasFilter("[VotingFinalisedAtUtc] IS NULL AND [VotingClosesAtUtc] IS NOT NULL");
 
                 b.ToTable("BulkPurchaseRequests", "catalogue", t =>
                     {
@@ -280,6 +298,30 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("GroupId", "Id");
 
                 b.ToTable("BuyingGroupMessages", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupOfferVote", b =>
+            {
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<bool?>("Accepted")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset>("CastAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("OfferId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("RequestId", "MemberId");
+
+                b.HasIndex("MemberId");
+
+                b.ToTable("BuyingGroupOfferVotes", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
@@ -647,8 +689,14 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("ExpiryDate")
                     .HasColumnType("date");
 
+                b.Property<int>("FinalVoteCount")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("GroupId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<bool>("IsWinningOffer")
+                    .HasColumnType("bit");
 
                 b.Property<int>("MaxQuantity")
                     .HasColumnType("int");
@@ -741,6 +789,17 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("GroupId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupOfferVote", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "Request")
+                    .WithMany("Votes")
+                    .HasForeignKey("RequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Request");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Category", b =>
@@ -847,6 +906,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Offers");
 
                 b.Navigation("Targets");
+
+                b.Navigation("Votes");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", b =>

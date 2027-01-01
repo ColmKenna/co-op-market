@@ -44,6 +44,12 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> DismissGroupSuggestionAsync(Guid id, CancellationToken token) =>
         SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/dismiss", null, ct), Nothing, token);
 
+    public Task<ApiResult<Done>> OpenGroupVotingAsync(Guid id, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/voting/open", null, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> VoteGroupOfferAsync(Guid id, VoteOfferInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync($"{Groups}/{id}/vote", input, ct), Nothing, token);
+
     public Task<ApiResult<SellerGroupRequestPageDto>> SellerGroupRequestsAsync(CancellationToken token) =>
         SendAsync<SellerGroupRequestPageDto>(
             ct => httpClient.GetAsync("/api/v1/catalogue/me/group-requests", ct), token);

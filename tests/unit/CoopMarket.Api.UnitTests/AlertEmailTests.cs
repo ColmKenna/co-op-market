@@ -79,6 +79,8 @@ public sealed class AlertEmailTests
     [InlineData(AlertKind.GroupOfferReceived, "A seller submitted an offer · Food club", "/buying-groups/")]
     [InlineData(AlertKind.GroupOfferRevised, "A seller revised their offer · Food club", "/buying-groups/")]
     [InlineData(AlertKind.BuyingGroupExpired, "The buying group expired before reaching its target · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupVotingOpened, "Seller offers are ready for your vote · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOfferSelected, "A winning seller offer was selected · Food club", "/buying-groups/")]
     public void Should_RouteBulkPurchaseAlertsToBusinessGroup(AlertKind kind, string expectedSubject, string expectedPath)
     {
         Guid subjectId = Guid.NewGuid();

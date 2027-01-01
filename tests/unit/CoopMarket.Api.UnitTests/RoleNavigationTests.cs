@@ -90,6 +90,8 @@ public sealed class RoleNavigationTests
     [InlineData(AlertKind.GroupOfferReceived, "/BuyingGroups/Details", "A seller submitted an offer · Food club")]
     [InlineData(AlertKind.GroupOfferRevised, "/BuyingGroups/Details", "A seller revised their offer · Food club")]
     [InlineData(AlertKind.BuyingGroupExpired, "/BuyingGroups/Details", "The buying group expired before reaching its target · Food club")]
+    [InlineData(AlertKind.GroupVotingOpened, "/BuyingGroups/Details", "Seller offers are ready for your vote · Food club")]
+    [InlineData(AlertKind.GroupOfferSelected, "/BuyingGroups/Details", "A winning seller offer was selected · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

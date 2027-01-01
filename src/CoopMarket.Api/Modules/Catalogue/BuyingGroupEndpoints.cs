@@ -6,6 +6,7 @@ using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Pagination;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
@@ -73,6 +74,8 @@ internal static class BuyingGroupEndpoints
         groups.MapPost("/{id:guid}/bulk-request/reopen", ReopenRequestAsync);
         groups.MapPost("/{id:guid}/dissolve", DissolveAsync);
         groups.MapPost("/{id:guid}/dismiss", DismissSuggestionAsync);
+        groups.MapPost("/{id:guid}/voting/open", OpenVotingAsync);
+        groups.MapPut("/{id:guid}/vote", VoteAsync);
         groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
@@ -104,7 +107,7 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> ShowAsync(Guid id, long? before, ClaimsPrincipal user, IMemberDirectory members, MemberProfiles profiles,
-        CatalogueDbContext db, ICommerceDirectory commerce, IConfiguration configuration, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, ICommerceDirectory commerce, IRatings ratings, IConfiguration configuration, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
@@ -114,7 +117,7 @@ internal static class BuyingGroupEndpoints
             return Results.NotFound();
         var membership = group.IsMember ? await db.BuyingGroupMembers.AsNoTracking()
             .Where(m => m.GroupId == id && m.MemberId == member.Id)
-            .Select(m => new { m.Group.OrganiserId, m.PreferredProducts, m.PendingAction, m.ActionDueOn })
+            .Select(m => new { m.Group.OrganiserId, m.Quantity, m.PreferredProducts, m.PendingAction, m.ActionDueOn })
             .SingleOrDefaultAsync(token) : null;
         BulkPurchaseRequestSummary? bulkRequest = membership is null ? null : await db.BulkPurchaseRequests.AsNoTracking()
             .Where(r => r.GroupId == id)
@@ -135,32 +138,87 @@ internal static class BuyingGroupEndpoints
                 r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.NoResponse)))
             .SingleOrDefaultAsync(token);
         GroupOfferSummary[] offers = [];
+        GroupVotingSummary? voting = null;
         if (membership is not null && bulkRequest is not null)
         {
+            var voteState = await db.BulkPurchaseRequests.AsNoTracking()
+                .Where(r => r.Id == bulkRequest.Id)
+                .Select(r => new
+                {
+                    r.VotingOpenedAtUtc,
+                    r.VotingClosesAtUtc,
+                    r.IsSingleOfferReview,
+                    r.WinningOfferId,
+                    r.VotingFinalisedAtUtc
+                })
+                .SingleAsync(token);
             var rawOffers = await db.SellerGroupOffers.AsNoTracking()
                 .Where(o => o.RequestId == bulkRequest.Id)
                 .OrderBy(o => o.UnitPrice)
                 .ThenBy(o => o.Id)
                 .ToArrayAsync(token);
+            var myVote = await db.BuyingGroupOfferVotes.AsNoTracking()
+                .Where(v => v.RequestId == bulkRequest.Id && v.MemberId == member.Id)
+                .Select(v => new { v.OfferId, v.Accepted })
+                .SingleOrDefaultAsync(token);
+            bool votingOpen = voteState.VotingOpenedAtUtc is not null &&
+                              voteState.VotingFinalisedAtUtc is null &&
+                              voteState.VotingClosesAtUtc is { } closes &&
+                              clock.GetUtcNow() < closes;
+            bool showVotes = voteState.VotingFinalisedAtUtc is not null || group.IsOrganiser;
+            Dictionary<Guid, int> liveCounts = [];
+            if (showVotes && rawOffers.Length > 0 && voteState.VotingFinalisedAtUtc is null)
+            {
+                liveCounts = await db.BuyingGroupOfferVotes.AsNoTracking()
+                    .Where(v => v.RequestId == bulkRequest.Id && (v.Accepted == null || v.Accepted == true))
+                    .GroupBy(v => v.OfferId)
+                    .ToDictionaryAsync(g => g.Key, g => g.Count(), token);
+            }
             if (rawOffers.Length > 0)
             {
-                var visible = await commerce.VisibleSellersAsync([.. rawOffers.Select(o => o.BusinessId).Distinct()], token);
+                Guid[] businessIds = [.. rawOffers.Select(o => o.BusinessId).Distinct()];
+                var visible = await commerce.VisibleSellersAsync(businessIds, token);
+                var ratingSummaries = await ratings.SummarizeSellersAsync(businessIds, token);
                 var names = visible.ToDictionary(s => (s.Id, s.Role), s => s.Name);
-                offers = [.. rawOffers.Select(o => new GroupOfferSummary(
-                    o.Id,
-                    o.BusinessId,
-                    names.GetValueOrDefault((o.BusinessId, o.SellerRole)) ?? "Seller",
-                    o.SellerRole,
-                    o.UnitPrice,
-                    o.MinQuantity,
-                    o.MaxQuantity,
-                    o.DeliveryTimeline,
-                    o.ExpiryDate,
-                    o.Notes,
-                    o.Revision,
-                    o.UpdatedAtUtc,
-                    bulkRequest.TargetPrice is { } target ? o.UnitPrice <= target : null))];
+                offers = [.. rawOffers.Select(o =>
+                {
+                    var sellerRating = ratingSummaries.GetValueOrDefault((o.BusinessId, o.SellerRole));
+                    int? voteCount = !showVotes
+                        ? null
+                        : voteState.VotingFinalisedAtUtc is not null
+                            ? o.FinalVoteCount
+                            : liveCounts.GetValueOrDefault(o.Id);
+                    return new GroupOfferSummary(
+                        o.Id,
+                        o.BusinessId,
+                        names.GetValueOrDefault((o.BusinessId, o.SellerRole)) ?? "Seller",
+                        o.SellerRole,
+                        o.UnitPrice,
+                        o.MinQuantity,
+                        o.MaxQuantity,
+                        o.DeliveryTimeline,
+                        o.ExpiryDate,
+                        o.Notes,
+                        o.Revision,
+                        o.UpdatedAtUtc,
+                        bulkRequest.TargetPrice is { } target ? o.UnitPrice <= target : null,
+                        sellerRating?.Average,
+                        sellerRating?.Count ?? 0,
+                        decimal.Round(o.UnitPrice * membership.Quantity, 2),
+                        voteCount,
+                        o.IsWinningOffer);
+                })];
             }
+            voting = new GroupVotingSummary(
+                votingOpen,
+                voteState.IsSingleOfferReview,
+                voteState.VotingClosesAtUtc,
+                voteState.WinningOfferId,
+                myVote?.OfferId,
+                myVote?.Accepted,
+                BulkPurchaseRequests.TieBreakerRule,
+                group.IsOrganiser && group.Status == nameof(BuyingGroupStatus.Negotiating) &&
+                    voteState.VotingOpenedAtUtc is null && rawOffers.Length >= 2);
         }
         bool open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock);
         string? supportEmail = group.IsOrganiser &&
@@ -178,7 +236,8 @@ internal static class BuyingGroupEndpoints
             PendingAction = membership?.PendingAction?.ToString(),
             membership?.ActionDueOn,
             BulkRequest = bulkRequest,
-            Offers = offers
+            Offers = offers,
+            Voting = voting
         });
     }
 
@@ -428,9 +487,12 @@ internal static class BuyingGroupEndpoints
                     return Results.Forbid();
                 var request = await db.BulkPurchaseRequests
                     .Include(r => r.Targets)
+                    .Include(r => r.Votes)
                     .SingleOrDefaultAsync(r => r.GroupId == id, token);
                 if (request is not { NoOffersPrompted: true })
                     return Results.Conflict();
+                if (request.Votes.Count > 0)
+                    db.BuyingGroupOfferVotes.RemoveRange(request.Votes);
                 BulkPurchaseRequests.StageReopen(
                     db,
                     group,
@@ -448,6 +510,97 @@ internal static class BuyingGroupEndpoints
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
             await alerts.DeliverAsync(token);
         return result;
+    }
+
+    private static async Task<IResult> OpenVotingAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
+        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        IResult result = await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Negotiating,
+            async group =>
+            {
+                if (group.OrganiserId != member.Id)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Offers)
+                    .SingleOrDefaultAsync(r => r.GroupId == id, token);
+                if (request is null || request.VotingOpenedAtUtc is not null || request.Offers.Count < 2)
+                    return Results.Conflict();
+                await BulkPurchaseRequests.OpenVotingAsync(db, group, request, isSingleOffer: false, clock, token);
+                return null;
+            },
+            token);
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
+    }
+
+    private static async Task<IResult> VoteAsync(Guid id, VoteOfferInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        if (input.OfferId == Guid.Empty)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["offerId"] = ["Choose an offer."] });
+
+        return await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Negotiating,
+            async group =>
+            {
+                var membership = await db.BuyingGroupMembers.SingleOrDefaultAsync(
+                    m => m.GroupId == id && m.MemberId == member.Id, token);
+                if (membership is null)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Offers)
+                    .SingleOrDefaultAsync(r => r.GroupId == id, token);
+                DateTimeOffset now = clock.GetUtcNow();
+                if (request is null || request.VotingOpenedAtUtc is null || request.VotingFinalisedAtUtc is not null ||
+                    request.VotingClosesAtUtc is not { } closesAt || now >= closesAt)
+                    return Results.Conflict();
+                if (!request.Offers.Any(o => o.Id == input.OfferId))
+                    return Results.NotFound();
+                if (request.IsSingleOfferReview && input.Accept is null)
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["accept"] = ["Choose whether to accept or reject this offer."]
+                    });
+
+                BuyingGroupOfferVote? existing = await db.BuyingGroupOfferVotes.SingleOrDefaultAsync(
+                    v => v.RequestId == request.Id && v.MemberId == member.Id, token);
+                if (existing is null)
+                {
+                    db.BuyingGroupOfferVotes.Add(new BuyingGroupOfferVote
+                    {
+                        RequestId = request.Id,
+                        MemberId = member.Id,
+                        OfferId = input.OfferId,
+                        Accepted = request.IsSingleOfferReview ? input.Accept : null,
+                        CastAtUtc = now
+                    });
+                }
+                else
+                {
+                    existing.OfferId = input.OfferId;
+                    existing.Accepted = request.IsSingleOfferReview ? input.Accept : null;
+                    existing.CastAtUtc = now;
+                }
+
+                if (membership.PendingAction == BuyingGroupAction.Vote)
+                {
+                    membership.PendingAction = null;
+                    membership.ActionDueOn = null;
+                }
+                return null;
+            },
+            token);
     }
 
     private static async Task<IResult> DissolveAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,

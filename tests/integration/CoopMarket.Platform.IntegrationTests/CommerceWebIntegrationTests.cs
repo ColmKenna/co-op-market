@@ -968,6 +968,53 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderOfferVotingAndSingleOfferReviewControls()
+    {
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string offerId = "66666666-6666-6666-6666-666666666666";
+        const string link = "/buying-groups/" + groupId;
+        const string endpoint = "/api/v1" + link;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, $$"""
+                    {"group":{"id":"{{groupId}}","name":"Vote club","focus":"Carrots","scope":"Cork","targetSize":2,
+                      "memberCount":2,"deadline":"2027-01-20","isMember":true,"isOrganiser":true,"status":"Negotiating"},
+                     "open":false,"preferredProducts":[],
+                     "bulkRequest":{"id":"55555555-5555-5555-5555-555555555555","combinedQuantity":6,"memberCount":2,
+                      "scope":"Cork","targetPrice":8.00,"sentAtUtc":"2027-01-01T10:00:00Z","responseDeadline":"2027-01-08",
+                      "round":1,"noOffersPrompted":false,"targetedSellerCount":2,"pendingSellerCount":0,
+                      "respondedSellerCount":2,"declinedSellerCount":0,"noResponseSellerCount":0},
+                     "offers":[{"id":"{{offerId}}","businessId":"11111111-1111-1111-1111-111111111111",
+                      "sellerName":"Emerald Growers","sellerRole":"Wholesaler","unitPrice":7.50,"minQuantity":2,"maxQuantity":20,
+                      "deliveryTimeline":"2 days","expiryDate":"2027-01-15","notes":"Fresh","revision":1,
+                      "updatedAtUtc":"2027-01-01T10:05:00Z","meetsTargetPrice":true,"sellerRating":4.8,"sellerRatingCount":5,
+                      "estimatedIndividualCost":22.50,"voteCount":1,"isWinningOffer":false}],
+                     "voting":{"votingOpen":true,"isSingleOfferReview":false,"votingClosesAtUtc":"2027-01-04T10:00:00Z",
+                      "winningOfferId":null,"myVoteOfferId":null,"myVoteAccepted":null,
+                      "tieBreakerRule":"Ties are automatically broken in favour of the offer with the lowest unit price.",
+                      "canOpenVotingEarly":false} }
+                    """),
+                [endpoint + "/vote"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "4.8/5 (5)", "22.50", "lowest unit price", "Votes", "Vote" })
+            Assert.Contains(text, html);
+
+        using var voteResp = await SendFormAsync(client, cookies, link + "?handler=Vote", new()
+        {
+            ["offerId"] = offerId, ["__RequestVerificationToken"] = ExtractToken(html)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, voteResp.StatusCode);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

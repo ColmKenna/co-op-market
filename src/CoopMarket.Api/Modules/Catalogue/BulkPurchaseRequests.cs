@@ -51,7 +51,24 @@ internal sealed record GroupOfferSummary(
     string? Notes,
     int Revision,
     DateTimeOffset UpdatedAtUtc,
-    bool? MeetsTargetPrice);
+    bool? MeetsTargetPrice,
+    decimal? SellerRating = null,
+    int SellerRatingCount = 0,
+    decimal? EstimatedIndividualCost = null,
+    int? VoteCount = null,
+    bool IsWinningOffer = false);
+
+internal sealed record GroupVotingSummary(
+    bool VotingOpen,
+    bool IsSingleOfferReview,
+    DateTimeOffset? VotingClosesAtUtc,
+    Guid? WinningOfferId,
+    Guid? MyVoteOfferId,
+    bool? MyVoteAccepted,
+    string TieBreakerRule,
+    bool CanOpenVotingEarly);
+
+internal sealed record VoteOfferInput(Guid OfferId, bool? Accept = null);
 
 internal sealed record SubmitGroupOfferInput(
     decimal UnitPrice,
@@ -240,6 +257,10 @@ internal sealed class BulkPurchaseRequests(
         return request;
     }
 
+    internal const string TieBreakerRule = "Ties are automatically broken in favour of the offer with the lowest unit price.";
+    internal const int MultiOfferVotingHours = 72;
+    internal const int SingleOfferReviewHours = 48;
+
     internal static void StageReopen(
         CatalogueDbContext db,
         BuyingGroup group,
@@ -270,6 +291,11 @@ internal sealed class BulkPurchaseRequests(
         request.SentAtUtc = now;
         request.DeadlineCheckedAtUtc = null;
         request.NoOffersPrompted = false;
+        request.VotingOpenedAtUtc = null;
+        request.VotingClosesAtUtc = null;
+        request.VotingFinalisedAtUtc = null;
+        request.IsSingleOfferReview = false;
+        request.WinningOfferId = null;
         request.Round++;
 
         HashSet<Guid> ownersToAlert = [];
@@ -345,12 +371,183 @@ internal sealed class BulkPurchaseRequests(
                 token.ThrowIfCancellationRequested();
                 await CheckSingleDeadlineAsync(groupId, today, token);
             }
+
+            await CheckVotingDeadlinesAsync(token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
             db.ChangeTracker.Clear();
             logger.LogWarning(error, "Bulk purchase request deadlines will be checked again next minute");
         }
+    }
+
+    internal async Task CheckVotingDeadlinesAsync(CancellationToken token)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        Guid[] groupIds = await db.BulkPurchaseRequests.AsNoTracking()
+            .Where(r => r.VotingFinalisedAtUtc == null &&
+                        r.VotingClosesAtUtc != null &&
+                        r.VotingClosesAtUtc <= now &&
+                        r.Group.Status == BuyingGroupStatus.Negotiating)
+            .OrderBy(r => r.VotingClosesAtUtc)
+            .ThenBy(r => r.Id)
+            .Select(r => r.GroupId)
+            .Take(DeadlineBatchSize)
+            .ToArrayAsync(token);
+
+        foreach (Guid groupId in groupIds)
+        {
+            token.ThrowIfCancellationRequested();
+            await FinaliseVotingSingleAsync(groupId, token);
+        }
+    }
+
+    private Task FinaliseVotingSingleAsync(Guid groupId, CancellationToken token) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(token);
+            var group = await db.BuyingGroups
+                .FromSql($"SELECT * FROM [catalogue].[BuyingGroups] WITH (UPDLOCK) WHERE Id = {groupId}")
+                .SingleOrDefaultAsync(token);
+            if (group is not { Status: BuyingGroupStatus.Negotiating })
+                return;
+
+            var request = await db.BulkPurchaseRequests
+                .Include(r => r.Offers)
+                .Include(r => r.Votes)
+                .SingleOrDefaultAsync(r => r.GroupId == groupId, token);
+            DateTimeOffset now = clock.GetUtcNow();
+            if (request is not { VotingFinalisedAtUtc: null, VotingClosesAtUtc: { } closesAt } || closesAt > now)
+                return;
+
+            var members = await db.BuyingGroupMembers.Where(m => m.GroupId == groupId).ToListAsync(token);
+            foreach (BuyingGroupMember member in members)
+            {
+                member.PendingAction = null;
+                member.ActionDueOn = null;
+            }
+
+            request.VotingFinalisedAtUtc = now;
+            if (request.IsSingleOfferReview)
+            {
+                SellerGroupOffer? single = request.Offers.FirstOrDefault();
+                int acceptedCount = request.Votes.Count(v => v.Accepted == true && (single is null || v.OfferId == single.Id));
+                if (single is null || acceptedCount == 0)
+                {
+                    request.NoOffersPrompted = true;
+                    GroupFeed.Record(
+                        db,
+                        group.Id,
+                        "No members accepted the offer within the 48-hour review window. The organiser can extend the deadline, adjust the target price, or dissolve the group.",
+                        clock);
+                    foreach (BuyingGroupMember member in members)
+                    {
+                        db.OutgoingAlerts.Add(new OutgoingAlert
+                        {
+                            MemberId = member.MemberId,
+                            Kind = AlertKind.BulkPurchaseNoOffers,
+                            SubjectId = group.Id,
+                            Title = group.Name,
+                            CreatedAtUtc = now
+                        });
+                    }
+                }
+                else
+                {
+                    single.IsWinningOffer = true;
+                    single.FinalVoteCount = acceptedCount;
+                    request.WinningOfferId = single.Id;
+                    group.Status = BuyingGroupStatus.Committed;
+                    GroupFeed.Record(
+                        db,
+                        group.Id,
+                        $"Offer of €{single.UnitPrice:0.00} per unit was accepted by {acceptedCount} {(acceptedCount == 1 ? "member" : "members")}.",
+                        clock);
+                    QueueOfferSelectedAlerts(db, members, group, now);
+                }
+            }
+            else if (request.Offers.Count > 0)
+            {
+                var tally = request.Votes.GroupBy(v => v.OfferId).ToDictionary(g => g.Key, g => g.Count());
+                foreach (SellerGroupOffer offer in request.Offers)
+                    offer.FinalVoteCount = tally.GetValueOrDefault(offer.Id);
+
+                int topVotes = request.Offers.Max(o => o.FinalVoteCount);
+                bool tied = request.Offers.Count(o => o.FinalVoteCount == topVotes) > 1;
+                SellerGroupOffer winner = request.Offers
+                    .OrderByDescending(o => o.FinalVoteCount)
+                    .ThenBy(o => o.UnitPrice)
+                    .ThenBy(o => o.Id)
+                    .First();
+                winner.IsWinningOffer = true;
+                request.WinningOfferId = winner.Id;
+                group.Status = BuyingGroupStatus.Committed;
+                string tieNote = tied ? " Tie broken in favour of the lowest unit price." : "";
+                GroupFeed.Record(
+                    db,
+                    group.Id,
+                    $"Voting closed. Winning offer: €{winner.UnitPrice:0.00} per unit ({winner.FinalVoteCount} {(winner.FinalVoteCount == 1 ? "vote" : "votes")}).{tieNote}",
+                    clock);
+                QueueOfferSelectedAlerts(db, members, group, now);
+            }
+
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+        });
+
+    private static void QueueOfferSelectedAlerts(
+        CatalogueDbContext db, IEnumerable<BuyingGroupMember> members, BuyingGroup group, DateTimeOffset now)
+    {
+        foreach (BuyingGroupMember member in members)
+        {
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = member.MemberId,
+                Kind = AlertKind.GroupOfferSelected,
+                SubjectId = group.Id,
+                Title = group.Name,
+                CreatedAtUtc = now
+            });
+        }
+    }
+
+    internal static async Task OpenVotingAsync(
+        CatalogueDbContext db,
+        BuyingGroup group,
+        BulkPurchaseRequest request,
+        bool isSingleOffer,
+        TimeProvider clock,
+        CancellationToken token)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset closesAt = now.AddHours(isSingleOffer ? SingleOfferReviewHours : MultiOfferVotingHours);
+        request.IsSingleOfferReview = isSingleOffer;
+        request.VotingOpenedAtUtc = now;
+        request.VotingClosesAtUtc = closesAt;
+        request.VotingFinalisedAtUtc = null;
+        request.WinningOfferId = null;
+
+        DateOnly dueOn = Ireland.Day(closesAt);
+        var members = await db.BuyingGroupMembers.Where(m => m.GroupId == group.Id).ToListAsync(token);
+        foreach (BuyingGroupMember member in members)
+        {
+            member.PendingAction = BuyingGroupAction.Vote;
+            member.ActionDueOn = dueOn;
+            db.OutgoingAlerts.Add(new OutgoingAlert
+            {
+                MemberId = member.MemberId,
+                Kind = AlertKind.GroupVotingOpened,
+                SubjectId = group.Id,
+                Title = group.Name,
+                CreatedAtUtc = now
+            });
+        }
+
+        string message = isSingleOffer
+            ? $"One seller offer was received. Members have 48 hours (until {dueOn:d MMM yyyy}) to accept or reject it."
+            : $"Voting is now open on seller offers until {dueOn:d MMM yyyy}. {TieBreakerRule}";
+        GroupFeed.Record(db, group.Id, message, clock);
     }
 
     private Task CheckSingleDeadlineAsync(Guid groupId, DateOnly today, CancellationToken token) =>
@@ -366,6 +563,7 @@ internal sealed class BulkPurchaseRequests(
 
             var request = await db.BulkPurchaseRequests
                 .Include(r => r.Targets)
+                .Include(r => r.Offers)
                 .SingleOrDefaultAsync(r => r.GroupId == groupId, token);
             if (request is not { DeadlineCheckedAtUtc: null } || request.ResponseDeadline >= today)
                 return;
@@ -382,7 +580,7 @@ internal sealed class BulkPurchaseRequests(
 
             request.DeadlineCheckedAtUtc = now;
             bool anyOffers = request.Targets.Any(t => t.Status == BulkPurchaseTargetStatus.Responded);
-            if (!anyOffers)
+            if (!anyOffers && request.Offers.Count == 0)
             {
                 request.NoOffersPrompted = true;
                 GroupFeed.Record(
@@ -405,6 +603,14 @@ internal sealed class BulkPurchaseRequests(
                         CreatedAtUtc = now
                     });
                 }
+            }
+            else if (request.Offers.Count == 1 && request.VotingOpenedAtUtc is null)
+            {
+                await OpenVotingAsync(db, group, request, isSingleOffer: true, clock, token);
+            }
+            else if (request.Offers.Count >= 2 && request.VotingOpenedAtUtc is null)
+            {
+                await OpenVotingAsync(db, group, request, isSingleOffer: false, clock, token);
             }
             else
             {
@@ -595,6 +801,8 @@ internal sealed class BulkPurchaseRequests(
             }
             else
             {
+                if (request.VotingFinalisedAtUtc is not null || (request.VotingClosesAtUtc is { } closes && now >= closes))
+                    return Results.Conflict();
                 existing.UnitPrice = input.UnitPrice;
                 existing.MinQuantity = input.MinQuantity;
                 existing.MaxQuantity = input.MaxQuantity;

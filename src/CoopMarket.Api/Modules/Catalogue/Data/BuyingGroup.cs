@@ -65,8 +65,14 @@ internal sealed class BulkPurchaseRequest
     public DateOnly ResponseDeadline { get; set; }
     public DateTimeOffset? DeadlineCheckedAtUtc { get; set; }
     public bool NoOffersPrompted { get; set; }
+    public DateTimeOffset? VotingOpenedAtUtc { get; set; }
+    public DateTimeOffset? VotingClosesAtUtc { get; set; }
+    public bool IsSingleOfferReview { get; set; }
+    public Guid? WinningOfferId { get; set; }
+    public DateTimeOffset? VotingFinalisedAtUtc { get; set; }
     public List<BulkPurchaseRequestTarget> Targets { get; } = [];
     public List<SellerGroupOffer> Offers { get; } = [];
+    public List<BuyingGroupOfferVote> Votes { get; } = [];
 }
 
 internal sealed class BulkPurchaseRequestTarget
@@ -101,6 +107,19 @@ internal sealed class SellerGroupOffer
     public DateTimeOffset SubmittedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public int Revision { get; set; } = 1;
+    public bool IsWinningOffer { get; set; }
+    public int FinalVoteCount { get; set; }
+}
+
+internal sealed class BuyingGroupOfferVote
+{
+    public Guid RequestId { get; init; }
+    public BulkPurchaseRequest Request { get; init; } = null!;
+    public Guid MemberId { get; init; }
+    public Guid OfferId { get; set; }
+    // Used in single-offer 48-hour accept/reject review; null for multi-offer votes.
+    public bool? Accepted { get; set; }
+    public DateTimeOffset CastAtUtc { get; set; }
 }
 
 internal sealed class DismissedGroupSuggestion

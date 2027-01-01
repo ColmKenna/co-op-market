@@ -175,6 +175,52 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
         return RedirectToPage(new { id });
     }
 
+    public async Task<IActionResult> OnPostOpenVotingAsync(Guid id, CancellationToken token)
+    {
+        var result = await api.OpenGroupVotingAsync(id, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = "Voting is now open on seller offers.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "Voting cannot be opened right now."
+                : "Unable to open voting. Try again.";
+        return RedirectToPage("Details", null, new { id }, "bulk-request");
+    }
+
+    public async Task<IActionResult> OnPostVoteAsync(Guid id, Guid offerId, CancellationToken token)
+    {
+        if (offerId == Guid.Empty)
+            return BadRequest();
+        var result = await api.VoteGroupOfferAsync(id, new VoteOfferInput(offerId), token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = "Your vote has been recorded.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "Voting is closed."
+                : "Unable to record your vote. Try again.";
+        return RedirectToPage("Details", null, new { id }, "bulk-request");
+    }
+
+    public async Task<IActionResult> OnPostRespondSingleOfferAsync(Guid id, Guid offerId, bool accept, CancellationToken token)
+    {
+        if (offerId == Guid.Empty)
+            return BadRequest();
+        var result = await api.VoteGroupOfferAsync(id, new VoteOfferInput(offerId, accept), token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = accept ? "You accepted this offer." : "You rejected this offer.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "The 48-hour review window is closed."
+                : "Unable to save your response. Try again.";
+        return RedirectToPage("Details", null, new { id }, "bulk-request");
+    }
+
     public async Task<IActionResult> OnPostPreferenceAsync(Guid id, Guid productId, bool preferred, CancellationToken token)
     {
         if (!ModelState.IsValid || productId == Guid.Empty)

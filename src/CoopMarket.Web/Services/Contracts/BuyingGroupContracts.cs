@@ -17,7 +17,8 @@ public sealed record GroupPageDto(BuyingGroupDto[] Items, bool HasMore);
 public sealed record GroupDetailsDto(BuyingGroupDto Group, bool Open, Guid[] PreferredProducts,
     string? PendingAction, DateOnly? ActionDueOn, GroupFeedDto? Feed = null,
     BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null,
-    bool InvitationActive = true, string? SupportEmail = null);
+    bool InvitationActive = true, string? SupportEmail = null,
+    GroupVotingDto? Voting = null);
 public sealed record GroupFeedDto(GroupPostDto[] Posts, long? OlderThan);
 public sealed record GroupPostDto(string Text, DateTimeOffset SentAtUtc, bool IsSystem, bool IsOrganiser, GroupAuthorDto? Author);
 public sealed record GroupAuthorDto(string FirstName, DateOnly MemberSince);
@@ -27,7 +28,12 @@ public sealed record SellerOfferDto(Guid Id, decimal UnitPrice, int MinQuantity,
     DateTimeOffset SubmittedAtUtc, DateTimeOffset UpdatedAtUtc);
 public sealed record GroupOfferDto(Guid Id, Guid BusinessId, string SellerName, CommerceRole SellerRole,
     decimal UnitPrice, int MinQuantity, int MaxQuantity, string DeliveryTimeline, DateOnly ExpiryDate,
-    string? Notes, int Revision, DateTimeOffset UpdatedAtUtc, bool? MeetsTargetPrice);
+    string? Notes, int Revision, DateTimeOffset UpdatedAtUtc, bool? MeetsTargetPrice,
+    decimal? SellerRating = null, int SellerRatingCount = 0, decimal? EstimatedIndividualCost = null,
+    int? VoteCount = null, bool IsWinningOffer = false);
+public sealed record GroupVotingDto(bool VotingOpen, bool IsSingleOfferReview, DateTimeOffset? VotingClosesAtUtc,
+    Guid? WinningOfferId, Guid? MyVoteOfferId, bool? MyVoteAccepted, string TieBreakerRule, bool CanOpenVotingEarly);
+public sealed record VoteOfferInput(Guid OfferId, bool? Accept = null);
 public sealed record SellerGroupRequestDto(Guid RequestId, Guid GroupId, string GroupName, string Focus,
     Guid CategoryId, Guid? ProductId, int CombinedQuantity, int MemberCount, string Scope,
     decimal? TargetPrice, DateOnly ResponseDeadline, DateTimeOffset SentAtUtc, string Status,

@@ -787,6 +787,125 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Contains("Artisan Bakery", prompt.GetProperty("reason").GetString());
     }
 
+    [Fact]
+    public async Task Should_CompareOffersVoteWithTieBreakerAndSelectLowestUnitPrice()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        await ChooseRolesAsync(Carol, "Retailer", "Customer");
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            Product carrots = (await db.Products.FindAsync(Carrots))!;
+            db.Products.Add(new Product
+            {
+                Id = Guid.NewGuid(), BusinessId = Bakery, SellerRole = CommerceRole.Retailer,
+                CategoryId = carrots.CategoryId, Name = "Shop Carrots", Description = "Fresh",
+                Sku = "VOTE-CAR", Unit = "box", MinimumOrderQuantity = 1, Available = 30,
+                UnitPrice = 9m, VatRate = 0m, State = ProductState.Active,
+                CreatedAtUtc = Clock.GetUtcNow(), PublishedAtUtc = Clock.GetUtcNow(),
+                Images = { new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] } }
+            });
+            return await db.SaveChangesAsync();
+        });
+
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Vote club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), targetPrice = 8.00m, quantity = 3
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=2", null)));
+
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offerA = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 7.50m, minQuantity = 2, maxQuantity = 20, deliveryTimeline = "2 days", expiryDate = Today.AddDays(14)
+        });
+        offerA.EnsureSuccessStatusCode();
+        Guid lowOfferId = (await offerA.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        SwitchTo(Carol, "Retailer");
+        using var offerB = await Carol.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 8.20m, minQuantity = 2, maxQuantity = 20, deliveryTimeline = "4 days", expiryDate = Today.AddDays(14)
+        });
+        offerB.EnsureSuccessStatusCode();
+        Guid highOfferId = (await offerB.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Organiser opens multi-offer voting early; tie-breaker rule disclosed.
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{path}/voting/open", null)));
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupVotingOpened");
+
+        var bobView = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Contains("lowest unit price", bobView.GetProperty("voting").GetProperty("tieBreakerRule").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(22.50m, bobView.GetProperty("offers")[0].GetProperty("estimatedIndividualCost").GetDecimal());
+
+        // Bob votes highOffer, changes to highOffer; Alice votes lowOffer -> 1-1 tie broken to lowOffer (7.50).
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId = lowOfferId })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId = highOfferId })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId = lowOfferId })));
+
+        // Organiser sees live tally.
+        var tally = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("offers").EnumerateArray().ToArray();
+        Assert.All(tally, o => Assert.Equal(1, o.GetProperty("voteCount").GetInt32()));
+
+        Clock.Advance(TimeSpan.FromHours(73));
+        await CheckDeadlinesAsync();
+
+        var finalised = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Committed", finalised.GetProperty("group").GetProperty("status").GetString());
+        Assert.Equal(lowOfferId, finalised.GetProperty("voting").GetProperty("winningOfferId").GetGuid());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupOfferSelected");
+        Assert.Contains(lowOfferId.ToString(), await ExportAsync<CatalogueData>(await MemberIdAsync(Alice), "buyingGroups"));
+    }
+
+    [Fact]
+    public async Task Should_Use48HourAcceptRejectForSingleOffer()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Single offer club", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(10)
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 7.00m, minQuantity = 1, maxQuantity = 10, deliveryTimeline = "3 days", expiryDate = Today.AddDays(14)
+        });
+        offer.EnsureSuccessStatusCode();
+        Guid offerId = (await offer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Advance past 7-day response deadline -> 48h single-offer review opens automatically.
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        var review = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.True(review.GetProperty("voting").GetProperty("votingOpen").GetBoolean());
+        Assert.True(review.GetProperty("voting").GetProperty("isSingleOfferReview").GetBoolean());
+
+        // Both reject -> no-offers prompt triggered after 48h.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId, accept = false })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId, accept = false })));
+
+        Clock.Advance(TimeSpan.FromHours(49));
+        await CheckDeadlinesAsync();
+        var afterReject = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.True(afterReject.GetProperty("bulkRequest").GetProperty("noOffersPrompted").GetBoolean());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BulkPurchaseNoOffers");
+    }
+
     private async Task RunLifecycleAsync()
     {
         await WithAsync<BuyingGroupLifecycle, int>(async lifecycle =>

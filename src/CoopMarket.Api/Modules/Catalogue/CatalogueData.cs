@@ -315,6 +315,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
     {
         await db.BuyingGroups.Where(g => g.OrganiserId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMessages.Where(m => m.AuthorId == memberId).ExecuteDeleteAsync(token);
+        await db.BuyingGroupOfferVotes.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMembers.Where(m => m.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.DismissedGroupSuggestions.Where(d => d.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.CategoryVisits.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
@@ -352,6 +353,9 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 BulkRequest = db.BulkPurchaseRequests.Where(r => r.GroupId == m.GroupId)
                     .Select(r => new { r.CombinedQuantity, r.ResponseDeadline, r.TargetPrice, r.NoOffersPrompted, r.SentAtUtc })
                     .SingleOrDefault(),
+                Votes = db.BuyingGroupOfferVotes.Where(v => v.Request.GroupId == m.GroupId && v.MemberId == member.Id)
+                    .Select(v => new { v.OfferId, v.Accepted, v.CastAtUtc })
+                    .ToArray(),
                 Messages = db.BuyingGroupMessages.Where(post => post.GroupId == m.GroupId && post.AuthorId == member.Id)
                     .OrderBy(post => post.Id).Select(post => new { post.Text, post.SentAtUtc }).ToArray()
             }).ToArrayAsync(token);
