@@ -34,7 +34,7 @@ public static class RoleNavigation
     [
         new("Wholesalers", "/Commerce/Wholesalers"),
         new("Meetings", "/Meetings/Index"),
-        new("Pipeline", null),
+        new("Pipeline", "/Pipeline/Index"),
         new("Locations", null)
     ];
 
@@ -90,6 +90,8 @@ public static class RoleNavigation
         return (string.Equals(itemPage, "/Listings/Index", StringComparison.OrdinalIgnoreCase) &&
                 currentPage.StartsWith("/Listings/", StringComparison.OrdinalIgnoreCase)) ||
                (string.Equals(itemPage, "/Meetings/Index", StringComparison.OrdinalIgnoreCase) &&
-                currentPage.StartsWith("/Meetings/", StringComparison.OrdinalIgnoreCase));
+                currentPage.StartsWith("/Meetings/", StringComparison.OrdinalIgnoreCase)) ||
+               (string.Equals(itemPage, "/Pipeline/Index", StringComparison.OrdinalIgnoreCase) &&
+                currentPage.StartsWith("/Pipeline/", StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -45,9 +45,11 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
         List<SalesOpportunity> opportunities = await db.SalesOpportunities.AsNoTracking()
+            .Include(o => o.Transitions)
             .Where(o => o.SalespersonMemberId == member.Id)
             .OrderBy(o => o.CreatedAtUtc)
             .ThenBy(o => o.Id)
+            .AsSplitQuery()
             .ToListAsync(cancellationToken);
         List<ProductOutreachMessage> outreachMessages = await db.ProductOutreachMessages.AsNoTracking()
             .Where(m => m.SalespersonMemberId == member.Id || m.RetailerMemberId == member.Id)
@@ -185,9 +187,12 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             new ExportSection("salesOpportunities", "Your sales opportunities", opportunities.Select(opp => new
             {
                 opp.Stage,
+                opp.ClosedLostReason,
                 opp.LastActivityAtUtc,
                 opp.CreatedAtUtc,
-                opp.UpdatedAtUtc
+                opp.UpdatedAtUtc,
+                Transitions = opp.Transitions.OrderBy(t => t.ChangedAtUtc)
+                    .Select(t => new { t.FromStage, t.ToStage, t.Reason, t.IsAutomatic, t.ChangedAtUtc }).ToArray()
             }).ToArray()),
             new ExportSection("productOutreach", "Your product outreach messages", outreachMessages.Select(message =>
             {

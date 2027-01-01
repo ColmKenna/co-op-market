@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101162938_AddProductOutreachMessages";
+    public override string LastMigrationId => "20270101163232_AddOpportunityPipeline";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -586,6 +586,10 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("ClosedLostReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("datetimeoffset");
 
@@ -617,6 +621,45 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SalesOpportunities", "commerce", t =>
                     {
                         t.HasCheckConstraint("CK_SalesOpportunities_ValidStage", "[Stage] IN (1, 2, 3, 4, 5, 6, 7)");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunityTransition", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("ChangedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("ChangedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int?>("FromStage")
+                    .HasColumnType("int");
+
+                b.Property<bool>("IsAutomatic")
+                    .HasColumnType("bit");
+
+                b.Property<Guid>("OpportunityId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Reason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<int>("ToStage")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OpportunityId", "ChangedAtUtc");
+
+                b.ToTable("SalesOpportunityTransitions", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_SalesOpportunityTransitions_ValidFromStage", "[FromStage] IS NULL OR [FromStage] IN (1, 2, 3, 4, 5, 6, 7)");
+
+                        t.HasCheckConstraint("CK_SalesOpportunityTransitions_ValidToStage", "[ToStage] IN (1, 2, 3, 4, 5, 6, 7)");
                     });
             });
 
@@ -719,6 +762,15 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunityTransition", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", null)
+                    .WithMany("Transitions")
+                    .HasForeignKey("OpportunityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", b =>
             {
                 b.Navigation("ProductReferences");
@@ -727,6 +779,11 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", b =>
             {
                 b.Navigation("Edits");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", b =>
+            {
+                b.Navigation("Transitions");
             });
 #pragma warning restore 612, 618
     }

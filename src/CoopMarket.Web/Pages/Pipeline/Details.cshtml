@@ -1,0 +1,165 @@
+@page "/pipeline/{id:guid}"
+@model CoopMarket.Web.Pages.Pipeline.DetailsModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = Model.Detail?.Opportunity.RetailerName ?? "Opportunity";
+    ViewData["HasForm"] = true;
+}
+
+<p><a asp-page="/Pipeline/Index">Back to opportunity pipeline</a></p>
+
+@if (TempData["PipelineStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+
+@if (Model.Detail is not { } detail)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    var opp = detail.Opportunity;
+    <h1>@opp.RetailerName</h1>
+    <p>
+        <span class="badge">@opp.WholesalerName</span>
+        <span class="badge">@OpportunityStageLabels.Label(opp.Stage)</span>
+        @if (opp.IsGoneCold)
+        {
+            <span class="badge">Gone Cold (@opp.DaysSinceActivity days without activity)</span>
+        }
+    </p>
+    <p class="hint">@opp.RetailerPlace · Last activity @IrishTime.Describe(opp.LastActivityAtUtc)</p>
+    @if (!string.IsNullOrWhiteSpace(opp.ClosedLostReason))
+    {
+        <p><strong>Closed Lost reason:</strong> @opp.ClosedLostReason</p>
+    }
+
+    <section class="card">
+        <h2>Move stage</h2>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Stage" class="form-stack">
+            <div class="field">
+                <label asp-for="NextStage">Stage</label>
+                <select asp-for="NextStage" aria-describedby="next-stage-error">
+                    @foreach (OpportunityStage stage in OpportunityStageLabels.All)
+                    {
+                        <option value="@stage">@OpportunityStageLabels.Label(stage)</option>
+                    }
+                </select>
+                <span id="next-stage-error" asp-validation-for="NextStage" role="alert"></span>
+            </div>
+            <div class="field">
+                <label asp-for="ClosedLostReason">Closed Lost reason (required if moving to Closed Lost)</label>
+                <textarea asp-for="ClosedLostReason" rows="2" maxlength="500" aria-describedby="closed-lost-reason-error"></textarea>
+                <span id="closed-lost-reason-error" asp-validation-for="ClosedLostReason" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Save stage</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Stage transition history</h2>
+        @if (detail.Transitions.Length == 0)
+        {
+            <p>No stage transitions recorded.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var t in detail.Transitions)
+                {
+                    <li>
+                        <strong>@(t.FromStage is { } f ? OpportunityStageLabels.Label(f) : "Created")</strong>
+                        &rarr; <strong>@OpportunityStageLabels.Label(t.ToStage)</strong>
+                        (@(t.IsAutomatic ? "Automatic" : "Manual"))
+                        · @IrishTime.Describe(t.ChangedAtUtc)
+                        @if (!string.IsNullOrWhiteSpace(t.Reason))
+                        {
+                            <div class="hint">@t.Reason</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Linked orders (Total €@detail.TotalOrderValue.ToString("N2"))</h2>
+        @if (detail.LinkedOrders.Length == 0)
+        {
+            <p>No orders placed yet with @opp.WholesalerName.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var order in detail.LinkedOrders)
+                {
+                    <li>Order #@order.OrderNumber · €@order.Total.ToString("N2") · @order.Status · @IrishTime.Describe(order.PlacedAtUtc)</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Products discussed</h2>
+        @if (detail.ProductsDiscussed.Length == 0)
+        {
+            <p>No products referenced or discussed yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (string product in detail.ProductsDiscussed)
+                {
+                    <li>@product</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Associated meetings &amp; outcomes</h2>
+        @if (detail.Meetings.Length == 0)
+        {
+            <p>No meetings yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var m in detail.Meetings)
+                {
+                    <li>
+                        <strong>@IrishTime.Describe(m.ProposedStartUtc)</strong> (@m.DurationMinutes min) · @m.Status
+                        @if (m.AttendanceOutcome is { } outcome)
+                        {
+                            @: · @outcome (@m.OverallResult)
+                        }
+                        <div>@m.Agenda</div>
+                        @if (!string.IsNullOrWhiteSpace(m.LogNotes))
+                        {
+                            <div class="hint">@m.LogNotes</div>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Follow-up tasks</h2>
+        @if (detail.FollowUpTasks.Length == 0)
+        {
+            <p>No follow-up tasks scheduled.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var task in detail.FollowUpTasks)
+                {
+                    <li><strong>@task.Title</strong> · @IrishTime.Describe(task.StartUtc) · @(task.IsCompleted ? "Done" : "Open")</li>
+                }
+            </ul>
+        }
+    </section>
+}

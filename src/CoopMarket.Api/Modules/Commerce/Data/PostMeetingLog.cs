@@ -85,12 +85,30 @@ internal sealed class PostMeetingLogEdit
 /// <summary>A tracked sales opportunity for a specific Salesperson, Wholesaler, and Retailer.</summary>
 internal sealed class SalesOpportunity
 {
+    public const int ReasonMaxLength = 500;
+    public const int GoneColdDays = 30;
+
     public Guid Id { get; init; }
     public Guid SalespersonMemberId { get; init; }
     public Guid WholesalerBusinessId { get; init; }
     public Guid RetailerBusinessId { get; init; }
     public OpportunityStage Stage { get; set; }
+    public string? ClosedLostReason { get; set; }
     public DateTimeOffset LastActivityAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; init; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
+    public List<SalesOpportunityTransition> Transitions { get; } = [];
+}
+
+/// <summary>Immutable audit record for every opportunity stage creation or transition.</summary>
+internal sealed class SalesOpportunityTransition
+{
+    public Guid Id { get; init; }
+    public Guid OpportunityId { get; init; }
+    public OpportunityStage? FromStage { get; init; }
+    public OpportunityStage ToStage { get; init; }
+    public Guid ChangedByMemberId { get; init; }
+    public string? Reason { get; init; }
+    public bool IsAutomatic { get; init; }
+    public DateTimeOffset ChangedAtUtc { get; init; }
 }

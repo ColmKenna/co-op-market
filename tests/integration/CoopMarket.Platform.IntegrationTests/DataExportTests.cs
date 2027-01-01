@@ -52,6 +52,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["commerce.PostMeetingLogs"] = "All post-meeting logs recorded by the member",
         ["commerce.PostMeetingLogEdits"] = "All edit audit entries on the member's post-meeting logs",
         ["commerce.SalesOpportunities"] = "All pipeline opportunities owned by the member",
+        ["commerce.SalesOpportunityTransitions"] = "All stage transition audit entries for the member's opportunities",
         ["commerce.ProductOutreachMessages"] = "All product outreach messages sent or received by the member",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",

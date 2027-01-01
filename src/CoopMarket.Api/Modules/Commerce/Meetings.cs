@@ -204,6 +204,7 @@ internal sealed class Meetings(
     IMemberDirectory members,
     ICatalogueDirectory catalogue,
     IOrderingDirectory ordering,
+    SalesPipeline pipeline,
     AlertSender<CommerceDbContext> alerts,
     TimeProvider clock)
 {
@@ -469,6 +470,9 @@ internal sealed class Meetings(
         }
 
         db.MeetingRequests.Add(meeting);
+        await pipeline.RecordPlatformActivityAsync(
+            salespersonMemberId, wholesaler.Id, retailer.Id, OpportunityStage.MeetingScheduled,
+            "Meeting request sent", now, token);
         db.OutgoingAlerts.Add(new OutgoingAlert
         {
             MemberId = retailer.OwnerMemberId,
@@ -1235,32 +1239,9 @@ internal sealed class Meetings(
                 ? OpportunityStage.MeetingHeld
                 : OpportunityStage.MeetingScheduled;
 
-        SalesOpportunity? opportunity = await db.SalesOpportunities.SingleOrDefaultAsync(
-            o => o.SalespersonMemberId == salespersonMemberId
-                 && o.WholesalerBusinessId == meeting.WholesalerBusinessId
-                 && o.RetailerBusinessId == meeting.RetailerBusinessId,
-            token);
-        if (opportunity is null)
-        {
-            opportunity = new SalesOpportunity
-            {
-                Id = Guid.NewGuid(),
-                SalespersonMemberId = salespersonMemberId,
-                WholesalerBusinessId = meeting.WholesalerBusinessId,
-                RetailerBusinessId = meeting.RetailerBusinessId,
-                Stage = nextStage,
-                LastActivityAtUtc = now,
-                CreatedAtUtc = now,
-                UpdatedAtUtc = now
-            };
-            db.SalesOpportunities.Add(opportunity);
-        }
-        else
-        {
-            opportunity.Stage = nextStage;
-            opportunity.LastActivityAtUtc = now;
-            opportunity.UpdatedAtUtc = now;
-        }
+        SalesOpportunity opportunity = await pipeline.RecordPlatformActivityAsync(
+            salespersonMemberId, meeting.WholesalerBusinessId, meeting.RetailerBusinessId, nextStage,
+            input.OrderPlaced ? "Order placed during meeting" : "Post-meeting log recorded", now, token);
 
         await db.SaveChangesAsync(token);
         return Results.Ok(new
@@ -1483,6 +1464,9 @@ internal sealed class Meetings(
             SentAtUtc = now
         };
         db.ProductOutreachMessages.Add(message);
+        await pipeline.RecordPlatformActivityAsync(
+            salespersonMemberId, wholesaler.Id, retailer.Id, OpportunityStage.Contacted,
+            $"Shared product: {product.Name}", now, token);
         db.OutgoingAlerts.Add(new OutgoingAlert
         {
             MemberId = retailer.OwnerMemberId,

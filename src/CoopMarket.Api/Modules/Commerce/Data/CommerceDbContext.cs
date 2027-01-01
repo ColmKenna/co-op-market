@@ -18,6 +18,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<PostMeetingLog> PostMeetingLogs => Set<PostMeetingLog>();
     public DbSet<PostMeetingLogEdit> PostMeetingLogEdits => Set<PostMeetingLogEdit>();
     public DbSet<SalesOpportunity> SalesOpportunities => Set<SalesOpportunity>();
+    public DbSet<SalesOpportunityTransition> SalesOpportunityTransitions => Set<SalesOpportunityTransition>();
     public DbSet<ProductOutreachMessage> ProductOutreachMessages => Set<ProductOutreachMessage>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
@@ -161,8 +162,22 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
         {
             opp.ToTable(table => table.HasCheckConstraint("CK_SalesOpportunities_ValidStage", "[Stage] IN (1, 2, 3, 4, 5, 6, 7)"));
             opp.Property(x => x.Id).ValueGeneratedNever();
+            opp.Property(x => x.ClosedLostReason).HasMaxLength(SalesOpportunity.ReasonMaxLength);
             opp.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId, x.RetailerBusinessId }).IsUnique();
             opp.HasIndex(x => new { x.WholesalerBusinessId, x.RetailerBusinessId });
+            opp.HasMany(x => x.Transitions).WithOne().HasForeignKey(x => x.OpportunityId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SalesOpportunityTransition>(transition =>
+        {
+            transition.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_SalesOpportunityTransitions_ValidToStage", "[ToStage] IN (1, 2, 3, 4, 5, 6, 7)");
+                table.HasCheckConstraint("CK_SalesOpportunityTransitions_ValidFromStage", "[FromStage] IS NULL OR [FromStage] IN (1, 2, 3, 4, 5, 6, 7)");
+            });
+            transition.Property(x => x.Id).ValueGeneratedNever();
+            transition.Property(x => x.Reason).HasMaxLength(SalesOpportunity.ReasonMaxLength);
+            transition.HasIndex(x => new { x.OpportunityId, x.ChangedAtUtc });
         });
 
         modelBuilder.Entity<ProductOutreachMessage>(message =>

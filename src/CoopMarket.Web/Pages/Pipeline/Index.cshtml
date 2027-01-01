@@ -1,0 +1,123 @@
+@page "/pipeline"
+@model CoopMarket.Web.Pages.Pipeline.IndexModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Opportunity Pipeline";
+    ViewData["HasForm"] = true;
+}
+<h1>Opportunity Pipeline</h1>
+
+@if (TempData["PipelineStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["PipelineError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.Board is not { } board)
+{
+    <partial name="_ApiFailed" />
+}
+else if (board.AffiliatedWholesalers.Length == 0)
+{
+    <section class="card">
+        <h2>No active wholesaler affiliation</h2>
+        <p>Represent a wholesaler before building an opportunity pipeline.</p>
+        <p><a class="btn btn-primary" asp-page="/Commerce/Wholesalers">Find wholesalers to represent</a></p>
+    </section>
+}
+else
+{
+    <section class="card" aria-labelledby="add-prospect-heading">
+        <h2 id="add-prospect-heading">Add prospect</h2>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Create" class="form-row">
+            <div class="field">
+                <label asp-for="NewWholesalerId">Wholesaler</label>
+                <select asp-for="NewWholesalerId" required aria-describedby="new-wholesaler-error">
+                    @foreach (var w in board.AffiliatedWholesalers)
+                    {
+                        <option value="@w.BusinessId">@w.Name (@w.Place)</option>
+                    }
+                </select>
+                <span id="new-wholesaler-error" asp-validation-for="NewWholesalerId" role="alert"></span>
+            </div>
+            <div class="field">
+                <label asp-for="NewRetailerId">Retailer</label>
+                <select asp-for="NewRetailerId" required aria-describedby="new-retailer-error">
+                    <option value="">Choose a retailer</option>
+                    @foreach (var r in Model.Retailers)
+                    {
+                        <option value="@r.BusinessId">@r.Name (@r.Place)</option>
+                    }
+                </select>
+                <span id="new-retailer-error" asp-validation-for="NewRetailerId" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Add to Prospecting</button>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="filter-heading">
+        <h2 id="filter-heading">Filter by wholesaler</h2>
+        <form method="get" class="actions">
+            <label for="wholesaler-filter">Wholesaler</label>
+            <select id="wholesaler-filter" name="wholesalerId">
+                <option value="">All represented wholesalers</option>
+                @foreach (var w in board.AffiliatedWholesalers)
+                {
+                    <option value="@w.BusinessId" selected="@(w.BusinessId == Model.WholesalerId)">@w.Name</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-secondary">Apply</button>
+        </form>
+    </section>
+
+    <div class="pipeline-board">
+        @foreach (OpportunityStage stage in OpportunityStageLabels.All)
+        {
+            PipelineOpportunityDto[] cards = [.. board.Items.Where(i => i.Stage == stage)];
+            <section class="card" aria-labelledby="stage-@stage">
+                <h2 id="stage-@stage">@OpportunityStageLabels.Label(stage) <span class="count">@cards.Length</span></h2>
+                @if (cards.Length == 0)
+                {
+                    <p class="hint">No opportunities in this stage.</p>
+                }
+                else
+                {
+                    @foreach (var opp in cards)
+                    {
+                        <article class="card" id="opp-@opp.Id">
+                            <h3><a asp-page="/Pipeline/Details" asp-route-id="@opp.Id">@opp.RetailerName</a></h3>
+                            <p>
+                                <span class="badge">@opp.WholesalerName</span>
+                                @if (opp.IsGoneCold)
+                                {
+                                    <span class="badge">Gone Cold</span>
+                                }
+                            </p>
+                            <p class="hint">@opp.RetailerPlace · Last activity @IrishTime.Describe(opp.LastActivityAtUtc) (@opp.DaysSinceActivity d ago)</p>
+                            @if (!string.IsNullOrWhiteSpace(opp.ClosedLostReason))
+                            {
+                                <p class="hint">Reason: @opp.ClosedLostReason</p>
+                            }
+                            <form method="post" asp-page-handler="Stage" class="form-stack">
+                                <input type="hidden" name="id" value="@opp.Id" />
+                                <select name="stage" aria-label="Stage for @opp.RetailerName" asp-validation-aria="false">
+                                    @foreach (OpportunityStage option in OpportunityStageLabels.All)
+                                    {
+                                        <option value="@option" selected="@(option == opp.Stage)">@OpportunityStageLabels.Label(option)</option>
+                                    }
+                                </select>
+                                <input type="text" name="closedLostReason" maxlength="500" placeholder="Reason (required for Closed Lost)"
+                                       aria-label="Closed lost reason for @opp.RetailerName" asp-validation-aria="false" />
+                                <button type="submit" class="btn btn-secondary">Move</button>
+                            </form>
+                        </article>
+                    }
+                }
+            </section>
+        }
+    </div>
+}
