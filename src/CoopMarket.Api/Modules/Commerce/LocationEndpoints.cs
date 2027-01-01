@@ -1,0 +1,48 @@
+using System.Security.Claims;
+using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
+
+namespace CoopMarket.Api.Modules.Commerce;
+
+internal static class LocationEndpoints
+{
+    public static void MapLocationEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder wholesaler = app.MapGroup("/api/v1/commerce/locations")
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .RequireCommerceRole(CommerceRole.Wholesaler)
+            .WithTags(CommerceModule.Name);
+
+        wholesaler.MapGet("/", ListForWholesalerAsync);
+        wholesaler.MapPost("/", CreateAsync);
+        wholesaler.MapPut("/{id:guid}/primary-salesperson", AssignPrimaryAsync);
+    }
+
+    private static async Task<IResult> ListForWholesalerAsync(
+        ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.ListForWholesalerAsync(member.Id, token);
+    }
+
+    private static async Task<IResult> CreateAsync(
+        CreateTradeLocationInput input, ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.CreateAsync(member.Id, input, token);
+    }
+
+    private static async Task<IResult> AssignPrimaryAsync(
+        Guid id, AssignPrimarySalespersonInput input, ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.AssignPrimarySalespersonAsync(id, member.Id, input, token);
+    }
+}

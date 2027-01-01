@@ -65,6 +65,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["commerce.SalesTerritoryCounties"] = "Deleted with the sales territory",
         ["commerce.SalesTerritoryAssignments"] = "Deleted for the departing salesperson or wholesaler",
         ["commerce.SalesTerritoryAssignmentAudits"] = "Deleted for the departing salesperson, actor, or wholesaler",
+        ["commerce.TradeLocations"] = "Primary salesperson cleared when rep departs; deleted with wholesaler business",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
         ["commerce.Businesses"] = "Deleted",
         ["commerce.MemberRoles"] = "Deleted",

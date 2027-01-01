@@ -83,6 +83,12 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 assignment.AssignedAtUtc
             })
             .ToArrayAsync(cancellationToken);
+        List<TradeLocation> tradeLocations = business is null
+            ? []
+            : await db.TradeLocations.AsNoTracking()
+                .Where(location => location.WholesalerBusinessId == business.Id)
+                .OrderBy(location => location.Name)
+                .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -256,6 +262,20 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 a.TerritoryName,
                 a.WholesalerName,
                 a.AssignedAtUtc
+            }).ToArray()),
+            new ExportSection("tradeLocations", "Your trade locations", tradeLocations.Select(location => new
+            {
+                location.Name,
+                location.AddressLine1,
+                location.AddressLine2,
+                location.Town,
+                location.County,
+                location.Postcode,
+                location.ContactName,
+                location.ContactPhone,
+                location.IsActive,
+                location.LastVisitedAtUtc,
+                location.CreatedAtUtc
             }).ToArray())
         ]);
     }

@@ -137,6 +137,7 @@ app.MapMeetingEndpoints();
 app.MapPipelineEndpoints();
 app.MapSalesReportEndpoints();
 app.MapTerritoryEndpoints();
+app.MapLocationEndpoints();
 app.MapCatalogueEndpoints();
 app.MapCartEndpoints();
 app.MapCheckoutEndpoints();

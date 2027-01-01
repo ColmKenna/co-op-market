@@ -25,6 +25,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesTerritoryCounty> SalesTerritoryCounties => Set<SalesTerritoryCounty>();
     public DbSet<SalesTerritoryAssignment> SalesTerritoryAssignments => Set<SalesTerritoryAssignment>();
     public DbSet<SalesTerritoryAssignmentAudit> SalesTerritoryAssignmentAudits => Set<SalesTerritoryAssignmentAudit>();
+    public DbSet<TradeLocation> TradeLocations => Set<TradeLocation>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -247,6 +248,21 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
                 .HasForeignKey(x => x.TerritoryId)
                 .OnDelete(DeleteBehavior.Cascade);
             audit.HasIndex(x => new { x.WholesalerBusinessId, x.OccurredAtUtc });
+        });
+
+        modelBuilder.Entity<TradeLocation>(location =>
+        {
+            location.Property(x => x.Id).ValueGeneratedNever();
+            location.Property(x => x.Name).HasMaxLength(TradeLocation.NameMaxLength);
+            location.Property(x => x.AddressLine1).HasMaxLength(TradeLocation.AddressLineMaxLength);
+            location.Property(x => x.AddressLine2).HasMaxLength(TradeLocation.AddressLineMaxLength);
+            location.Property(x => x.Town).HasMaxLength(TradeLocation.TownMaxLength);
+            location.Property(x => x.County).HasMaxLength(TradeLocation.CountyMaxLength);
+            location.Property(x => x.Postcode).HasMaxLength(TradeLocation.PostcodeMaxLength);
+            location.Property(x => x.ContactName).HasMaxLength(TradeLocation.ContactNameMaxLength);
+            location.Property(x => x.ContactPhone).HasMaxLength(TradeLocation.ContactPhoneMaxLength);
+            location.HasIndex(x => new { x.WholesalerBusinessId, x.IsActive, x.Name });
+            location.HasIndex(x => new { x.PrimarySalespersonMemberId, x.WholesalerBusinessId });
         });
 
         modelBuilder.AddOutgoingAlerts();

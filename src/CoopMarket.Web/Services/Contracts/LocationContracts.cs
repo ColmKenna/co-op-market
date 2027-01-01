@@ -1,0 +1,40 @@
+namespace CoopMarket.Web.Services;
+
+public sealed record CreateTradeLocationInput(
+    string Name,
+    string AddressLine1,
+    string? AddressLine2,
+    string Town,
+    string County,
+    string? Postcode,
+    string? ContactName,
+    string? ContactPhone,
+    Guid? RetailerBusinessId = null,
+    Guid? PrimarySalespersonMemberId = null);
+
+public sealed record AssignPrimarySalespersonInput(Guid? SalespersonMemberId);
+
+public sealed record TradeLocationDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string Name,
+    string AddressLine1,
+    string? AddressLine2,
+    string Town,
+    string County,
+    string? Postcode,
+    string? ContactName,
+    string? ContactPhone,
+    Guid? RetailerBusinessId,
+    Guid? PrimarySalespersonMemberId,
+    string? PrimarySalespersonName,
+    bool IsPrimaryOutOfTerritory,
+    bool IsActive,
+    DateTimeOffset? LastVisitedAtUtc,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record WholesalerLocationsViewDto(
+    TradeLocationDto[] Locations,
+    TerritorySalespersonOptionDto[] ActiveAffiliatedSalespeople,
+    string[] AvailableCounties);

@@ -17,6 +17,7 @@ internal static class CommerceModule
         builder.Services.AddScoped<SalesPipeline>();
         builder.Services.AddScoped<SalesReports>();
         builder.Services.AddScoped<Territories>();
+        builder.Services.AddScoped<TradeLocations>();
         builder.Services.AddScoped<Meetings>();
         builder.Services.AddScoped<ICommerceDirectory>(services => services.GetRequiredService<CommerceProfiles>());
         builder.Services.AddScoped<IMemberDataSource, CommerceData>();

@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101164326_AddSalesTerritoryAssignments";
+    public override string LastMigrationId => "20270101174335_AddTradeLocations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -864,6 +864,86 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_SalespersonCalendarEntries_ValidKind", "[Kind] IN (1, 2)");
                     });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.TradeLocation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AddressLine1")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("AddressLine2")
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("ContactName")
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("ContactPhone")
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("County")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<DateTimeOffset?>("LastVisitedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<string>("Postcode")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<DateTimeOffset?>("PrimaryAssignedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid?>("PrimaryAssignedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("PrimarySalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("RetailerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("RetailerMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Town")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PrimarySalespersonMemberId", "WholesalerBusinessId");
+
+                b.HasIndex("WholesalerBusinessId", "IsActive", "Name");
+
+                b.ToTable("TradeLocations", "commerce");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.Affiliation", b =>

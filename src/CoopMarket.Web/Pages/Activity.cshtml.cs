@@ -163,6 +163,8 @@ public sealed class ActivityModel(
             AlertKind.TerritoryUpdated => $"A territory you are assigned to was updated · {alert.Title}",
             AlertKind.TerritoryAssigned => $"You were assigned to territory · {alert.Title}",
             AlertKind.TerritoryUnassigned => $"You were removed from territory · {alert.Title}",
+            AlertKind.LocationPrimaryAssigned => $"You were assigned as primary contact for location · {alert.Title}",
+            AlertKind.LocationPrimaryUnassigned => $"You were unassigned as primary contact for location · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -236,7 +238,8 @@ public sealed class ActivityModel(
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
-                or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned => "/Commerce/Wholesalers",
+                or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned
+                or AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/Commerce/Wholesalers",
             AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
                 or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
                 or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/Meetings/Index",

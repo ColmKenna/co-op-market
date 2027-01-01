@@ -1,0 +1,133 @@
+@page "/commerce/locations"
+@model CoopMarket.Web.Pages.Commerce.LocationsModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Customer locations";
+    ViewData["HasForm"] = true;
+}
+
+<h1>Customer locations</h1>
+<p>Manage trade locations and assign a primary affiliated salesperson to each account.</p>
+
+@if (TempData["LocationStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["LocationError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.View is not { } view)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card" aria-labelledby="create-location-heading">
+        <h2 id="create-location-heading">Add customer location</h2>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Create" class="form-stack">
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="Name">Location name</label>
+                    <input asp-for="Name" maxlength="150" required aria-describedby="loc-name-error" />
+                    <span id="loc-name-error" asp-validation-for="Name" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="AddressLine1">Address line 1</label>
+                    <input asp-for="AddressLine1" maxlength="150" required aria-describedby="loc-addr1-error" />
+                    <span id="loc-addr1-error" asp-validation-for="AddressLine1" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="AddressLine2">Address line 2 (optional)</label>
+                    <input asp-for="AddressLine2" maxlength="150" aria-describedby="loc-addr2-error" />
+                    <span id="loc-addr2-error" asp-validation-for="AddressLine2" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Town">Town</label>
+                    <input asp-for="Town" maxlength="100" required aria-describedby="loc-town-error" />
+                    <span id="loc-town-error" asp-validation-for="Town" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="County">County</label>
+                    <select asp-for="County" required aria-describedby="loc-county-error">
+                        <option value="">Choose county</option>
+                        @foreach (string county in view.AvailableCounties)
+                        {
+                            <option value="@county">@county</option>
+                        }
+                    </select>
+                    <span id="loc-county-error" asp-validation-for="County" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="Postcode">Eircode / postcode (optional)</label>
+                    <input asp-for="Postcode" maxlength="20" aria-describedby="loc-postcode-error" />
+                    <span id="loc-postcode-error" asp-validation-for="Postcode" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ContactName">Contact name (optional)</label>
+                    <input asp-for="ContactName" maxlength="100" aria-describedby="loc-contact-error" />
+                    <span id="loc-contact-error" asp-validation-for="ContactName" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ContactPhone">Contact phone (optional)</label>
+                    <input asp-for="ContactPhone" maxlength="40" aria-describedby="loc-phone-error" />
+                    <span id="loc-phone-error" asp-validation-for="ContactPhone" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="PrimarySalespersonMemberId">Primary salesperson (optional)</label>
+                    <select asp-for="PrimarySalespersonMemberId" aria-describedby="loc-rep-error">
+                        <option value="">Unassigned</option>
+                        @foreach (var rep in view.ActiveAffiliatedSalespeople)
+                        {
+                            <option value="@rep.SalespersonMemberId">@rep.SalespersonName</option>
+                        }
+                    </select>
+                    <span id="loc-rep-error" asp-validation-for="PrimarySalespersonMemberId" role="alert"></span>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Add location</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Locations (@view.Locations.Length)</h2>
+        @if (view.Locations.Length == 0)
+        {
+            <p>No customer locations registered yet.</p>
+        }
+        else
+        {
+            @foreach (var location in view.Locations)
+            {
+                <article class="card" id="location-@location.Id">
+                    <h3>@location.Name</h3>
+                    <p>@location.AddressLine1, @location.Town, Co. @location.County @location.Postcode</p>
+                    <p>
+                        <strong>Primary contact:</strong> @(location.PrimarySalespersonName ?? "Unassigned")
+                        @if (location.IsPrimaryOutOfTerritory)
+                        {
+                            <span class="badge">Outside your primary territory</span>
+                        }
+                        @if (location.LastVisitedAtUtc is { } visited)
+                        {
+                            <span class="hint">· Last visited @IrishTime.Describe(visited)</span>
+                        }
+                    </p>
+                    <form method="post" asp-page-handler="AssignPrimary" class="actions">
+                        <input type="hidden" name="locationId" value="@location.Id" />
+                        <select name="salespersonMemberId" aria-label="Primary salesperson for @location.Name" asp-validation-aria="false">
+                            <option value="">Unassigned</option>
+                            @foreach (var rep in view.ActiveAffiliatedSalespeople)
+                            {
+                                <option value="@rep.SalespersonMemberId" selected="@(rep.SalespersonMemberId == location.PrimarySalespersonMemberId)">@rep.SalespersonName</option>
+                            }
+                        </select>
+                        <button type="submit" class="btn btn-secondary">Save primary</button>
+                    </form>
+                </article>
+            }
+        }
+    </section>
+}

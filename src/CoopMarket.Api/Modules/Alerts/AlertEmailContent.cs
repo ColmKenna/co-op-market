@@ -99,6 +99,8 @@ internal static class AlertEmailContent
             AlertKind.TerritoryUpdated or
             AlertKind.TerritoryAssigned or
             AlertKind.TerritoryUnassigned or
+            AlertKind.LocationPrimaryAssigned or
+            AlertKind.LocationPrimaryUnassigned or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -251,6 +253,8 @@ internal static class AlertEmailContent
         AlertKind.TerritoryUpdated => $"A territory you are assigned to was updated · {title}",
         AlertKind.TerritoryAssigned => $"You were assigned to territory · {title}",
         AlertKind.TerritoryUnassigned => $"You were removed from territory · {title}",
+        AlertKind.LocationPrimaryAssigned => $"You were assigned as primary contact for location · {title}",
+        AlertKind.LocationPrimaryUnassigned => $"You were unassigned as primary contact for location · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -304,7 +308,8 @@ internal static class AlertEmailContent
             or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => $"/claims/{subjectId}",
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
-            or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned => "/commerce/wholesalers",
+            or AlertKind.TerritoryUpdated or AlertKind.TerritoryAssigned or AlertKind.TerritoryUnassigned
+            or AlertKind.LocationPrimaryAssigned or AlertKind.LocationPrimaryUnassigned => "/commerce/wholesalers",
         AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
             or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
             or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/meetings",

@@ -59,6 +59,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["commerce.SalesTerritoryCounties"] = "Counties belonging to the member's sales territories",
         ["commerce.SalesTerritoryAssignments"] = "Territory assignments for the salesperson",
         ["commerce.SalesTerritoryAssignmentAudits"] = "None. Internal wholesaler assignment audit trail",
+        ["commerce.TradeLocations"] = "All trade locations registered under the member's wholesaler business",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
@@ -151,7 +152,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "salesTerritories", "salesTerritoryAssignments", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
+                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "salesTerritories", "salesTerritoryAssignments", "tradeLocations", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],

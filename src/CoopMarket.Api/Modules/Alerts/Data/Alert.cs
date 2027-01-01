@@ -260,7 +260,9 @@ public enum AlertKind
     ProductProposedToRetailer = 111,
     TerritoryUpdated = 112,
     TerritoryAssigned = 113,
-    TerritoryUnassigned = 114
+    TerritoryUnassigned = 114,
+    LocationPrimaryAssigned = 115,
+    LocationPrimaryUnassigned = 116
 }
 
 /// <summary>Something a member should know about.</summary>

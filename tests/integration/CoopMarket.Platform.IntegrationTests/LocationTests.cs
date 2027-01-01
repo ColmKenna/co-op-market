@@ -1,0 +1,140 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace CoopMarket.Platform.IntegrationTests;
+
+/// <summary>Covers US-132 Trade Locations and primary Salesperson assignment against SQL Server.</summary>
+[Collection(SqlServerCollection.Name)]
+public sealed class LocationTests(SqlServerFixture sqlServer) : LadderTests(sqlServer)
+{
+    private const string WholesalerLocationsPath = "/api/v1/commerce/locations";
+    private Guid _wholesalerId;
+
+    public override async Task InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await GrantRoleAsync(Alice, "Wholesaler");
+        await GrantRoleAsync(Carol, "Salesperson");
+        _wholesalerId = await SaveCompleteBusinessAsync(Alice, "Alpha Wholesaler", "Cobh, Co. Cork", "IE1234567T");
+    }
+
+    [Fact]
+    public async Task Should_CreateLocation_AssignReplacePrimary_FlagOutOfTerritory_AndRejectUnaffiliated()
+    {
+        HttpClient secondRep = await SignInAsync("rep2", "Rep Two");
+        await GrantRoleAsync(secondRep, "Salesperson");
+        Guid carolId = await MemberIdAsync(Carol);
+        Guid rep2Id = await MemberIdAsync(secondRep);
+
+        // Create location in Kerry (Carol will only have Cork territory).
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage locResp = await Alice.PostAsJsonAsync(WholesalerLocationsPath, new
+        {
+            name = "Killarney Corner Store",
+            addressLine1 = "12 High Street",
+            town = "Killarney",
+            county = "Kerry",
+            postcode = "V93 AB12",
+            contactName = "Nora",
+            contactPhone = "064 555 0100"
+        });
+        Assert.Equal(HttpStatusCode.Created, locResp.StatusCode);
+        JsonElement created = await locResp.Content.ReadFromJsonAsync<JsonElement>();
+        Guid locationId = created.GetProperty("id").GetGuid();
+
+        // Unaffiliated salesperson rejected.
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(Alice.PutAsJsonAsync(
+            $"{WholesalerLocationsPath}/{locationId}/primary-salesperson", new { salespersonMemberId = carolId })));
+
+        // Affiliate Carol & secondRep, assign Carol to Cork territory only.
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        await AffiliateAsync(secondRep, Alice, _wholesalerId);
+
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage tResp = await Alice.PostAsJsonAsync("/api/v1/commerce/territories", new
+        {
+            name = "Cork Metro",
+            counties = new[] { "Cork" }
+        });
+        Guid corkTerritoryId = (await tResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"/api/v1/commerce/territories/{corkTerritoryId}/assignments", new { salespersonMemberId = carolId })));
+
+        // Out-of-territory primary assignment permitted & flagged.
+        using HttpResponseMessage assignResp = await Alice.PutAsJsonAsync(
+            $"{WholesalerLocationsPath}/{locationId}/primary-salesperson", new { salespersonMemberId = carolId });
+        Assert.Equal(HttpStatusCode.OK, assignResp.StatusCode);
+        JsonElement assigned = await assignResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(carolId, assigned.GetProperty("primarySalespersonMemberId").GetGuid());
+        Assert.True(assigned.GetProperty("isPrimaryOutOfTerritory").GetBoolean());
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "LocationPrimaryAssigned");
+
+        // Replace primary with secondRep -> Carol gets unassigned alert, secondRep gets assigned alert.
+        using HttpResponseMessage replaceResp = await Alice.PutAsJsonAsync(
+            $"{WholesalerLocationsPath}/{locationId}/primary-salesperson", new { salespersonMemberId = rep2Id });
+        Assert.Equal(HttpStatusCode.OK, replaceResp.StatusCode);
+        Assert.Equal(rep2Id, (await replaceResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("primarySalespersonMemberId").GetGuid());
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "LocationPrimaryUnassigned");
+        Assert.Contains(await AlertsAsync(secondRep), a => Read(a).Item1 == "LocationPrimaryAssigned");
+    }
+
+    private async Task<Guid> MemberIdAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
+
+    private async Task GrantRoleAsync(HttpClient client, string role)
+    {
+        JsonElement profile = await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me");
+        List<string> roles = [.. profile.GetProperty("roles").EnumerateArray().Select(e => e.GetString()!)];
+        if (!roles.Contains(role, StringComparer.OrdinalIgnoreCase))
+            roles.Add(role);
+        using HttpResponseMessage resp = await client.PutAsJsonAsync("/api/v1/commerce/me/roles", new
+        {
+            roles,
+            defaultRole = roles[0]
+        });
+        resp.EnsureSuccessStatusCode();
+    }
+
+    private void SwitchTo(HttpClient client, string role)
+    {
+        client.DefaultRequestHeaders.Remove("X-Commerce-Role");
+        client.DefaultRequestHeaders.Add("X-Commerce-Role", role);
+    }
+
+    private async Task<Guid> SaveCompleteBusinessAsync(HttpClient client, string name, string place, string vat)
+    {
+        SwitchTo(client, "Wholesaler");
+        using HttpResponseMessage resp = await client.PutAsJsonAsync("/api/v1/commerce/me/business", new
+        {
+            name,
+            contactEmail = $"{name.Replace(" ", "").ToLowerInvariant()}@example.ie",
+            isNotVatRegistered = false,
+            vatNumber = vat,
+            addressLine1 = "1 Main Street",
+            place,
+            postcode = "T12 AB34",
+            phone = "021 555 0100"
+        });
+        resp.EnsureSuccessStatusCode();
+        return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
+    private async Task AffiliateAsync(HttpClient salesperson, HttpClient wholesaler, Guid businessId)
+    {
+        Guid affiliationId = Guid.NewGuid();
+        SwitchTo(salesperson, "Salesperson");
+        using HttpResponseMessage req = await salesperson.PutAsJsonAsync($"/api/v1/commerce/affiliations/{affiliationId}", new
+        {
+            businessId,
+            note = "Location rep"
+        });
+        req.EnsureSuccessStatusCode();
+        SwitchTo(wholesaler, "Wholesaler");
+        using HttpResponseMessage dec = await wholesaler.PostAsJsonAsync($"/api/v1/commerce/affiliations/{affiliationId}/decision", new
+        {
+            accept = true
+        });
+        dec.EnsureSuccessStatusCode();
+    }
+}
