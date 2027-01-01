@@ -66,7 +66,7 @@ else if (Model.ActiveRole == CommerceRole.Retailer)
                                 <li>
                                     @if (p.ImageId is { } imageId)
                                     {
-                                        <img src="/catalogue/images/@imageId" alt="@p.Name" width="48" height="48" />
+                                        <img src="/catalogue/products/@p.ProductId/images/@imageId" alt="@p.Name" width="48" height="48" />
                                     }
                                     <a asp-page="/Catalogue/Details" asp-route-id="@p.ProductId">@p.Name</a>
                                     @if (p.RetailerUnitPrice is { } price)
@@ -309,10 +309,14 @@ else
                     <p>@meeting.Agenda</p>
                     @if (meeting.ProductReferences.Length > 0)
                     {
-                        <ul>
+                        <ul class="product-refs">
                             @foreach (var p in meeting.ProductReferences)
                             {
                                 <li>
+                                    @if (p.ImageId is { } imageId)
+                                    {
+                                        <img src="/catalogue/products/@p.ProductId/images/@imageId" alt="@p.Name" width="48" height="48" />
+                                    }
                                     <a asp-page="/Catalogue/Details" asp-route-id="@p.ProductId">@p.Name</a>
                                     @if (p.RetailerUnitPrice is { } price)
                                     {
@@ -380,5 +384,44 @@ else
                 </article>
             }
         }
+    </section>
+}
+
+@if (Model.OutreachMessages.Length > 0)
+{
+    <section class="card" aria-labelledby="outreach-heading">
+        <h2 id="outreach-heading">@(Model.ActiveRole == CommerceRole.Retailer ? "Products shared with you" : "Product outreach sent")</h2>
+        <ul class="product-refs">
+            @foreach (var item in Model.OutreachMessages)
+            {
+                <li id="outreach-@item.Id">
+                    @if (item.ImageId is { } imageId)
+                    {
+                        <img src="/catalogue/products/@item.ProductId/images/@imageId" alt="@item.ProductName" width="48" height="48" />
+                    }
+                    <div>
+                        <a asp-page="/Catalogue/Details" asp-route-id="@item.ProductId"><strong>@item.ProductName</strong></a>
+                        @if (item.RetailerUnitPrice is { } price)
+                        {
+                            @: · €@price.ToString("0.00")
+                        }
+                        @if (!item.IsAvailable)
+                        {
+                            <span class="badge">Currently Unavailable</span>
+                        }
+                        <div class="hint">
+                            @(Model.ActiveRole == CommerceRole.Retailer
+                                ? $"{item.SalespersonName} · {item.WholesalerName}"
+                                : $"{item.RetailerName} · {item.WholesalerName}")
+                            · @IrishTime.Describe(item.SentAtUtc)
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(item.Note))
+                        {
+                            <p class="multiline">@item.Note</p>
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
     </section>
 }

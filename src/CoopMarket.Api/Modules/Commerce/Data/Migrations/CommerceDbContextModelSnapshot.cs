@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101144122_AddMeetingPrivatePrepNotes";
+    public override string LastMigrationId => "20270101162938_AddProductOutreachMessages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -526,6 +526,59 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PostMeetingLogId", "EditedAtUtc");
 
                 b.ToTable("PostMeetingLogEdits", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.ProductOutreachMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("ImageId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Note")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ProductName")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("nvarchar(150)");
+
+                b.Property<Guid>("RetailerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("RetailerMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<decimal?>("RetailerUnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RetailerMemberId", "SentAtUtc");
+
+                b.HasIndex("SalespersonMemberId", "SentAtUtc");
+
+                b.HasIndex("WholesalerBusinessId", "SentAtUtc");
+
+                b.ToTable("ProductOutreachMessages", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_ProductOutreachMessages_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]");
+                    });
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", b =>

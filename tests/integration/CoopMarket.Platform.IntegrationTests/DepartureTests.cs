@@ -58,6 +58,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["commerce.PostMeetingLogs"] = "Deleted with the meeting request",
         ["commerce.PostMeetingLogEdits"] = "Deleted with the post-meeting log",
         ["commerce.SalesOpportunities"] = "Deleted for the departing salesperson, wholesaler, or retailer",
+        ["commerce.ProductOutreachMessages"] = "Deleted for the departing salesperson, retailer, or wholesaler",
         ["commerce.BusinessChanges"] = "Deleted with the member and their business",
         ["commerce.Businesses"] = "Deleted",
         ["commerce.MemberRoles"] = "Deleted",

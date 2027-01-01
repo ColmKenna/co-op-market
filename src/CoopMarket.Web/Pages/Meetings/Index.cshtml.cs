@@ -16,6 +16,7 @@ public sealed class IndexModel(
     public MeetingsViewDto? MeetingsView { get; private set; }
     public MeetingRetailerDto[] Retailers { get; private set; } = [];
     public MeetingProductOptionDto[] WholesalerProducts { get; private set; } = [];
+    public ProductOutreachDto[] OutreachMessages { get; private set; } = [];
     public string? ConflictWarning { get; private set; }
 
     [BindProperty(SupportsGet = true)] public Guid? WholesalerId { get; set; }
@@ -168,6 +169,8 @@ public sealed class IndexModel(
         ActiveRole = (await commerceSession.GetAsync(HttpContext, token))?.ActiveRole ?? CommerceRole.Salesperson;
         ApiResult<MeetingsViewDto> viewResult = await api.GetMeetingsAsync(token);
         MeetingsView = viewResult.Value;
+        ApiResult<ProductOutreachPageDto> outreachResult = await api.GetProductOutreachAsync(token);
+        OutreachMessages = outreachResult.Value?.Items ?? [];
 
         if (ActiveRole == CommerceRole.Salesperson && MeetingsView is { HasActiveAffiliation: true } view)
         {

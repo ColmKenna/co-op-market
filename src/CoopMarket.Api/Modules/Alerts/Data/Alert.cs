@@ -256,7 +256,8 @@ public enum AlertKind
     MeetingDeclined = 107,
     MeetingRescheduled = 108,
     MeetingExpired = 109,
-    MeetingLogReminder = 110
+    MeetingLogReminder = 110,
+    ProductProposedToRetailer = 111
 }
 
 /// <summary>Something a member should know about.</summary>

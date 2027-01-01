@@ -176,6 +176,28 @@ internal sealed record MeetingBriefingDto(
 
 internal sealed record SavePrivateNotesInput(string? Notes);
 
+internal sealed record SendProductOutreachInput(
+    Guid WholesalerBusinessId,
+    Guid RetailerBusinessId,
+    Guid ProductId,
+    string? Note = null);
+
+internal sealed record ProductOutreachDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    Guid RetailerBusinessId,
+    string RetailerName,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    Guid ProductId,
+    string ProductName,
+    Guid? ImageId,
+    decimal? RetailerUnitPrice,
+    bool IsAvailable,
+    string? Note,
+    DateTimeOffset SentAtUtc);
+
 /// <summary>Structured Salesperson-to-Retailer meeting requests scoped to a single represented Wholesaler.</summary>
 internal sealed class Meetings(
     CommerceDbContext db,
@@ -1389,6 +1411,150 @@ internal sealed class Meetings(
         meeting.UpdatedAtUtc = clock.GetUtcNow();
         await db.SaveChangesAsync(token);
         return Results.NoContent();
+    }
+
+    public async Task<IResult> SendOutreachAsync(
+        Guid salespersonMemberId, SendProductOutreachInput input, CancellationToken token)
+    {
+        var errors = new Dictionary<string, string[]>();
+        string? note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
+        if (input.WholesalerBusinessId == Guid.Empty)
+            errors["wholesalerBusinessId"] = ["Choose the wholesaler you represent."];
+        if (input.RetailerBusinessId == Guid.Empty)
+            errors["retailerBusinessId"] = ["Choose a retailer."];
+        if (input.ProductId == Guid.Empty)
+            errors["productId"] = ["Choose an active product to share."];
+        if (note?.Length > ProductOutreachMessage.NoteMaxLength)
+            errors["note"] = [$"Note must be at most {ProductOutreachMessage.NoteMaxLength} characters."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        if (!await HasActiveAffiliationAsync(salespersonMemberId, input.WholesalerBusinessId, token))
+            return Results.Forbid();
+
+        var wholesaler = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == input.WholesalerBusinessId && !b.IsHidden)
+            .Select(b => new { b.Id, b.Name })
+            .SingleOrDefaultAsync(token);
+        if (wholesaler is null)
+            return Results.Forbid();
+
+        var retailer = await (
+            from business in db.Businesses.AsNoTracking()
+            join role in db.MemberRoles.AsNoTracking() on business.OwnerMemberId equals role.MemberId
+            where business.Id == input.RetailerBusinessId
+                  && role.Role == CommerceRole.Retailer
+                  && business.IsComplete
+                  && !business.IsHidden
+            select new { business.Id, business.Name, business.OwnerMemberId })
+            .SingleOrDefaultAsync(token);
+        if (retailer is null || retailer.OwnerMemberId == salespersonMemberId)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["retailerBusinessId"] = ["Choose an active retailer business."]
+            });
+        }
+
+        ReferencedProductInfo[] products = await catalogue.FindWholesalerProductsAsync(
+            input.WholesalerBusinessId, [input.ProductId], token);
+        if (products.Length != 1)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["productId"] = ["Only active products from the selected wholesaler can be shared."]
+            });
+        }
+
+        ReferencedProductInfo product = products[0];
+        DateTimeOffset now = clock.GetUtcNow();
+        var message = new ProductOutreachMessage
+        {
+            Id = Guid.NewGuid(),
+            SalespersonMemberId = salespersonMemberId,
+            WholesalerBusinessId = wholesaler.Id,
+            RetailerBusinessId = retailer.Id,
+            RetailerMemberId = retailer.OwnerMemberId,
+            ProductId = product.Id,
+            ProductName = Truncate(product.Name, ProductOutreachMessage.ProductNameMaxLength),
+            ImageId = product.ImageId,
+            RetailerUnitPrice = product.RetailerUnitPrice,
+            Note = note,
+            SentAtUtc = now
+        };
+        db.ProductOutreachMessages.Add(message);
+        db.OutgoingAlerts.Add(new OutgoingAlert
+        {
+            MemberId = retailer.OwnerMemberId,
+            Kind = AlertKind.ProductProposedToRetailer,
+            SubjectId = message.Id,
+            Title = Truncate(product.Name, OutgoingAlert.DefaultTitleLimit),
+            ActorId = salespersonMemberId,
+            CreatedAtUtc = now
+        });
+        await db.SaveChangesAsync(token);
+        await alerts.DeliverAsync(token);
+
+        Dictionary<Guid, string> memberNames = await members.FindNamesAsync([salespersonMemberId], token);
+        var dto = new ProductOutreachDto(
+            message.Id,
+            wholesaler.Id,
+            wholesaler.Name,
+            retailer.Id,
+            retailer.Name,
+            salespersonMemberId,
+            memberNames.GetValueOrDefault(salespersonMemberId) ?? "Salesperson",
+            message.ProductId,
+            message.ProductName,
+            message.ImageId,
+            message.RetailerUnitPrice,
+            product.IsAvailable,
+            message.Note,
+            message.SentAtUtc);
+        return Results.Created($"/api/v1/meetings/outreach/{message.Id}", dto);
+    }
+
+    public async Task<ProductOutreachDto[]> ListOutreachAsync(
+        Guid memberId, CommerceRole activeRole, CancellationToken token)
+    {
+        bool isSalesperson = activeRole == CommerceRole.Salesperson;
+        ProductOutreachMessage[] rows = await db.ProductOutreachMessages.AsNoTracking()
+            .Where(m => isSalesperson ? m.SalespersonMemberId == memberId : m.RetailerMemberId == memberId)
+            .OrderByDescending(m => m.SentAtUtc)
+            .ThenByDescending(m => m.Id)
+            .Take(50)
+            .ToArrayAsync(token);
+
+        if (rows.Length == 0)
+            return [];
+
+        Guid[] businessIds = [.. rows.SelectMany(r => new[] { r.WholesalerBusinessId, r.RetailerBusinessId }).Distinct()];
+        Dictionary<Guid, string> businessNames = await db.Businesses.AsNoTracking()
+            .Where(b => businessIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.Name, token);
+        Guid[] salespersonIds = [.. rows.Select(r => r.SalespersonMemberId).Distinct()];
+        Dictionary<Guid, string> memberNames = await members.FindNamesAsync(salespersonIds, token);
+        Guid[] productIds = [.. rows.Select(r => r.ProductId).Distinct()];
+        Dictionary<Guid, bool> availability = await catalogue.FindProductAvailabilityAsync(productIds, token);
+
+        return
+        [
+            .. rows.Select(r => new ProductOutreachDto(
+                r.Id,
+                r.WholesalerBusinessId,
+                businessNames.GetValueOrDefault(r.WholesalerBusinessId) ?? "Wholesaler",
+                r.RetailerBusinessId,
+                businessNames.GetValueOrDefault(r.RetailerBusinessId) ?? "Retailer",
+                r.SalespersonMemberId,
+                memberNames.GetValueOrDefault(r.SalespersonMemberId) ?? "Former member",
+                r.ProductId,
+                r.ProductName,
+                r.ImageId,
+                r.RetailerUnitPrice,
+                availability.GetValueOrDefault(r.ProductId),
+                r.Note,
+                r.SentAtUtc))
+        ];
     }
 
     private static string FirstNameOf(string? fullName)

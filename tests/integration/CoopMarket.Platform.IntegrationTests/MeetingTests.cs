@@ -617,6 +617,84 @@ public sealed class MeetingTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
         resp.EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task Should_SendStructuredProductOutreach_EnforceAffiliation_AndFlagUnavailableProducts()
+    {
+        // Unaffiliated salesperson cannot share product.
+        SwitchTo(Carol, "Salesperson");
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Carol.PostAsJsonAsync($"{MeetingsPath}/outreach", new
+        {
+            wholesalerBusinessId = _wholesalerId,
+            retailerBusinessId = _retailerId,
+            productId = _productId,
+            note = "Try before affiliation"
+        })));
+
+        // Affiliate Carol with Alice's wholesaler and share the active product.
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        SwitchTo(Carol, "Salesperson");
+        Guid draftProductId = await SeedActiveProductAsync(Alice, _wholesalerId, "Hidden Draft Jam", "DRF-JAM-01", 9.99m);
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            await db.Products.Where(p => p.Id == draftProductId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.State, ProductState.Draft));
+            return 0;
+        });
+
+        // Draft/inactive product rejected.
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(Carol.PostAsJsonAsync($"{MeetingsPath}/outreach", new
+        {
+            wholesalerBusinessId = _wholesalerId,
+            retailerBusinessId = _retailerId,
+            productId = draftProductId,
+            note = "Not active"
+        })));
+
+        // Product from a different wholesaler rejected.
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(Carol.PostAsJsonAsync($"{MeetingsPath}/outreach", new
+        {
+            wholesalerBusinessId = _wholesalerId,
+            retailerBusinessId = _retailerId,
+            productId = _otherProductId,
+            note = "Wrong wholesaler"
+        })));
+
+        using HttpResponseMessage created = await Carol.PostAsJsonAsync($"{MeetingsPath}/outreach", new
+        {
+            wholesalerBusinessId = _wholesalerId,
+            retailerBusinessId = _retailerId,
+            productId = _productId,
+            note = "Great margin for autumn displays"
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonElement sent = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(_productId, sent.GetProperty("productId").GetGuid());
+        Assert.True(sent.GetProperty("isAvailable").GetBoolean());
+        Assert.NotEqual(Guid.Empty, sent.GetProperty("imageId").GetGuid());
+        Assert.True(sent.GetProperty("retailerUnitPrice").GetDecimal() > 0);
+
+        // Retailer receives alert and sees outreach message.
+        Assert.Contains(await AlertsAsync(Bob), a => Read(a).Item1 == "ProductProposedToRetailer");
+        SwitchTo(Bob, "Retailer");
+        JsonElement retailerList = await Bob.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/outreach");
+        JsonElement item = Assert.Single(retailerList.GetProperty("items").EnumerateArray());
+        Assert.Equal("Organic Apples", item.GetProperty("productName").GetString());
+        Assert.True(item.GetProperty("isAvailable").GetBoolean());
+        Assert.Equal("Great margin for autumn displays", item.GetProperty("note").GetString());
+
+        // Deactivate the product -> live availability flips to false while retaining snapshot.
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            await db.Products.Where(p => p.Id == _productId)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Available, 0));
+            return 0;
+        });
+        JsonElement afterUnavailable = await Bob.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/outreach");
+        JsonElement updatedItem = Assert.Single(afterUnavailable.GetProperty("items").EnumerateArray());
+        Assert.Equal("Organic Apples", updatedItem.GetProperty("productName").GetString());
+        Assert.False(updatedItem.GetProperty("isAvailable").GetBoolean());
+    }
+
     private void SwitchTo(HttpClient client, string role)
     {
         client.DefaultRequestHeaders.Remove("X-Commerce-Role");

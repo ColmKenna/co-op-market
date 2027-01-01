@@ -142,4 +142,11 @@ public sealed partial class CoopMarketApiClient
             token => httpClient.PutAsJsonAsync($"/api/v1/meetings/{id}/private-notes", new SavePrivateNotesInput(notes), token),
             Nothing,
             cancellationToken);
+
+    public Task<ApiResult<ProductOutreachPageDto>> GetProductOutreachAsync(CancellationToken cancellationToken) =>
+        SendAsync<ProductOutreachPageDto>(token => httpClient.GetAsync("/api/v1/meetings/outreach", token), cancellationToken);
+
+    public Task<ApiResult<string>> SendProductOutreachAsync(
+        SendProductOutreachInput input, CancellationToken cancellationToken) =>
+        PostJsonRawAsync("/api/v1/meetings/outreach", input, cancellationToken);
 }

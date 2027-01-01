@@ -219,3 +219,27 @@ public sealed record MeetingBriefingDto(
     string? PrivatePrepNotes);
 
 public sealed record SavePrivateNotesInput(string? Notes);
+
+public sealed record SendProductOutreachInput(
+    Guid WholesalerBusinessId,
+    Guid RetailerBusinessId,
+    Guid ProductId,
+    string? Note = null);
+
+public sealed record ProductOutreachDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    Guid RetailerBusinessId,
+    string RetailerName,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    Guid ProductId,
+    string ProductName,
+    Guid? ImageId,
+    decimal? RetailerUnitPrice,
+    bool IsAvailable,
+    string? Note,
+    DateTimeOffset SentAtUtc);
+
+public sealed record ProductOutreachPageDto(ProductOutreachDto[] Items);

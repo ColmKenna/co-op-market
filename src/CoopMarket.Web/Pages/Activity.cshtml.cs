@@ -159,6 +159,7 @@ public sealed class ActivityModel(
             AlertKind.MeetingRescheduled => $"{who} proposed a new meeting time · {alert.Title}",
             AlertKind.MeetingExpired => $"A meeting request expired · {alert.Title}",
             AlertKind.MeetingLogReminder => $"Please log post-meeting notes · {alert.Title}",
+            AlertKind.ProductProposedToRetailer => $"{who} shared a product with you · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -235,7 +236,7 @@ public sealed class ActivityModel(
                 "/Commerce/Wholesalers",
             AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
                 or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
-                or AlertKind.MeetingLogReminder => "/Meetings/Index",
+                or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/Meetings/Index",
             AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
                 AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
                 AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

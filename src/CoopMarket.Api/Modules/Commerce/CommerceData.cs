@@ -49,10 +49,16 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .OrderBy(o => o.CreatedAtUtc)
             .ThenBy(o => o.Id)
             .ToListAsync(cancellationToken);
+        List<ProductOutreachMessage> outreachMessages = await db.ProductOutreachMessages.AsNoTracking()
+            .Where(m => m.SalespersonMemberId == member.Id || m.RetailerMemberId == member.Id)
+            .OrderBy(m => m.SentAtUtc)
+            .ThenBy(m => m.Id)
+            .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
                 .Concat(meetings.SelectMany(m => new[] { m.WholesalerBusinessId, m.RetailerBusinessId }))
+                .Concat(outreachMessages.SelectMany(m => new[] { m.WholesalerBusinessId, m.RetailerBusinessId }))
                 .Distinct()
         ];
         Dictionary<Guid, string> businessNames = businessIds.Length == 0
@@ -65,6 +71,8 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .. affiliations.Select(affiliation =>
                     affiliation.WholesalerMemberId == member.Id ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId)
                 .Concat(meetings.Select(m =>
+                    m.SalespersonMemberId == member.Id ? m.RetailerMemberId : m.SalespersonMemberId))
+                .Concat(outreachMessages.Select(m =>
                     m.SalespersonMemberId == member.Id ? m.RetailerMemberId : m.SalespersonMemberId))
         ];
 
@@ -180,6 +188,22 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 opp.LastActivityAtUtc,
                 opp.CreatedAtUtc,
                 opp.UpdatedAtUtc
+            }).ToArray()),
+            new ExportSection("productOutreach", "Your product outreach messages", outreachMessages.Select(message =>
+            {
+                bool isSalesperson = message.SalespersonMemberId == member.Id;
+                Guid otherId = isSalesperson ? message.RetailerMemberId : message.SalespersonMemberId;
+                return new
+                {
+                    Role = isSalesperson ? "Salesperson" : "Retailer",
+                    Wholesaler = businessNames.GetValueOrDefault(message.WholesalerBusinessId) ?? "",
+                    Retailer = businessNames.GetValueOrDefault(message.RetailerBusinessId) ?? "",
+                    OtherMember = names[otherId],
+                    message.ProductName,
+                    message.RetailerUnitPrice,
+                    message.Note,
+                    message.SentAtUtc
+                };
             }).ToArray())
         ]);
     }

@@ -52,6 +52,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["commerce.PostMeetingLogs"] = "All post-meeting logs recorded by the member",
         ["commerce.PostMeetingLogEdits"] = "All edit audit entries on the member's post-meeting logs",
         ["commerce.SalesOpportunities"] = "All pipeline opportunities owned by the member",
+        ["commerce.ProductOutreachMessages"] = "All product outreach messages sent or received by the member",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
@@ -144,7 +145,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
+                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],

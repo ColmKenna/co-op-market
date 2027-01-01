@@ -110,6 +110,37 @@ else
             <button class="btn btn-secondary" type="button" popovertarget="seller" popovertargetaction="hide">Close</button>
         </div>
     </section>
+    @if (TempData["OutreachStatus"] is string outreachStatus)
+    {
+        <p class="alert alert-success" role="status">@outreachStatus <a asp-page="/Meetings/Index">View outreach</a></p>
+    }
+    @if (Model.CanProposeToRetailer)
+    {
+        <section class="card" aria-labelledby="propose-retailer-heading">
+            <h2 id="propose-retailer-heading">Propose to Retailer</h2>
+            <p>Share <strong>@item.Name</strong> with a retailer on behalf of <strong>@business.Name</strong>.</p>
+            <form method="post" asp-page-handler="Propose" asp-route-id="@item.Id" class="form-stack">
+                <input type="hidden" name="quantity" value="@item.Quantity" />
+                <div class="field">
+                    <label asp-for="ProposedRetailerId">Retailer</label>
+                    <select asp-for="ProposedRetailerId" required aria-describedby="proposed-retailer-error">
+                        <option value="">Choose a retailer</option>
+                        @foreach (var retailer in Model.Retailers)
+                        {
+                            <option value="@retailer.BusinessId">@retailer.Name (@retailer.Place)</option>
+                        }
+                    </select>
+                    <span id="proposed-retailer-error" asp-validation-for="ProposedRetailerId" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="ProposalNote">Optional note (up to 500 characters)</label>
+                    <textarea asp-for="ProposalNote" rows="2" maxlength="500" aria-describedby="proposal-note-error"></textarea>
+                    <span id="proposal-note-error" asp-validation-for="ProposalNote" role="alert"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">Share with Retailer</button>
+            </form>
+        </section>
+    }
     @if (!string.IsNullOrEmpty(item.Specifications))
     {
         <section class="card">

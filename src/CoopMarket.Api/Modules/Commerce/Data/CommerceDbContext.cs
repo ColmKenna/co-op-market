@@ -18,6 +18,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<PostMeetingLog> PostMeetingLogs => Set<PostMeetingLog>();
     public DbSet<PostMeetingLogEdit> PostMeetingLogEdits => Set<PostMeetingLogEdit>();
     public DbSet<SalesOpportunity> SalesOpportunities => Set<SalesOpportunity>();
+    public DbSet<ProductOutreachMessage> ProductOutreachMessages => Set<ProductOutreachMessage>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -162,6 +163,19 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             opp.Property(x => x.Id).ValueGeneratedNever();
             opp.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId, x.RetailerBusinessId }).IsUnique();
             opp.HasIndex(x => new { x.WholesalerBusinessId, x.RetailerBusinessId });
+        });
+
+        modelBuilder.Entity<ProductOutreachMessage>(message =>
+        {
+            message.ToTable(table => table.HasCheckConstraint(
+                "CK_ProductOutreachMessages_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]"));
+            message.Property(x => x.Id).ValueGeneratedNever();
+            message.Property(x => x.ProductName).HasMaxLength(ProductOutreachMessage.ProductNameMaxLength);
+            message.Property(x => x.RetailerUnitPrice).HasPrecision(12, 2);
+            message.Property(x => x.Note).HasMaxLength(ProductOutreachMessage.NoteMaxLength);
+            message.HasIndex(x => new { x.SalespersonMemberId, x.SentAtUtc });
+            message.HasIndex(x => new { x.RetailerMemberId, x.SentAtUtc });
+            message.HasIndex(x => new { x.WholesalerBusinessId, x.SentAtUtc });
         });
 
         modelBuilder.AddOutgoingAlerts();
