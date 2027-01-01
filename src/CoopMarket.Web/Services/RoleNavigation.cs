@@ -33,7 +33,7 @@ public static class RoleNavigation
     private static readonly RoleNavItem[] SalespersonEntries =
     [
         new("Wholesalers", "/Commerce/Wholesalers"),
-        new("Meetings", null),
+        new("Meetings", "/Meetings/Index"),
         new("Pipeline", null),
         new("Locations", null)
     ];
@@ -87,7 +87,9 @@ public static class RoleNavigation
         if (string.Equals(currentPage, itemPage, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        return string.Equals(itemPage, "/Listings/Index", StringComparison.OrdinalIgnoreCase) &&
-               currentPage.StartsWith("/Listings/", StringComparison.OrdinalIgnoreCase);
+        return (string.Equals(itemPage, "/Listings/Index", StringComparison.OrdinalIgnoreCase) &&
+                currentPage.StartsWith("/Listings/", StringComparison.OrdinalIgnoreCase)) ||
+               (string.Equals(itemPage, "/Meetings/Index", StringComparison.OrdinalIgnoreCase) &&
+                currentPage.StartsWith("/Meetings/", StringComparison.OrdinalIgnoreCase));
     }
 }

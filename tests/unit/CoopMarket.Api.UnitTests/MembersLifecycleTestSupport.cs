@@ -474,6 +474,12 @@ internal static class MembersLifecycleTestSupport
             Task.FromResult(new CustomerDiscovery(new HomeCategories([], [], []), [], [], [], new CustomerGroups(0, [], [])));
         public Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token) =>
             Task.FromResult(new CustomerNewsPage([], false));
+        public Task<ReferencedProductInfo[]> FindWholesalerProductsAsync(Guid businessId, Guid[] productIds, CancellationToken token) =>
+            Task.FromResult<ReferencedProductInfo[]>([]);
+        public Task<ReferencedProductInfo[]> ListWholesalerProductsAsync(Guid businessId, CancellationToken token) =>
+            Task.FromResult<ReferencedProductInfo[]>([]);
+        public Task<Dictionary<Guid, bool>> FindProductAvailabilityAsync(Guid[] productIds, CancellationToken token) =>
+            Task.FromResult<Dictionary<Guid, bool>>([]);
     }
 
     internal sealed class StubEscalations(

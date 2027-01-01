@@ -1,0 +1,203 @@
+@page "/meetings"
+@model CoopMarket.Web.Pages.Meetings.IndexModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Meetings";
+    ViewData["HasForm"] = true;
+}
+<h1>Meetings</h1>
+
+@if (TempData["MeetingStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["MeetingError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.MeetingsView is not { } view)
+{
+    <partial name="_ApiFailed" />
+}
+else if (!view.HasActiveAffiliation)
+{
+    <section class="card">
+        <h2>No active wholesaler affiliation</h2>
+        <p>You need an active affiliation with at least one wholesaler before sending meeting requests to retailers.</p>
+        <p><a class="btn btn-primary" asp-page="/Commerce/Wholesalers">Find wholesalers to represent</a></p>
+    </section>
+}
+else
+{
+    <section class="card" aria-labelledby="send-meeting-heading">
+        <h2 id="send-meeting-heading">Send a meeting request</h2>
+
+        @if (Model.ConflictWarning is { } conflict)
+        {
+            <div class="alert alert-error" role="alert">
+                <strong>Schedule conflict:</strong> @conflict
+                <br />Tick the confirmation box below and submit again to proceed anyway.
+            </div>
+        }
+
+        <partial name="_ValidationAlert" />
+
+        <form method="get" class="actions">
+            <label for="wholesaler-filter">Load products for wholesaler</label>
+            <select id="wholesaler-filter" name="wholesalerId">
+                @foreach (var w in view.AffiliatedWholesalers)
+                {
+                    <option value="@w.BusinessId" selected="@(w.BusinessId == Model.SelectedWholesalerId)">@w.Name (@w.Place)</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-secondary">Load catalogue</button>
+        </form>
+
+        <form method="post" asp-page-handler="Send" class="form-stack">
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="SelectedWholesalerId">Wholesaler you are representing</label>
+                    <select asp-for="SelectedWholesalerId" required aria-describedby="wholesaler-error">
+                        @foreach (var w in view.AffiliatedWholesalers)
+                        {
+                            <option value="@w.BusinessId">@w.Name (@w.Place)</option>
+                        }
+                    </select>
+                    <span id="wholesaler-error" asp-validation-for="SelectedWholesalerId" role="alert"></span>
+                </div>
+
+                <div class="field">
+                    <label asp-for="SelectedRetailerId">Retailer</label>
+                    <select asp-for="SelectedRetailerId" required aria-describedby="retailer-error">
+                        <option value="">Choose a retailer</option>
+                        @foreach (var r in Model.Retailers)
+                        {
+                            <option value="@r.BusinessId">@r.Name (@r.Place)</option>
+                        }
+                    </select>
+                    <span id="retailer-error" asp-validation-for="SelectedRetailerId" role="alert"></span>
+                </div>
+
+                <div class="field">
+                    <label asp-for="ProposedStart">Date and time</label>
+                    <input asp-for="ProposedStart" type="datetime-local"
+                           value="@(Model.ProposedStart ?? Model.DefaultStart.ToString("yyyy-MM-ddTHH:mm"))"
+                           required aria-describedby="start-error" />
+                    <span id="start-error" asp-validation-for="ProposedStart" role="alert"></span>
+                </div>
+
+                <div class="field">
+                    <label asp-for="DurationMinutes">Duration (minutes)</label>
+                    <select asp-for="DurationMinutes" aria-describedby="duration-error">
+                        <option value="15">15 minutes</option>
+                        <option value="30">30 minutes</option>
+                        <option value="45">45 minutes</option>
+                        <option value="60">60 minutes</option>
+                        <option value="90">90 minutes</option>
+                        <option value="120">120 minutes</option>
+                    </select>
+                    <span id="duration-error" asp-validation-for="DurationMinutes" role="alert"></span>
+                </div>
+
+                <div class="field">
+                    <label asp-for="LocationType">Meeting type</label>
+                    <select asp-for="LocationType" aria-describedby="location-error">
+                        <option value="InPerson">In person</option>
+                        <option value="Virtual">Virtual</option>
+                    </select>
+                    <span id="location-error" asp-validation-for="LocationType" role="alert"></span>
+                </div>
+            </div>
+
+            <div class="field">
+                <label asp-for="Agenda">Agenda summary (up to 500 characters)</label>
+                <textarea asp-for="Agenda" rows="3" maxlength="500" required aria-describedby="agenda-error"></textarea>
+                <span id="agenda-error" asp-validation-for="Agenda" role="alert"></span>
+            </div>
+
+            @if (Model.WholesalerProducts.Length > 0)
+            {
+                <fieldset>
+                    <legend>Reference up to 3 active products (optional)</legend>
+                    @foreach (var product in Model.WholesalerProducts)
+                    {
+                        <label class="checkbox-row">
+                            <input type="checkbox" name="SelectedProductIds" value="@product.Id"
+                                   checked="@Model.SelectedProductIds.Contains(product.Id)"
+                                   asp-validation-aria="false" />
+                            @product.Name
+                            @if (product.RetailerUnitPrice is { } price)
+                            {
+                                <span class="hint">· €@price.ToString("0.00")</span>
+                            }
+                        </label>
+                    }
+                    <span id="products-error" asp-validation-for="SelectedProductIds" role="alert"></span>
+                </fieldset>
+            }
+
+            @if (Model.ConflictWarning is not null)
+            {
+                <label class="checkbox-row">
+                    <input asp-for="ConfirmConflict" type="checkbox" aria-describedby="confirm-conflict-error" />
+                    Confirm overlap and send request anyway
+                </label>
+                <span id="confirm-conflict-error" asp-validation-for="ConfirmConflict" role="alert"></span>
+            }
+
+            <button type="submit" class="btn btn-primary">Send meeting request</button>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="my-meetings-heading">
+        <h2 id="my-meetings-heading">Your meeting requests</h2>
+        @if (view.Items.Length == 0)
+        {
+            <p>You haven't sent any meeting requests yet.</p>
+        }
+        else
+        {
+            @foreach (var meeting in view.Items)
+            {
+                <article class="card" id="meeting-@meeting.Id">
+                    <h3>@meeting.RetailerName <span class="badge">@meeting.Status</span></h3>
+                    <p>
+                        Representing <strong>@meeting.WholesalerName</strong> ·
+                        @IrishTime.Describe(meeting.ProposedStartUtc) (@meeting.DurationMinutes min) ·
+                        @(meeting.LocationType == MeetingLocationType.InPerson ? "In person" : "Virtual")
+                    </p>
+                    <p>@meeting.Agenda</p>
+                    @if (meeting.ProductReferences.Length > 0)
+                    {
+                        <ul>
+                            @foreach (var p in meeting.ProductReferences)
+                            {
+                                <li>
+                                    <a asp-page="/Catalogue/Details" asp-route-id="@p.ProductId">@p.Name</a>
+                                    @if (p.RetailerUnitPrice is { } price)
+                                    {
+                                        @: · €@price.ToString("0.00")
+                                    }
+                                    @if (!p.IsAvailable)
+                                    {
+                                        <span class="badge">Currently Unavailable</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                    @if (meeting.Status is MeetingStatus.Pending or MeetingStatus.Rescheduling)
+                    {
+                        <form method="post" asp-page-handler="Cancel" class="actions">
+                            <input type="hidden" name="id" value="@meeting.Id" />
+                            <input type="text" name="reason" maxlength="500" placeholder="Optional cancellation reason"
+                                   aria-label="Cancellation reason for @meeting.RetailerName" asp-validation-aria="false" />
+                            <button type="submit" class="btn btn-secondary">Cancel request</button>
+                        </form>
+                    }
+                </article>
+            }
+        }
+    </section>
+}

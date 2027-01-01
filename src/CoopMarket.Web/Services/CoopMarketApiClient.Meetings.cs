@@ -1,0 +1,55 @@
+using System.Net;
+using System.Text.Json;
+using Polly;
+
+namespace CoopMarket.Web.Services;
+
+public sealed partial class CoopMarketApiClient
+{
+    public Task<ApiResult<MeetingsViewDto>> GetMeetingsAsync(CancellationToken cancellationToken) =>
+        SendAsync<MeetingsViewDto>(token => httpClient.GetAsync("/api/v1/meetings", token), cancellationToken);
+
+    public Task<ApiResult<MeetingRetailerPageDto>> GetMeetingRetailersAsync(
+        string? query, CancellationToken cancellationToken)
+    {
+        string path = string.IsNullOrWhiteSpace(query)
+            ? "/api/v1/meetings/retailers"
+            : $"/api/v1/meetings/retailers?query={Uri.EscapeDataString(query.Trim())}";
+        return SendAsync<MeetingRetailerPageDto>(token => httpClient.GetAsync(path, token), cancellationToken);
+    }
+
+    public Task<ApiResult<MeetingProductOptionPageDto>> GetMeetingWholesalerProductsAsync(
+        Guid wholesalerBusinessId, CancellationToken cancellationToken) =>
+        SendAsync<MeetingProductOptionPageDto>(
+            token => httpClient.GetAsync($"/api/v1/meetings/wholesaler-products?businessId={wholesalerBusinessId}", token),
+            cancellationToken);
+
+    public async Task<ApiResult<string>> SendMeetingRequestAsync(
+        SendMeetingRequestInput input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using HttpResponseMessage response = await httpClient.PostAsJsonAsync("/api/v1/meetings", input, cancellationToken);
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            Dictionary<string, string[]>? errors = response.StatusCode == HttpStatusCode.BadRequest && !string.IsNullOrWhiteSpace(body)
+                ? JsonSerializer.Deserialize<Problem>(body)?.Errors
+                : null;
+            return new ApiResult<string>(response.StatusCode, body, errors);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or ExecutionRejectedException)
+        {
+            return new ApiResult<string>(null, null);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ApiResult<string>(null, null);
+        }
+    }
+
+    public Task<ApiResult<Done>> CancelMeetingAsync(
+        Guid id, string? reason, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PostAsJsonAsync($"/api/v1/meetings/{id}/cancel", new CancelMeetingInput(reason), token),
+            Nothing,
+            cancellationToken);
+}

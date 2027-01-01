@@ -46,6 +46,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.ProductChanges"] = "Those the member made, for themselves or for a wholesaler",
         ["catalogue.Products"] = "All products of the member’s business",
         ["commerce.Affiliations"] = "All, as wholesaler or salesperson",
+        ["commerce.MeetingRequests"] = "All, as salesperson or retailer",
+        ["commerce.MeetingProductReferences"] = "All product references on the member's meeting requests",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
@@ -138,7 +140,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
+                "businessProfileChanges", "affiliations", "meetingRequests", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],

@@ -249,7 +249,9 @@ public enum AlertKind
     GroupOrderDelivered = 100,
     GroupOrderCompleted = 101,
     GroupOrderCompletedSeller = 102,
-    GroupOrderDisputeRaised = 103
+    GroupOrderDisputeRaised = 103,
+    MeetingRequested = 104,
+    MeetingCancelled = 105
 }
 
 /// <summary>Something a member should know about.</summary>

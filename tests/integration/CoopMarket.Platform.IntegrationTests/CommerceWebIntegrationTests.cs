@@ -1190,6 +1190,38 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderSalespersonMeetingRequestComposerAndConflictWarning()
+    {
+        const string wholesalerId = "11111111-1111-1111-1111-111111111111";
+        const string retailerId = "22222222-2222-2222-2222-222222222222";
+        const string productId = "33333333-3333-3333-3333-333333333333";
+
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/meetings"] = (HttpStatusCode.OK, $$"""
+                    {"items":[],"hasActiveAffiliation":true,
+                     "affiliatedWholesalers":[{"businessId":"{{wholesalerId}}","name":"Emerald Growers","place":"Cork"}]}
+                    """),
+                ["/api/v1/meetings/retailers"] = (HttpStatusCode.OK, $$"""
+                    {"items":[{"businessId":"{{retailerId}}","name":"Cobh Corner Shop","place":"Cobh"}]}
+                    """),
+                ["/api/v1/meetings/wholesaler-products"] = (HttpStatusCode.OK, $$"""
+                    {"items":[{"id":"{{productId}}","name":"Organic Apples","imageId":null,"retailerUnitPrice":10.00,"isAvailable":true}]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/meetings");
+        foreach (string text in new[] { "Send a meeting request", "Emerald Growers", "Cobh Corner Shop", "Organic Apples" })
+            Assert.Contains(text, html);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

@@ -162,7 +162,11 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
 
     public async Task EraseAsync(Guid memberId, CancellationToken cancellationToken)
     {
-        // Delete affiliations first because Businesses uses DeleteBehavior.Restrict.
+        // Delete meeting requests and affiliations first because Businesses may be referenced without cascade.
+        await db.MeetingRequests
+            .Where(meeting => meeting.SalespersonMemberId == memberId || meeting.RetailerMemberId == memberId ||
+                              db.Businesses.Any(business => business.Id == meeting.WholesalerBusinessId && business.OwnerMemberId == memberId))
+            .ExecuteDeleteAsync(cancellationToken);
         await db.Affiliations
             .Where(affiliation => affiliation.WholesalerMemberId == memberId || affiliation.SalespersonMemberId == memberId)
             .ExecuteDeleteAsync(cancellationToken);

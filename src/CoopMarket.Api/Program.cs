@@ -133,6 +133,7 @@ app.MapModerationEndpoints();
 app.MapClaimCaseEndpoints();
 app.MapRefundEndpoints();
 app.MapCommerceEndpoints();
+app.MapMeetingEndpoints();
 app.MapCatalogueEndpoints();
 app.MapCartEndpoints();
 app.MapCheckoutEndpoints();

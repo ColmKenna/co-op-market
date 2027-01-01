@@ -152,6 +152,8 @@ public sealed class ActivityModel(
             AlertKind.GroupOrderCompleted => $"Your group order is complete — rate the seller · {alert.Title}",
             AlertKind.GroupOrderCompletedSeller => $"Group order complete — rate the buyers · {alert.Title}",
             AlertKind.GroupOrderDisputeRaised => $"A dispute was raised on a group order portion · {alert.Title}",
+            AlertKind.MeetingRequested => $"{who} sent a meeting request representing {alert.Title}",
+            AlertKind.MeetingCancelled => $"{who} cancelled a meeting request for {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -226,6 +228,7 @@ public sealed class ActivityModel(
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
             AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
                 "/Commerce/Wholesalers",
+            AlertKind.MeetingRequested or AlertKind.MeetingCancelled => "/Meetings/Index",
             AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
                 AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
                 AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

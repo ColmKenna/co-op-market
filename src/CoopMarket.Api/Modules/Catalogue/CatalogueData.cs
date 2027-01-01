@@ -54,7 +54,14 @@ internal interface ICatalogueDirectory
         Guid buyerId, string? county, Dictionary<Guid, int> purchases, CancellationToken token);
 
     Task<CustomerNewsPage> FindCustomerNewsAsync(Guid buyerId, string? county, int page, CancellationToken token);
+
+    Task<ReferencedProductInfo[]> FindWholesalerProductsAsync(Guid businessId, Guid[] productIds, CancellationToken token);
+    Task<ReferencedProductInfo[]> ListWholesalerProductsAsync(Guid businessId, CancellationToken token);
+    Task<Dictionary<Guid, bool>> FindProductAvailabilityAsync(Guid[] productIds, CancellationToken token);
 }
+
+internal sealed record ReferencedProductInfo(
+    Guid Id, string Name, Guid? ImageId, decimal? RetailerUnitPrice, bool IsAvailable);
 
 internal sealed record DashboardCategory(Guid Id, string Name, int ProductCount);
 
@@ -450,6 +457,61 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery),
             new ExportSection("groupRequests", "Bulk purchase requests sent to your business", groupRequests),
             changed, restock, history, groups, dismissedSection]);
+    }
+
+    public async Task<ReferencedProductInfo[]> FindWholesalerProductsAsync(
+        Guid businessId, Guid[] productIds, CancellationToken token)
+    {
+        if (productIds.Length == 0)
+            return [];
+        DateOnly today = Ireland.Today(clock);
+        var rows = await db.Products.AsNoTracking()
+            .Include(p => p.Tiers)
+            .Include(p => p.Images)
+            .Where(p => p.BusinessId == businessId && p.SellerRole == CommerceRole.Wholesaler &&
+                        p.State == ProductState.Active && p.UnitPrice != null && productIds.Contains(p.Id))
+            .OrderBy(p => p.Name)
+            .ThenBy(p => p.Id)
+            .ToArrayAsync(token);
+        return [.. rows.Select(p => ToReferencedProduct(p, today))];
+    }
+
+    public async Task<ReferencedProductInfo[]> ListWholesalerProductsAsync(Guid businessId, CancellationToken token)
+    {
+        DateOnly today = Ireland.Today(clock);
+        var rows = await db.Products.AsNoTracking()
+            .Include(p => p.Tiers)
+            .Include(p => p.Images)
+            .Where(p => p.BusinessId == businessId && p.SellerRole == CommerceRole.Wholesaler &&
+                        p.State == ProductState.Active && p.UnitPrice != null)
+            .OrderBy(p => p.Name)
+            .ThenBy(p => p.Id)
+            .Take(50)
+            .ToArrayAsync(token);
+        return [.. rows.Select(p => ToReferencedProduct(p, today))];
+    }
+
+    public async Task<Dictionary<Guid, bool>> FindProductAvailabilityAsync(Guid[] productIds, CancellationToken token)
+    {
+        if (productIds.Length == 0)
+            return [];
+        Guid[] distinct = [.. productIds.Distinct()];
+        return await db.Products.AsNoTracking()
+            .Where(p => distinct.Contains(p.Id))
+            .ToDictionaryAsync(
+                p => p.Id,
+                p => p.State == ProductState.Active && p.UnitPrice != null && (p.Available - p.Reserved) > 0,
+                token);
+    }
+
+    private static ReferencedProductInfo ToReferencedProduct(Product p, DateOnly today)
+    {
+        decimal? price = p.UnitPrice is null
+            ? null
+            : ProductPricing.Quote(p, CommerceRole.Retailer, Math.Max(1, p.MinimumOrderQuantity), p.VatRate == 0, today).UnitPrice;
+        Guid? imageId = p.Images.OrderBy(i => i.Position).Select(i => (Guid?)i.Id).FirstOrDefault();
+        bool available = p.State == ProductState.Active && p.UnitPrice != null && (p.Available - p.Reserved) > 0;
+        return new ReferencedProductInfo(p.Id, p.Name, imageId, price, available);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

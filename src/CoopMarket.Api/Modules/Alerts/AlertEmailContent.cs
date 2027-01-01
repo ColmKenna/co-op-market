@@ -88,6 +88,8 @@ internal static class AlertEmailContent
             AlertKind.GroupOrderCompleted or
             AlertKind.GroupOrderCompletedSeller or
             AlertKind.GroupOrderDisputeRaised or
+            AlertKind.MeetingRequested or
+            AlertKind.MeetingCancelled or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -229,6 +231,8 @@ internal static class AlertEmailContent
         AlertKind.GroupOrderCompleted => $"Your group order is complete — rate the seller · {title}",
         AlertKind.GroupOrderCompletedSeller => $"Group order complete — rate the buyers · {title}",
         AlertKind.GroupOrderDisputeRaised => $"A dispute was raised on a group order portion · {title}",
+        AlertKind.MeetingRequested => $"{who} sent a meeting request representing {title}",
+        AlertKind.MeetingCancelled => $"{who} cancelled a meeting request for {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -283,6 +287,7 @@ internal static class AlertEmailContent
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
             "/commerce/wholesalers",
+        AlertKind.MeetingRequested or AlertKind.MeetingCancelled => "/meetings",
         AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
             AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
             AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

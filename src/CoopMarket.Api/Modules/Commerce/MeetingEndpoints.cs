@@ -1,0 +1,69 @@
+using System.Security.Claims;
+using CoopMarket.Api.Auth;
+using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Members;
+
+namespace CoopMarket.Api.Modules.Commerce;
+
+internal static class MeetingEndpoints
+{
+    public static void MapMeetingEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder group = app.MapGroup("/api/v1/meetings")
+            .RequireAuthorization(CoopMarketAuthPolicies.ApiScopePolicy)
+            .WithTags(CommerceModule.Name);
+
+        group.MapGet("/", ListAsync).RequireCommerceRole(CommerceRole.Salesperson, CommerceRole.Retailer);
+        group.MapGet("/retailers", FindRetailersAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapGet("/wholesaler-products", ListWholesalerProductsAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapPost("/", SendAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapPost("/{id:guid}/cancel", CancelAsync).RequireCommerceRole(CommerceRole.Salesperson);
+    }
+
+    private static async Task<IResult> ListAsync(
+        HttpContext context, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(context.User, token) is not { } member ||
+            context.GetActiveCommerceRole() is not { } activeRole)
+            return Results.Forbid();
+
+        return Results.Ok(await meetings.ListAsync(member.Id, activeRole, token));
+    }
+
+    private static async Task<IResult> FindRetailersAsync(
+        string? query, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return Results.Ok(new { Items = await meetings.FindRetailersAsync(member.Id, query, token) });
+    }
+
+    private static async Task<IResult> ListWholesalerProductsAsync(
+        Guid businessId, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        var (allowed, products) = await meetings.ListWholesalerProductsAsync(member.Id, businessId, token);
+        return allowed ? Results.Ok(new { Items = products }) : Results.Forbid();
+    }
+
+    private static async Task<IResult> SendAsync(
+        SendMeetingRequestInput input, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.SendAsync(member.Id, input, token);
+    }
+
+    private static async Task<IResult> CancelAsync(
+        Guid id, CancelMeetingInput? input, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.CancelAsync(id, member.Id, input, token);
+    }
+}

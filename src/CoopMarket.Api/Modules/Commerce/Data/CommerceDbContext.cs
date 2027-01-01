@@ -12,6 +12,8 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<BusinessChange> BusinessChanges => Set<BusinessChange>();
     public DbSet<Affiliation> Affiliations => Set<Affiliation>();
+    public DbSet<MeetingRequest> MeetingRequests => Set<MeetingRequest>();
+    public DbSet<MeetingProductReference> MeetingProductReferences => Set<MeetingProductReference>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -82,6 +84,33 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             affiliation.HasIndex(x => new { x.SalespersonMemberId, x.Status, x.RequestedAtUtc });
             affiliation.Property(x => x.Note).HasMaxLength(Affiliation.NoteMaxLength);
             affiliation.Property(x => x.Version).IsRowVersion();
+        });
+
+        modelBuilder.Entity<MeetingRequest>(meeting =>
+        {
+            meeting.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6)");
+                table.HasCheckConstraint("CK_MeetingRequests_ValidLocation", "[LocationType] IN (1, 2)");
+                table.HasCheckConstraint("CK_MeetingRequests_ValidDuration", "[DurationMinutes] BETWEEN 15 AND 240");
+                table.HasCheckConstraint("CK_MeetingRequests_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]");
+            });
+            meeting.Property(x => x.Id).ValueGeneratedNever();
+            meeting.Property(x => x.Agenda).HasMaxLength(MeetingRequest.AgendaMaxLength);
+            meeting.Property(x => x.CancelReason).HasMaxLength(MeetingRequest.ReasonMaxLength);
+            meeting.Property(x => x.DeclineReason).HasMaxLength(MeetingRequest.ReasonMaxLength);
+            meeting.Property(x => x.Version).IsRowVersion();
+            meeting.HasIndex(x => new { x.SalespersonMemberId, x.Status, x.ProposedStartUtc });
+            meeting.HasIndex(x => new { x.RetailerMemberId, x.Status, x.ProposedStartUtc });
+            meeting.HasIndex(x => new { x.Status, x.CreatedAtUtc }).HasFilter("[Status] = 1");
+            meeting.HasMany(x => x.ProductReferences).WithOne().HasForeignKey(x => x.MeetingRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MeetingProductReference>(reference =>
+        {
+            reference.HasKey(x => new { x.MeetingRequestId, x.ProductId });
+            reference.Property(x => x.ProductName).HasMaxLength(MeetingProductReference.NameMaxLength);
+            reference.Property(x => x.RetailerUnitPrice).HasPrecision(12, 2);
         });
 
         modelBuilder.AddOutgoingAlerts();

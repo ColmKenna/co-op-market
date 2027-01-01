@@ -25,7 +25,19 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .OrderBy(affiliation => affiliation.RequestedAtUtc)
             .ThenBy(affiliation => affiliation.Id)
             .ToListAsync(cancellationToken);
-        Guid[] businessIds = [.. affiliations.Select(affiliation => affiliation.BusinessId).Distinct()];
+        List<MeetingRequest> meetings = await db.MeetingRequests.AsNoTracking()
+            .Include(m => m.ProductReferences)
+            .Where(m => m.SalespersonMemberId == member.Id || m.RetailerMemberId == member.Id)
+            .OrderBy(m => m.CreatedAtUtc)
+            .ThenBy(m => m.Id)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        Guid[] businessIds =
+        [
+            .. affiliations.Select(affiliation => affiliation.BusinessId)
+                .Concat(meetings.SelectMany(m => new[] { m.WholesalerBusinessId, m.RetailerBusinessId }))
+                .Distinct()
+        ];
         Dictionary<Guid, string> businessNames = businessIds.Length == 0
             ? []
             : await db.Businesses.AsNoTracking()
@@ -34,7 +46,9 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
         Guid[] otherMemberIds =
         [
             .. affiliations.Select(affiliation =>
-                affiliation.WholesalerMemberId == member.Id ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId)
+                    affiliation.WholesalerMemberId == member.Id ? affiliation.SalespersonMemberId : affiliation.WholesalerMemberId)
+                .Concat(meetings.Select(m =>
+                    m.SalespersonMemberId == member.Id ? m.RetailerMemberId : m.SalespersonMemberId))
         ];
 
         return new PendingExportSections(otherMemberIds, names =>
@@ -94,6 +108,29 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                     RequestedAt = affiliation.RequestedAtUtc,
                     DecidedAt = affiliation.DecidedAtUtc,
                     EndedAt = affiliation.EndedAtUtc
+                };
+            }).ToArray()),
+            new ExportSection("meetingRequests", "Your meeting requests", meetings.Select(meeting =>
+            {
+                bool isSalesperson = meeting.SalespersonMemberId == member.Id;
+                Guid otherId = isSalesperson ? meeting.RetailerMemberId : meeting.SalespersonMemberId;
+                return new
+                {
+                    Role = isSalesperson ? "Salesperson" : "Retailer",
+                    Wholesaler = businessNames.GetValueOrDefault(meeting.WholesalerBusinessId) ?? "",
+                    Retailer = businessNames.GetValueOrDefault(meeting.RetailerBusinessId) ?? "",
+                    OtherMember = names[otherId],
+                    meeting.ProposedStartUtc,
+                    meeting.DurationMinutes,
+                    meeting.LocationType,
+                    meeting.Agenda,
+                    meeting.Status,
+                    meeting.RescheduleRoundCount,
+                    meeting.CancelReason,
+                    meeting.DeclineReason,
+                    meeting.CreatedAtUtc,
+                    Products = meeting.ProductReferences.OrderBy(p => p.Position)
+                        .Select(p => new { p.ProductName, p.RetailerUnitPrice }).ToArray()
                 };
             }).ToArray())
         ]);

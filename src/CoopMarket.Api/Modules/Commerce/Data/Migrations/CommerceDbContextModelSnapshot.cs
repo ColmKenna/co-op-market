@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229181535_IndexVisibleBusinessNames";
+    public override string LastMigrationId => "20270101120139_AddMeetingRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -276,6 +276,124 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("BusinessChanges", "commerce");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingProductReference", b =>
+            {
+                b.Property<Guid>("MeetingRequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("ImageId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Position")
+                    .HasColumnType("int");
+
+                b.Property<string>("ProductName")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<decimal?>("RetailerUnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.HasKey("MeetingRequestId", "ProductId");
+
+                b.ToTable("MeetingProductReferences", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Agenda")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<string>("CancelReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset?>("CancelledAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("ConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("DeclineReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<int>("DurationMinutes")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("ExpiredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("LocationType")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("ProposedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("ProposedStartUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("RescheduleRoundCount")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("RetailerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("RetailerMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<byte[]>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Status", "CreatedAtUtc")
+                    .HasFilter("[Status] = 1");
+
+                b.HasIndex("RetailerMemberId", "Status", "ProposedStartUtc");
+
+                b.HasIndex("SalespersonMemberId", "Status", "ProposedStartUtc");
+
+                b.ToTable("MeetingRequests", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_MeetingRequests_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]");
+
+                        t.HasCheckConstraint("CK_MeetingRequests_ValidDuration", "[DurationMinutes] BETWEEN 15 AND 240");
+
+                        t.HasCheckConstraint("CK_MeetingRequests_ValidLocation", "[LocationType] IN (1, 2)");
+
+                        t.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6)");
+                    });
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MemberRole", b =>
             {
                 b.Property<Guid>("MemberId")
@@ -319,6 +437,20 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("BusinessId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingProductReference", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", null)
+                    .WithMany("ProductReferences")
+                    .HasForeignKey("MeetingRequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", b =>
+            {
+                b.Navigation("ProductReferences");
             });
 #pragma warning restore 612, 618
     }
