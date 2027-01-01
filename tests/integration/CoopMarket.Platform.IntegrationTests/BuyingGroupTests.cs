@@ -616,6 +616,97 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Contains("Revised best price", await ExportAsync<CatalogueData>(await MemberIdAsync(Alice), "groupRequests"));
     }
 
+    [Fact]
+    public async Task Should_ExpireOverdueFormingGroupsAndArchiveAfter30Days()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Slow club", productId = Carrots, targetSize = 3, scope = "Cork", deadline = Today.AddDays(3)
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+
+        Clock.Advance(TimeSpan.FromDays(4));
+        await Task.WhenAll(RunLifecycleAsync(), RunLifecycleAsync());
+
+        var expired = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Expired", expired.GetProperty("group").GetProperty("status").GetString());
+        Assert.False(expired.GetProperty("invitationActive").GetBoolean());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BuyingGroupExpired");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "BuyingGroupExpired");
+        await ChooseRolesAsync(Carol, "Retailer", "Customer");
+        SwitchTo(Carol, "Customer");
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Carol.PostAsync($"{path}/join", null)));
+
+        // Still active in My groups before 30 days.
+        Clock.Advance(TimeSpan.FromDays(29));
+        await RunLifecycleAsync();
+        Assert.Contains((await Bob.GetFromJsonAsync<JsonElement>(Groups + "?mine=true")).GetProperty("items").EnumerateArray(),
+            g => g.GetProperty("id").GetGuid() == groupId);
+
+        // Archived after 30 days.
+        Clock.Advance(TimeSpan.FromDays(1));
+        await RunLifecycleAsync();
+        var archived = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.True(archived.GetProperty("group").GetProperty("isArchived").GetBoolean());
+        Assert.DoesNotContain((await Bob.GetFromJsonAsync<JsonElement>(Groups + "?mine=true")).GetProperty("items").EnumerateArray(),
+            g => g.GetProperty("id").GetGuid() == groupId);
+        Assert.Contains((await Bob.GetFromJsonAsync<JsonElement>(Groups + "?mine=true&archived=true")).GetProperty("items").EnumerateArray(),
+            g => g.GetProperty("id").GetGuid() == groupId);
+    }
+
+    [Fact]
+    public async Task Should_AllowVoluntaryDissolveWhileFormingAndBlockAfterNegotiationStarts()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid forming = await CreateAsync(Bob, new
+        {
+            name = "Cancelled club", productId = Carrots, targetSize = 3, scope = "Cork", deadline = Today.AddDays(10)
+        });
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{Groups}/{forming}/join", null)));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Alice.PostAsync($"{Groups}/{forming}/dissolve", null)));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Groups}/{forming}/dissolve", null)));
+        Assert.Equal("Dissolved", (await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{forming}"))
+            .GetProperty("group").GetProperty("status").GetString());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BuyingGroupDissolved");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "BuyingGroupDissolved");
+
+        // Archive dissolved group after 30 days.
+        Clock.Advance(TimeSpan.FromDays(30));
+        await RunLifecycleAsync();
+        Assert.True((await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{forming}"))
+            .GetProperty("group").GetProperty("isArchived").GetBoolean());
+
+        // Block unilateral dissolution once negotiating.
+        Guid negotiating = await CreateAsync(Bob, new
+        {
+            name = "Active club", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(10)
+        });
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{Groups}/{negotiating}/join", null)));
+        using var blocked = await Bob.PostAsync($"{Groups}/{negotiating}/dissolve", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var body = await blocked.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("support", body.GetProperty("detail").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("supportEmail").GetString()));
+    }
+
+    private async Task RunLifecycleAsync()
+    {
+        await WithAsync<BuyingGroupLifecycle, int>(async lifecycle =>
+        {
+            await lifecycle.CheckAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CatalogueDbContext>, int>(async alerts =>
+        {
+            await alerts.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+    }
+
     private async Task CheckDeadlinesAsync()
     {
         await WithAsync<BulkPurchaseRequests, int>(async service =>

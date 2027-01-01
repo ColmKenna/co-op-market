@@ -170,7 +170,7 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
             TempData["GroupStatus"] = "The buying group has been dissolved.";
         else
             TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
-                ? "This group cannot be dissolved right now."
+                ? "Self-service dissolution is unavailable once negotiations start. Contact platform support."
                 : "Unable to dissolve this group. Try again.";
         return RedirectToPage(new { id });
     }

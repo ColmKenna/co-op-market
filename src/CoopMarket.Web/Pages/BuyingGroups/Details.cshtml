@@ -22,7 +22,7 @@ else
     var group = details.Group;
     <section class="card">
         <h1>@group.Name</h1>
-        <p><span class="badge">@group.Status</span> @group.Scope</p>
+        <p><span class="badge">@group.Status</span> @if (group.IsArchived) { <span class="badge">Archived</span> } @group.Scope</p>
         <p>@(group.ProductId is null ? "Category" : "Product") · <strong>@group.Focus</strong></p>
         <p>@group.MemberCount of @group.TargetSize members · Recruitment deadline @group.Deadline.ToString("d MMM yyyy")</p>
         @if (group.TargetPrice is { } targetPrice)
@@ -38,6 +38,35 @@ else
                     <label for="invitation">Share this invitation link</label>
                     <input type="url" id="invitation" readonly value="@Url.Page("Details", null, new { group.Id }, Request.Scheme)" />
                 </div>
+                @if (group.IsOrganiser)
+                {
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Dissolve group",
+                        Consequence: "This permanently dissolves the buying group and notifies all current members.",
+                        ConfirmText: "Confirm dissolve group",
+                        Handler: "Dissolve",
+                        RouteValues: new Dictionary<string, string> { ["id"] = group.Id.ToString() })' />
+                }
+            }
+            else if (group.Status == "Expired")
+            {
+                <p><a class="btn btn-secondary" asp-page="New" asp-route-from="@group.Id">Start a new group with the same settings</a></p>
+            }
+            else if (group.IsOrganiser &&
+                     group.Status is "Negotiating" or "Committed" or "Completed" &&
+                     details.BulkRequest?.NoOffersPrompted != true)
+            {
+                <p class="hint">
+                    Self-service dissolution is unavailable once negotiations have started.
+                    @if (!string.IsNullOrWhiteSpace(details.SupportEmail))
+                    {
+                        @:Contact platform support at <a href="mailto:@details.SupportEmail">@details.SupportEmail</a>.
+                    }
+                    else
+                    {
+                        @:Contact platform support for assistance.
+                    }
+                </p>
             }
         }
         else if (details.Open)
@@ -48,7 +77,9 @@ else
         }
         @if (!details.Open)
         {
-            <p>This group is no longer accepting new members.</p>
+            <p>@(group.Status is "Expired" or "Dissolved" && !group.IsMember
+                ? "This invitation link is no longer active. This group is no longer accepting new members."
+                : "This group is no longer accepting new members.")</p>
         }
     </section>
     @if (group.IsMember)

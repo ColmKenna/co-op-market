@@ -50,7 +50,7 @@ internal sealed record ReopenBulkRequestInput(
 
 internal sealed record BuyingGroupSummary(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
     int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember,
-    decimal? TargetPrice = null);
+    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null);
 
 internal sealed record GroupMessageInput(string? Text);
 
@@ -78,12 +78,13 @@ internal static class BuyingGroupEndpoints
     internal static IQueryable<BuyingGroupSummary> Summarize(IQueryable<BuyingGroup> groups, Guid memberId) =>
         groups.Select(g => new BuyingGroupSummary(g.Id, g.Name, g.Focus, g.CategoryId, g.ProductId,
             g.TargetSize, g.Members.Count, g.Scope, g.Deadline, g.Status.ToString(),
-            g.OrganiserId == memberId, g.Members.Any(m => m.MemberId == memberId), g.TargetPrice));
+            g.OrganiserId == memberId, g.Members.Any(m => m.MemberId == memberId), g.TargetPrice,
+            g.ArchivedAtUtc != null, g.ArchivedAtUtc));
 
     internal static IQueryable<BuyingGroup> OpenGroups(CatalogueDbContext db, DateOnly today) =>
         db.BuyingGroups.AsNoTracking().Where(g => g.Status == BuyingGroupStatus.Forming && g.Deadline >= today);
 
-    private static async Task<IResult> ListAsync(bool? mine, int? page, ClaimsPrincipal user, IMemberDirectory members,
+    private static async Task<IResult> ListAsync(bool? mine, bool? archived, int? page, ClaimsPrincipal user, IMemberDirectory members,
         CatalogueDbContext db, TimeProvider clock, CancellationToken token)
     {
         if (PageNumberValidation.Validate(page) is { } error)
@@ -91,7 +92,9 @@ internal static class BuyingGroupEndpoints
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
         var groups = mine == true
-            ? db.BuyingGroups.AsNoTracking().Where(g => g.Members.Any(m => m.MemberId == member.Id))
+            ? db.BuyingGroups.AsNoTracking()
+                .Where(g => g.Members.Any(m => m.MemberId == member.Id) &&
+                            (archived == true ? g.ArchivedAtUtc != null : g.ArchivedAtUtc == null))
             : OpenGroups(db, Ireland.Today(clock));
         var (items, hasMore) = await Summarize(groups.OrderBy(g => g.Deadline).ThenBy(g => g.Id), member.Id)
             .ToOffsetPageAsync(page ?? 1, 20, token);
@@ -99,7 +102,7 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> ShowAsync(Guid id, long? before, ClaimsPrincipal user, IMemberDirectory members, MemberProfiles profiles,
-        CatalogueDbContext db, ICommerceDirectory commerce, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, ICommerceDirectory commerce, IConfiguration configuration, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
@@ -157,11 +160,18 @@ internal static class BuyingGroupEndpoints
                     bulkRequest.TargetPrice is { } target ? o.UnitPrice <= target : null))];
             }
         }
+        bool open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock);
+        string? supportEmail = group.IsOrganiser &&
+                               group.Status is nameof(BuyingGroupStatus.Negotiating) or nameof(BuyingGroupStatus.Committed) or nameof(BuyingGroupStatus.Completed)
+            ? configuration["Suspension:ContactEmail"]
+            : null;
         return Results.Ok(new
         {
             Group = group,
             Feed = membership is null ? null : await GroupFeed.ReadAsync(db, profiles, id, membership.OrganiserId, before, token),
-            Open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock),
+            Open = open,
+            InvitationActive = open,
+            SupportEmail = supportEmail,
             PreferredProducts = membership?.PreferredProducts ?? [],
             PendingAction = membership?.PendingAction?.ToString(),
             membership?.ActionDueOn,
@@ -439,27 +449,54 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> DissolveAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
-        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, IConfiguration configuration, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
 
+        DateOnly today = Ireland.Today(clock);
         IResult result = await LockGroupAsync(
             db,
             id,
-            group => group.Status == BuyingGroupStatus.Negotiating,
+            group => group.Status is BuyingGroupStatus.Forming or BuyingGroupStatus.Negotiating
+                or BuyingGroupStatus.Committed or BuyingGroupStatus.Completed,
             async group =>
             {
                 if (group.OrganiserId != member.Id)
                     return Results.Forbid();
-                var request = await db.BulkPurchaseRequests.SingleOrDefaultAsync(r => r.GroupId == id, token);
-                if (request is not { NoOffersPrompted: true })
+
+                string feedMessage;
+                if (group.Status == BuyingGroupStatus.Forming && group.Deadline >= today)
+                {
+                    feedMessage = "The group was dissolved by the organiser.";
+                }
+                else if (group.Status == BuyingGroupStatus.Negotiating)
+                {
+                    var request = await db.BulkPurchaseRequests.SingleOrDefaultAsync(r => r.GroupId == id, token);
+                    if (request is not { NoOffersPrompted: true })
+                        return Results.Conflict(new
+                        {
+                            detail = "Self-service dissolution is unavailable once negotiations start. Contact platform support.",
+                            supportEmail = configuration["Suspension:ContactEmail"]
+                        });
+                    request.NoOffersPrompted = false;
+                    feedMessage = "The group was dissolved after receiving no seller offers.";
+                }
+                else if (group.Status is BuyingGroupStatus.Committed or BuyingGroupStatus.Completed)
+                {
+                    return Results.Conflict(new
+                    {
+                        detail = "Self-service dissolution is unavailable once negotiations start. Contact platform support.",
+                        supportEmail = configuration["Suspension:ContactEmail"]
+                    });
+                }
+                else
                     return Results.Conflict();
 
                 DateTimeOffset now = clock.GetUtcNow();
                 group.Status = BuyingGroupStatus.Dissolved;
-                request.NoOffersPrompted = false;
-                GroupFeed.Record(db, id, "The group was dissolved after receiving no seller offers.", clock);
+                group.ClosedAtUtc = now;
+                GroupFeed.Record(db, id, feedMessage, clock);
                 Guid[] memberIds = await db.BuyingGroupMembers.AsNoTracking()
                     .Where(m => m.GroupId == id)
                     .Select(m => m.MemberId)

@@ -86,6 +86,10 @@
                 <li>
                     <a class="@(alert.IsSeen ? null : "new")" asp-page="@ActivityModel.PageFor(alert)" asp-route-id="@alert.SubjectId">@ActivityModel.Describe(alert)</a>
                     <div class="hint">@(alert.IsSeen ? "" : "New. ")@IrishTime.Describe(alert.CreatedAtUtc)</div>
+                    @if (alert.Kind == AlertKind.BuyingGroupExpired)
+                    {
+                        <p><a class="btn btn-secondary" asp-page="/BuyingGroups/New" asp-route-from="@alert.SubjectId">Start a new group with the same settings</a></p>
+                    }
                 </li>
             }
         </ul>

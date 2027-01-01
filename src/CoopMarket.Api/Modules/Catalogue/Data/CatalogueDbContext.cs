@@ -34,6 +34,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             group.Property(g => g.TargetPrice).HasPrecision(12, 2);
             group.HasIndex(g => g.OrganiserId);
             group.HasIndex(g => new { g.Status, g.Deadline, g.Id });
+            group.HasIndex(g => new { g.Status, g.ClosedAtUtc, g.Id })
+                .HasFilter("[ArchivedAtUtc] IS NULL AND [ClosedAtUtc] IS NOT NULL");
             group.HasOne<Category>().WithMany().HasForeignKey(g => g.CategoryId).OnDelete(DeleteBehavior.Restrict);
             group.ToTable(table =>
             {

@@ -23,6 +23,8 @@ internal sealed class BuyingGroup
     public decimal? TargetPrice { get; set; }
     public DateOnly Deadline { get; init; }
     public BuyingGroupStatus Status { get; set; }
+    public DateTimeOffset? ClosedAtUtc { get; set; }
+    public DateTimeOffset? ArchivedAtUtc { get; set; }
     public List<BuyingGroupMember> Members { get; } = [];
 }
 

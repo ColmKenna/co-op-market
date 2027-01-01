@@ -20,12 +20,27 @@ public sealed class NewModel(CoopMarketApiClient api, TimeProvider clock) : Page
     [BindProperty] public int? Quantity { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public int Number { get; set; } = 1;
+    [BindProperty(SupportsGet = true)] public Guid? From { get; set; }
     public DateOnly Today { get; } = IrishTime.Today(clock);
     public SearchPageDto? Options { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken token)
     {
         Number = PageNumberClamp.Clamp(Number);
+        if (HttpMethods.IsGet(Request.Method) && From is { } sourceId && sourceId != Guid.Empty &&
+            string.IsNullOrEmpty(Name) && string.IsNullOrEmpty(Focus))
+        {
+            var source = await api.BuyingGroupAsync(sourceId, null, token);
+            if (source.Value?.Group is { } prev)
+            {
+                Name = prev.Name;
+                Focus = prev.ProductId is { } pid ? $"product:{pid}" : $"category:{prev.CategoryId}";
+                TargetSize = prev.TargetSize;
+                Scope = prev.Scope;
+                TargetPrice = prev.TargetPrice;
+                Deadline = Today.AddDays(14);
+            }
+        }
         var options = await api.GroupProductsAsync(Q, null, Number, token);
         if (options.Status == HttpStatusCode.Forbidden)
             return Forbid();

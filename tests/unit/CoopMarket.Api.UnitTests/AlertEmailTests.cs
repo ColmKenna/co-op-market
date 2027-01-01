@@ -78,6 +78,7 @@ public sealed class AlertEmailTests
     [InlineData(AlertKind.BuyingGroupDissolved, "The buying group was dissolved · Food club", "/buying-groups/")]
     [InlineData(AlertKind.GroupOfferReceived, "A seller submitted an offer · Food club", "/buying-groups/")]
     [InlineData(AlertKind.GroupOfferRevised, "A seller revised their offer · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.BuyingGroupExpired, "The buying group expired before reaching its target · Food club", "/buying-groups/")]
     public void Should_RouteBulkPurchaseAlertsToBusinessGroup(AlertKind kind, string expectedSubject, string expectedPath)
     {
         Guid subjectId = Guid.NewGuid();
@@ -89,6 +90,8 @@ public sealed class AlertEmailTests
                 ? $"https://coop-market.example{expectedPath}{subjectId}"
                 : $"https://coop-market.example{expectedPath}",
             email.Body);
+        if (kind == AlertKind.BuyingGroupExpired)
+            Assert.Contains($"https://coop-market.example/buying-groups/new?from={subjectId}", email.Body);
     }
 
     [Fact]

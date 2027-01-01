@@ -7,7 +7,7 @@ public sealed record ReopenBulkRequestInput(int? ExtendDays = null, decimal? Tar
 public sealed record GroupCreatedDto(Guid Id);
 public sealed record BuyingGroupDto(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
     int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember,
-    decimal? TargetPrice = null);
+    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null);
 public sealed record BulkPurchaseRequestDto(Guid Id, int CombinedQuantity, int MemberCount, string Scope,
     decimal? TargetPrice, DateTimeOffset SentAtUtc, DateOnly ResponseDeadline, int Round, bool NoOffersPrompted,
     int TargetedSellerCount, int PendingSellerCount, int RespondedSellerCount, int DeclinedSellerCount,
@@ -15,7 +15,8 @@ public sealed record BulkPurchaseRequestDto(Guid Id, int CombinedQuantity, int M
 public sealed record GroupPageDto(BuyingGroupDto[] Items, bool HasMore);
 public sealed record GroupDetailsDto(BuyingGroupDto Group, bool Open, Guid[] PreferredProducts,
     string? PendingAction, DateOnly? ActionDueOn, GroupFeedDto? Feed = null,
-    BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null);
+    BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null,
+    bool InvitationActive = true, string? SupportEmail = null);
 public sealed record GroupFeedDto(GroupPostDto[] Posts, long? OlderThan);
 public sealed record GroupPostDto(string Text, DateTimeOffset SentAtUtc, bool IsSystem, bool IsOrganiser, GroupAuthorDto? Author);
 public sealed record GroupAuthorDto(string FirstName, DateOnly MemberSince);

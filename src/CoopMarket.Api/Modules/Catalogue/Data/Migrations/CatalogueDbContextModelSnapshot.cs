@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101100837_AddSellerGroupOffers";
+    public override string LastMigrationId => "20270101101226_AddBuyingGroupLifecycleTimestamps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -151,8 +151,14 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<DateTimeOffset?>("ArchivedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ClosedAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<DateOnly>("Deadline")
                     .HasColumnType("date");
@@ -192,6 +198,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("CategoryId");
 
                 b.HasIndex("OrganiserId");
+
+                b.HasIndex("Status", "ClosedAtUtc", "Id")
+                    .HasFilter("[ArchivedAtUtc] IS NULL AND [ClosedAtUtc] IS NOT NULL");
 
                 b.HasIndex("Status", "Deadline", "Id");
 

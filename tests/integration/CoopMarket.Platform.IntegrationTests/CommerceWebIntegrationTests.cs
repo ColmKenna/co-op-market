@@ -851,6 +851,81 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderLifecycleControlsExpiryRestartAndSupportNotice()
+    {
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string categoryId = "22222222-2222-2222-2222-222222222222";
+        const string link = "/buying-groups/" + groupId;
+        const string endpoint = "/api/v1" + link;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, $$"""
+                    {"group":{"id":"{{groupId}}","name":"Veg club","focus":"Food","categoryId":"{{categoryId}}",
+                      "scope":"Cork","targetSize":4,"memberCount":1,"deadline":"2027-01-20","isMember":true,
+                      "isOrganiser":true,"status":"Forming","targetPrice":5.25},"open":true,"invitationActive":true,"preferredProducts":[]}
+                    """),
+                [endpoint + "/dissolve"] = (HttpStatusCode.NoContent, ""),
+                ["/api/v1/catalogue/products"] = (HttpStatusCode.OK, $$"""
+                    {"products":[],"total":0,"hasMore":false,"counties":["Cork"],
+                     "categories":[{"id":"{{categoryId}}","name":"Food","path":"Food","count":1}]}
+                    """),
+                ["/api/v1/alerts"] = (HttpStatusCode.OK, $$"""
+                    {"urgent":[],"hasMore":false,"alerts":[{"id":"77777777-7777-7777-7777-777777777777",
+                      "kind":"BuyingGroupExpired","subjectId":"{{groupId}}","title":"Veg club",
+                      "actorName":null,"createdAtUtc":"2027-01-01T10:00:00Z","isSeen":false}]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        // Forming organiser sees voluntary dissolve action.
+        string forming = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        Assert.Contains("Dissolve group", forming);
+        using var dissolved = await SendFormAsync(client, cookies, link + "?handler=Dissolve", new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(forming)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, dissolved.StatusCode);
+
+        // Activity page includes one-click restart link for expired buying groups.
+        string activity = await client.GetStringAsync("/Activity");
+        Assert.Contains("Start a new group with the same settings", activity);
+        Assert.Contains($"/buying-groups/new?from={groupId}", activity, StringComparison.OrdinalIgnoreCase);
+
+        // Pre-populated create form from expired group.
+        string prefilled = await client.GetStringAsync($"/buying-groups/new?from={groupId}");
+        Assert.Contains("Veg club", prefilled);
+        Assert.Contains("5.25", prefilled);
+
+        // Negotiating organiser sees platform support notice instead of self-service dissolve.
+        api.Responses[endpoint] = (HttpStatusCode.OK, $$"""
+            {"group":{"id":"{{groupId}}","name":"Veg club","focus":"Food","categoryId":"{{categoryId}}",
+              "scope":"Cork","targetSize":4,"memberCount":4,"deadline":"2027-01-20","isMember":true,
+              "isOrganiser":true,"status":"Negotiating"},"open":false,"invitationActive":false,
+              "supportEmail":"support@coop-market.example","preferredProducts":[]}
+            """);
+        string negotiating = await client.GetStringAsync(link);
+        Assert.Contains("Self-service dissolution is unavailable", negotiating);
+        Assert.Contains("support@coop-market.example", negotiating);
+        Assert.DoesNotContain("Dissolve group", negotiating);
+
+        // Deactivated invitation message for non-members on expired groups.
+        api.Responses[endpoint] = (HttpStatusCode.OK, $$"""
+            {"group":{"id":"{{groupId}}","name":"Veg club","focus":"Food","categoryId":"{{categoryId}}",
+              "scope":"Cork","targetSize":4,"memberCount":1,"deadline":"2026-12-20","isMember":false,
+              "isOrganiser":false,"status":"Expired","isArchived":true},"open":false,"invitationActive":false,"preferredProducts":[]}
+            """);
+        string expired = await client.GetStringAsync(link);
+        Assert.Contains("This invitation link is no longer active.", expired);
+        Assert.Contains("Archived", expired);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";
