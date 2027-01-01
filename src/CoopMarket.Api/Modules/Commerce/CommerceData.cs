@@ -62,6 +62,14 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .OrderBy(n => n.CreatedAtUtc)
             .ThenBy(n => n.Id)
             .ToListAsync(cancellationToken);
+        List<SalesTerritory> territories = business is null
+            ? []
+            : await db.SalesTerritories.AsNoTracking()
+                .Include(t => t.Counties)
+                .Where(t => t.WholesalerBusinessId == business.Id)
+                .OrderBy(t => t.Name)
+                .AsSplitQuery()
+                .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -220,6 +228,15 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             {
                 note.Note,
                 note.CreatedAtUtc
+            }).ToArray()),
+            new ExportSection("salesTerritories", "Your sales territories", territories.Select(t => new
+            {
+                t.Name,
+                t.Description,
+                Counties = t.Counties.Select(c => c.County).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToArray(),
+                t.IsActive,
+                t.CreatedAtUtc,
+                t.DeactivatedAtUtc
             }).ToArray())
         ]);
     }

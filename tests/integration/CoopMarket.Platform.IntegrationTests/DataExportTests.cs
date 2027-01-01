@@ -55,6 +55,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["commerce.SalesOpportunityTransitions"] = "All stage transition audit entries for the member's opportunities",
         ["commerce.ProductOutreachMessages"] = "All product outreach messages sent or received by the member",
         ["commerce.SalesCoachingNotes"] = "Private coaching notes authored by the member as wholesaler admin only",
+        ["commerce.SalesTerritories"] = "All sales territories belonging to the member's wholesaler business",
+        ["commerce.SalesTerritoryCounties"] = "Counties belonging to the member's sales territories",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
@@ -147,7 +149,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
+                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "salesTerritories", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],

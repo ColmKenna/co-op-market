@@ -160,6 +160,7 @@ public sealed class ActivityModel(
             AlertKind.MeetingExpired => $"A meeting request expired · {alert.Title}",
             AlertKind.MeetingLogReminder => $"Please log post-meeting notes · {alert.Title}",
             AlertKind.ProductProposedToRetailer => $"{who} shared a product with you · {alert.Title}",
+            AlertKind.TerritoryUpdated => $"A territory you are assigned to was updated · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -232,8 +233,8 @@ public sealed class ActivityModel(
             AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
                 or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => "/Claims/Details",
             AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/Commerce/Affiliations",
-            AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
-                "/Commerce/Wholesalers",
+            AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
+                or AlertKind.TerritoryUpdated => "/Commerce/Wholesalers",
             AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
                 or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
                 or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/Meetings/Index",

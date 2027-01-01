@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101163720_AddSalesCoachingNotes";
+    public override string LastMigrationId => "20270101164003_AddSalesTerritories";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -694,6 +694,63 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("DeactivatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("bit");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("NormalizedName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("WholesalerBusinessId", "NormalizedName")
+                    .IsUnique()
+                    .HasDatabaseName("IX_SalesTerritories_UniqueNamePerWholesaler");
+
+                b.ToTable("SalesTerritories", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryCounty", b =>
+            {
+                b.Property<Guid>("TerritoryId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("County")
+                    .HasMaxLength(50)
+                    .HasColumnType("nvarchar(50)");
+
+                b.HasKey("TerritoryId", "County");
+
+                b.ToTable("SalesTerritoryCounties", "commerce");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalespersonCalendarEntry", b =>
             {
                 b.Property<Guid>("Id")
@@ -802,6 +859,15 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritoryCounty", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", null)
+                    .WithMany("Counties")
+                    .HasForeignKey("TerritoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", b =>
             {
                 b.Navigation("ProductReferences");
@@ -815,6 +881,11 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", b =>
             {
                 b.Navigation("Transitions");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesTerritory", b =>
+            {
+                b.Navigation("Counties");
             });
 #pragma warning restore 612, 618
     }

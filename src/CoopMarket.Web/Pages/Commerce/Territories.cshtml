@@ -1,0 +1,134 @@
+@page "/commerce/territories"
+@model CoopMarket.Web.Pages.Commerce.TerritoriesModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Territories";
+    ViewData["HasForm"] = true;
+}
+
+<h1>Territories</h1>
+<p>Define geographical sales territories by county to organise your sales team.</p>
+
+@if (TempData["TerritoryStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["TerritoryError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.View is not { } view)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card" aria-labelledby="create-territory-heading">
+        <h2 id="create-territory-heading">Create territory</h2>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Create" class="form-stack">
+            <div class="field">
+                <label asp-for="Name">Territory name</label>
+                <input asp-for="Name" maxlength="100" required aria-describedby="territory-name-error" />
+                <span id="territory-name-error" asp-validation-for="Name" role="alert"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Description">Description (optional)</label>
+                <textarea asp-for="Description" rows="2" maxlength="500" aria-describedby="territory-desc-error"></textarea>
+                <span id="territory-desc-error" asp-validation-for="Description" role="alert"></span>
+            </div>
+            <fieldset>
+                <legend>Counties (select at least one)</legend>
+                @foreach (string county in view.AvailableCounties)
+                {
+                    <label class="checkbox-row">
+                        <input type="checkbox" name="Counties" value="@county"
+                               checked="@Model.Counties.Contains(county, StringComparer.OrdinalIgnoreCase)"
+                               asp-validation-aria="false" />
+                        @county
+                    </label>
+                }
+                <span id="territory-counties-error" asp-validation-for="Counties" role="alert"></span>
+            </fieldset>
+            <button type="submit" class="btn btn-primary">Create territory</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Active territories</h2>
+        @{
+            TerritoryDto[] active = [.. view.Territories.Where(t => t.IsActive)];
+            TerritoryDto[] inactive = [.. view.Territories.Where(t => !t.IsActive)];
+        }
+        @if (active.Length == 0)
+        {
+            <p>No active territories yet.</p>
+        }
+        else
+        {
+            @foreach (var territory in active)
+            {
+                <article class="card" id="territory-@territory.Id">
+                    <h3>@territory.Name <span class="badge">Active</span></h3>
+                    @if (!string.IsNullOrWhiteSpace(territory.Description))
+                    {
+                        <p>@territory.Description</p>
+                    }
+                    <p><strong>Counties:</strong> @string.Join(", ", territory.Counties)</p>
+                    <form method="post" asp-page-handler="Update" class="form-stack">
+                        <input type="hidden" name="id" value="@territory.Id" />
+                        <div class="field">
+                            <label for="name-@territory.Id">Name</label>
+                            <input id="name-@territory.Id" name="name" value="@territory.Name" maxlength="100" required asp-validation-aria="false" />
+                        </div>
+                        <div class="field">
+                            <label for="desc-@territory.Id">Description</label>
+                            <textarea id="desc-@territory.Id" name="description" rows="2" maxlength="500" asp-validation-aria="false">@territory.Description</textarea>
+                        </div>
+                        <fieldset>
+                            <legend>Counties for @territory.Name</legend>
+                            @foreach (string county in view.AvailableCounties)
+                            {
+                                <label class="checkbox-row">
+                                    <input type="checkbox" name="counties" value="@county"
+                                           checked="@territory.Counties.Contains(county, StringComparer.OrdinalIgnoreCase)"
+                                           asp-validation-aria="false" />
+                                    @county
+                                </label>
+                            }
+                        </fieldset>
+                        <div class="actions">
+                            <button type="submit" class="btn btn-secondary">Save changes</button>
+                        </div>
+                    </form>
+                    <partial name="_ConfirmAction" model='new ConfirmAction(
+                        TriggerText: "Deactivate territory",
+                        Consequence: "Marks this territory inactive while retaining it for historical reference.",
+                        ConfirmText: "Confirm deactivate",
+                        Handler: "Deactivate",
+                        HiddenFields: new Dictionary<string, string?> { ["id"] = territory.Id.ToString() }) { Context = territory.Name }' />
+                </article>
+            }
+        }
+    </section>
+
+    @if (inactive.Length > 0)
+    {
+        <section class="card">
+            <h2>Inactive territories (archived)</h2>
+            <ul>
+                @foreach (var territory in inactive)
+                {
+                    <li>
+                        <strong>@territory.Name</strong> — @string.Join(", ", territory.Counties)
+                        @if (territory.DeactivatedAtUtc is { } when)
+                        {
+                            <span class="hint">· Deactivated @IrishTime.Describe(when)</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}

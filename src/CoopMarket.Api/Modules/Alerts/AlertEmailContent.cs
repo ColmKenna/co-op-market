@@ -96,6 +96,7 @@ internal static class AlertEmailContent
             AlertKind.MeetingExpired or
             AlertKind.MeetingLogReminder or
             AlertKind.ProductProposedToRetailer or
+            AlertKind.TerritoryUpdated or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -245,6 +246,7 @@ internal static class AlertEmailContent
         AlertKind.MeetingExpired => $"A meeting request expired · {title}",
         AlertKind.MeetingLogReminder => $"Please log post-meeting notes · {title}",
         AlertKind.ProductProposedToRetailer => $"{who} shared a product with you · {title}",
+        AlertKind.TerritoryUpdated => $"A territory you are assigned to was updated · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -297,8 +299,8 @@ internal static class AlertEmailContent
         AlertKind.ClaimRaised or AlertKind.ClaimSettled or AlertKind.ClaimDisputed or AlertKind.ClaimWithdrawn
             or AlertKind.ClaimChanged or AlertKind.ClaimQuestion or AlertKind.ClaimDecided => $"/claims/{subjectId}",
         AlertKind.AffiliationRequested or AlertKind.AffiliationEndedBySalesperson => "/commerce/affiliations",
-        AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
-            "/commerce/wholesalers",
+        AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler
+            or AlertKind.TerritoryUpdated => "/commerce/wholesalers",
         AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
             or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
             or AlertKind.MeetingLogReminder or AlertKind.ProductProposedToRetailer => "/meetings",

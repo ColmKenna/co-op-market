@@ -21,6 +21,8 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesOpportunityTransition> SalesOpportunityTransitions => Set<SalesOpportunityTransition>();
     public DbSet<ProductOutreachMessage> ProductOutreachMessages => Set<ProductOutreachMessage>();
     public DbSet<SalesCoachingNote> SalesCoachingNotes => Set<SalesCoachingNote>();
+    public DbSet<SalesTerritory> SalesTerritories => Set<SalesTerritory>();
+    public DbSet<SalesTerritoryCounty> SalesTerritoryCounties => Set<SalesTerritoryCounty>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -200,6 +202,27 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             note.Property(x => x.Note).HasMaxLength(SalesCoachingNote.NoteMaxLength);
             note.HasIndex(x => new { x.WholesalerBusinessId, x.SalespersonMemberId, x.CreatedAtUtc });
             note.HasIndex(x => x.AuthorMemberId);
+        });
+
+        modelBuilder.Entity<SalesTerritory>(territory =>
+        {
+            territory.Property(x => x.Id).ValueGeneratedNever();
+            territory.Property(x => x.Name).HasMaxLength(SalesTerritory.NameMaxLength);
+            territory.Property(x => x.NormalizedName).HasMaxLength(SalesTerritory.NameMaxLength);
+            territory.Property(x => x.Description).HasMaxLength(SalesTerritory.DescriptionMaxLength);
+            territory.HasIndex(x => new { x.WholesalerBusinessId, x.NormalizedName })
+                .IsUnique()
+                .HasDatabaseName("IX_SalesTerritories_UniqueNamePerWholesaler");
+            territory.HasMany(x => x.Counties)
+                .WithOne()
+                .HasForeignKey(x => x.TerritoryId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SalesTerritoryCounty>(county =>
+        {
+            county.HasKey(x => new { x.TerritoryId, x.County });
+            county.Property(x => x.County).HasMaxLength(SalesTerritory.CountyMaxLength);
         });
 
         modelBuilder.AddOutgoingAlerts();
