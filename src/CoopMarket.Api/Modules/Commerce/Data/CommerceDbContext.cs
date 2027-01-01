@@ -20,6 +20,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesOpportunity> SalesOpportunities => Set<SalesOpportunity>();
     public DbSet<SalesOpportunityTransition> SalesOpportunityTransitions => Set<SalesOpportunityTransition>();
     public DbSet<ProductOutreachMessage> ProductOutreachMessages => Set<ProductOutreachMessage>();
+    public DbSet<SalesCoachingNote> SalesCoachingNotes => Set<SalesCoachingNote>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -191,6 +192,14 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             message.HasIndex(x => new { x.SalespersonMemberId, x.SentAtUtc });
             message.HasIndex(x => new { x.RetailerMemberId, x.SentAtUtc });
             message.HasIndex(x => new { x.WholesalerBusinessId, x.SentAtUtc });
+        });
+
+        modelBuilder.Entity<SalesCoachingNote>(note =>
+        {
+            note.Property(x => x.Id).ValueGeneratedNever();
+            note.Property(x => x.Note).HasMaxLength(SalesCoachingNote.NoteMaxLength);
+            note.HasIndex(x => new { x.WholesalerBusinessId, x.SalespersonMemberId, x.CreatedAtUtc });
+            note.HasIndex(x => x.AuthorMemberId);
         });
 
         modelBuilder.AddOutgoingAlerts();

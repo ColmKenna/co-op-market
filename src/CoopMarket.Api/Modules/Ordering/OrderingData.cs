@@ -19,11 +19,18 @@ internal interface IOrderingDirectory
     /// <summary>Purchase history for a Retailer scoped strictly to one Wholesaler.</summary>
     Task<RetailerOrderHistoryItem[]> FindRetailerPurchaseHistoryAsync(
         Guid wholesalerBusinessId, Guid retailerMemberId, CancellationToken token);
+
+    /// <summary>Non-cancelled orders received by a Wholesaler in a date window for sales-team reporting.</summary>
+    Task<WholesalerOrderMetric[]> FindWholesalerSalesOrdersAsync(
+        Guid wholesalerBusinessId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token);
 }
 
 internal sealed record RetailerOrderHistoryItem(
     Guid OrderId, long OrderNumber, DateTimeOffset PlacedAtUtc, string Status,
     decimal Total, int ItemCount, string[] ProductNames);
+
+internal sealed record WholesalerOrderMetric(
+    Guid OrderId, Guid BuyerMemberId, DateTimeOffset PlacedAtUtc, decimal Total);
 
 internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory commerce, Orders orders,
     GroupPurchaseInvoicing groupInvoicing, IServiceScopeFactory scopeFactory, TimeProvider clock)
@@ -62,6 +69,18 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
                 r.Total, r.ProductNames.Length, r.ProductNames))
         ];
     }
+
+    public async Task<WholesalerOrderMetric[]> FindWholesalerSalesOrdersAsync(
+        Guid wholesalerBusinessId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token) =>
+        await db.Orders.AsNoTracking()
+            .Where(o => o.BusinessId == wholesalerBusinessId
+                        && o.SellerRole == Commerce.Data.CommerceRole.Wholesaler
+                        && o.Status != OrderStatus.Cancelled
+                        && o.PlacedAtUtc >= fromUtc
+                        && o.PlacedAtUtc <= toUtc)
+            .OrderByDescending(o => o.PlacedAtUtc)
+            .Select(o => new WholesalerOrderMetric(o.Id, o.BuyerId, o.PlacedAtUtc, o.Total))
+            .ToArrayAsync(token);
     public async Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token) =>
         (await orders.FindUnfinishedAsync(memberId, token)).Length > 0;
 

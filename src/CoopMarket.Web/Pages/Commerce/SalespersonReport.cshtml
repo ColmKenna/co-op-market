@@ -1,0 +1,120 @@
+@page "/commerce/sales-reports/{salespersonId:guid}"
+@model CoopMarket.Web.Pages.Commerce.SalespersonReportModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = Model.DrillDown?.Summary.SalespersonName ?? "Salesperson report";
+    ViewData["HasForm"] = true;
+}
+
+<p><a asp-page="/Commerce/SalesReports" asp-route-from="@Model.From?.ToString("yyyy-MM-dd")" asp-route-to="@Model.To?.ToString("yyyy-MM-dd")">Back to sales team reports</a></p>
+
+@if (TempData["NoteStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+
+@if (Model.DrillDown is not { } d)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <h1>@d.Summary.SalespersonName</h1>
+    <p class="hint">@d.FromDate.ToString("yyyy-MM-dd") to @d.ToDate.ToString("yyyy-MM-dd") · @(d.Summary.IsActiveAffiliation ? "Active affiliation" : "Ended affiliation")</p>
+
+    <section class="card">
+        <h2>Metrics</h2>
+        <ul>
+            <li>Meetings requested: <strong>@d.Summary.MeetingsRequested</strong></li>
+            <li>Meetings held: <strong>@d.Summary.MeetingsHeld</strong></li>
+            <li>No-shows: <strong>@d.Summary.NoShows</strong></li>
+            <li>Missing logs: <strong>@d.Summary.MissingLogCount</strong></li>
+            <li>Active opportunities: <strong>@d.Summary.ActiveOpportunities</strong></li>
+            <li>Orders placed: <strong>@d.Summary.OrdersPlaced</strong> (€@d.Summary.OrderValue.ToString("N2"))</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Private coaching notes</h2>
+        <p class="hint">Visible only to you as wholesaler admin. Never shared with the salesperson.</p>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Note" class="form-stack">
+            <div class="field">
+                <label asp-for="Note">Add note</label>
+                <textarea asp-for="Note" rows="3" maxlength="2000" required aria-describedby="coaching-note-error"></textarea>
+                <span id="coaching-note-error" asp-validation-for="Note" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Save private note</button>
+        </form>
+        @if (d.CoachingNotes.Length > 0)
+        {
+            <ul>
+                @foreach (var note in d.CoachingNotes)
+                {
+                    <li>
+                        <div class="multiline">@note.Note</div>
+                        <div class="hint">@IrishTime.Describe(note.CreatedAtUtc)</div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Meeting logs</h2>
+        @if (d.MeetingLogs.Length == 0)
+        {
+            <p>No post-meeting logs in this period.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var log in d.MeetingLogs)
+                {
+                    <li>
+                        <strong>@log.RetailerName</strong> · @IrishTime.Describe(log.ProposedStartUtc) · @log.AttendanceOutcome (@log.OverallResult)
+                        @if (log.OrderPlaced) { <span class="badge">Order placed</span> }
+                        @if (!string.IsNullOrWhiteSpace(log.Notes)) { <div class="hint">@log.Notes</div> }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Opportunities</h2>
+        @if (d.Opportunities.Length == 0)
+        {
+            <p>No opportunities for your business.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var opp in d.Opportunities)
+                {
+                    <li>
+                        <strong>@opp.RetailerName</strong> · @OpportunityStageLabels.Label(opp.Stage)
+                        @if (!string.IsNullOrWhiteSpace(opp.ClosedLostReason)) { <span class="hint">· @opp.ClosedLostReason</span> }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Overdue follow-up tasks</h2>
+        @if (d.OverdueFollowUpTasks.Length == 0)
+        {
+            <p>No overdue follow-up tasks.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var task in d.OverdueFollowUpTasks)
+                {
+                    <li><strong>@task.Title</strong> · Due @IrishTime.Describe(task.DueAtUtc)</li>
+                }
+            </ul>
+        }
+    </section>
+}

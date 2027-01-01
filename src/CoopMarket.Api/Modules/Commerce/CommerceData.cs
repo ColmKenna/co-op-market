@@ -56,6 +56,12 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .OrderBy(m => m.SentAtUtc)
             .ThenBy(m => m.Id)
             .ToListAsync(cancellationToken);
+        // Coaching notes are strictly private to the Wholesaler Admin who wrote them.
+        List<SalesCoachingNote> coachingNotes = await db.SalesCoachingNotes.AsNoTracking()
+            .Where(n => n.AuthorMemberId == member.Id)
+            .OrderBy(n => n.CreatedAtUtc)
+            .ThenBy(n => n.Id)
+            .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -209,6 +215,11 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                     message.Note,
                     message.SentAtUtc
                 };
+            }).ToArray()),
+            new ExportSection("salesCoachingNotes", "Your private sales coaching notes", coachingNotes.Select(note => new
+            {
+                note.Note,
+                note.CreatedAtUtc
             }).ToArray())
         ]);
     }

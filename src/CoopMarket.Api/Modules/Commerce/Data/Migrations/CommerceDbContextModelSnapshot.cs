@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101163232_AddOpportunityPipeline";
+    public override string LastMigrationId => "20270101163720_AddSalesCoachingNotes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -579,6 +579,37 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_ProductOutreachMessages_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]");
                     });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesCoachingNote", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("AuthorMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorMemberId");
+
+                b.HasIndex("WholesalerBusinessId", "SalespersonMemberId", "CreatedAtUtc");
+
+                b.ToTable("SalesCoachingNotes", "commerce");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", b =>

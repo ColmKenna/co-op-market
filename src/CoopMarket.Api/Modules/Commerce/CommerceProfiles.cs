@@ -166,6 +166,10 @@ internal sealed class CommerceProfiles(CommerceDbContext db, PlaceDirectory plac
         await db.SalespersonCalendarEntries
             .Where(entry => entry.SalespersonMemberId == memberId)
             .ExecuteDeleteAsync(cancellationToken);
+        await db.SalesCoachingNotes
+            .Where(note => note.AuthorMemberId == memberId || note.SalespersonMemberId == memberId ||
+                           db.Businesses.Any(business => business.Id == note.WholesalerBusinessId && business.OwnerMemberId == memberId))
+            .ExecuteDeleteAsync(cancellationToken);
         await db.ProductOutreachMessages
             .Where(message => message.SalespersonMemberId == memberId || message.RetailerMemberId == memberId ||
                               db.Businesses.Any(business =>

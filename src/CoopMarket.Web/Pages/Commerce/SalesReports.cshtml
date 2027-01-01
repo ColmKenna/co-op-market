@@ -1,0 +1,180 @@
+@page "/commerce/sales-reports"
+@model CoopMarket.Web.Pages.Commerce.SalesReportsModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Sales team reports";
+}
+
+<h1>Sales team reports</h1>
+<p>Activity, pipeline performance, and territory coverage strictly for your business.</p>
+
+@if (TempData["ReportError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+<section class="card">
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="from">From</label>
+            <input id="from" name="from" type="date" value="@(Model.From?.ToString("yyyy-MM-dd"))" />
+        </div>
+        <div class="field">
+            <label for="to">To</label>
+            <input id="to" name="to" type="date" value="@(Model.To?.ToString("yyyy-MM-dd"))" />
+        </div>
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <a class="btn btn-secondary" asp-page="/Commerce/SalesReports" asp-page-handler="Export"
+           asp-route-from="@Model.From?.ToString("yyyy-MM-dd")" asp-route-to="@Model.To?.ToString("yyyy-MM-dd")">Download CSV</a>
+    </form>
+</section>
+
+@if (Model.Report is not { } report)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        <h2>Activity summary (@report.FromDate.ToString("yyyy-MM-dd") to @report.ToDate.ToString("yyyy-MM-dd"))</h2>
+        <ul>
+            <li>Meetings requested: <strong>@report.MeetingsRequested</strong></li>
+            <li>Meetings confirmed: <strong>@report.MeetingsConfirmed</strong></li>
+            <li>Meetings held: <strong>@report.MeetingsHeld</strong></li>
+            <li>No-shows: <strong>@report.NoShows</strong></li>
+            <li>Cancelled or declined: <strong>@report.CancelledOrDeclined</strong></li>
+            <li>Orders placed: <strong>@report.TotalOrders</strong> (€@report.TotalOrderValue.ToString("N2"))</li>
+            <li>Meetings-to-orders conversion: <strong>@report.ConversionRatePercent.ToString("0.0")%</strong></li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Attention required</h2>
+        @if (report.AttentionRequired.Length == 0)
+        {
+            <p>Every elapsed meeting has a post-meeting log.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var item in report.AttentionRequired)
+                {
+                    <li>
+                        <a asp-page="/Commerce/SalespersonReport" asp-route-salespersonId="@item.SalespersonMemberId"
+                           asp-route-from="@report.FromDate.ToString("yyyy-MM-dd")" asp-route-to="@report.ToDate.ToString("yyyy-MM-dd")">@item.SalespersonName</a>
+                        — <strong>@item.MissingLogCount</strong> missing log(s) (oldest @IrishTime.Describe(item.OldestUnloggedAtUtc))
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Salespeople</h2>
+        @if (report.Salespeople.Length == 0)
+        {
+            <p>No salespeople affiliated with your business yet.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Salesperson</th>
+                        <th>Status</th>
+                        <th>Requested</th>
+                        <th>Held</th>
+                        <th>No-shows</th>
+                        <th>Active opps</th>
+                        <th>Orders</th>
+                        <th>Value</th>
+                        <th>Missing logs</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var person in report.Salespeople)
+                    {
+                        <tr>
+                            <td>
+                                <a asp-page="/Commerce/SalespersonReport" asp-route-salespersonId="@person.SalespersonMemberId"
+                                   asp-route-from="@report.FromDate.ToString("yyyy-MM-dd")" asp-route-to="@report.ToDate.ToString("yyyy-MM-dd")">@person.SalespersonName</a>
+                            </td>
+                            <td>@(person.IsActiveAffiliation ? "Active" : "Ended")</td>
+                            <td>@person.MeetingsRequested</td>
+                            <td>@person.MeetingsHeld</td>
+                            <td>@person.NoShows</td>
+                            <td>@person.ActiveOpportunities</td>
+                            <td>@person.OrdersPlaced</td>
+                            <td>€@person.OrderValue.ToString("N2")</td>
+                            <td>@person.MissingLogCount</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Pipeline by stage</h2>
+        <ul>
+            @foreach (var s in report.PipelineByStage)
+            {
+                <li>@OpportunityStageLabels.Label(s.Stage): <strong>@s.Count</strong></li>
+            }
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Top 5 most-discussed products</h2>
+        @if (report.TopProducts.Length == 0)
+        {
+            <p>No products referenced or discussed in this period.</p>
+        }
+        else
+        {
+            <ol>
+                @foreach (var p in report.TopProducts)
+                {
+                    <li>@p.ProductName — @p.MentionCount mention(s)</li>
+                }
+            </ol>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Closed Lost reasons</h2>
+        @if (report.ClosedLostReasons.Length == 0)
+        {
+            <p>No Closed Lost opportunities in this period.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var r in report.ClosedLostReasons)
+                {
+                    <li>@r.Reason — @r.Count</li>
+                }
+            </ul>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Territory coverage</h2>
+        <table>
+            <thead>
+                <tr><th>County</th><th>Meetings</th><th>Opportunities</th><th>Coverage</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in report.TerritoryCoverage)
+                {
+                    <tr>
+                        <td>@t.County</td>
+                        <td>@t.MeetingCount</td>
+                        <td>@t.OpportunityCount</td>
+                        <td>@(t.HasZeroActivity ? "No activity" : "Active")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}

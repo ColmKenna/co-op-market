@@ -135,6 +135,7 @@ app.MapRefundEndpoints();
 app.MapCommerceEndpoints();
 app.MapMeetingEndpoints();
 app.MapPipelineEndpoints();
+app.MapSalesReportEndpoints();
 app.MapCatalogueEndpoints();
 app.MapCartEndpoints();
 app.MapCheckoutEndpoints();
