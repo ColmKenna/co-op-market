@@ -12,12 +12,18 @@ internal interface IOrderingDirectory
 
     /// <summary>Orders and invoices stay, because tax law asks for them, and so does what the member wrote about others. Call this before the member's business is erased. It is safe to repeat.</summary>
     Task EraseAsync(Guid memberId, CancellationToken token);
+
+    /// <summary>Generates one individual order and VAT invoice per committed member of a consolidated group order.</summary>
+    Task<CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(CreateGroupInvoicesInput input, CancellationToken token);
 }
 
 internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory commerce, Orders orders,
-    IServiceScopeFactory scopeFactory, TimeProvider clock)
+    GroupPurchaseInvoicing groupInvoicing, IServiceScopeFactory scopeFactory, TimeProvider clock)
     : IMemberDataSource, IOrderingDirectory
 {
+    public Task<CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(
+        CreateGroupInvoicesInput input, CancellationToken token) =>
+        groupInvoicing.CreateAsync(input, token);
     public async Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token) =>
         (await orders.FindUnfinishedAsync(memberId, token)).Length > 0;
 
@@ -116,6 +122,7 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             {
                 order.Number, order.PlacedAtUtc, order.Status, order.Seller, order.Buyer, order.DeliverTo, order.Reference,
                 order.WishedOn, order.Term, order.PricesIncludeVat, order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,
+                order.IsGroupPurchase, order.GroupName,
                 Lines = order.Lines.OrderBy(line => line.Position)
                     .Select(line => new
                     {

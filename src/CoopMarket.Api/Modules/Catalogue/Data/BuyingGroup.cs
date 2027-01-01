@@ -206,7 +206,7 @@ internal sealed class GroupOrderManifest
     public required string Town { get; init; }
     public required string County { get; init; }
     public string? Postcode { get; init; }
-    public string? PaymentInvoiceReference { get; init; }
+    public string? PaymentInvoiceReference { get; set; }
     public DateOnly? EstimatedDeliveryDate { get; set; }
     public string? TrackingReference { get; set; }
     public DateTimeOffset? DispatchedAtUtc { get; set; }
@@ -214,6 +214,8 @@ internal sealed class GroupOrderManifest
     public GroupPortionDisputeReason? DisputeReason { get; set; }
     public string? DisputeNotes { get; set; }
     public DateTimeOffset? DisputedAtUtc { get; set; }
+    public Guid? OrderId { get; set; }
+    public int? InvoiceNumber { get; set; }
 }
 
 internal sealed class DismissedGroupSuggestion

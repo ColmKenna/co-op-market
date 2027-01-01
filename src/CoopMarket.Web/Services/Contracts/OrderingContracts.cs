@@ -170,7 +170,16 @@ public sealed record PaymentInput(decimal? Amount, string? PaidOn, PaymentMethod
 /// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
 public sealed record OrderSummaryDto(
     Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
-    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed = false);
+    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed = false, bool IsGroupPurchase = false,
+    Guid? GroupOrderId = null, string? GroupName = null);
+
+public sealed record ConsolidatedMemberInvoiceDto(
+    Guid OrderId, long OrderNumber, int InvoiceNumber, string BuyerName, int Quantity,
+    decimal Total, InvoiceStatus InvoiceStatus, DateOnly DueOn, decimal Balance);
+
+public sealed record ConsolidatedGroupOrderDto(
+    Guid GroupOrderId, string GroupName, DateTimeOffset PlacedAtUtc, int TotalQuantity,
+    decimal TotalValue, int InvoiceCount, ConsolidatedMemberInvoiceDto[] MemberInvoices);
 
 /// <summary>A buyer or seller as they were when the order was placed.</summary>
 public sealed record PartyDto(
@@ -195,7 +204,9 @@ public sealed record InvoiceDto(
 public sealed record InvoiceCountDto(InvoiceStatus Status, int Count);
 
 /// <param name="InvoiceCounts">How many invoices the whole list has with each status, whatever the filters are.</param>
-public sealed record OrderPageDto(OrderSummaryDto[] Orders, bool HasMore, InvoiceCountDto[]? InvoiceCounts = null);
+public sealed record OrderPageDto(
+    OrderSummaryDto[] Orders, bool HasMore, InvoiceCountDto[]? InvoiceCounts = null,
+    ConsolidatedGroupOrderDto[]? GroupOrders = null);
 
 /// <param name="Received">Whether to list what the member sold, instead of what they bought.</param>
 /// <param name="Search">An order number, or a part of the other side's name.</param>
@@ -262,7 +273,8 @@ public sealed record OrderDto(
     OrderStepDto[] Steps, DateOnly? ExpectedOn = null, string? Courier = null, string? Tracking = null, string? CancelReason = null,
     PaymentDto[]? Payments = null, CreditNoteDto[]? CreditNotes = null, bool CanConfirm = false, bool CanDispute = false,
     bool CanWithdraw = false, DateOnly? AnswerUntil = null, WithdrawalDto[]? Withdrawals = null, DisputeDto? Dispute = null,
-    DateOnly? RateUntil = null, bool CanRate = false, OwnRatingDto? Rating = null, RatingSummaryDto? BuyerRating = null);
+    DateOnly? RateUntil = null, bool CanRate = false, OwnRatingDto? Rating = null, RatingSummaryDto? BuyerRating = null,
+    bool IsGroupPurchase = false, Guid? GroupOrderId = null, string? GroupName = null);
 
 /// <param name="WaitingCount">How many orders the seller has yet to start on.</param>
 /// <param name="Waiting">The oldest of them.</param>

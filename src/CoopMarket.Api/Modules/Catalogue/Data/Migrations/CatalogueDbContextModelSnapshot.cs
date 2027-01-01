@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101113507_AddGroupOrderFulfilment";
+    public override string LastMigrationId => "20270101115138_AddGroupOrderManifestInvoiceLink";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -628,7 +628,13 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("GroupOrderId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<int?>("InvoiceNumber")
+                    .HasColumnType("int");
+
                 b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid?>("OrderId")
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<string>("PaymentInvoiceReference")
@@ -671,6 +677,9 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("MemberId");
+
+                b.HasIndex("OrderId")
+                    .HasFilter("[OrderId] IS NOT NULL");
 
                 b.HasIndex("GroupOrderId", "MemberId")
                     .IsUnique();

@@ -4,6 +4,7 @@ using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,7 +37,9 @@ internal sealed record GroupOrderManifestSummary(
     DateTimeOffset? ReceiptConfirmedAtUtc,
     string? DisputeReason,
     string? DisputeNotes,
-    DateTimeOffset? DisputedAtUtc);
+    DateTimeOffset? DisputedAtUtc,
+    Guid? OrderId = null,
+    int? InvoiceNumber = null);
 
 internal sealed record SellerGroupOrderSummary(
     Guid Id,
@@ -72,11 +75,14 @@ internal sealed record MemberGroupOrderSummary(
     bool CanRaiseDispute,
     string? DisputeReason,
     string? DisputeNotes,
-    DateTimeOffset? DisputedAtUtc);
+    DateTimeOffset? DisputedAtUtc,
+    Guid? OrderId = null,
+    int? InvoiceNumber = null);
 
 internal sealed class GroupOrderFulfilment(
     CatalogueDbContext db,
     ICommerceDirectory commerce,
+    IOrderingDirectory ordering,
     TimeProvider clock,
     ILogger<GroupOrderFulfilment> logger)
 {
@@ -197,7 +203,7 @@ internal sealed class GroupOrderFulfilment(
                         m.PaymentInvoiceReference, m.EstimatedDeliveryDate, m.TrackingReference,
                         m.DispatchedAtUtc, m.ReceiptConfirmedAtUtc,
                         m.DisputeReason.HasValue ? m.DisputeReason.Value.ToString() : null,
-                        m.DisputeNotes, m.DisputedAtUtc))
+                        m.DisputeNotes, m.DisputedAtUtc, m.OrderId, m.InvoiceNumber))
                     .ToArray()))
             .ToArrayAsync(token);
         return Results.Ok(new { Items = orders });
@@ -469,6 +475,110 @@ internal sealed class GroupOrderFulfilment(
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
             await alerts.DeliverAsync(token);
         return result;
+    }
+
+    internal static async Task EnsureInvoicesCreatedAsync(
+        CatalogueDbContext db,
+        IOrderingDirectory ordering,
+        Guid groupOrderId,
+        CancellationToken token)
+    {
+        var order = await db.GroupOrders
+            .Include(o => o.Manifests)
+            .Include(o => o.Group)
+            .SingleOrDefaultAsync(o => o.Id == groupOrderId, token);
+        if (order is null || order.Manifests.Count == 0 || order.Manifests.All(m => m.OrderId.HasValue))
+            return;
+
+        string productName = order.Group.Focus;
+        string productSku = $"GP-{order.Group.Id:N}"[..11].ToUpperInvariant();
+        string productUnit = "unit";
+        decimal? vatRate = 23m;
+
+        if (order.Group.ProductId is { } productId)
+        {
+            var product = await db.Products.AsNoTracking()
+                .Where(p => p.Id == productId)
+                .Select(p => new { p.Name, p.Sku, p.Unit, p.VatRate })
+                .SingleOrDefaultAsync(token);
+            if (product is not null)
+            {
+                productName = product.Name;
+                productSku = product.Sku;
+                productUnit = product.Unit;
+                vatRate = product.VatRate;
+            }
+        }
+
+        var input = new CreateGroupInvoicesInput(
+            order.Id,
+            order.GroupId,
+            order.Group.Name,
+            order.BusinessId,
+            order.SellerRole,
+            order.Group.ProductId,
+            productName,
+            productSku,
+            productUnit,
+            vatRate,
+            order.UnitPrice,
+            [.. order.Manifests.Select(m => new GroupInvoiceMemberInput(
+                m.MemberId,
+                m.Quantity,
+                m.RecipientName,
+                m.Phone,
+                m.AddressLine1,
+                m.AddressLine2,
+                m.Town,
+                m.County,
+                m.Postcode,
+                m.PaymentInvoiceReference))]);
+
+        CreatedGroupInvoice[] created = await ordering.CreateGroupPurchaseInvoicesAsync(input, token);
+        if (created.Length == 0)
+            return;
+
+        Dictionary<Guid, CreatedGroupInvoice> byMember = created.ToDictionary(c => c.MemberId);
+        bool changed = false;
+        foreach (GroupOrderManifest manifest in order.Manifests)
+        {
+            if (byMember.TryGetValue(manifest.MemberId, out CreatedGroupInvoice? inv))
+            {
+                if (manifest.OrderId != inv.OrderId || manifest.InvoiceNumber != inv.InvoiceNumber)
+                {
+                    manifest.OrderId = inv.OrderId;
+                    manifest.InvoiceNumber = inv.InvoiceNumber;
+                    manifest.PaymentInvoiceReference = $"INV-{inv.InvoiceNumber:D6}";
+                    changed = true;
+                }
+            }
+        }
+        if (changed)
+            await db.SaveChangesAsync(token);
+    }
+
+    internal async Task EnsurePendingInvoicesAsync(CancellationToken token)
+    {
+        try
+        {
+            Guid[] orderIds = await db.GroupOrders.AsNoTracking()
+                .Where(o => o.Manifests.Any(m => m.OrderId == null))
+                .OrderBy(o => o.CreatedAtUtc)
+                .ThenBy(o => o.Id)
+                .Select(o => o.Id)
+                .Take(BatchSize)
+                .ToArrayAsync(token);
+            foreach (Guid orderId in orderIds)
+            {
+                token.ThrowIfCancellationRequested();
+                await EnsureInvoicesCreatedAsync(db, ordering, orderId, token);
+            }
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            db.ChangeTracker.Clear();
+            logger.LogWarning(error, "Pending group purchase invoices will be retried next minute");
+        }
     }
 
     internal async Task CheckAutoCompleteAsync(CancellationToken token)

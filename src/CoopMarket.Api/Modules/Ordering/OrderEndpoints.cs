@@ -16,7 +16,16 @@ namespace CoopMarket.Api.Modules.Ordering;
 /// <param name="OtherName">The seller for the buyer, and the buyer for the seller.</param>
 internal sealed record OrderSummary(
     Guid Id, long Number, bool IsYours, string OtherName, decimal Total, DateTimeOffset PlacedAtUtc, OrderStatus Status,
-    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed);
+    InvoiceStatus InvoiceStatus, DateOnly DueOn, bool IsDisputed, bool IsGroupPurchase = false,
+    Guid? GroupOrderId = null, string? GroupName = null);
+
+internal sealed record ConsolidatedMemberInvoice(
+    Guid OrderId, long OrderNumber, int InvoiceNumber, string BuyerName, int Quantity,
+    decimal Total, InvoiceStatus InvoiceStatus, DateOnly DueOn, decimal Balance);
+
+internal sealed record ConsolidatedGroupOrder(
+    Guid GroupOrderId, string GroupName, DateTimeOffset PlacedAtUtc, int TotalQuantity,
+    decimal TotalValue, int InvoiceCount, ConsolidatedMemberInvoice[] MemberInvoices);
 
 /// <summary>Shows orders to their buyer and their seller only, whichever role they act in, and also while they are suspended.</summary>
 internal static class OrderEndpoints
@@ -45,7 +54,7 @@ internal static class OrderEndpoints
 
     private static async Task<IResult> ListAsync(
         [AsParameters] ListInput input,
-        ClaimsPrincipal user, IMemberDirectory members, Orders orders, CancellationToken token)
+        ClaimsPrincipal user, IMemberDirectory members, ICommerceDirectory commerce, OrderingDbContext db, Orders orders, CancellationToken token)
     {
         var (received, search, status, invoice, from, to, page) = input;
         Dictionary<string, string[]> errors = [];
@@ -60,11 +69,53 @@ internal static class OrderEndpoints
 
         var (found, hasMore, counts) = await orders.ListAsync(
             member.Id, new OrderFilter(received == true, ContactRules.Clean(search), status, invoice, first, last), page ?? 1, token);
+        ConsolidatedGroupOrder[] groupOrders = [];
+        if (received == true && await commerce.FindBusinessAsync(member.Id, token) is { } business)
+        {
+            var groupRows = await db.Orders.AsNoTracking()
+                .Where(o => o.BusinessId == business.Id && o.GroupOrderId != null)
+                .Select(o => new
+                {
+                    o.Id,
+                    o.Number,
+                    GroupOrderId = o.GroupOrderId!.Value,
+                    GroupName = o.GroupName ?? "Buying group",
+                    o.PlacedAtUtc,
+                    BuyerName = o.Buyer.Name,
+                    o.Total,
+                    Quantity = o.Lines.Sum(l => l.Quantity),
+                    InvoiceNumber = o.Invoice.Number,
+                    InvoiceStatus = o.Invoice.Status,
+                    DueOn = o.Invoice.LateAfter,
+                    Balance = o.Invoice.Total - o.Invoice.Credited - o.Invoice.Paid
+                })
+                .ToArrayAsync(token);
+            groupOrders =
+            [
+                .. groupRows
+                    .GroupBy(r => r.GroupOrderId)
+                    .Select(g => new ConsolidatedGroupOrder(
+                        g.Key,
+                        g.First().GroupName,
+                        g.Min(r => r.PlacedAtUtc),
+                        g.Sum(r => r.Quantity),
+                        g.Sum(r => r.Total),
+                        g.Count(),
+                        [.. g.OrderBy(r => r.InvoiceNumber)
+                            .Select(r => new ConsolidatedMemberInvoice(
+                                r.Id, r.Number, r.InvoiceNumber, r.BuyerName, r.Quantity,
+                                r.Total, r.InvoiceStatus, r.DueOn, r.Balance))]))
+                    .OrderByDescending(g => g.PlacedAtUtc)
+                    .ThenByDescending(g => g.GroupOrderId)
+            ];
+        }
+
         return Results.Ok(new
         {
             Orders = found, HasMore = hasMore,
             InvoiceCounts = Enum.GetValues<InvoiceStatus>()
-                .Select(status => new { Status = status, Count = counts.GetValueOrDefault(status) })
+                .Select(status => new { Status = status, Count = counts.GetValueOrDefault(status) }),
+            GroupOrders = groupOrders
         });
 
         DateOnly? ParseDay(string key, string? value)
@@ -168,6 +219,7 @@ internal static class OrderEndpoints
         return new
         {
             order.Id, order.Number, IsYours = isYours, order.Status, order.PlacedAtUtc,
+            order.IsGroupPurchase, order.GroupOrderId, order.GroupName,
             order.BusinessId, order.SellerRole, BuyerId = isYours ? (Guid?)null : order.BuyerId,
             order.Seller, order.Buyer, order.DeliverTo, order.Reference, order.WishedOn, order.Term, order.PricesIncludeVat,
             order.Goods, order.DeliveryFee, order.Net, order.Vat, order.Total,

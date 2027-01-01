@@ -117,7 +117,10 @@ internal sealed class DocumentMailer(
         {
             case DocumentKind.Invoice:
                 return (
-                    $"Your order {order.Number} and invoice from {order.Seller.Name}", Body(order, websiteUrl),
+                    order.IsGroupPurchase
+                        ? $"Your Group Purchase order {order.Number} and invoice from {order.Seller.Name}"
+                        : $"Your order {order.Number} and invoice from {order.Seller.Name}",
+                    Body(order, websiteUrl),
                     InvoiceDocument.FileName(order), InvoiceDocument.Create(order));
             case DocumentKind.Receipt:
                 if (order.Invoice.Status != InvoiceStatus.Paid)
@@ -169,6 +172,8 @@ internal sealed class DocumentMailer(
         string placedOn = InvoiceDocument.Date(DateOnly.FromDateTime(Ireland.At(order.PlacedAtUtc).DateTime));
         var body = new StringBuilder();
         body.AppendLine($"You placed order {order.Number} with {order.Seller.Name} on {placedOn}.").AppendLine();
+        if (order.IsGroupPurchase)
+            body.AppendLine(order.GroupName is { Length: > 0 } g ? $"Group Purchase: {g}" : "Group Purchase").AppendLine();
         foreach (OrderLine line in order.Lines.OrderBy(line => line.Position))
             body.AppendLine($"- {line.Name}, {line.Quantity} × {line.Unit}: {InvoiceDocument.Money(line.Total)}");
         body.AppendLine().AppendLine(order.DeliverTo is { } to

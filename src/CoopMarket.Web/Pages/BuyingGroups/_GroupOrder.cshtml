@@ -16,6 +16,15 @@
             @: · Reference <strong>@reference</strong>
         }
     </p>
+    @if (order.OrderId is { } memberOrderId)
+    {
+        <p>
+            <a class="btn btn-secondary" asp-page="/Orders/Details" asp-route-id="@memberOrderId">
+                @(order.InvoiceNumber is { } invNum ? $"View invoice INV-{invNum:D6}" : "View invoice")
+            </a>
+            <a class="btn btn-secondary" asp-page="/Orders/Details" asp-page-handler="Invoice" asp-route-id="@memberOrderId">Download PDF</a>
+        </p>
+    }
     @if (order.DispatchedAtUtc is not null)
     {
         <p>

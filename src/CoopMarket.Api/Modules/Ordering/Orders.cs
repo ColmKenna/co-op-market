@@ -83,7 +83,7 @@ internal sealed class Orders(OrderingDbContext db, ICommerceDirectory commerce, 
         order => new OrderSummary(
             order.Id, order.Number, order.BuyerId == memberId, order.BuyerId == memberId ? order.Seller.Name : order.Buyer.Name,
             order.Total, order.PlacedAtUtc, order.Status, order.Invoice.Status, order.Invoice.LateAfter,
-            order.Invoice.IsDisputed);
+            order.Invoice.IsDisputed, order.GroupOrderId != null, order.GroupOrderId, order.GroupName);
 
     /// <returns>An order that this member bought or sold. Nobody else learns that it exists.</returns>
     public Task<Order?> FindAsync(Guid id, Guid memberId, CancellationToken token) =>

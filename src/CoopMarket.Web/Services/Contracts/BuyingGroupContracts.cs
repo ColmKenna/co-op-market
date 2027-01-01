@@ -60,13 +60,15 @@ public sealed record MemberGroupOrderDto(Guid Id, string Status, int Quantity, d
     string? PaymentInvoiceReference, DateOnly? EstimatedDeliveryDate, string? TrackingReference,
     DateTimeOffset? DispatchedAtUtc, DateTimeOffset? DeliveredAtUtc, DateTimeOffset? CompletedAtUtc,
     DateTimeOffset? ReceiptConfirmedAtUtc, DateOnly? DisputeWindowEndsOn, bool CanConfirmReceipt,
-    bool CanRaiseDispute, string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc);
+    bool CanRaiseDispute, string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc,
+    Guid? OrderId = null, int? InvoiceNumber = null);
 
 public sealed record GroupOrderManifestDto(Guid Id, Guid MemberId, int Quantity, decimal TotalAmount,
     string RecipientName, string Phone, string AddressLine1, string? AddressLine2, string Town,
     string County, string? Postcode, string? PaymentInvoiceReference, DateOnly? EstimatedDeliveryDate,
     string? TrackingReference, DateTimeOffset? DispatchedAtUtc, DateTimeOffset? ReceiptConfirmedAtUtc,
-    string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc);
+    string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc,
+    Guid? OrderId = null, int? InvoiceNumber = null);
 
 public sealed record SellerGroupOrderDto(Guid Id, Guid GroupId, string GroupName, string Status,
     int TotalQuantity, decimal UnitPrice, decimal TotalAmount, DateTimeOffset CreatedAtUtc,

@@ -442,6 +442,10 @@ internal static class MembersLifecycleTestSupport
             callLog?.Add("ordering:erase");
             return onErase is not null ? onErase(memberId, token) : Task.CompletedTask;
         }
+
+        public Task<CoopMarket.Api.Modules.Ordering.CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(
+            CoopMarket.Api.Modules.Ordering.CreateGroupInvoicesInput input, CancellationToken token) =>
+            Task.FromResult<CoopMarket.Api.Modules.Ordering.CreatedGroupInvoice[]>([]);
     }
 
     internal sealed class StubCatalogueDirectory(

@@ -34,6 +34,7 @@ internal static class OrderingModule
         builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<Aftercare>().CheckAsync(token));
         builder.Services.AddScoped<Ratings>();
         builder.Services.AddScoped<IRatings>(services => services.GetRequiredService<Ratings>());
+        builder.Services.AddScoped<GroupPurchaseInvoicing>();
         builder.Services.AddScoped<DocumentMailer>();
         builder.Services.AddEveryMinute((services, token) => services.GetRequiredService<DocumentMailer>().SendWaitingAsync(token));
         builder.Services.AddScoped<IBuyerAccounts>(services => services.GetRequiredService<BuyerAccounts>());

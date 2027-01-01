@@ -70,6 +70,59 @@
 }
 else
 {
+    @if (Model.IsReceived && found.GroupOrders is { Length: > 0 } groupOrders)
+    {
+        <section class="card" aria-labelledby="group-orders-heading">
+            <h2 id="group-orders-heading">Group purchase orders</h2>
+            @foreach (var go in groupOrders)
+            {
+                <article id="group-order-@go.GroupOrderId">
+                    <h3>@go.GroupName <span class="badge">Group Purchase</span></h3>
+                    <p>
+                        Total quantity <strong>@go.TotalQuantity</strong> ·
+                        Total order value <strong>€@go.TotalValue.ToString("F2")</strong> ·
+                        <strong>@go.InvoiceCount @(go.InvoiceCount == 1 ? "member invoice" : "member invoices")</strong>
+                    </p>
+                    <details>
+                        <summary>View Member Invoices</summary>
+                        <div class="table-scroll" tabindex="0" role="region" aria-label="Member invoices for @go.GroupName">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Invoice</th>
+                                        <th scope="col">Buyer</th>
+                                        <th scope="col">Quantity</th>
+                                        <th scope="col">Total</th>
+                                        <th scope="col">Status</th>
+                                        <th scope="col">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var inv in go.MemberInvoices)
+                                    {
+                                        <tr>
+                                            <td>
+                                                <a asp-page="/Orders/Details" asp-route-id="@inv.OrderId">@OrderWords.InvoiceNumber(inv.InvoiceNumber)</a>
+                                                <span class="hint">Order @inv.OrderNumber</span>
+                                            </td>
+                                            <td>@inv.BuyerName</td>
+                                            <td>@inv.Quantity</td>
+                                            <td>€@inv.Total.ToString("F2")</td>
+                                            <td>@OrderWords.Describe(inv.InvoiceStatus)<span class="hint">Due @IrishTime.Describe(inv.DueOn)</span></td>
+                                            <td>
+                                                <a asp-page="/Orders/Details" asp-route-id="@inv.OrderId">Inspect &amp; record payment</a> ·
+                                                <a asp-page="/Orders/Details" asp-page-handler="Invoice" asp-route-id="@inv.OrderId" aria-label="Download invoice @OrderWords.InvoiceNumber(inv.InvoiceNumber) (PDF)">PDF</a>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                </article>
+            }
+        </section>
+    }
     <section class="card">
         @if (found.Orders.Length == 0)
         {
@@ -99,7 +152,11 @@ else
                             <tr>
                                 <td>
                                     <a asp-page="/Orders/Details" asp-route-id="@order.Id">@order.Number</a>
-                                    <span class="hint">@IrishTime.DescribeDay(order.PlacedAtUtc)</span>
+                                    @if (order.IsGroupPurchase)
+                                    {
+                                        <span class="badge">Group Purchase</span>
+                                    }
+                                    <span class="hint">@IrishTime.DescribeDay(order.PlacedAtUtc)@(order.IsGroupPurchase && order.GroupName is { Length: > 0 } gn ? $" · {gn}" : "")</span>
                                 </td>
                                 <td>@order.OtherName</td>
                                 <td>€@order.Total.ToString("F2")</td>

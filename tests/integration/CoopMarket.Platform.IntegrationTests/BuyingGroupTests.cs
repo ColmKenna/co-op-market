@@ -1123,6 +1123,121 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupOrderCompletedSeller");
     }
 
+    [Fact]
+    public async Task Should_GenerateIndividualGroupPurchaseInvoicesWithIsolationIndependentOverdueAndSellerView()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Invoice club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), quantity = 3
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=2", null)));
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 6.50m, minQuantity = 2, maxQuantity = 20, deliveryTimeline = "3 days", expiryDate = Today.AddDays(20)
+        });
+        Assert.Equal(HttpStatusCode.OK, offer.StatusCode);
+        Guid offerId = (await offer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Clock.Advance(TimeSpan.FromHours(49));
+        await CheckDeadlinesAsync();
+
+        // Both members confirm -> individual orders + invoices generated atomically.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 3, recipientName = "Bob Byrne", phone = "021 555 0100",
+            line1 = "1 Main St", town = "Cobh", county = "Cork", postcode = "P24 AB12"
+        })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 2, recipientName = "Alice O'Neill", phone = "021 555 0200",
+            line1 = "2 Quay St", town = "Cork", county = "Cork", postcode = "T12 XY34"
+        })));
+
+        // Bob sees only his own invoice, badged Group Purchase, with OrderId linked on the group order summary.
+        JsonElement bobGroupOrder = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("groupOrder");
+        Guid bobOrderId = bobGroupOrder.GetProperty("orderId").GetGuid();
+        int bobInvoiceNumber = bobGroupOrder.GetProperty("invoiceNumber").GetInt32();
+        Assert.True(bobInvoiceNumber >= 1);
+
+        JsonElement bobOrders = await Bob.GetFromJsonAsync<JsonElement>("/api/v1/orders");
+        var bobOrderRow = Assert.Single(bobOrders.GetProperty("orders").EnumerateArray());
+        Assert.Equal(bobOrderId, bobOrderRow.GetProperty("id").GetGuid());
+        Assert.True(bobOrderRow.GetProperty("isGroupPurchase").GetBoolean());
+        Assert.Equal("Invoice club", bobOrderRow.GetProperty("groupName").GetString());
+        Assert.Equal(19.50m, bobOrderRow.GetProperty("total").GetDecimal());
+
+        // Download Bob's PDF invoice.
+        using HttpResponseMessage bobPdf = await Bob.GetAsync($"/api/v1/orders/{bobOrderId}/invoice");
+        Assert.Equal(HttpStatusCode.OK, bobPdf.StatusCode);
+        Assert.Equal("application/pdf", bobPdf.Content.Headers.ContentType?.MediaType);
+
+        // Alice has her own distinct invoice.
+        JsonElement aliceGroupOrder = (await Alice.GetFromJsonAsync<JsonElement>(path)).GetProperty("groupOrder");
+        Guid aliceOrderId = aliceGroupOrder.GetProperty("orderId").GetGuid();
+        Assert.NotEqual(bobOrderId, aliceOrderId);
+        Assert.Equal(13.00m, (await Alice.GetFromJsonAsync<JsonElement>($"/api/v1/orders/{aliceOrderId}")).GetProperty("total").GetDecimal());
+
+        // Bob cannot view Alice's order or invoice.
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Bob.GetAsync($"/api/v1/orders/{aliceOrderId}")));
+        Assert.Equal(HttpStatusCode.NotFound, await StatusOfAsync(Bob.GetAsync($"/api/v1/orders/{aliceOrderId}/invoice")));
+
+        // Verify DocumentEmail queued for both orders.
+        int emailCount = await WithAsync<CoopMarket.Api.Modules.Ordering.Data.OrderingDbContext, int>(db =>
+            db.DocumentEmails.CountAsync(e => (e.OrderId == bobOrderId || e.OrderId == aliceOrderId) &&
+                                              e.Kind == CoopMarket.Api.Modules.Ordering.Data.DocumentKind.Invoice));
+        Assert.Equal(2, emailCount);
+
+        // Winning seller sees consolidated group order entry with 2 member invoices.
+        SwitchTo(Alice, "Wholesaler");
+        JsonElement received = await Alice.GetFromJsonAsync<JsonElement>("/api/v1/orders?received=true");
+        var consolidated = Assert.Single(received.GetProperty("groupOrders").EnumerateArray());
+        Assert.Equal("Invoice club", consolidated.GetProperty("groupName").GetString());
+        Assert.Equal(5, consolidated.GetProperty("totalQuantity").GetInt32());
+        Assert.Equal(32.50m, consolidated.GetProperty("totalValue").GetDecimal());
+        Assert.Equal(2, consolidated.GetProperty("invoiceCount").GetInt32());
+        Assert.Equal(2, consolidated.GetProperty("memberInvoices").GetArrayLength());
+
+        // Seller records payment ONLY for Bob's invoice.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/orders/{bobOrderId}/payments/{Guid.NewGuid()}", new
+            {
+                amount = 19.50m, paidOn = Today, method = "BankTransfer", reference = "BOB-PAID"
+            })));
+
+        // Advance past due date and run LatePayments -> Alice's invoice becomes Overdue independently while Bob stays Paid.
+        Clock.Advance(TimeSpan.FromDays(40));
+        await WithAsync<CoopMarket.Api.Modules.Ordering.LatePayments, int>(async late =>
+        {
+            await late.CheckAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CoopMarket.Api.Modules.Ordering.Data.OrderingDbContext>, int>(async alerts =>
+        {
+            await alerts.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+
+        Assert.Equal("Paid", (await Bob.GetFromJsonAsync<JsonElement>($"/api/v1/orders/{bobOrderId}"))
+            .GetProperty("invoice").GetProperty("status").GetString());
+        Assert.Equal("Overdue", (await Alice.GetFromJsonAsync<JsonElement>($"/api/v1/orders/{aliceOrderId}"))
+            .GetProperty("invoice").GetProperty("status").GetString());
+        Assert.DoesNotContain(await AlertsAsync(Bob), a => Read(a).Item1 == "PaymentOverdue");
+    }
+
     private async Task RunAutoCompleteAsync()
     {
         await WithAsync<GroupOrderFulfilment, int>(async fulfilment =>

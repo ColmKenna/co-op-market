@@ -190,6 +190,15 @@ else
                                             : m.ReceiptConfirmedAtUtc is not null ? "Receipt confirmed"
                                             : m.DispatchedAtUtc is not null ? "Dispatched"
                                             : "Awaiting dispatch")
+                                        @if (m.OrderId is { } memberOrderId)
+                                        {
+                                            <br />
+                                            <a asp-page="/Orders/Details" asp-route-id="@memberOrderId">
+                                                @(m.InvoiceNumber is { } invNum ? $"INV-{invNum:D6}" : "Invoice")
+                                            </a>
+                                            @: ·
+                                            <a asp-page="/Orders/Details" asp-page-handler="Invoice" asp-route-id="@memberOrderId" aria-label="Download PDF invoice for @m.RecipientName">PDF</a>
+                                        }
                                     </td>
                                 </tr>
                             }

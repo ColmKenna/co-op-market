@@ -1137,6 +1137,59 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderGroupPurchaseInvoiceBadgesAndConsolidatedSellerView()
+    {
+        const string groupOrderId = "44444444-4444-4444-4444-444444444444";
+        const string bobOrderId = "55555555-5555-5555-5555-555555555555";
+        const string aliceOrderId = "66666666-6666-6666-6666-666666666666";
+
+        using var buyerApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                ["/api/v1/orders"] = (HttpStatusCode.OK, $$"""
+                    {"orders":[{"id":"{{bobOrderId}}","number":10001,"isYours":true,"otherName":"Emerald Growers",
+                      "total":19.50,"placedAtUtc":"2027-01-01T10:00:00Z","status":"Placed","invoiceStatus":"Unpaid",
+                      "dueOn":"2027-01-15","isDisputed":false,"isGroupPurchase":true,
+                      "groupOrderId":"{{groupOrderId}}","groupName":"Invoice club"}],
+                     "hasMore":false,"invoiceCounts":[]}
+                    """)
+            }
+        };
+        await using var buyerFactory = CreateFactory(buyerApi);
+        using var buyerClient = CreateClient(buyerFactory, Alice);
+        string buyerHtml = await buyerClient.GetStringAsync("/orders");
+        Assert.Contains("Group Purchase", buyerHtml);
+        Assert.Contains("Invoice club", buyerHtml);
+
+        using var sellerApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/orders"] = (HttpStatusCode.OK, $$"""
+                    {"orders":[],"hasMore":false,"invoiceCounts":[],
+                     "groupOrders":[{"groupOrderId":"{{groupOrderId}}","groupName":"Invoice club",
+                      "placedAtUtc":"2027-01-01T10:00:00Z","totalQuantity":5,"totalValue":32.50,"invoiceCount":2,
+                      "memberInvoices":[
+                        {"orderId":"{{bobOrderId}}","orderNumber":10001,"invoiceNumber":1,"buyerName":"Bob Byrne",
+                         "quantity":3,"total":19.50,"invoiceStatus":"Unpaid","dueOn":"2027-01-15","balance":19.50},
+                        {"orderId":"{{aliceOrderId}}","orderNumber":10002,"invoiceNumber":2,"buyerName":"Alice O'Neill",
+                         "quantity":2,"total":13.00,"invoiceStatus":"Paid","dueOn":"2027-01-15","balance":0.00}
+                      ]}]}
+                    """)
+            }
+        };
+        await using var sellerFactory = CreateFactory(sellerApi);
+        using var sellerClient = CreateClient(sellerFactory, Alice);
+        string sellerHtml = await sellerClient.GetStringAsync("/orders/received");
+        foreach (string text in new[] { "Group purchase orders", "View Member Invoices", "2 member invoices", "32.50", "INV-000001", "INV-000002" })
+            Assert.Contains(text, sellerHtml);
+        Assert.DoesNotContain("mark all paid", sellerHtml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

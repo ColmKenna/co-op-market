@@ -3,6 +3,7 @@ using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue.Data;
 using CoopMarket.Api.Modules.Commerce;
 using CoopMarket.Api.Modules.Commerce.Data;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -194,6 +195,7 @@ internal sealed record SellerGroupRequestSummary(
 internal sealed class BulkPurchaseRequests(
     CatalogueDbContext db,
     ICommerceDirectory commerce,
+    IOrderingDirectory ordering,
     CategoryTreeCache tree,
     TimeProvider clock,
     ILogger<BulkPurchaseRequests> logger)
@@ -477,8 +479,10 @@ internal sealed class BulkPurchaseRequests(
         }
     }
 
-    private Task FinaliseCommitmentsSingleAsync(Guid groupId, CancellationToken token) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    private async Task FinaliseCommitmentsSingleAsync(Guid groupId, CancellationToken token)
+    {
+        Guid? createdOrderId = null;
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(token);
@@ -565,12 +569,18 @@ internal sealed class BulkPurchaseRequests(
                     $"Commitment window closed with {confirmed.Length} committed {(confirmed.Length == 1 ? "member" : "members")} ({committedQty} total units).",
                     clock);
                 if (winner is not null && confirmed.Length > 0)
-                    await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
+                {
+                    GroupOrder? created = await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
+                    createdOrderId = created?.Id;
+                }
             }
 
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
         });
+        if (createdOrderId is { } orderId)
+            await GroupOrderFulfilment.EnsureInvoicesCreatedAsync(db, ordering, orderId, token);
+    }
 
     internal async Task CheckVotingDeadlinesAsync(CancellationToken token)
     {
@@ -736,7 +746,7 @@ internal sealed class BulkPurchaseRequests(
         }
     }
 
-    internal static async Task ApplyShortfallDecisionAsync(
+    internal static async Task<GroupOrder?> ApplyShortfallDecisionAsync(
         CatalogueDbContext db,
         BuyingGroup group,
         BulkPurchaseRequest request,
@@ -828,7 +838,7 @@ internal sealed class BulkPurchaseRequests(
                 group.Id,
                 $"The seller agreed to honour the offer at the lower volume of {committedQty} units.",
                 clock);
-            await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
+            return await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
         }
         else if (decision == ShortfallDecision.HonourLowerVolume)
         {
@@ -838,6 +848,7 @@ internal sealed class BulkPurchaseRequests(
                 $"The group requested to proceed at the lower volume of {committedQty} units (awaiting seller confirmation).",
                 clock);
         }
+        return null;
     }
 
     internal static async Task<IResult> SellerShortfallDecisionAsync(
@@ -847,6 +858,7 @@ internal sealed class BulkPurchaseRequests(
         SellerCatalogues catalogues,
         CatalogueDbContext db,
         ICommerceDirectory commerce,
+        IOrderingDirectory ordering,
         AlertSender<CatalogueDbContext> alerts,
         TimeProvider clock,
         CancellationToken token)
@@ -870,6 +882,7 @@ internal sealed class BulkPurchaseRequests(
             return Results.NotFound();
 
         CommerceRole sellerRole = catalogue.SellerRole;
+        Guid? createdOrderId = null;
         IResult result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -891,14 +904,19 @@ internal sealed class BulkPurchaseRequests(
             if (!request.MoqShortfallDetected)
                 return Results.Conflict();
 
-            await ApplyShortfallDecisionAsync(db, group, request, winner, decision, isSeller: true, clock, commerce, token);
+            GroupOrder? created = await ApplyShortfallDecisionAsync(db, group, request, winner, decision, isSeller: true, clock, commerce, token);
+            createdOrderId = created?.Id;
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             return Results.NoContent();
         });
 
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+        {
+            if (createdOrderId is { } orderId)
+                await GroupOrderFulfilment.EnsureInvoicesCreatedAsync(db, ordering, orderId, token);
             await alerts.DeliverAsync(token);
+        }
         return result;
     }
 

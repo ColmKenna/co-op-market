@@ -68,6 +68,13 @@ internal sealed class Order
     /// <summary>Chosen by the checkout page. Orders to several sellers share it, and sending the page twice orders once.</summary>
     public Guid CheckoutId { get; init; }
 
+    /// <summary>Set when generated for a consolidated buying group order.</summary>
+    public Guid? GroupOrderId { get; init; }
+
+    public string? GroupName { get; init; }
+
+    public bool IsGroupPurchase => GroupOrderId.HasValue;
+
     public Guid BusinessId { get; init; }
     public CommerceRole SellerRole { get; init; }
     public Guid BuyerId { get; init; }

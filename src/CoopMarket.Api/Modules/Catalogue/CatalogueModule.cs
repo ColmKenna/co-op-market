@@ -28,6 +28,7 @@ internal static class CatalogueModule
             await services.GetRequiredService<RestockNotifications>().QueueReadyAsync(null, token);
             await services.GetRequiredService<BuyingGroupLifecycle>().CheckAsync(token);
             await services.GetRequiredService<BulkPurchaseRequests>().CheckDeadlinesAsync(token);
+            await services.GetRequiredService<GroupOrderFulfilment>().EnsurePendingInvoicesAsync(token);
             await services.GetRequiredService<GroupOrderFulfilment>().CheckAutoCompleteAsync(token);
             await services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token);
         });

@@ -64,6 +64,8 @@ internal static class InvoiceDocument
             _ => throw new InvalidOperationException($"No word for {order.Invoice.Status}.")
         });
         WriteFact(pdf, "Order", $"{order.Number}, placed on {Date(DateOnly.FromDateTime(Ireland.At(order.PlacedAtUtc).DateTime))}");
+        if (order.IsGroupPurchase)
+            WriteFact(pdf, "Purchase type", order.GroupName is { Length: > 0 } g ? $"Group Purchase ({g})" : "Group Purchase");
         if (order.Reference is { } reference)
             WriteFact(pdf, "Buyer's reference", reference);
     }

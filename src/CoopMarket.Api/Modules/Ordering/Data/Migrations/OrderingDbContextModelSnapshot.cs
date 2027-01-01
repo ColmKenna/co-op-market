@@ -17,7 +17,7 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231165728_IndexOrderPages";
+    public override string LastMigrationId => "20270101115136_AddGroupPurchaseInvoices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -471,6 +471,13 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(28, 2)
                     .HasColumnType("decimal(28,2)");
 
+                b.Property<string>("GroupName")
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<Guid?>("GroupOrderId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<decimal>("Net")
                     .HasPrecision(28, 2)
                     .HasColumnType("decimal(28,2)");
@@ -639,6 +646,9 @@ partial class OrderingDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("BuyerLeftAtUtc")
                     .HasFilter("[BuyerLeftAtUtc] IS NOT NULL");
+
+                b.HasIndex("GroupOrderId")
+                    .HasFilter("[GroupOrderId] IS NOT NULL");
 
                 b.HasIndex("Number")
                     .IsUnique();

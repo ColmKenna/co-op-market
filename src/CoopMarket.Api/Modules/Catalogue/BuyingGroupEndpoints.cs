@@ -295,7 +295,9 @@ internal static class BuyingGroupEndpoints
                     m.GroupOrder.DisputeWindowEndsOn,
                     m.DisputeReason,
                     m.DisputeNotes,
-                    m.DisputedAtUtc
+                    m.DisputedAtUtc,
+                    MemberOrderId = m.OrderId,
+                    m.InvoiceNumber
                 })
                 .SingleOrDefaultAsync(token);
             if (manifestRow is not null)
@@ -322,7 +324,9 @@ internal static class BuyingGroupEndpoints
                     withinWindow && manifestRow.DisputedAtUtc is null,
                     manifestRow.DisputeReason?.ToString(),
                     manifestRow.DisputeNotes,
-                    manifestRow.DisputedAtUtc);
+                    manifestRow.DisputedAtUtc,
+                    manifestRow.MemberOrderId,
+                    manifestRow.InvoiceNumber);
             }
         }
         bool open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock);
@@ -711,7 +715,7 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> ConfirmCommitmentAsync(Guid id, ConfirmCommitmentInput input, ClaimsPrincipal user,
-        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce,
+        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce, IOrderingDirectory ordering,
         AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
@@ -719,7 +723,7 @@ internal static class BuyingGroupEndpoints
         if (input.Validate() is { Count: > 0 } errors)
             return Results.ValidationProblem(errors);
 
-        bool orderCreated = false;
+        Guid? createdOrderId = null;
         IResult result = await LockGroupAsync(
             db,
             id,
@@ -765,19 +769,23 @@ internal static class BuyingGroupEndpoints
                 int committedQty = request.Commitments.Where(c => c.Status == CommitmentStatus.Confirmed).Sum(c => c.Quantity);
                 if (allConfirmed && winner is not null && committedQty >= winner.MinQuantity)
                 {
-                    orderCreated = await GroupOrderFulfilment.StageCreateOrderAsync(
-                        db, group, request, winner, commerce, clock, token) is not null;
+                    GroupOrder? createdOrder = await GroupOrderFulfilment.StageCreateOrderAsync(
+                        db, group, request, winner, commerce, clock, token);
+                    createdOrderId = createdOrder?.Id;
                 }
                 return null;
             },
             token);
-        if (orderCreated)
+        if (createdOrderId is { } orderId)
+        {
+            await GroupOrderFulfilment.EnsureInvoicesCreatedAsync(db, ordering, orderId, token);
             await alerts.DeliverAsync(token);
+        }
         return result;
     }
 
     private static async Task<IResult> GroupShortfallDecisionAsync(Guid id, ShortfallDecisionInput input, ClaimsPrincipal user,
-        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce,
+        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce, IOrderingDirectory ordering,
         AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
@@ -791,6 +799,7 @@ internal static class BuyingGroupEndpoints
             });
         }
 
+        Guid? createdOrderId = null;
         IResult result = await LockGroupAsync(
             db,
             id,
@@ -806,13 +815,18 @@ internal static class BuyingGroupEndpoints
                 SellerGroupOffer? winner = request?.Offers.FirstOrDefault(o => o.Id == request.WinningOfferId);
                 if (request is null || winner is null || !request.MoqShortfallDetected)
                     return Results.Conflict();
-                await BulkPurchaseRequests.ApplyShortfallDecisionAsync(
+                GroupOrder? created = await BulkPurchaseRequests.ApplyShortfallDecisionAsync(
                     db, group, request, winner, decision, isSeller: false, clock, commerce, token);
+                createdOrderId = created?.Id;
                 return null;
             },
             token);
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+        {
+            if (createdOrderId is { } orderId)
+                await GroupOrderFulfilment.EnsureInvoicesCreatedAsync(db, ordering, orderId, token);
             await alerts.DeliverAsync(token);
+        }
         return result;
     }
 

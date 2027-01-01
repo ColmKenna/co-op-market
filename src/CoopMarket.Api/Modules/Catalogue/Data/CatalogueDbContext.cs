@@ -152,6 +152,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             manifest.Property(m => m.DisputeNotes).HasMaxLength(GroupOrderManifest.DisputeNotesLimit);
             manifest.HasIndex(m => new { m.GroupOrderId, m.MemberId }).IsUnique();
             manifest.HasIndex(m => m.MemberId);
+            manifest.HasIndex(m => m.OrderId).HasFilter("[OrderId] IS NOT NULL");
             manifest.HasOne(m => m.GroupOrder).WithMany(o => o.Manifests).HasForeignKey(m => m.GroupOrderId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<DismissedGroupSuggestion>(dismissed =>
