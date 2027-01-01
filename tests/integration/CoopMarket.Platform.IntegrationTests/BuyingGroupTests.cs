@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Catalogue.Data;
+using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Places;
+using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Platform.IntegrationTests;
 
@@ -237,4 +239,320 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
 
     private static Task<HttpStatusCode> PreferAsync(HttpClient client, Guid id, Guid product, bool preferred = true) =>
         StatusOfAsync(client.PutAsync($"{Groups}/{id}/preferences/{product}?preferred={preferred}", null));
+
+    [Fact]
+    public async Task Should_DispatchBulkRequestToListingSellerAndActiveSubcategorySellersOnly()
+    {
+        await ChooseRolesAsync(Bob, "Retailer", "Customer");
+        Guid bobBusiness = await OpenBusinessAsync(Bob, "Root veg co");
+        using var rootSeller = await SignInAsync("dave", "Dave");
+        await ChooseRolesAsync(rootSeller, "Wholesaler", "Customer");
+        Guid incompleteBusiness = await OpenBusinessWithIncompleteProfileAsync(rootSeller);
+
+        var (rootVeg, bakeryCat, pausedSellerProduct) = await WithAsync<CatalogueDbContext, (Guid, Guid, Guid)>(async db =>
+        {
+            Product carrots = (await db.Products.FindAsync(Carrots))!;
+            Product bread = (await db.Products.FindAsync(Bread))!;
+            var root = new Category { Id = Guid.NewGuid(), ParentId = carrots.CategoryId, Name = "Root Vegetables" };
+            var bakery = new Category { Id = Guid.NewGuid(), ParentId = carrots.CategoryId, Name = "Bakery Sub" };
+            db.Categories.AddRange(root, bakery);
+            carrots.CategoryId = root.Id;
+            bread.CategoryId = bakery.Id;
+
+            Product peerCarrots = new()
+            {
+                Id = Guid.NewGuid(), BusinessId = bobBusiness, SellerRole = CommerceRole.Retailer, CategoryId = root.Id,
+                Name = "Organic Carrots", Description = "Fresh", Sku = "ORG-CAR", Unit = "box", MinimumOrderQuantity = 1,
+                Available = 20, UnitPrice = 9m, VatRate = 0m, State = ProductState.Active,
+                CreatedAtUtc = Clock.GetUtcNow(), PublishedAtUtc = Clock.GetUtcNow()
+            };
+            peerCarrots.Images.Add(new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] });
+
+            Product incompleteCarrots = new()
+            {
+                Id = Guid.NewGuid(), BusinessId = incompleteBusiness, SellerRole = CommerceRole.Wholesaler, CategoryId = root.Id,
+                Name = "Incomplete Carrots", Description = "Fresh", Sku = "INC-CAR", Unit = "box", MinimumOrderQuantity = 1,
+                Available = 20, UnitPrice = 8m, VatRate = 0m, State = ProductState.Active,
+                CreatedAtUtc = Clock.GetUtcNow(), PublishedAtUtc = Clock.GetUtcNow()
+            };
+            incompleteCarrots.Images.Add(new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] });
+
+            Product pausedCarrots = new()
+            {
+                Id = Guid.NewGuid(), BusinessId = Bakery, SellerRole = CommerceRole.Retailer, CategoryId = root.Id,
+                Name = "Paused Carrots", Description = "Fresh", Sku = "PAU-CAR", Unit = "box", MinimumOrderQuantity = 1,
+                Available = 20, UnitPrice = 7m, VatRate = 0m, State = ProductState.Paused,
+                CreatedAtUtc = Clock.GetUtcNow()
+            };
+            pausedCarrots.Images.Add(new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] });
+
+            db.Products.AddRange(peerCarrots, incompleteCarrots, pausedCarrots);
+            await db.SaveChangesAsync();
+            return (root.Id, bakery.Id, pausedCarrots.Id);
+        });
+
+        Assert.NotEqual(rootVeg, bakeryCat);
+        Assert.NotEqual(Guid.Empty, pausedSellerProduct);
+
+        SwitchTo(Bob, "Customer");
+        using var eve = await SignInAsync("eve", "Eve");
+        await ChooseRolesAsync(eve, "Customer");
+        SwitchTo(eve, "Customer");
+
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Carrot club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(5), targetPrice = 6.50m, quantity = 3
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(eve.PostAsync($"{Groups}/{groupId}/join?quantity=2", null)));
+
+        var details = await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{groupId}");
+        var request = details.GetProperty("bulkRequest");
+        Assert.Equal(5, request.GetProperty("combinedQuantity").GetInt32());
+        Assert.Equal(2, request.GetProperty("memberCount").GetInt32());
+        Assert.Equal("Cork", request.GetProperty("scope").GetString());
+        Assert.Equal(6.50m, request.GetProperty("targetPrice").GetDecimal());
+        Assert.Equal(Today.AddDays(7).ToString("yyyy-MM-dd"), request.GetProperty("responseDeadline").GetString());
+        Assert.Equal(2, request.GetProperty("targetedSellerCount").GetInt32());
+        Assert.Equal(2, request.GetProperty("pendingSellerCount").GetInt32());
+
+        Guid requestId = request.GetProperty("id").GetGuid();
+        var targets = (await WithAsync<CatalogueDbContext, Guid[]>(db =>
+            db.BulkPurchaseRequestTargets.AsNoTracking()
+                .Where(t => t.RequestId == requestId)
+                .Select(t => t.BusinessId)
+                .ToArrayAsync())).Order();
+        Assert.Equal(new[] { Farm, bobBusiness }.Order(), targets);
+
+        SwitchTo(Alice, "Wholesaler");
+        var aliceRequests = (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests"))
+            .GetProperty("items");
+        var aliceItem = Assert.Single(aliceRequests.EnumerateArray());
+        Assert.Equal(requestId, aliceItem.GetProperty("requestId").GetGuid());
+        Assert.Equal(5, aliceItem.GetProperty("combinedQuantity").GetInt32());
+        Assert.Equal("Pending", aliceItem.GetProperty("status").GetString());
+        Assert.Contains(await AlertsAsync(Alice), a => Read(a) == ("BulkPurchaseRequestReceived", requestId, "Carrot club", null));
+
+        SwitchTo(Bob, "Retailer");
+        var bobRequests = (await Bob.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests"))
+            .GetProperty("items");
+        Assert.Single(bobRequests.EnumerateArray());
+
+        SwitchTo(Carol, "Retailer");
+        var carolRequests = (await Carol.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-requests"))
+            .GetProperty("items");
+        Assert.Empty(carolRequests.EnumerateArray());
+        Assert.DoesNotContain(await AlertsAsync(Carol), a => Read(a).Item1 == "BulkPurchaseRequestReceived");
+
+        SwitchTo(rootSeller, "Wholesaler");
+        Assert.DoesNotContain(await AlertsAsync(rootSeller), a => Read(a).Item1 == "BulkPurchaseRequestReceived");
+
+        SwitchTo(Bob, "Customer");
+        var feed = details.GetProperty("feed").GetProperty("posts");
+        Assert.True(feed[0].GetProperty("isSystem").GetBoolean());
+        Assert.Contains("bulk purchase request", feed[0].GetProperty("text").GetString());
+        Assert.Contains("5 units", feed[0].GetProperty("text").GetString());
+        Assert.Contains("Carrot club", await ExportAsync<CatalogueData>(await MemberIdAsync(Alice), "groupRequests"));
+    }
+
+    [Fact]
+    public async Task Should_TargetAllProfileCompleteActiveSellersForCategoryGroup()
+    {
+        using var incomplete = await SignInAsync("frank", "Frank");
+        await ChooseRolesAsync(incomplete, "Wholesaler");
+        Guid incompleteBusiness = await OpenBusinessWithIncompleteProfileAsync(incomplete);
+
+        Guid parentCategory = await WithAsync<CatalogueDbContext, Guid>(async db =>
+        {
+            Product carrots = (await db.Products.FindAsync(Carrots))!;
+            Product bread = (await db.Products.FindAsync(Bread))!;
+            Guid parentId = carrots.CategoryId;
+            var veg = new Category { Id = Guid.NewGuid(), ParentId = parentId, Name = "Vegetables" };
+            var baked = new Category { Id = Guid.NewGuid(), ParentId = parentId, Name = "Baked Goods" };
+            db.Categories.AddRange(veg, baked);
+            carrots.CategoryId = veg.Id;
+            bread.CategoryId = baked.Id;
+            db.Products.Add(new Product
+            {
+                Id = Guid.NewGuid(), BusinessId = incompleteBusiness, SellerRole = CommerceRole.Wholesaler,
+                CategoryId = veg.Id, Name = "Draft Veg", Description = "Fresh", Sku = "INC-VEG", Unit = "box",
+                MinimumOrderQuantity = 1, Available = 10, UnitPrice = 5m, VatRate = 0m, State = ProductState.Active,
+                CreatedAtUtc = Clock.GetUtcNow(), PublishedAtUtc = Clock.GetUtcNow(),
+                Images = { new ProductImage { Id = Guid.NewGuid(), Content = [1, 2, 3] } }
+            });
+            await db.SaveChangesAsync();
+            return parentId;
+        });
+
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Food collective", categoryId = parentCategory, targetSize = 2, scope = "Nationwide",
+            deadline = Today.AddDays(10)
+        });
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{Groups}/{groupId}/join", null)));
+
+        var request = (await Bob.GetFromJsonAsync<JsonElement>($"{Groups}/{groupId}")).GetProperty("bulkRequest");
+        Guid requestId = request.GetProperty("id").GetGuid();
+        var targets = (await WithAsync<CatalogueDbContext, Guid[]>(db =>
+            db.BulkPurchaseRequestTargets.AsNoTracking()
+                .Where(t => t.RequestId == requestId)
+                .Select(t => t.BusinessId)
+                .ToArrayAsync())).Order();
+        Assert.Equal(new[] { Farm, Bakery }.Order(), targets);
+    }
+
+    [Fact]
+    public async Task Should_RequireConfirmationAndTwoMembersForEarlyBulkRequest()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Early club", productId = Carrots, targetSize = 4, scope = "Cork", deadline = Today.AddDays(14)
+        });
+        string path = $"{Groups}/{groupId}";
+
+        Assert.Equal(HttpStatusCode.Conflict,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request", new { confirmed = true })));
+
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=4", null)));
+
+        Assert.Equal(HttpStatusCode.Forbidden,
+            await StatusOfAsync(Alice.PostAsJsonAsync($"{path}/bulk-request", new { confirmed = true })));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request", new { confirmed = false })));
+        Assert.Equal(HttpStatusCode.NoContent,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request", new { confirmed = true, targetPrice = 7.25m })));
+        Assert.Equal(HttpStatusCode.Conflict,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request", new { confirmed = true })));
+
+        var details = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Negotiating", details.GetProperty("group").GetProperty("status").GetString());
+        var request = details.GetProperty("bulkRequest");
+        Assert.Equal(5, request.GetProperty("combinedQuantity").GetInt32());
+        Assert.Equal(2, request.GetProperty("memberCount").GetInt32());
+        Assert.Equal(7.25m, request.GetProperty("targetPrice").GetDecimal());
+        Assert.Contains("early", details.GetProperty("feed").GetProperty("posts")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Should_MarkNoResponseAndSupportNoOffersRecoveryAndDissolution()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Recovery club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), targetPrice = 6m
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+
+        // Cannot dissolve during Negotiating until zero offers prompt is active.
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Bob.PostAsync($"{path}/dissolve", null)));
+
+        // On day 7 (deadline day itself) nothing expires yet.
+        Clock.Advance(TimeSpan.FromDays(7));
+        await CheckDeadlinesAsync();
+        var onDeadline = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("bulkRequest");
+        Assert.False(onDeadline.GetProperty("noOffersPrompted").GetBoolean());
+        Assert.Equal(0, onDeadline.GetProperty("noResponseSellerCount").GetInt32());
+
+        // Past deadline: concurrent checks must mark No Response and alert each member once.
+        Clock.Advance(TimeSpan.FromDays(1));
+        await Task.WhenAll(CheckDeadlinesAsync(), CheckDeadlinesAsync());
+        var expired = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("bulkRequest");
+        Assert.True(expired.GetProperty("noOffersPrompted").GetBoolean());
+        Assert.True(expired.GetProperty("noResponseSellerCount").GetInt32() > 0);
+        Assert.Equal(0, expired.GetProperty("pendingSellerCount").GetInt32());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BulkPurchaseNoOffers");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "BulkPurchaseNoOffers");
+
+        // 1. Extend deadline.
+        Assert.Equal(HttpStatusCode.NoContent,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request/reopen", new { extendDays = 5 })));
+        var extended = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("bulkRequest");
+        Assert.False(extended.GetProperty("noOffersPrompted").GetBoolean());
+        Assert.Equal(Today.AddDays(5).ToString("yyyy-MM-dd"), extended.GetProperty("responseDeadline").GetString());
+        Assert.Equal(0, extended.GetProperty("noResponseSellerCount").GetInt32());
+        Assert.Equal(2, extended.GetProperty("round").GetInt32());
+
+        // 2. Expire again and adjust target price.
+        Clock.Advance(TimeSpan.FromDays(6));
+        await CheckDeadlinesAsync();
+        Assert.Equal(HttpStatusCode.NoContent,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/bulk-request/reopen", new { targetPrice = 8.50m })));
+        var repriced = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("bulkRequest");
+        Assert.False(repriced.GetProperty("noOffersPrompted").GetBoolean());
+        Assert.Equal(8.50m, repriced.GetProperty("targetPrice").GetDecimal());
+        Assert.Equal(Today.AddDays(7).ToString("yyyy-MM-dd"), repriced.GetProperty("responseDeadline").GetString());
+
+        // 3. Expire again and dissolve.
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Alice.PostAsync($"{path}/dissolve", null)));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{path}/dissolve", null)));
+        var dissolved = await Bob.GetFromJsonAsync<JsonElement>(path);
+        Assert.Equal("Dissolved", dissolved.GetProperty("group").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict,
+            await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/messages", new { text = "After dissolve" })));
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "BuyingGroupDissolved");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "BuyingGroupDissolved");
+    }
+
+    [Fact]
+    public async Task Should_NotPromptNoOffers_WhenAtLeastOneSellerResponded()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Partial club", productId = Carrots, targetSize = 2, scope = "Cork", deadline = Today.AddDays(10)
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join", null)));
+
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            var target = await db.BulkPurchaseRequestTargets.FirstAsync(t => t.RequestId == requestId);
+            target.Status = BulkPurchaseTargetStatus.Responded;
+            return await db.SaveChangesAsync();
+        });
+
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+
+        var request = (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("bulkRequest");
+        Assert.False(request.GetProperty("noOffersPrompted").GetBoolean());
+        Assert.Equal(1, request.GetProperty("respondedSellerCount").GetInt32());
+        Assert.Equal(request.GetProperty("targetedSellerCount").GetInt32() - 1,
+            request.GetProperty("noResponseSellerCount").GetInt32());
+        Assert.DoesNotContain(await AlertsAsync(Bob), a => Read(a).Item1 == "BulkPurchaseNoOffers");
+    }
+
+    private async Task CheckDeadlinesAsync()
+    {
+        await WithAsync<BulkPurchaseRequests, int>(async service =>
+        {
+            await service.CheckDeadlinesAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CatalogueDbContext>, int>(async alerts =>
+        {
+            await alerts.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+    }
+
+    private async Task<Guid> OpenBusinessWithIncompleteProfileAsync(HttpClient client)
+    {
+        Guid memberId = await MemberIdAsync(client);
+        return await WithAsync<CoopMarket.Api.Modules.Commerce.ICommerceDirectory, Guid>(
+            async commerce => (await commerce.EnsureBusinessAsync(memberId, CancellationToken.None)).Id);
+    }
 }

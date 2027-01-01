@@ -671,6 +671,113 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RequireEarlyTriggerConfirmation_ForOrganiserOnly()
+    {
+        const string id = "33333333-3333-3333-3333-333333333333";
+        const string link = "/buying-groups/" + id;
+        const string endpoint = "/api/v1" + link;
+        static string Details(bool organiser) => JsonSerializer.Serialize(new
+        {
+            group = new
+            {
+                id, name = "Early club", focus = "Carrots", scope = "Cork", targetSize = 4,
+                memberCount = 2, deadline = "2027-01-20", isMember = true, isOrganiser = organiser,
+                status = "Forming"
+            },
+            open = true, preferredProducts = Array.Empty<Guid>()
+        });
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, Details(true)),
+                [endpoint + "/bulk-request"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string organiserHtml = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        Assert.Contains("Start negotiations early", organiserHtml);
+        Assert.Contains("reduced negotiating power", organiserHtml);
+
+        using var uncheckedPost = await SendFormAsync(client, cookies, link + "?handler=TriggerEarly", new()
+        {
+            ["__RequestVerificationToken"] = ExtractToken(organiserHtml)
+        });
+        string uncheckedHtml = await uncheckedPost.Content.ReadAsStringAsync();
+        Assert.Contains("Confirm that you understand starting early reduces negotiating power.", uncheckedHtml);
+
+        using var confirmedPost = await SendFormAsync(client, cookies, link + "?handler=TriggerEarly", new()
+        {
+            ["ConfirmEarlyTrigger"] = "true",
+            ["EarlyTargetPrice"] = "6.50",
+            ["__RequestVerificationToken"] = ExtractToken(uncheckedHtml)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, confirmedPost.StatusCode);
+        Assert.Equal(link + "#bulk-request", confirmedPost.Headers.Location?.OriginalString);
+
+        api.Responses[endpoint] = (HttpStatusCode.OK, Details(false));
+        string memberHtml = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        Assert.DoesNotContain("Start negotiations early", memberHtml);
+    }
+
+    [Fact]
+    public async Task Should_RenderBulkPurchaseRequestAndNoOffersRecoveryActions()
+    {
+        const string id = "33333333-3333-3333-3333-333333333333";
+        const string link = "/buying-groups/" + id;
+        const string endpoint = "/api/v1" + link;
+        const string detail = """
+            {"group":{"id":"33333333-3333-3333-3333-333333333333","name":"Food club","focus":"Carrots",
+              "scope":"Cork","targetSize":2,"memberCount":2,"deadline":"2027-01-20","isMember":true,
+              "isOrganiser":true,"status":"Negotiating","targetPrice":6.50},
+             "open":false,"preferredProducts":[],
+             "bulkRequest":{"id":"44444444-4444-4444-4444-444444444444","combinedQuantity":5,"memberCount":2,
+              "scope":"Cork","targetPrice":6.50,"sentAtUtc":"2027-01-01T10:00:00Z","responseDeadline":"2027-01-08",
+              "round":1,"noOffersPrompted":true,"targetedSellerCount":2,"pendingSellerCount":0,
+              "respondedSellerCount":0,"declinedSellerCount":0,"noResponseSellerCount":2}}
+            """;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, detail),
+                [endpoint + "/bulk-request/reopen"] = (HttpStatusCode.NoContent, ""),
+                [endpoint + "/dissolve"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "Bulk purchase request", "5 units", "6.50", "8 Jan 2027", "No Response",
+                     "No seller offers received.", "Extend deadline", "Adjust target price", "Dissolve group" })
+            Assert.Contains(text, html);
+
+        string token = ExtractToken(html);
+        using var extended = await SendFormAsync(client, cookies, link + "?handler=ExtendDeadline", new()
+        {
+            ["ExtendDays"] = "10", ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, extended.StatusCode);
+
+        using var adjusted = await SendFormAsync(client, cookies, link + "?handler=AdjustTargetPrice", new()
+        {
+            ["AdjustedTargetPrice"] = "7.00", ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, adjusted.StatusCode);
+
+        using var dissolved = await SendFormAsync(client, cookies, link + "?handler=Dissolve", new()
+        {
+            ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, dissolved.StatusCode);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

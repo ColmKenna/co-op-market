@@ -323,6 +323,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.MemberId, (Guid?)null), token);
         if (await commerce.FindBusinessAsync(memberId, token) is { } business)
         {
+            await db.BulkPurchaseRequestTargets.Where(t => t.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.DeliverySettings.Where(s => s.BusinessId == business.Id).ExecuteDeleteAsync(token);
             await db.Products.Where(p => p.BusinessId == business.Id).ExecuteDeleteAsync(token);
         }
@@ -343,9 +344,12 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             .OrderBy(m => m.GroupId)
             .Select(m => new
             {
-                m.GroupId, m.Group.Name, m.Group.Focus, m.Group.Scope, m.Group.TargetSize, m.Group.Deadline,
+                m.GroupId, m.Group.Name, m.Group.Focus, m.Group.Scope, m.Group.TargetSize, m.Group.TargetPrice, m.Group.Deadline,
                 Status = m.Group.Status.ToString(), Organiser = m.Group.OrganiserId == member.Id,
-                m.PreferredProducts, m.PendingAction, m.ActionDueOn,
+                m.Quantity, m.PreferredProducts, m.PendingAction, m.ActionDueOn,
+                BulkRequest = db.BulkPurchaseRequests.Where(r => r.GroupId == m.GroupId)
+                    .Select(r => new { r.CombinedQuantity, r.ResponseDeadline, r.TargetPrice, r.NoOffersPrompted, r.SentAtUtc })
+                    .SingleOrDefault(),
                 Messages = db.BuyingGroupMessages.Where(post => post.GroupId == m.GroupId && post.AuthorId == member.Id)
                     .OrderBy(post => post.Id).Select(post => new { post.Text, post.SentAtUtc }).ToArray()
             }).ToArrayAsync(token);
@@ -377,6 +381,24 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             {
                 s.Collection, Fees = s.Fees.OrderBy(f => f.County).Select(f => new { f.County, f.Amount }).ToArray()
             }).ToArrayAsync(token);
+        var groupRequests = await db.BulkPurchaseRequestTargets.AsNoTracking()
+            .Where(t => t.BusinessId == business.Id)
+            .OrderBy(t => t.Request.ResponseDeadline)
+            .ThenBy(t => t.RequestId)
+            .Select(t => new
+            {
+                t.Request.Group.Name,
+                t.Request.Group.Focus,
+                t.Request.CombinedQuantity,
+                t.Request.MemberCount,
+                t.Request.Scope,
+                t.Request.TargetPrice,
+                t.Request.ResponseDeadline,
+                SellerRole = t.SellerRole.ToString(),
+                Status = t.Status.ToString(),
+                t.Request.SentAtUtc,
+                t.UpdatedAtUtc
+            }).ToArrayAsync(token);
         return PendingExportSections.Ready([new ExportSection("products", "Your products", products.Select(p => new
         {
             p.Name, p.Description, p.Brand, p.Tags, p.Highlights, p.Specifications, p.Sku, p.Unit, p.MinimumOrderQuantity, p.IsFinalSale, p.Category,
@@ -385,7 +407,9 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
             p.SellerRole, p.State, p.PublishOnCompletion, p.CreatedAtUtc, p.PublishedAtUtc,
             Images = images[p.Id].Select(id => new ExportPhoto(id, ct => db.ProductImages
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
-        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery), changed, restock, history, groups]);
+        }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery),
+            new ExportSection("groupRequests", "Bulk purchase requests sent to your business", groupRequests),
+            changed, restock, history, groups]);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

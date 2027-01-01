@@ -71,6 +71,16 @@ else
                 <span id="deadline-help" class="hint">Choose a date 3 to 90 days from today.</span>
                 <span id="deadline-error" asp-validation-for="Deadline"></span>
             </div>
+            <div class="field">
+                <label asp-for="TargetPrice">Target unit price (optional, €)</label>
+                <input asp-for="TargetPrice" type="number" step="0.01" min="0.01" aria-describedby="target-price-error" />
+                <span id="target-price-error" asp-validation-for="TargetPrice"></span>
+            </div>
+            <div class="field">
+                <label asp-for="Quantity">Your quantity</label>
+                <input asp-for="Quantity" type="number" min="1" max="100000" aria-describedby="quantity-error" />
+                <span id="quantity-error" asp-validation-for="Quantity"></span>
+            </div>
         </div>
         <button type="submit" class="btn btn-primary">Create buying group</button>
     </form>

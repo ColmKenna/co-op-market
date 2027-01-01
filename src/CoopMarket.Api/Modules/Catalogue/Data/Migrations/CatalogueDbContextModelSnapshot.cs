@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231233447_AddBuyingGroupMessages";
+    public override string LastMigrationId => "20270101094430_AddBulkPurchaseRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -64,6 +64,83 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OutgoingAlerts", "catalogue");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("CombinedQuantity")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("DeadlineCheckedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("MemberCount")
+                    .HasColumnType("int");
+
+                b.Property<bool>("NoOffersPrompted")
+                    .HasColumnType("bit");
+
+                b.Property<DateOnly>("ResponseDeadline")
+                    .HasColumnType("date");
+
+                b.Property<int>("Round")
+                    .HasColumnType("int");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
+                b.Property<DateTimeOffset>("SentAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<decimal?>("TargetPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GroupId")
+                    .IsUnique();
+
+                b.HasIndex("ResponseDeadline", "Id")
+                    .HasFilter("[DeadlineCheckedAtUtc] IS NULL");
+
+                b.ToTable("BulkPurchaseRequests", "catalogue", t =>
+                    {
+                        t.HasCheckConstraint("CK_BulkPurchaseRequests_Values", "[CombinedQuantity] >= 1 AND [MemberCount] >= 2 AND [Round] >= 1 AND ([TargetPrice] IS NULL OR [TargetPrice] > 0)");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequestTarget", b =>
+            {
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("SellerRole")
+                    .HasColumnType("int");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("RequestId", "BusinessId", "SellerRole");
+
+                b.HasIndex("BusinessId", "SellerRole", "Status");
+
+                b.ToTable("BulkPurchaseRequestTargets", "catalogue");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", b =>
             {
                 b.Property<Guid>("Id")
@@ -99,6 +176,10 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Status")
                     .HasColumnType("int");
 
+                b.Property<decimal?>("TargetPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
                 b.Property<int>("TargetSize")
                     .HasColumnType("int");
 
@@ -113,6 +194,8 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("BuyingGroups", "catalogue", t =>
                     {
                         t.HasCheckConstraint("CK_BuyingGroups_Target", "[TargetSize] >= 2");
+
+                        t.HasCheckConstraint("CK_BuyingGroups_TargetPrice", "[TargetPrice] IS NULL OR [TargetPrice] > 0");
                     });
             });
 
@@ -134,6 +217,11 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("nvarchar(max)");
 
+                b.Property<int>("Quantity")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("int")
+                    .HasDefaultValue(1);
+
                 b.Property<byte[]>("Version")
                     .IsConcurrencyToken()
                     .IsRequired()
@@ -144,7 +232,10 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("MemberId", "PendingAction");
 
-                b.ToTable("BuyingGroupMembers", "catalogue");
+                b.ToTable("BuyingGroupMembers", "catalogue", t =>
+                    {
+                        t.HasCheckConstraint("CK_BuyingGroupMembers_Quantity", "[Quantity] >= 1");
+                    });
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroupMessage", b =>
@@ -502,6 +593,28 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("RestockRequests", "catalogue");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", "Group")
+                    .WithOne()
+                    .HasForeignKey("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Group");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequestTarget", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "Request")
+                    .WithMany("Targets")
+                    .HasForeignKey("RequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Request");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Category", null)
@@ -606,6 +719,11 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Product");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", b =>
+            {
+                b.Navigation("Targets");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", b =>

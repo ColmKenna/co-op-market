@@ -1,8 +1,12 @@
+using CoopMarket.Api.Modules.Commerce.Data;
+
 namespace CoopMarket.Api.Modules.Catalogue.Data;
 
 internal enum BuyingGroupStatus { Forming, Negotiating, Committed, Completed, Expired, Dissolved }
 
 internal enum BuyingGroupAction { Pay, Confirm, Vote }
+
+internal enum BulkPurchaseTargetStatus { Pending, Responded, Declined, NoResponse }
 
 internal sealed class BuyingGroup
 {
@@ -16,6 +20,7 @@ internal sealed class BuyingGroup
     public required string Focus { get; init; }
     public int TargetSize { get; init; }
     public required string Scope { get; init; }
+    public decimal? TargetPrice { get; set; }
     public DateOnly Deadline { get; init; }
     public BuyingGroupStatus Status { get; set; }
     public List<BuyingGroupMember> Members { get; } = [];
@@ -37,8 +42,36 @@ internal sealed class BuyingGroupMember
     public Guid GroupId { get; init; }
     public BuyingGroup Group { get; init; } = null!;
     public Guid MemberId { get; init; }
+    public int Quantity { get; set; } = 1;
     public List<Guid> PreferredProducts { get; set; } = [];
     public BuyingGroupAction? PendingAction { get; set; }
     public DateOnly? ActionDueOn { get; set; }
     public byte[] Version { get; init; } = [];
+}
+
+internal sealed class BulkPurchaseRequest
+{
+    public Guid Id { get; init; }
+    public Guid GroupId { get; init; }
+    public BuyingGroup Group { get; init; } = null!;
+    public int CombinedQuantity { get; set; }
+    public int MemberCount { get; set; }
+    public required string Scope { get; init; }
+    public decimal? TargetPrice { get; set; }
+    public int Round { get; set; } = 1;
+    public DateTimeOffset SentAtUtc { get; set; }
+    public DateOnly ResponseDeadline { get; set; }
+    public DateTimeOffset? DeadlineCheckedAtUtc { get; set; }
+    public bool NoOffersPrompted { get; set; }
+    public List<BulkPurchaseRequestTarget> Targets { get; } = [];
+}
+
+internal sealed class BulkPurchaseRequestTarget
+{
+    public Guid RequestId { get; init; }
+    public BulkPurchaseRequest Request { get; init; } = null!;
+    public Guid BusinessId { get; init; }
+    public CommerceRole SellerRole { get; init; }
+    public BulkPurchaseTargetStatus Status { get; set; } = BulkPurchaseTargetStatus.Pending;
+    public DateTimeOffset? UpdatedAtUtc { get; set; }
 }

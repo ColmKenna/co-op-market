@@ -72,6 +72,23 @@ public sealed class AlertEmailTests
         Assert.Contains($"https://coop-market.example/buying-groups/{group}", email.Body);
     }
 
+    [Theory]
+    [InlineData(AlertKind.BulkPurchaseRequestReceived, "New bulk purchase request · Food club", "/products")]
+    [InlineData(AlertKind.BulkPurchaseNoOffers, "No seller offers were received in time · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.BuyingGroupDissolved, "The buying group was dissolved · Food club", "/buying-groups/")]
+    public void Should_RouteBulkPurchaseAlertsToBusinessGroup(AlertKind kind, string expectedSubject, string expectedPath)
+    {
+        Guid subjectId = Guid.NewGuid();
+        Assert.Equal(AlertEmailGroup.Business, AlertEmailContent.GroupFor(kind));
+        var email = AlertEmailContent.Format(kind, subjectId, "Food club", null, "https://coop-market.example");
+        Assert.Contains(expectedSubject, email.Subject);
+        Assert.Contains(
+            expectedPath.EndsWith('/')
+                ? $"https://coop-market.example{expectedPath}{subjectId}"
+                : $"https://coop-market.example{expectedPath}",
+            email.Body);
+    }
+
     [Fact]
     public void Should_HandleMissingActorName_Gracefully()
     {

@@ -22,8 +22,24 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> PostGroupMessageAsync(Guid id, string text, CancellationToken token) =>
         SendAsync(ct => httpClient.PostAsJsonAsync($"{Groups}/{id}/messages", new { text }, ct), Nothing, token);
 
-    public Task<ApiResult<Done>> JoinBuyingGroupAsync(Guid id, CancellationToken token) =>
-        SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/join", null, ct), Nothing, token);
+    public Task<ApiResult<Done>> JoinBuyingGroupAsync(Guid id, int? quantity, CancellationToken token)
+    {
+        var query = quantity is > 1
+            ? QueryString.Create("quantity", quantity.Value.ToString(CultureInfo.InvariantCulture))
+            : QueryString.Empty;
+        return SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/join{query}", null, ct), Nothing, token);
+    }
+
+    public Task<ApiResult<Done>> TriggerBulkPurchaseRequestAsync(
+        Guid id, TriggerBulkRequestInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"{Groups}/{id}/bulk-request", input, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> ReopenBulkPurchaseRequestAsync(
+        Guid id, ReopenBulkRequestInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"{Groups}/{id}/bulk-request/reopen", input, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> DissolveBuyingGroupAsync(Guid id, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"{Groups}/{id}/dissolve", null, ct), Nothing, token);
 
     public Task<ApiResult<Done>> SetGroupPreferenceAsync(Guid id, Guid productId, bool preferred, CancellationToken token) =>
         SendAsync(ct => httpClient.PutAsync($"{Groups}/{id}/preferences/{productId}?preferred={preferred}", null, ct), Nothing, token);

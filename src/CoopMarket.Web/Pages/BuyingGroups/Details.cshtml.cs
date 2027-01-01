@@ -20,6 +20,21 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public string? Message { get; set; }
     public string? MessageError { get; private set; }
 
+    [BindProperty] public bool ConfirmEarlyTrigger { get; set; }
+    [BindProperty] public decimal? EarlyTargetPrice { get; set; }
+    [BindProperty] public int? ExtendDays { get; set; } = 7;
+    [BindProperty] public decimal? AdjustedTargetPrice { get; set; }
+    [BindProperty] public bool ClearTargetPrice { get; set; }
+
+    public bool EarlyTriggerOpen =>
+        ModelState[nameof(ConfirmEarlyTrigger)]?.Errors.Count > 0 ||
+        ModelState[nameof(EarlyTargetPrice)]?.Errors.Count > 0;
+
+    public bool ShowPreferenceValidation =>
+        ModelState.Any(entry => entry.Value?.Errors.Count > 0 &&
+            entry.Key is not (nameof(Message) or nameof(ConfirmEarlyTrigger) or nameof(EarlyTargetPrice)
+                or nameof(ExtendDays) or nameof(AdjustedTargetPrice) or nameof(ClearTargetPrice)));
+
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
         var result = await api.BuyingGroupAsync(id, Before, token);
@@ -57,7 +72,108 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     }
 
     public async Task<IActionResult> OnPostJoinAsync(Guid id, CancellationToken token) =>
-        Finish(id, await api.JoinBuyingGroupAsync(id, token), "You joined the group.");
+        Finish(id, await api.JoinBuyingGroupAsync(id, null, token), "You joined the group.");
+
+    public async Task<IActionResult> OnPostTriggerEarlyAsync(Guid id, CancellationToken token)
+    {
+        if (!ConfirmEarlyTrigger)
+            ModelState.AddModelError(nameof(ConfirmEarlyTrigger),
+                "Confirm that you understand starting early reduces negotiating power.");
+        if (EarlyTargetPrice is { } price && !IsValidTargetPrice(price))
+            ModelState.AddModelError(nameof(EarlyTargetPrice),
+                "Enter a positive euro target price with up to two decimal places.");
+        if (EarlyTriggerOpen)
+            return await OnGetAsync(id, token);
+
+        var result = await api.TriggerBulkPurchaseRequestAsync(
+            id, new TriggerBulkRequestInput(ConfirmEarlyTrigger, EarlyTargetPrice), token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+        {
+            TempData["GroupStatus"] = "Bulk purchase request sent to eligible sellers.";
+            return RedirectToPage("Details", null, new { id }, "bulk-request");
+        }
+        if (MapValidationError(result, "confirmed", nameof(ConfirmEarlyTrigger)) ||
+            MapValidationError(result, "targetPrice", nameof(EarlyTargetPrice)))
+            return await OnGetAsync(id, token);
+        TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+            ? "An early bulk purchase request can only be sent while forming with at least 2 members."
+            : "Unable to send the bulk purchase request. Try again.";
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostExtendDeadlineAsync(Guid id, CancellationToken token)
+    {
+        if (ExtendDays is null or < 1 or > 30)
+        {
+            ModelState.AddModelError(nameof(ExtendDays), "Choose a deadline extension from 1 to 30 days.");
+            return await OnGetAsync(id, token);
+        }
+        var result = await api.ReopenBulkPurchaseRequestAsync(
+            id, new ReopenBulkRequestInput(ExtendDays: ExtendDays), token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+        {
+            TempData["GroupStatus"] = "Seller response deadline extended.";
+            return RedirectToPage("Details", null, new { id }, "bulk-request");
+        }
+        if (MapValidationError(result, "extendDays", nameof(ExtendDays)))
+            return await OnGetAsync(id, token);
+        TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+            ? "This bulk purchase request cannot be reopened right now."
+            : "Unable to extend the deadline. Try again.";
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostAdjustTargetPriceAsync(Guid id, CancellationToken token)
+    {
+        if (ClearTargetPrice && AdjustedTargetPrice.HasValue)
+            ModelState.AddModelError(nameof(AdjustedTargetPrice), "Choose either a new target price or removing it.");
+        else if (!ClearTargetPrice && AdjustedTargetPrice is not { } price)
+            ModelState.AddModelError(nameof(AdjustedTargetPrice), "Enter a new target price or choose to remove it.");
+        else if (!ClearTargetPrice && !IsValidTargetPrice(AdjustedTargetPrice!.Value))
+            ModelState.AddModelError(nameof(AdjustedTargetPrice),
+                "Enter a positive euro target price with up to two decimal places.");
+        if (ModelState[nameof(AdjustedTargetPrice)]?.Errors.Count > 0)
+            return await OnGetAsync(id, token);
+
+        var result = await api.ReopenBulkPurchaseRequestAsync(
+            id,
+            new ReopenBulkRequestInput(
+                ExtendDays: 7,
+                TargetPrice: ClearTargetPrice ? null : AdjustedTargetPrice,
+                ClearTargetPrice: ClearTargetPrice),
+            token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+        {
+            TempData["GroupStatus"] = "Target price updated and request reopened.";
+            return RedirectToPage("Details", null, new { id }, "bulk-request");
+        }
+        if (MapValidationError(result, "targetPrice", nameof(AdjustedTargetPrice)))
+            return await OnGetAsync(id, token);
+        TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+            ? "This bulk purchase request cannot be updated right now."
+            : "Unable to update the target price. Try again.";
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostDissolveAsync(Guid id, CancellationToken token)
+    {
+        var result = await api.DissolveBuyingGroupAsync(id, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = "The buying group has been dissolved.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "This group cannot be dissolved right now."
+                : "Unable to dissolve this group. Try again.";
+        return RedirectToPage(new { id });
+    }
 
     public async Task<IActionResult> OnPostPreferenceAsync(Guid id, Guid productId, bool preferred, CancellationToken token)
     {
@@ -66,6 +182,18 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
         return Finish(id, await api.SetGroupPreferenceAsync(id, productId, preferred, token),
             preferred ? "Preference saved." : "Preference removed.");
     }
+
+    private bool MapValidationError(ApiResult<Done> result, string apiKey, string propertyName)
+    {
+        if (result.Errors is null || !result.Errors.TryGetValue(apiKey, out string[]? messages) || messages.Length == 0)
+            return false;
+        foreach (string message in messages)
+            ModelState.AddModelError(propertyName, message);
+        return true;
+    }
+
+    private static bool IsValidTargetPrice(decimal amount) =>
+        amount is > 0 and <= 9999999999.99m && decimal.Round(amount, 2) == amount;
 
     private IActionResult Finish(Guid id, ApiResult<Done> result, string success)
     {

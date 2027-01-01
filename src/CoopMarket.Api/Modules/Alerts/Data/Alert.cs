@@ -231,7 +231,10 @@ public enum AlertKind
 
     /// <summary>For members who registered interest in an on-loan item. The loan closed and the item is available again.</summary>
     ListingAvailableAgain = 84,
-    BuyingGroupJoined = 85
+    BuyingGroupJoined = 85,
+    BulkPurchaseRequestReceived = 86,
+    BulkPurchaseNoOffers = 87,
+    BuyingGroupDissolved = 88
 }
 
 /// <summary>Something a member should know about.</summary>

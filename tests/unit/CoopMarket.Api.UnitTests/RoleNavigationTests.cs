@@ -82,4 +82,18 @@ public sealed class RoleNavigationTests
         Assert.Equal(expectedPage, ActivityModel.PageFor(alert));
         Assert.Equal(expectedText, ActivityModel.Describe(alert));
     }
+
+    [Theory]
+    [InlineData(AlertKind.BulkPurchaseRequestReceived, "/Products/Index", "New bulk purchase request · Food club")]
+    [InlineData(AlertKind.BulkPurchaseNoOffers, "/BuyingGroups/Details", "No seller offers were received in time · Food club")]
+    [InlineData(AlertKind.BuyingGroupDissolved, "/BuyingGroups/Details", "The buying group was dissolved · Food club")]
+    public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
+    {
+        var alert = new AlertDto(
+            Guid.NewGuid(), kind, Guid.NewGuid(), "Food club", null,
+            new DateTimeOffset(2027, 1, 1, 10, 0, 0, TimeSpan.Zero), IsSeen: false);
+
+        Assert.Equal(expectedPage, ActivityModel.PageFor(alert));
+        Assert.Equal(expectedText, ActivityModel.Describe(alert));
+    }
 }

@@ -134,6 +134,9 @@ public sealed class ActivityModel(
             AlertKind.ClaimDecided => $"A moderator decided the claim about: {alert.Title}",
             AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {alert.Title}",
             AlertKind.BuyingGroupJoined => $"You joined the buying group · {alert.Title}",
+            AlertKind.BulkPurchaseRequestReceived => $"New bulk purchase request · {alert.Title}",
+            AlertKind.BulkPurchaseNoOffers => $"No seller offers were received in time · {alert.Title}",
+            AlertKind.BuyingGroupDissolved => $"The buying group was dissolved · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -179,7 +182,8 @@ public sealed class ActivityModel(
     public static string PageFor(AlertDto alert) =>
         alert.Kind switch
         {
-            AlertKind.BuyingGroupJoined => "/BuyingGroups/Details",
+            AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved => "/BuyingGroups/Details",
+            AlertKind.BulkPurchaseRequestReceived => "/Products/Index",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

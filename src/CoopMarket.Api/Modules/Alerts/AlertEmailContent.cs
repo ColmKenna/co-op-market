@@ -70,6 +70,9 @@ internal static class AlertEmailContent
             AlertKind.AffiliationDeclined or
             AlertKind.AffiliationEndedByWholesaler or
             AlertKind.BuyingGroupJoined or
+            AlertKind.BulkPurchaseRequestReceived or
+            AlertKind.BulkPurchaseNoOffers or
+            AlertKind.BuyingGroupDissolved or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -189,6 +192,9 @@ internal static class AlertEmailContent
         AlertKind.ClaimDecided => $"A moderator decided the claim about: {title}",
         AlertKind.LoanGivenUp => $"{who} closed the loan, because this isn't coming back: {title}",
         AlertKind.BuyingGroupJoined => $"You joined the buying group · {title}",
+        AlertKind.BulkPurchaseRequestReceived => $"New bulk purchase request · {title}",
+        AlertKind.BulkPurchaseNoOffers => $"No seller offers were received in time · {title}",
+        AlertKind.BuyingGroupDissolved => $"The buying group was dissolved · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -214,7 +220,8 @@ internal static class AlertEmailContent
 
     private static string PathFor(AlertKind kind, Guid subjectId) => kind switch
     {
-        AlertKind.BuyingGroupJoined => $"/buying-groups/{subjectId}",
+        AlertKind.BuyingGroupJoined or AlertKind.BulkPurchaseNoOffers or AlertKind.BuyingGroupDissolved => $"/buying-groups/{subjectId}",
+        AlertKind.BulkPurchaseRequestReceived => "/products",
         AlertKind.BackInStock => $"/catalogue/{subjectId}",
         AlertKind.LowStock => $"/products/{subjectId}/inventory",
         AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

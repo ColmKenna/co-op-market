@@ -16,6 +16,8 @@ public sealed class NewModel(CoopMarketApiClient api, TimeProvider clock) : Page
     [BindProperty] public string? Scope { get; set; }
     [BindProperty] public int? TargetSize { get; set; }
     [BindProperty] public DateOnly? Deadline { get; set; }
+    [BindProperty] public decimal? TargetPrice { get; set; }
+    [BindProperty] public int? Quantity { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public int Number { get; set; } = 1;
     public DateOnly Today { get; } = IrishTime.Today(clock);
@@ -43,7 +45,7 @@ public sealed class NewModel(CoopMarketApiClient api, TimeProvider clock) : Page
         if (!ModelState.IsValid)
             return await OnGetAsync(token);
         var result = await api.CreateBuyingGroupAsync(new CreateGroupInput(Name, focus[0] == "category" ? id : null,
-            focus[0] == "product" ? id : null, TargetSize, Scope, Deadline), token);
+            focus[0] == "product" ? id : null, TargetSize, Scope, Deadline, TargetPrice, Quantity), token);
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         if (result.Value is { } group)

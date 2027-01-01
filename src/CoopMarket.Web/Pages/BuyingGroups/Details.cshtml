@@ -25,6 +25,10 @@ else
         <p><span class="badge">@group.Status</span> @group.Scope</p>
         <p>@(group.ProductId is null ? "Category" : "Product") · <strong>@group.Focus</strong></p>
         <p>@group.MemberCount of @group.TargetSize members · Recruitment deadline @group.Deadline.ToString("d MMM yyyy")</p>
+        @if (group.TargetPrice is { } targetPrice)
+        {
+            <p>Target unit price <strong>€@targetPrice.ToString("0.00")</strong></p>
+        }
         @if (group.IsMember)
         {
             <p>@(group.IsOrganiser ? "You organise this group." : "You are a member of this group.")</p>
@@ -69,7 +73,30 @@ else
                 <p><strong>@CoopMarket.Web.Components.CustomerHome.GroupActionLabel(action, group.Name)</strong>
                     @(details.ActionDueOn is { } due ? $" · Due {due:d MMM yyyy}" : "")</p>
             }
+            @if (details.Open && group.IsOrganiser && group.MemberCount >= 2 && group.MemberCount < group.TargetSize)
+            {
+                <form method="post" asp-page-handler="TriggerEarly" asp-route-id="@group.Id" asp-fragment="updates" class="form-stack">
+                    <div class="field">
+                        <label asp-for="EarlyTargetPrice">Target unit price (optional, €)</label>
+                        <input asp-for="EarlyTargetPrice" type="number" step="0.01" min="0.01" aria-describedby="early-target-price-error" />
+                        <span id="early-target-price-error" asp-validation-for="EarlyTargetPrice" role="alert"></span>
+                    </div>
+                    <partial name="_ConfirmSubmit" model='new ConfirmSubmit(
+                        TriggerText: "Start negotiations early",
+                        Consequence: $"This group has {group.MemberCount} of {group.TargetSize} target members. Triggering an early bulk purchase request gives the group reduced negotiating power and immediately closes recruitment.",
+                        ConfirmText: "Confirm and send bulk request",
+                        IsPrimary: true,
+                        Open: Model.EarlyTriggerOpen,
+                        CheckboxName: nameof(Model.ConfirmEarlyTrigger),
+                        CheckboxLabel: "I understand that starting early reduces the group\u2019s negotiating power",
+                        CheckboxChecked: Model.ConfirmEarlyTrigger)' />
+                </form>
+            }
         </section>
+    }
+    @if (group.IsMember && details.BulkRequest is not null)
+    {
+        <partial name="_BulkPurchaseRequest" model="Model" />
     }
     @if (group.IsMember && details.Feed is not null)
     {
@@ -80,7 +107,7 @@ else
         <section class="card">
             <h2>Preferred products</h2>
             <p>Choose products in @group.Focus while the group is forming. You can select more than one.</p>
-            @if (ViewData.ModelState[nameof(Model.Message)]?.Errors.Count is not > 0)
+            @if (Model.ShowPreferenceValidation)
             {
                 <partial name="_ValidationAlert" />
             }

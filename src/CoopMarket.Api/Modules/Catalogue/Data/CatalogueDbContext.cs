@@ -17,6 +17,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<BuyingGroupMessage> BuyingGroupMessages => Set<BuyingGroupMessage>();
     public DbSet<BuyingGroup> BuyingGroups => Set<BuyingGroup>();
     public DbSet<BuyingGroupMember> BuyingGroupMembers => Set<BuyingGroupMember>();
+    public DbSet<BulkPurchaseRequest> BulkPurchaseRequests => Set<BulkPurchaseRequest>();
+    public DbSet<BulkPurchaseRequestTarget> BulkPurchaseRequestTargets => Set<BulkPurchaseRequestTarget>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
@@ -28,10 +30,15 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
         {
             group.Property(g => g.Name).HasMaxLength(BuyingGroup.NameLimit);
             group.Property(g => g.Scope).HasMaxLength(32);
+            group.Property(g => g.TargetPrice).HasPrecision(12, 2);
             group.HasIndex(g => g.OrganiserId);
             group.HasIndex(g => new { g.Status, g.Deadline, g.Id });
             group.HasOne<Category>().WithMany().HasForeignKey(g => g.CategoryId).OnDelete(DeleteBehavior.Restrict);
-            group.ToTable(table => table.HasCheckConstraint("CK_BuyingGroups_Target", "[TargetSize] >= 2"));
+            group.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_BuyingGroups_Target", "[TargetSize] >= 2");
+                table.HasCheckConstraint("CK_BuyingGroups_TargetPrice", "[TargetPrice] IS NULL OR [TargetPrice] > 0");
+            });
         });
         model.Entity<BuyingGroupMessage>(message =>
         {
@@ -45,7 +52,26 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             member.HasKey(m => new { m.GroupId, m.MemberId });
             member.HasIndex(m => new { m.MemberId, m.PendingAction });
             member.HasOne(m => m.Group).WithMany(g => g.Members).HasForeignKey(m => m.GroupId);
+            member.Property(m => m.Quantity).HasDefaultValue(1);
             member.Property(m => m.Version).IsRowVersion();
+            member.ToTable(table => table.HasCheckConstraint("CK_BuyingGroupMembers_Quantity", "[Quantity] >= 1"));
+        });
+        model.Entity<BulkPurchaseRequest>(request =>
+        {
+            request.Property(r => r.Scope).HasMaxLength(32);
+            request.Property(r => r.TargetPrice).HasPrecision(12, 2);
+            request.HasIndex(r => r.GroupId).IsUnique();
+            request.HasIndex(r => new { r.ResponseDeadline, r.Id }).HasFilter("[DeadlineCheckedAtUtc] IS NULL");
+            request.HasOne(r => r.Group).WithOne().HasForeignKey<BulkPurchaseRequest>(r => r.GroupId).OnDelete(DeleteBehavior.Cascade);
+            request.ToTable(table => table.HasCheckConstraint(
+                "CK_BulkPurchaseRequests_Values",
+                "[CombinedQuantity] >= 1 AND [MemberCount] >= 2 AND [Round] >= 1 AND ([TargetPrice] IS NULL OR [TargetPrice] > 0)"));
+        });
+        model.Entity<BulkPurchaseRequestTarget>(target =>
+        {
+            target.HasKey(t => new { t.RequestId, t.BusinessId, t.SellerRole });
+            target.HasIndex(t => new { t.BusinessId, t.SellerRole, t.Status });
+            target.HasOne(t => t.Request).WithMany(r => r.Targets).HasForeignKey(t => t.RequestId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<CategoryVisit>(visit =>
         {

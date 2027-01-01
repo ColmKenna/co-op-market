@@ -20,9 +20,11 @@ internal static class CatalogueModule
         builder.AddModuleDatabase<CatalogueDbContext>(CatalogueDbContext.Schema, bundleName: "catalogue");
         builder.Services.AddScoped<BuyerSellers>();
         builder.Services.AddScoped<RestockNotifications>();
+        builder.Services.AddScoped<BulkPurchaseRequests>();
         builder.Services.AddEveryMinute(async (services, token) =>
         {
             await services.GetRequiredService<RestockNotifications>().QueueReadyAsync(null, token);
+            await services.GetRequiredService<BulkPurchaseRequests>().CheckDeadlinesAsync(token);
             await services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token);
         });
         builder.Services.AddScoped<IMemberDataSource, CatalogueData>();

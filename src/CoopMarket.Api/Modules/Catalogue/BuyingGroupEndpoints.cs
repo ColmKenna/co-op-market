@@ -12,8 +12,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Catalogue;
 
-internal sealed record CreateGroupInput(string? Name, Guid? CategoryId, Guid? ProductId, int? TargetSize,
-    string? Scope, DateOnly? Deadline)
+internal sealed record CreateGroupInput(
+    string? Name,
+    Guid? CategoryId,
+    Guid? ProductId,
+    int? TargetSize,
+    string? Scope,
+    DateOnly? Deadline,
+    decimal? TargetPrice = null,
+    int? Quantity = null)
 {
     internal Dictionary<string, string[]> Validate(DateOnly today)
     {
@@ -28,17 +35,29 @@ internal sealed record CreateGroupInput(string? Name, Guid? CategoryId, Guid? Pr
             errors["scope"] = ["Choose a county or Nationwide."];
         if (Deadline is null || Deadline < today.AddDays(3) || Deadline > today.AddDays(90))
             errors["deadline"] = ["Choose a recruitment deadline from 3 to 90 days from today."];
+        if (TargetPrice is { } price && !BulkPurchaseRequests.IsValidPrice(price))
+            errors["targetPrice"] = ["Enter a positive euro target price with up to two decimal places."];
+        if (Quantity is { } qty && qty is < 1 or > BulkPurchaseRequests.MaxQuantity)
+            errors["quantity"] = [$"Enter a quantity from 1 to {BulkPurchaseRequests.MaxQuantity:N0}."];
         return errors;
     }
 }
 
+internal sealed record TriggerBulkRequestInput(bool Confirmed, decimal? TargetPrice = null);
+
+internal sealed record ReopenBulkRequestInput(
+    int? ExtendDays = null, decimal? TargetPrice = null, bool ClearTargetPrice = false);
+
 internal sealed record BuyingGroupSummary(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
-    int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember);
+    int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember,
+    decimal? TargetPrice = null);
 
 internal sealed record GroupMessageInput(string? Text);
 
 internal static class BuyingGroupEndpoints
 {
+    private static readonly IResult RetryWithSellers = Results.Empty;
+
     internal static void Map(IEndpointRouteBuilder app)
     {
         var groups = app.MapGroup("/api/v1/buying-groups")
@@ -49,6 +68,9 @@ internal static class BuyingGroupEndpoints
         groups.MapPost("/", CreateAsync);
         groups.MapGet("/{id:guid}", ShowAsync);
         groups.MapPost("/{id:guid}/join", JoinAsync);
+        groups.MapPost("/{id:guid}/bulk-request", TriggerEarlyAsync);
+        groups.MapPost("/{id:guid}/bulk-request/reopen", ReopenRequestAsync);
+        groups.MapPost("/{id:guid}/dissolve", DissolveAsync);
         groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
@@ -56,7 +78,7 @@ internal static class BuyingGroupEndpoints
     internal static IQueryable<BuyingGroupSummary> Summarize(IQueryable<BuyingGroup> groups, Guid memberId) =>
         groups.Select(g => new BuyingGroupSummary(g.Id, g.Name, g.Focus, g.CategoryId, g.ProductId,
             g.TargetSize, g.Members.Count, g.Scope, g.Deadline, g.Status.ToString(),
-            g.OrganiserId == memberId, g.Members.Any(m => m.MemberId == memberId)));
+            g.OrganiserId == memberId, g.Members.Any(m => m.MemberId == memberId), g.TargetPrice));
 
     internal static IQueryable<BuyingGroup> OpenGroups(CatalogueDbContext db, DateOnly today) =>
         db.BuyingGroups.AsNoTracking().Where(g => g.Status == BuyingGroupStatus.Forming && g.Deadline >= today);
@@ -89,6 +111,24 @@ internal static class BuyingGroupEndpoints
             .Where(m => m.GroupId == id && m.MemberId == member.Id)
             .Select(m => new { m.Group.OrganiserId, m.PreferredProducts, m.PendingAction, m.ActionDueOn })
             .SingleOrDefaultAsync(token) : null;
+        BulkPurchaseRequestSummary? bulkRequest = membership is null ? null : await db.BulkPurchaseRequests.AsNoTracking()
+            .Where(r => r.GroupId == id)
+            .Select(r => new BulkPurchaseRequestSummary(
+                r.Id,
+                r.CombinedQuantity,
+                r.MemberCount,
+                r.Scope,
+                r.TargetPrice,
+                r.SentAtUtc,
+                r.ResponseDeadline,
+                r.Round,
+                r.NoOffersPrompted,
+                r.Targets.Count,
+                r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.Pending),
+                r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.Responded),
+                r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.Declined),
+                r.Targets.Count(t => t.Status == BulkPurchaseTargetStatus.NoResponse)))
+            .SingleOrDefaultAsync(token);
         return Results.Ok(new
         {
             Group = group,
@@ -96,7 +136,8 @@ internal static class BuyingGroupEndpoints
             Open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock),
             PreferredProducts = membership?.PreferredProducts ?? [],
             PendingAction = membership?.PendingAction?.ToString(),
-            membership?.ActionDueOn
+            membership?.ActionDueOn,
+            BulkRequest = bulkRequest
         });
     }
 
@@ -116,8 +157,8 @@ internal static class BuyingGroupEndpoints
         {
             Id = Guid.NewGuid(), OrganiserId = member.Id, Name = input.Name!.Trim(), Focus = focus.Value.Name,
             CategoryId = focus.Value.CategoryId, ProductId = input.ProductId, TargetSize = input.TargetSize!.Value,
-            Scope = input.Scope!, Deadline = input.Deadline!.Value, Status = BuyingGroupStatus.Forming,
-            Members = { new BuyingGroupMember { MemberId = member.Id } }
+            Scope = input.Scope!, TargetPrice = input.TargetPrice, Deadline = input.Deadline!.Value, Status = BuyingGroupStatus.Forming,
+            Members = { new BuyingGroupMember { MemberId = member.Id, Quantity = input.Quantity ?? 1 } }
         };
         db.BuyingGroups.Add(group);
         GroupFeed.Record(db, group.Id, "The group opened for recruitment.", clock);
@@ -172,6 +213,14 @@ internal static class BuyingGroupEndpoints
     // Check lifecycle status under the same lock as the write.
     private static Task<IResult> ChangeAsync(CatalogueDbContext db, Guid id, TimeProvider clock,
         Func<BuyingGroup, Task<IResult?>> apply, CancellationToken token, bool posting = false) =>
+        LockGroupAsync(db, id, group =>
+        {
+            bool recruiting = group.Status == BuyingGroupStatus.Forming && group.Deadline >= Ireland.Today(clock);
+            return recruiting || (posting && group.Status is BuyingGroupStatus.Negotiating or BuyingGroupStatus.Committed);
+        }, apply, token);
+
+    private static Task<IResult> LockGroupAsync(CatalogueDbContext db, Guid id,
+        Func<BuyingGroup, bool> canChange, Func<BuyingGroup, Task<IResult?>> apply, CancellationToken token) =>
         db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -181,8 +230,7 @@ internal static class BuyingGroupEndpoints
                 .SingleOrDefaultAsync(token);
             if (group is null)
                 return Results.NotFound();
-            bool recruiting = group.Status == BuyingGroupStatus.Forming && group.Deadline >= Ireland.Today(clock);
-            if (!recruiting && !(posting && group.Status is BuyingGroupStatus.Negotiating or BuyingGroupStatus.Committed))
+            if (!canChange(group))
                 return Results.Conflict();
             if (await apply(group) is { } failure)
                 return failure;
@@ -191,12 +239,43 @@ internal static class BuyingGroupEndpoints
             return Results.NoContent();
         });
 
-    private static async Task<IResult> JoinAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
-        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    private static async Task<IResult> JoinAsync(Guid id, int? quantity, ClaimsPrincipal user, IMemberDirectory members,
+        CatalogueDbContext db, BulkPurchaseRequests bulkRequests, AlertSender<CatalogueDbContext> alerts, TimeProvider clock,
+        CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
-        var result = await ChangeAsync(db, id, clock, async group =>
+        int qty = quantity ?? 1;
+        if (qty is < 1 or > BulkPurchaseRequests.MaxQuantity)
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["quantity"] = [$"Enter a quantity from 1 to {BulkPurchaseRequests.MaxQuantity:N0}."]
+            });
+
+        var meta = await db.BuyingGroups.AsNoTracking()
+            .Where(g => g.Id == id)
+            .Select(g => new { g.CategoryId, g.ProductId, g.TargetSize, MemberCount = g.Members.Count })
+            .SingleOrDefaultAsync(token);
+        if (meta is null)
+            return Results.NotFound();
+
+        EligibleSeller[]? eligibleSellers = meta.MemberCount + 1 >= meta.TargetSize
+            ? await bulkRequests.FindEligibleSellersAsync(meta.CategoryId, meta.ProductId, token)
+            : null;
+
+        IResult result = await AttemptJoinAsync();
+        // A concurrent join may have brought the group to TargetSize - 1 between our pre-check and the lock.
+        if (ReferenceEquals(result, RetryWithSellers))
+        {
+            eligibleSellers = await bulkRequests.FindEligibleSellersAsync(meta.CategoryId, meta.ProductId, token);
+            result = await AttemptJoinAsync();
+        }
+
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
+
+        Task<IResult> AttemptJoinAsync() => ChangeAsync(db, id, clock, async group =>
         {
             var joined = db.BuyingGroupMembers.Where(m => m.GroupId == id);
             if (await joined.AnyAsync(m => m.MemberId == member.Id, token))
@@ -204,7 +283,10 @@ internal static class BuyingGroupEndpoints
             int count = await joined.CountAsync(token);
             if (count >= group.TargetSize)
                 return Results.Conflict();
-            db.BuyingGroupMembers.Add(new BuyingGroupMember { GroupId = id, MemberId = member.Id });
+            if (count + 1 == group.TargetSize && eligibleSellers is null)
+                return RetryWithSellers;
+
+            db.BuyingGroupMembers.Add(new BuyingGroupMember { GroupId = id, MemberId = member.Id, Quantity = qty });
             db.OutgoingAlerts.Add(new OutgoingAlert
             {
                 MemberId = member.Id, Kind = AlertKind.BuyingGroupJoined, SubjectId = id,
@@ -212,11 +294,162 @@ internal static class BuyingGroupEndpoints
             });
             if (count + 1 == group.TargetSize)
             {
+                int combinedQuantity = await joined.SumAsync(m => m.Quantity, token) + qty;
                 group.Status = BuyingGroupStatus.Negotiating;
-                GroupFeed.Record(db, id, "The membership target was reached. Negotiations have started.", clock);
+                BulkPurchaseRequests.StageDispatch(db, group, count + 1, combinedQuantity, eligibleSellers!, clock, early: false);
             }
             return null;
         }, token);
+    }
+
+    private static async Task<IResult> TriggerEarlyAsync(Guid id, TriggerBulkRequestInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, BulkPurchaseRequests bulkRequests,
+        AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        Dictionary<string, string[]> errors = [];
+        if (!input.Confirmed)
+            errors["confirmed"] = ["Confirm that you understand starting early reduces negotiating power."];
+        if (input.TargetPrice is { } price && !BulkPurchaseRequests.IsValidPrice(price))
+            errors["targetPrice"] = ["Enter a positive euro target price with up to two decimal places."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        var meta = await db.BuyingGroups.AsNoTracking()
+            .Where(g => g.Id == id)
+            .Select(g => new { g.OrganiserId, g.CategoryId, g.ProductId })
+            .SingleOrDefaultAsync(token);
+        if (meta is null)
+            return Results.NotFound();
+        if (meta.OrganiserId != member.Id)
+            return Results.Forbid();
+
+        EligibleSeller[] eligibleSellers = await bulkRequests.FindEligibleSellersAsync(meta.CategoryId, meta.ProductId, token);
+        IResult result = await ChangeAsync(db, id, clock, async group =>
+        {
+            if (group.OrganiserId != member.Id)
+                return Results.Forbid();
+            var joined = db.BuyingGroupMembers.Where(m => m.GroupId == id);
+            int count = await joined.CountAsync(token);
+            if (count < 2 || count >= group.TargetSize)
+                return Results.Conflict();
+            if (input.TargetPrice.HasValue)
+                group.TargetPrice = input.TargetPrice;
+            int combinedQuantity = await joined.SumAsync(m => m.Quantity, token);
+            group.Status = BuyingGroupStatus.Negotiating;
+            BulkPurchaseRequests.StageDispatch(db, group, count, combinedQuantity, eligibleSellers, clock, early: true);
+            return null;
+        }, token);
+
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
+    }
+
+    private static async Task<IResult> ReopenRequestAsync(Guid id, ReopenBulkRequestInput input, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, BulkPurchaseRequests bulkRequests,
+        AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        Dictionary<string, string[]> errors = [];
+        if (input.ExtendDays is { } days && days is < 1 or > 30)
+            errors["extendDays"] = ["Choose a deadline extension from 1 to 30 days."];
+        if (input.TargetPrice is { } price && !BulkPurchaseRequests.IsValidPrice(price))
+            errors["targetPrice"] = ["Enter a positive euro target price with up to two decimal places."];
+        if (input.TargetPrice.HasValue && input.ClearTargetPrice)
+            errors["targetPrice"] = ["Choose either a new target price or removing it."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        var meta = await db.BuyingGroups.AsNoTracking()
+            .Where(g => g.Id == id)
+            .Select(g => new { g.OrganiserId, g.CategoryId, g.ProductId })
+            .SingleOrDefaultAsync(token);
+        if (meta is null)
+            return Results.NotFound();
+        if (meta.OrganiserId != member.Id)
+            return Results.Forbid();
+
+        EligibleSeller[] eligibleSellers = await bulkRequests.FindEligibleSellersAsync(meta.CategoryId, meta.ProductId, token);
+        Dictionary<Guid, Guid> existingOwners = await bulkRequests.FindOwnersForExistingTargetsAsync(id, token);
+
+        IResult result = await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Negotiating,
+            async group =>
+            {
+                if (group.OrganiserId != member.Id)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Targets)
+                    .SingleOrDefaultAsync(r => r.GroupId == id, token);
+                if (request is not { NoOffersPrompted: true })
+                    return Results.Conflict();
+                BulkPurchaseRequests.StageReopen(
+                    db,
+                    group,
+                    request,
+                    input.ExtendDays ?? BulkPurchaseRequests.ResponseWindowDays,
+                    input.TargetPrice,
+                    input.ClearTargetPrice,
+                    eligibleSellers,
+                    existingOwners,
+                    clock);
+                return null;
+            },
+            token);
+
+        if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+            await alerts.DeliverAsync(token);
+        return result;
+    }
+
+    private static async Task<IResult> DissolveAsync(Guid id, ClaimsPrincipal user, IMemberDirectory members,
+        CatalogueDbContext db, AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        IResult result = await LockGroupAsync(
+            db,
+            id,
+            group => group.Status == BuyingGroupStatus.Negotiating,
+            async group =>
+            {
+                if (group.OrganiserId != member.Id)
+                    return Results.Forbid();
+                var request = await db.BulkPurchaseRequests.SingleOrDefaultAsync(r => r.GroupId == id, token);
+                if (request is not { NoOffersPrompted: true })
+                    return Results.Conflict();
+
+                DateTimeOffset now = clock.GetUtcNow();
+                group.Status = BuyingGroupStatus.Dissolved;
+                request.NoOffersPrompted = false;
+                GroupFeed.Record(db, id, "The group was dissolved after receiving no seller offers.", clock);
+                Guid[] memberIds = await db.BuyingGroupMembers.AsNoTracking()
+                    .Where(m => m.GroupId == id)
+                    .Select(m => m.MemberId)
+                    .ToArrayAsync(token);
+                foreach (Guid memberId in memberIds)
+                {
+                    db.OutgoingAlerts.Add(new OutgoingAlert
+                    {
+                        MemberId = memberId,
+                        Kind = AlertKind.BuyingGroupDissolved,
+                        SubjectId = id,
+                        Title = group.Name,
+                        CreatedAtUtc = now
+                    });
+                }
+                return null;
+            },
+            token);
+
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
             await alerts.DeliverAsync(token);
         return result;

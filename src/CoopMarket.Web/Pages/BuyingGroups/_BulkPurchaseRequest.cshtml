@@ -1,0 +1,69 @@
+@using CoopMarket.Web.Pages
+@model CoopMarket.Web.Pages.BuyingGroups.DetailsModel
+@{
+    var details = Model.Details!;
+    var group = details.Group;
+    var request = details.BulkRequest!;
+}
+<section class="card" id="bulk-request" aria-labelledby="bulk-request-heading">
+    <h2 id="bulk-request-heading">Bulk purchase request</h2>
+    <p>
+        Combined quantity <strong>@request.CombinedQuantity @(request.CombinedQuantity == 1 ? "unit" : "units")</strong> ·
+        @request.Scope ·
+        Target unit price <strong>@(request.TargetPrice is { } price ? $"€{price:0.00}" : "None set")</strong> ·
+        Seller response deadline <strong>@request.ResponseDeadline.ToString("d MMM yyyy")</strong>
+    </p>
+    <p>
+        @request.TargetedSellerCount eligible @(request.TargetedSellerCount == 1 ? "seller" : "sellers") ·
+        @request.PendingSellerCount awaiting response ·
+        @request.RespondedSellerCount responded ·
+        @request.NoResponseSellerCount marked No Response
+    </p>
+    @if (request.NoOffersPrompted && group.Status == "Negotiating")
+    {
+        <div class="alert alert-error" role="status">
+            <strong>No seller offers received.</strong> The seller response deadline passed with zero offers.
+        </div>
+        @if (group.IsOrganiser)
+        {
+            <div class="form-stack">
+                <form method="post" asp-page-handler="ExtendDeadline" asp-route-id="@group.Id" asp-fragment="bulk-request" class="form-stack">
+                    <div class="field">
+                        <label asp-for="ExtendDays">Extend deadline by (days)</label>
+                        <input asp-for="ExtendDays" type="number" min="1" max="30" required aria-describedby="extend-days-error" />
+                        <span id="extend-days-error" asp-validation-for="ExtendDays" role="alert"></span>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Extend deadline</button>
+                </form>
+                <form method="post" asp-page-handler="AdjustTargetPrice" asp-route-id="@group.Id" asp-fragment="bulk-request" class="form-stack">
+                    <div class="field">
+                        <label asp-for="AdjustedTargetPrice">New target unit price (€)</label>
+                        <input asp-for="AdjustedTargetPrice" type="number" step="0.01" min="0.01" aria-describedby="adjust-price-error" />
+                        <span id="adjust-price-error" asp-validation-for="AdjustedTargetPrice" role="alert"></span>
+                    </div>
+                    @if (request.TargetPrice.HasValue)
+                    {
+                        <div class="field">
+                            <label class="choice">
+                                <input asp-for="ClearTargetPrice" type="checkbox" aria-describedby="clear-target-price-error" />
+                                <span>Remove target price</span>
+                            </label>
+                            <span id="clear-target-price-error" asp-validation-for="ClearTargetPrice" role="alert"></span>
+                        </div>
+                    }
+                    <button type="submit" class="btn btn-secondary">Adjust target price</button>
+                </form>
+                <partial name="_ConfirmAction" model='new ConfirmAction(
+                    TriggerText: "Dissolve group",
+                    Consequence: "This permanently dissolves the buying group and notifies all members.",
+                    ConfirmText: "Confirm dissolve group",
+                    Handler: "Dissolve",
+                    RouteValues: new Dictionary<string, string> { ["id"] = group.Id.ToString() })' />
+            </div>
+        }
+        else
+        {
+            <p>The group organiser can extend the deadline, adjust the target price, or dissolve the group.</p>
+        }
+    }
+</section>

@@ -30,6 +30,8 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["catalogue.BuyingGroupMessages"] = "Only messages written by the member",
         ["catalogue.BuyingGroups"] = "Groups the member belongs to",
         ["catalogue.BuyingGroupMembers"] = "Only the member's own preferences and actions",
+        ["catalogue.BulkPurchaseRequests"] = "Summary for groups the member belongs to",
+        ["catalogue.BulkPurchaseRequestTargets"] = "Requests sent to the member's business",
         ["catalogue.CategoryVisits"] = "The member's category visit counts by buyer role",
         ["catalogue.Categories"] = "Shared taxonomy without member links",
         ["catalogue.ProductImages"] = "All images of the member’s products",
@@ -130,7 +132,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "products", "delivery", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "carts",
+                "businessProfileChanges", "affiliations", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],
