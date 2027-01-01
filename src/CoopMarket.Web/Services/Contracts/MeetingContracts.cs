@@ -10,7 +10,9 @@ public enum MeetingStatus
     Declined,
     Rescheduling,
     Cancelled,
-    Expired
+    Expired,
+    AwaitingLog,
+    Completed
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<MeetingLocationType>))]
@@ -144,3 +146,47 @@ public sealed record AcceptMeetingInput(bool ConfirmConflict = false);
 public sealed record DeclineMeetingInput(string? Reason = null);
 
 public sealed record RescheduleMeetingInput(DateTimeOffset ProposedStartUtc, int? DurationMinutes = null, string? Note = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<MeetingAttendanceOutcome>))]
+public enum MeetingAttendanceOutcome
+{
+    Completed,
+    NoShow,
+    Cancelled
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<MeetingOverallResult>))]
+public enum MeetingOverallResult
+{
+    Positive,
+    Neutral,
+    Negative
+}
+
+public sealed record DiscussedProductDto(Guid ProductId, string Name, string InterestLevel);
+
+public sealed record FollowUpTaskInput(string Title, DateTimeOffset DueAtUtc, int DurationMinutes = 30, string? Notes = null);
+
+public sealed record SavePostMeetingLogInput(
+    string AttendanceOutcome,
+    string OverallResult,
+    string? Notes,
+    bool OrderPlaced = false,
+    DiscussedProductDto[]? ProductsDiscussed = null,
+    FollowUpTaskInput[]? FollowUpTasks = null);
+
+public sealed record PostMeetingLogEditDto(
+    Guid Id, DateTimeOffset EditedAtUtc, string ChangedFields,
+    MeetingAttendanceOutcome PreviousAttendanceOutcome, MeetingOverallResult PreviousOverallResult,
+    string? PreviousNotes, bool PreviousOrderPlaced);
+
+public sealed record PostMeetingLogDto(
+    Guid Id, MeetingAttendanceOutcome AttendanceOutcome, MeetingOverallResult OverallResult,
+    string? Notes, bool OrderPlaced, DiscussedProductDto[] ProductsDiscussed,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, DateTimeOffset ReadOnlyAfterUtc,
+    PostMeetingLogEditDto[] Edits);
+
+public sealed record MeetingLogViewDto(
+    Guid MeetingId, string WholesalerName, string RetailerName, DateTimeOffset ProposedStartUtc,
+    int DurationMinutes, MeetingStatus Status, bool CanEdit, DateTimeOffset? ReadOnlyAfterUtc,
+    bool PromptReschedule, PostMeetingLogDto? Log, MeetingProductOptionDto[] WholesalerProducts);

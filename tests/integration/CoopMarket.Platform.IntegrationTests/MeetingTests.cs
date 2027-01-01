@@ -359,6 +359,86 @@ public sealed class MeetingTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
         Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Carol.DeleteAsync($"{MeetingsPath}/blocked-time/{blockId}")));
     }
 
+    [Fact]
+    public async Task Should_TransitionToAwaitingLog_RemindAt48Hours_SaveLogUpdateOpportunityCreateTasks_AndLockAfter7Days()
+    {
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        DateTimeOffset start = Clock.GetUtcNow().AddHours(2);
+        Guid meetingId = await SendMeetingAsync(start, "Outcome tracking pitch", [_productId]);
+        SwitchTo(Bob, "Retailer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{MeetingsPath}/{meetingId}/accept", new { })));
+
+        // Advance past meeting end -> AwaitingLog.
+        Clock.Advance(TimeSpan.FromHours(4));
+        await WithAsync<CoopMarket.Api.Modules.Commerce.Meetings, int>(async m =>
+        {
+            await m.CheckElapsedMeetingsAsync(CancellationToken.None);
+            return 0;
+        });
+        SwitchTo(Carol, "Salesperson");
+        JsonElement logView = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/{meetingId}/log");
+        Assert.Equal("AwaitingLog", logView.GetProperty("status").GetString());
+
+        // Advance 49h more -> 48h reminder alert sent.
+        Clock.Advance(TimeSpan.FromHours(49));
+        await WithAsync<CoopMarket.Api.Modules.Commerce.Meetings, int>(async m =>
+        {
+            await m.CheckElapsedMeetingsAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CommerceDbContext>, int>(async a =>
+        {
+            await a.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+        Assert.Contains(await AlertsAsync(Carol), a => Read(a).Item1 == "MeetingLogReminder");
+
+        // Save initial log as NoShow with follow-up task -> promptReschedule = true.
+        DateTimeOffset followUpDue = Clock.GetUtcNow().AddDays(3);
+        using HttpResponseMessage saved = await Carol.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/log", new
+        {
+            attendanceOutcome = "NoShow",
+            overallResult = "Neutral",
+            notes = "Store manager was unavailable",
+            orderPlaced = false,
+            followUpTasks = new[] { new { title = "Call Cobh store manager", dueAtUtc = followUpDue, durationMinutes = 30 } }
+        });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        JsonElement savedJson = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(savedJson.GetProperty("promptReschedule").GetBoolean());
+        Assert.Equal(1, savedJson.GetProperty("followUpTasksCreated").GetInt32());
+
+        // Verify follow-up task is in calendar.
+        string calDate = DateOnly.FromDateTime(followUpDue.UtcDateTime).ToString("yyyy-MM-dd");
+        JsonElement cal = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/calendar?view=week&date={calDate}");
+        Assert.Contains(cal.GetProperty("entries").EnumerateArray(), e => e.GetProperty("title").GetString() == "Call Cobh store manager");
+
+        // Edit within 7 days -> creates audit trail entry & advances opportunity to OrderPlaced.
+        using HttpResponseMessage edited = await Carol.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/log", new
+        {
+            attendanceOutcome = "Completed",
+            overallResult = "Positive",
+            notes = "Spoke later same day, placed order",
+            orderPlaced = true
+        });
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        JsonElement editedJson = await edited.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("OrderPlaced", editedJson.GetProperty("opportunityStage").GetString());
+        Assert.Equal(1, editedJson.GetProperty("editCount").GetInt32());
+
+        // Advance past 7 days -> permanently read-only (409 Conflict).
+        Clock.Advance(TimeSpan.FromDays(8));
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Carol.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/log", new
+        {
+            attendanceOutcome = "Completed",
+            overallResult = "Negative",
+            notes = "Too late to edit"
+        })));
+        JsonElement afterLock = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/{meetingId}/log");
+        Assert.False(afterLock.GetProperty("canEdit").GetBoolean());
+        Assert.Single(afterLock.GetProperty("log").GetProperty("edits").EnumerateArray());
+    }
+
     private async Task<Guid> SendMeetingAsync(DateTimeOffset start, string agenda, Guid[] productIds)
     {
         SwitchTo(Carol, "Salesperson");

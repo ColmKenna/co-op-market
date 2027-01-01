@@ -354,6 +354,14 @@ else
                             <button type="submit" class="btn btn-secondary">Counter-propose time</button>
                         </form>
                     }
+                    @if (meeting.Status is MeetingStatus.AwaitingLog or MeetingStatus.Completed)
+                    {
+                        <p>
+                            <a class="btn btn-secondary" asp-page="/Meetings/Log" asp-route-id="@meeting.Id">
+                                @(meeting.Status == MeetingStatus.AwaitingLog ? "Log outcome" : "View log")
+                            </a>
+                        </p>
+                    }
                     @if (meeting.Status is MeetingStatus.Pending or MeetingStatus.Rescheduling)
                     {
                         <form method="post" asp-page-handler="Cancel" class="actions">

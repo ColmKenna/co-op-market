@@ -1339,6 +1339,38 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderPostMeetingLogFormNoShowPromptAndReadOnlyAuditTrail()
+    {
+        const string meetingId = "77777777-7777-7777-7777-777777777777";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                [$"/api/v1/meetings/{meetingId}/log"] = (HttpStatusCode.OK, $$"""
+                    {"meetingId":"{{meetingId}}","wholesalerName":"Emerald Growers","retailerName":"Cobh Shop",
+                     "proposedStartUtc":"2027-01-01T10:00:00Z","durationMinutes":30,"status":"Completed",
+                     "canEdit":false,"readOnlyAfterUtc":"2027-01-08T10:00:00Z","promptReschedule":true,
+                     "log":{"id":"11111111-1111-1111-1111-111111111111","attendanceOutcome":"NoShow","overallResult":"Neutral",
+                      "notes":"Owner unavailable","orderPlaced":false,"productsDiscussed":[],
+                      "createdAtUtc":"2027-01-01T11:00:00Z","updatedAtUtc":"2027-01-02T11:00:00Z",
+                      "readOnlyAfterUtc":"2027-01-08T10:00:00Z",
+                      "edits":[{"id":"22222222-2222-2222-2222-222222222222","editedAtUtc":"2027-01-02T11:00:00Z",
+                        "changedFields":"Notes","previousAttendanceOutcome":"NoShow","previousOverallResult":"Neutral",
+                        "previousNotes":"Initial","previousOrderPlaced":false}]},
+                     "wholesalerProducts":[]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync($"/meetings/{meetingId}/log");
+        foreach (string text in new[] { "No Show recorded", "Send reschedule request", "Recorded outcome (read-only)", "Edit audit trail", "Owner unavailable" })
+            Assert.Contains(text, html);
+        Assert.DoesNotContain("Save post-meeting log", html);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

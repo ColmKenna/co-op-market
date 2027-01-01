@@ -102,6 +102,10 @@ else
                                 {
                                     <div class="alert alert-error" role="alert">Conflict with confirmed meeting</div>
                                 }
+                                @if (m.Status is MeetingStatus.AwaitingLog or MeetingStatus.Completed)
+                                {
+                                    <div><a asp-page="/Meetings/Log" asp-route-id="@m.Id">@(m.Status == MeetingStatus.AwaitingLog ? "Log outcome" : "View log")</a></div>
+                                }
                             </div>
                         }
                         @foreach (var entry in cal.Entries.Where(e => IrishTime.ToIrishDate(e.StartUtc) == day))

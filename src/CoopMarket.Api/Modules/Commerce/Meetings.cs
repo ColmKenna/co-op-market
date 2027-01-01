@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue;
@@ -94,6 +95,34 @@ internal sealed record CreateBlockedTimeInput(
     DateTimeOffset? StartUtc,
     int DurationMinutes,
     string? Notes = null);
+
+internal sealed record DiscussedProductInput(Guid ProductId, string Name, string InterestLevel);
+
+internal sealed record FollowUpTaskInput(string? Title, DateTimeOffset? DueAtUtc, int DurationMinutes = 30, string? Notes = null);
+
+internal sealed record SavePostMeetingLogInput(
+    string? AttendanceOutcome,
+    string? OverallResult,
+    string? Notes,
+    bool OrderPlaced = false,
+    DiscussedProductInput[]? ProductsDiscussed = null,
+    FollowUpTaskInput[]? FollowUpTasks = null);
+
+internal sealed record PostMeetingLogEditDto(
+    Guid Id, DateTimeOffset EditedAtUtc, string ChangedFields,
+    MeetingAttendanceOutcome PreviousAttendanceOutcome, MeetingOverallResult PreviousOverallResult,
+    string? PreviousNotes, bool PreviousOrderPlaced);
+
+internal sealed record PostMeetingLogDto(
+    Guid Id, MeetingAttendanceOutcome AttendanceOutcome, MeetingOverallResult OverallResult,
+    string? Notes, bool OrderPlaced, DiscussedProductInput[] ProductsDiscussed,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, DateTimeOffset ReadOnlyAfterUtc,
+    PostMeetingLogEditDto[] Edits);
+
+internal sealed record MeetingLogViewDto(
+    Guid MeetingId, string WholesalerName, string RetailerName, DateTimeOffset ProposedStartUtc,
+    int DurationMinutes, MeetingStatus Status, bool CanEdit, DateTimeOffset? ReadOnlyAfterUtc,
+    bool PromptReschedule, PostMeetingLogDto? Log, ReferencedProductInfo[] WholesalerProducts);
 
 internal sealed record MeetingsViewDto(
     MeetingSummaryDto[] Items,
@@ -699,7 +728,9 @@ internal sealed class Meetings(
         [
             MeetingStatus.Pending,
             MeetingStatus.Rescheduling,
-            MeetingStatus.Confirmed
+            MeetingStatus.Confirmed,
+            MeetingStatus.AwaitingLog,
+            MeetingStatus.Completed
         ];
         MeetingRequest[] rows = await db.MeetingRequests.AsNoTracking()
             .Where(m => m.SalespersonMemberId == salespersonMemberId
@@ -902,6 +933,313 @@ internal sealed class Meetings(
     {
         int diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
         return date.AddDays(-diff);
+    }
+
+    public async Task CheckElapsedMeetingsAsync(CancellationToken token)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        MeetingRequest[] confirmed = await db.MeetingRequests
+            .Where(m => m.Status == MeetingStatus.Confirmed && m.ProposedStartUtc <= now)
+            .OrderBy(m => m.ProposedStartUtc)
+            .Take(200)
+            .ToArrayAsync(token);
+
+        bool changed = false;
+        foreach (MeetingRequest meeting in confirmed)
+        {
+            DateTimeOffset endsAt = meeting.ProposedStartUtc.AddMinutes(meeting.DurationMinutes);
+            if (endsAt <= now)
+            {
+                meeting.Status = MeetingStatus.AwaitingLog;
+                meeting.AwaitingLogSinceUtc = endsAt;
+                meeting.UpdatedAtUtc = now;
+                changed = true;
+            }
+        }
+
+        DateTimeOffset reminderCutoff = now.AddHours(-PostMeetingLog.ReminderAfterHours);
+        MeetingRequest[] needsReminder = await db.MeetingRequests
+            .Where(m => m.Status == MeetingStatus.AwaitingLog &&
+                        m.AwaitingLogSinceUtc != null &&
+                        m.AwaitingLogSinceUtc <= reminderCutoff &&
+                        m.LogReminderSentAtUtc == null)
+            .OrderBy(m => m.AwaitingLogSinceUtc)
+            .Take(200)
+            .ToArrayAsync(token);
+
+        if (needsReminder.Length > 0)
+        {
+            Guid[] businessIds = [.. needsReminder.Select(m => m.RetailerBusinessId).Distinct()];
+            Dictionary<Guid, string> retailerNames = await db.Businesses.AsNoTracking()
+                .Where(b => businessIds.Contains(b.Id))
+                .ToDictionaryAsync(b => b.Id, b => b.Name, token);
+            foreach (MeetingRequest meeting in needsReminder)
+            {
+                meeting.LogReminderSentAtUtc = now;
+                db.OutgoingAlerts.Add(new OutgoingAlert
+                {
+                    MemberId = meeting.SalespersonMemberId,
+                    Kind = AlertKind.MeetingLogReminder,
+                    SubjectId = meeting.Id,
+                    Title = Truncate(retailerNames.GetValueOrDefault(meeting.RetailerBusinessId) ?? "Retailer", OutgoingAlert.DefaultTitleLimit),
+                    CreatedAtUtc = now
+                });
+                changed = true;
+            }
+        }
+
+        if (changed)
+            await db.SaveChangesAsync(token);
+    }
+
+    public async Task<IResult> GetLogAsync(Guid meetingId, Guid salespersonMemberId, CancellationToken token)
+    {
+        MeetingRequest? meeting = await db.MeetingRequests.AsNoTracking()
+            .SingleOrDefaultAsync(m => m.Id == meetingId, token);
+        if (meeting is null)
+            return Results.NotFound();
+        if (meeting.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+
+        var businesses = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.WholesalerBusinessId || b.Id == meeting.RetailerBusinessId)
+            .ToDictionaryAsync(b => b.Id, b => b.Name, token);
+
+        PostMeetingLog? log = await db.PostMeetingLogs.AsNoTracking()
+            .Include(l => l.Edits)
+            .SingleOrDefaultAsync(l => l.MeetingRequestId == meetingId, token);
+
+        DateTimeOffset now = clock.GetUtcNow();
+        bool canEdit = log is null
+            ? meeting.Status is MeetingStatus.AwaitingLog or MeetingStatus.Completed ||
+              (meeting.Status == MeetingStatus.Confirmed && meeting.ProposedStartUtc.AddMinutes(meeting.DurationMinutes) <= now)
+            : now < log.ReadOnlyAfterUtc;
+
+        PostMeetingLogDto? logDto = log is null
+            ? null
+            : new PostMeetingLogDto(
+                log.Id,
+                log.AttendanceOutcome,
+                log.OverallResult,
+                log.Notes,
+                log.OrderPlaced,
+                DeserializeDiscussed(log.ProductsDiscussedJson),
+                log.CreatedAtUtc,
+                log.UpdatedAtUtc,
+                log.ReadOnlyAfterUtc,
+                [.. log.Edits.OrderByDescending(e => e.EditedAtUtc)
+                    .Select(e => new PostMeetingLogEditDto(
+                        e.Id, e.EditedAtUtc, e.ChangedFields,
+                        e.PreviousAttendanceOutcome, e.PreviousOverallResult,
+                        e.PreviousNotes, e.PreviousOrderPlaced))]);
+
+        ReferencedProductInfo[] products = await catalogue.ListWholesalerProductsAsync(meeting.WholesalerBusinessId, token);
+        return Results.Ok(new MeetingLogViewDto(
+            meeting.Id,
+            businesses.GetValueOrDefault(meeting.WholesalerBusinessId) ?? "Wholesaler",
+            businesses.GetValueOrDefault(meeting.RetailerBusinessId) ?? "Retailer",
+            meeting.ProposedStartUtc,
+            meeting.DurationMinutes,
+            meeting.Status,
+            canEdit,
+            log?.ReadOnlyAfterUtc,
+            log?.AttendanceOutcome == MeetingAttendanceOutcome.NoShow,
+            logDto,
+            products));
+    }
+
+    public async Task<IResult> SaveLogAsync(
+        Guid meetingId, Guid salespersonMemberId, SavePostMeetingLogInput input, CancellationToken token)
+    {
+        Dictionary<string, string[]> errors = [];
+        if (!Enum.TryParse<MeetingAttendanceOutcome>(input.AttendanceOutcome, ignoreCase: true, out var attendance) ||
+            !Enum.IsDefined(attendance))
+            errors["attendanceOutcome"] = ["Choose Completed, NoShow, or Cancelled."];
+        if (!Enum.TryParse<MeetingOverallResult>(input.OverallResult, ignoreCase: true, out var overallResult) ||
+            !Enum.IsDefined(overallResult))
+            errors["overallResult"] = ["Choose Positive, Neutral, or Negative."];
+        string? notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+        if (notes?.Length > PostMeetingLog.NotesMaxLength)
+            errors["notes"] = [$"Notes must be at most {PostMeetingLog.NotesMaxLength:N0} characters."];
+
+        DiscussedProductInput[] discussed = input.ProductsDiscussed ?? [];
+        foreach (DiscussedProductInput item in discussed)
+        {
+            if (!Enum.TryParse<ProductInterestLevel>(item.InterestLevel, ignoreCase: true, out var level) || !Enum.IsDefined(level))
+            {
+                errors["productsDiscussed"] = ["Choose Low, Medium, or High for product interest level."];
+                break;
+            }
+        }
+
+        string? productsJson = discussed.Length == 0 ? null : JsonSerializer.Serialize(discussed);
+        if (productsJson?.Length > PostMeetingLog.ProductsJsonMaxLength)
+            errors["productsDiscussed"] = ["Too many product discussion details."];
+
+        FollowUpTaskInput[] tasks = input.FollowUpTasks ?? [];
+        DateTimeOffset now = clock.GetUtcNow();
+        foreach (FollowUpTaskInput task in tasks)
+        {
+            if (string.IsNullOrWhiteSpace(task.Title) || task.Title.Trim().Length > SalespersonCalendarEntry.TitleMaxLength)
+                errors["followUpTasks"] = [$"Each follow-up task needs a title of up to {SalespersonCalendarEntry.TitleMaxLength} characters."];
+            else if (task.DueAtUtc is null || task.DueAtUtc <= now)
+                errors["followUpTasks"] = ["Each follow-up task needs a future date and time."];
+            else if (task.DurationMinutes is < SalespersonCalendarEntry.MinDurationMinutes or > SalespersonCalendarEntry.MaxDurationMinutes)
+                errors["followUpTasks"] = [$"Task duration must be between {SalespersonCalendarEntry.MinDurationMinutes} and {SalespersonCalendarEntry.MaxDurationMinutes} minutes."];
+        }
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        MeetingRequest? meeting = await db.MeetingRequests.SingleOrDefaultAsync(m => m.Id == meetingId, token);
+        if (meeting is null)
+            return Results.NotFound();
+        if (meeting.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+
+        PostMeetingLog? log = await db.PostMeetingLogs
+            .Include(l => l.Edits)
+            .SingleOrDefaultAsync(l => l.MeetingRequestId == meetingId, token);
+
+        if (log is null)
+        {
+            bool eligible = meeting.Status == MeetingStatus.AwaitingLog ||
+                            (meeting.Status == MeetingStatus.Confirmed && meeting.ProposedStartUtc.AddMinutes(meeting.DurationMinutes) <= now);
+            if (!eligible)
+                return Results.Conflict();
+
+            log = new PostMeetingLog
+            {
+                Id = Guid.NewGuid(),
+                MeetingRequestId = meeting.Id,
+                WholesalerBusinessId = meeting.WholesalerBusinessId,
+                RetailerBusinessId = meeting.RetailerBusinessId,
+                SalespersonMemberId = salespersonMemberId,
+                AttendanceOutcome = attendance,
+                OverallResult = overallResult,
+                Notes = notes,
+                OrderPlaced = input.OrderPlaced,
+                ProductsDiscussedJson = productsJson,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+                ReadOnlyAfterUtc = now.AddDays(PostMeetingLog.EditWindowDays)
+            };
+            db.PostMeetingLogs.Add(log);
+            meeting.Status = MeetingStatus.Completed;
+            meeting.UpdatedAtUtc = now;
+        }
+        else
+        {
+            if (now >= log.ReadOnlyAfterUtc)
+                return Results.Conflict();
+
+            List<string> changed = [];
+            if (log.AttendanceOutcome != attendance) changed.Add(nameof(PostMeetingLog.AttendanceOutcome));
+            if (log.OverallResult != overallResult) changed.Add(nameof(PostMeetingLog.OverallResult));
+            if (log.Notes != notes) changed.Add(nameof(PostMeetingLog.Notes));
+            if (log.OrderPlaced != input.OrderPlaced) changed.Add(nameof(PostMeetingLog.OrderPlaced));
+            if (log.ProductsDiscussedJson != productsJson) changed.Add("ProductsDiscussed");
+
+            if (changed.Count > 0)
+            {
+                db.PostMeetingLogEdits.Add(new PostMeetingLogEdit
+                {
+                    Id = Guid.NewGuid(),
+                    PostMeetingLogId = log.Id,
+                    EditedByMemberId = salespersonMemberId,
+                    EditedAtUtc = now,
+                    ChangedFields = Truncate(string.Join(", ", changed), PostMeetingLogEdit.ChangedFieldsMaxLength),
+                    PreviousAttendanceOutcome = log.AttendanceOutcome,
+                    PreviousOverallResult = log.OverallResult,
+                    PreviousNotes = log.Notes,
+                    PreviousOrderPlaced = log.OrderPlaced
+                });
+            }
+
+            log.AttendanceOutcome = attendance;
+            log.OverallResult = overallResult;
+            log.Notes = notes;
+            log.OrderPlaced = input.OrderPlaced;
+            log.ProductsDiscussedJson = productsJson;
+            log.UpdatedAtUtc = now;
+        }
+
+        foreach (FollowUpTaskInput task in tasks)
+        {
+            db.SalespersonCalendarEntries.Add(new SalespersonCalendarEntry
+            {
+                Id = Guid.NewGuid(),
+                SalespersonMemberId = salespersonMemberId,
+                Kind = CalendarEntryKind.FollowUpTask,
+                Title = task.Title!.Trim(),
+                Notes = string.IsNullOrWhiteSpace(task.Notes) ? null : task.Notes.Trim(),
+                StartUtc = task.DueAtUtc!.Value,
+                DurationMinutes = task.DurationMinutes,
+                WholesalerBusinessId = meeting.WholesalerBusinessId,
+                RelatedMeetingId = meeting.Id,
+                CreatedAtUtc = now
+            });
+        }
+
+        OpportunityStage nextStage = input.OrderPlaced
+            ? OpportunityStage.OrderPlaced
+            : attendance == MeetingAttendanceOutcome.Completed
+                ? OpportunityStage.MeetingHeld
+                : OpportunityStage.MeetingScheduled;
+
+        SalesOpportunity? opportunity = await db.SalesOpportunities.SingleOrDefaultAsync(
+            o => o.SalespersonMemberId == salespersonMemberId
+                 && o.WholesalerBusinessId == meeting.WholesalerBusinessId
+                 && o.RetailerBusinessId == meeting.RetailerBusinessId,
+            token);
+        if (opportunity is null)
+        {
+            opportunity = new SalesOpportunity
+            {
+                Id = Guid.NewGuid(),
+                SalespersonMemberId = salespersonMemberId,
+                WholesalerBusinessId = meeting.WholesalerBusinessId,
+                RetailerBusinessId = meeting.RetailerBusinessId,
+                Stage = nextStage,
+                LastActivityAtUtc = now,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now
+            };
+            db.SalesOpportunities.Add(opportunity);
+        }
+        else
+        {
+            opportunity.Stage = nextStage;
+            opportunity.LastActivityAtUtc = now;
+            opportunity.UpdatedAtUtc = now;
+        }
+
+        await db.SaveChangesAsync(token);
+        return Results.Ok(new
+        {
+            id = log.Id,
+            attendanceOutcome = log.AttendanceOutcome.ToString(),
+            overallResult = log.OverallResult.ToString(),
+            canEdit = now < log.ReadOnlyAfterUtc,
+            readOnlyAfterUtc = log.ReadOnlyAfterUtc,
+            promptReschedule = log.AttendanceOutcome == MeetingAttendanceOutcome.NoShow,
+            opportunityStage = opportunity.Stage.ToString(),
+            followUpTasksCreated = tasks.Length,
+            editCount = await db.PostMeetingLogEdits.CountAsync(e => e.PostMeetingLogId == log.Id, token)
+        });
+    }
+
+    private static DiscussedProductInput[] DeserializeDiscussed(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+        try
+        {
+            return JsonSerializer.Deserialize<DiscussedProductInput[]>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
     }
 
     internal async Task<MeetingConflictDto[]> FindConfirmedConflictsAsync(

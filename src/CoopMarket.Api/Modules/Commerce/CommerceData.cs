@@ -37,6 +37,18 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .OrderBy(entry => entry.StartUtc)
             .ThenBy(entry => entry.Id)
             .ToListAsync(cancellationToken);
+        List<PostMeetingLog> postMeetingLogs = await db.PostMeetingLogs.AsNoTracking()
+            .Include(l => l.Edits)
+            .Where(l => l.SalespersonMemberId == member.Id)
+            .OrderBy(l => l.CreatedAtUtc)
+            .ThenBy(l => l.Id)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        List<SalesOpportunity> opportunities = await db.SalesOpportunities.AsNoTracking()
+            .Where(o => o.SalespersonMemberId == member.Id)
+            .OrderBy(o => o.CreatedAtUtc)
+            .ThenBy(o => o.Id)
+            .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -148,6 +160,25 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                 entry.Region,
                 entry.IsCompleted,
                 entry.CreatedAtUtc
+            }).ToArray()),
+            new ExportSection("postMeetingLogs", "Your post-meeting logs", postMeetingLogs.Select(log => new
+            {
+                log.AttendanceOutcome,
+                log.OverallResult,
+                log.Notes,
+                log.OrderPlaced,
+                log.CreatedAtUtc,
+                log.UpdatedAtUtc,
+                log.ReadOnlyAfterUtc,
+                Edits = log.Edits.OrderBy(e => e.EditedAtUtc)
+                    .Select(e => new { e.EditedAtUtc, e.ChangedFields }).ToArray()
+            }).ToArray()),
+            new ExportSection("salesOpportunities", "Your sales opportunities", opportunities.Select(opp => new
+            {
+                opp.Stage,
+                opp.LastActivityAtUtc,
+                opp.CreatedAtUtc,
+                opp.UpdatedAtUtc
             }).ToArray())
         ]);
     }

@@ -94,6 +94,7 @@ internal static class AlertEmailContent
             AlertKind.MeetingDeclined or
             AlertKind.MeetingRescheduled or
             AlertKind.MeetingExpired or
+            AlertKind.MeetingLogReminder or
             AlertKind.BackInStock or
             AlertKind.LowStock or
             AlertKind.OrderReceived or
@@ -241,6 +242,7 @@ internal static class AlertEmailContent
         AlertKind.MeetingDeclined => $"{who} declined a meeting request · {title}",
         AlertKind.MeetingRescheduled => $"{who} proposed a new meeting time · {title}",
         AlertKind.MeetingExpired => $"A meeting request expired · {title}",
+        AlertKind.MeetingLogReminder => $"Please log post-meeting notes · {title}",
         AlertKind.BackInStock => $"Back in stock · {title}",
         AlertKind.LowStock => $"Low stock · {title}",
         AlertKind.OrderReceived => $"{who} placed an order with you: {title}",
@@ -296,7 +298,8 @@ internal static class AlertEmailContent
         AlertKind.AffiliationAccepted or AlertKind.AffiliationDeclined or AlertKind.AffiliationEndedByWholesaler =>
             "/commerce/wholesalers",
         AlertKind.MeetingRequested or AlertKind.MeetingCancelled or AlertKind.MeetingAccepted
-            or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired => "/meetings",
+            or AlertKind.MeetingDeclined or AlertKind.MeetingRescheduled or AlertKind.MeetingExpired
+            or AlertKind.MeetingLogReminder => "/meetings",
         AlertKind.ProjectCommitmentReceived or AlertKind.ProjectClosed or AlertKind.ProjectReviewReceived or
             AlertKind.ProjectCancelled or AlertKind.ProjectWaitlistJoined or
             AlertKind.ProjectCommitmentWithdrawn or AlertKind.ProjectSpotOpened =>

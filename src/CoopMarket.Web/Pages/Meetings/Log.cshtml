@@ -1,0 +1,143 @@
+@page "/meetings/{id:guid}/log"
+@model CoopMarket.Web.Pages.Meetings.LogModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Post-meeting log";
+    ViewData["HasForm"] = true;
+}
+<p><a asp-page="/Meetings/Index">Back to meetings</a> · <a asp-page="/Meetings/Calendar">Calendar</a></p>
+<h1>Post-meeting log</h1>
+
+@if (TempData["LogStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["LogError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.LogView is not { } view)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        <h2>@view.RetailerName</h2>
+        <p>
+            Representing <strong>@view.WholesalerName</strong> ·
+            @IrishTime.Describe(view.ProposedStartUtc) (@view.DurationMinutes min) ·
+            <span class="badge">@view.Status</span>
+        </p>
+        @if (view.ReadOnlyAfterUtc is { } readOnlyAt)
+        {
+            <p class="hint">
+                @(view.CanEdit
+                    ? $"Editable until {IrishTime.Describe(readOnlyAt)} (7 days after creation)."
+                    : $"Read-only since {IrishTime.Describe(readOnlyAt)}.")
+            </p>
+        }
+    </section>
+
+    @if (view.PromptReschedule)
+    {
+        <div class="alert alert-error" role="status">
+            <strong>No Show recorded.</strong> Would you like to send a reschedule request to @view.RetailerName?
+            <a class="btn btn-secondary" asp-page="/Meetings/Index">Send reschedule request</a>
+        </div>
+    }
+
+    @if (view.CanEdit)
+    {
+        <section class="card" aria-labelledby="log-form-heading">
+            <h2 id="log-form-heading">@(view.Log is null ? "Log meeting outcome" : "Edit post-meeting log")</h2>
+            <partial name="_ValidationAlert" />
+            <form method="post" class="form-stack">
+                <div class="field-grid">
+                    <div class="field">
+                        <label asp-for="AttendanceOutcome">Attendance outcome</label>
+                        <select asp-for="AttendanceOutcome" required aria-describedby="attendance-error">
+                            <option value="">Choose outcome</option>
+                            <option value="Completed">Completed</option>
+                            <option value="NoShow">No Show</option>
+                            <option value="Cancelled">Cancelled</option>
+                        </select>
+                        <span id="attendance-error" asp-validation-for="AttendanceOutcome" role="alert"></span>
+                    </div>
+                    <div class="field">
+                        <label asp-for="OverallResult">Overall result</label>
+                        <select asp-for="OverallResult" required aria-describedby="result-error">
+                            <option value="">Choose result</option>
+                            <option value="Positive">Positive</option>
+                            <option value="Neutral">Neutral</option>
+                            <option value="Negative">Negative</option>
+                        </select>
+                        <span id="result-error" asp-validation-for="OverallResult" role="alert"></span>
+                    </div>
+                </div>
+                <div class="field">
+                    <label asp-for="Notes">Notes (optional)</label>
+                    <textarea asp-for="Notes" rows="4" maxlength="4000" aria-describedby="notes-error"></textarea>
+                    <span id="notes-error" asp-validation-for="Notes" role="alert"></span>
+                </div>
+                <label class="checkbox-row">
+                    <input asp-for="OrderPlaced" type="checkbox" aria-describedby="order-placed-error" />
+                    Order placed during or following this meeting
+                </label>
+                <span id="order-placed-error" asp-validation-for="OrderPlaced" role="alert"></span>
+
+                <fieldset>
+                    <legend>Optional follow-up calendar task</legend>
+                    <div class="field-grid">
+                        <div class="field">
+                            <label asp-for="FollowUpTitle">Task title</label>
+                            <input asp-for="FollowUpTitle" type="text" maxlength="160" aria-describedby="followup-title-error" />
+                            <span id="followup-title-error" asp-validation-for="FollowUpTitle" role="alert"></span>
+                        </div>
+                        <div class="field">
+                            <label asp-for="FollowUpDue">Due date and time</label>
+                            <input asp-for="FollowUpDue" type="datetime-local"
+                                   value="@(Model.FollowUpDue ?? Model.DefaultFollowUpDue.ToString("yyyy-MM-ddTHH:mm"))"
+                                   aria-describedby="followup-due-error" />
+                            <span id="followup-due-error" asp-validation-for="FollowUpDue" role="alert"></span>
+                        </div>
+                        <div class="field">
+                            <label asp-for="FollowUpDurationMinutes">Duration (minutes)</label>
+                            <input asp-for="FollowUpDurationMinutes" type="number" min="15" max="720" aria-describedby="followup-dur-error" />
+                            <span id="followup-dur-error" asp-validation-for="FollowUpDurationMinutes" role="alert"></span>
+                        </div>
+                    </div>
+                </fieldset>
+                <button type="submit" class="btn btn-primary">Save post-meeting log</button>
+            </form>
+        </section>
+    }
+    else if (view.Log is { } readOnlyLog)
+    {
+        <section class="card" aria-labelledby="readonly-log-heading">
+            <h2 id="readonly-log-heading">Recorded outcome (read-only)</h2>
+            <p><strong>Attendance:</strong> @readOnlyLog.AttendanceOutcome · <strong>Result:</strong> @readOnlyLog.OverallResult · <strong>Order placed:</strong> @(readOnlyLog.OrderPlaced ? "Yes" : "No")</p>
+            @if (readOnlyLog.Notes is { Length: > 0 } notes)
+            {
+                <p>@notes</p>
+            }
+        </section>
+    }
+
+    @if (view.Log is { Edits.Length: > 0 } logged)
+    {
+        <section class="card" aria-labelledby="audit-heading">
+            <h2 id="audit-heading">Edit audit trail</h2>
+            <ul>
+                @foreach (var edit in logged.Edits)
+                {
+                    <li>
+                        @IrishTime.Describe(edit.EditedAtUtc) — changed: <strong>@edit.ChangedFields</strong>
+                        (previously @edit.PreviousAttendanceOutcome, @edit.PreviousOverallResult)
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}

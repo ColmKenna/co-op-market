@@ -20,7 +20,9 @@ internal static class CommerceModule
         builder.AddModuleDatabase<CommerceDbContext>(CommerceDbContext.Schema, bundleName: "commerce");
         builder.Services.AddEveryMinute(async (services, cancellationToken) =>
         {
-            await services.GetRequiredService<Meetings>().ExpirePendingAsync(cancellationToken);
+            Meetings meetings = services.GetRequiredService<Meetings>();
+            await meetings.ExpirePendingAsync(cancellationToken);
+            await meetings.CheckElapsedMeetingsAsync(cancellationToken);
             await services.GetRequiredService<AlertSender<CommerceDbContext>>().DeliverAsync(cancellationToken);
         });
         return builder;

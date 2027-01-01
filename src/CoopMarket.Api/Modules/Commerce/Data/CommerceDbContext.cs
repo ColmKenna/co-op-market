@@ -15,6 +15,9 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<MeetingRequest> MeetingRequests => Set<MeetingRequest>();
     public DbSet<MeetingProductReference> MeetingProductReferences => Set<MeetingProductReference>();
     public DbSet<SalespersonCalendarEntry> SalespersonCalendarEntries => Set<SalespersonCalendarEntry>();
+    public DbSet<PostMeetingLog> PostMeetingLogs => Set<PostMeetingLog>();
+    public DbSet<PostMeetingLogEdit> PostMeetingLogEdits => Set<PostMeetingLogEdit>();
+    public DbSet<SalesOpportunity> SalesOpportunities => Set<SalesOpportunity>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -91,7 +94,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
         {
             meeting.ToTable(table =>
             {
-                table.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6)");
+                table.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6, 7, 8)");
                 table.HasCheckConstraint("CK_MeetingRequests_ValidLocation", "[LocationType] IN (1, 2)");
                 table.HasCheckConstraint("CK_MeetingRequests_ValidDuration", "[DurationMinutes] BETWEEN 15 AND 240");
                 table.HasCheckConstraint("CK_MeetingRequests_NotSelf", "[SalespersonMemberId] <> [RetailerMemberId]");
@@ -126,6 +129,38 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             entry.Property(x => x.Notes).HasMaxLength(SalespersonCalendarEntry.NotesMaxLength);
             entry.Property(x => x.Region).HasMaxLength(SalespersonCalendarEntry.RegionMaxLength);
             entry.HasIndex(x => new { x.SalespersonMemberId, x.StartUtc });
+        });
+
+        modelBuilder.Entity<PostMeetingLog>(log =>
+        {
+            log.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_PostMeetingLogs_ValidAttendance", "[AttendanceOutcome] IN (1, 2, 3)");
+                table.HasCheckConstraint("CK_PostMeetingLogs_ValidResult", "[OverallResult] IN (1, 2, 3)");
+            });
+            log.Property(x => x.Id).ValueGeneratedNever();
+            log.Property(x => x.Notes).HasMaxLength(PostMeetingLog.NotesMaxLength);
+            log.Property(x => x.ProductsDiscussedJson).HasMaxLength(PostMeetingLog.ProductsJsonMaxLength);
+            log.HasIndex(x => x.MeetingRequestId).IsUnique();
+            log.HasIndex(x => new { x.WholesalerBusinessId, x.RetailerBusinessId, x.CreatedAtUtc });
+            log.HasOne<MeetingRequest>().WithOne().HasForeignKey<PostMeetingLog>(x => x.MeetingRequestId).OnDelete(DeleteBehavior.Cascade);
+            log.HasMany(x => x.Edits).WithOne().HasForeignKey(x => x.PostMeetingLogId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PostMeetingLogEdit>(edit =>
+        {
+            edit.Property(x => x.Id).ValueGeneratedNever();
+            edit.Property(x => x.ChangedFields).HasMaxLength(PostMeetingLogEdit.ChangedFieldsMaxLength);
+            edit.Property(x => x.PreviousNotes).HasMaxLength(PostMeetingLog.NotesMaxLength);
+            edit.HasIndex(x => new { x.PostMeetingLogId, x.EditedAtUtc });
+        });
+
+        modelBuilder.Entity<SalesOpportunity>(opp =>
+        {
+            opp.ToTable(table => table.HasCheckConstraint("CK_SalesOpportunities_ValidStage", "[Stage] IN (1, 2, 3, 4, 5, 6, 7)"));
+            opp.Property(x => x.Id).ValueGeneratedNever();
+            opp.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId, x.RetailerBusinessId }).IsUnique();
+            opp.HasIndex(x => new { x.WholesalerBusinessId, x.RetailerBusinessId });
         });
 
         modelBuilder.AddOutgoingAlerts();

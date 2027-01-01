@@ -87,6 +87,31 @@ public sealed partial class CoopMarketApiClient
     public Task<ApiResult<Done>> DeleteBlockedTimeAsync(Guid id, CancellationToken cancellationToken) =>
         SendAsync(token => httpClient.DeleteAsync($"/api/v1/meetings/blocked-time/{id}", token), Nothing, cancellationToken);
 
+    public Task<ApiResult<MeetingLogViewDto>> GetMeetingLogAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<MeetingLogViewDto>(token => httpClient.GetAsync($"/api/v1/meetings/{id}/log", token), cancellationToken);
+
+    public async Task<ApiResult<string>> SaveMeetingLogAsync(
+        Guid id, SavePostMeetingLogInput input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using HttpResponseMessage response = await httpClient.PutAsJsonAsync($"/api/v1/meetings/{id}/log", input, cancellationToken);
+            string text = await response.Content.ReadAsStringAsync(cancellationToken);
+            Dictionary<string, string[]>? errors = response.StatusCode == HttpStatusCode.BadRequest && !string.IsNullOrWhiteSpace(text)
+                ? JsonSerializer.Deserialize<Problem>(text)?.Errors
+                : null;
+            return new ApiResult<string>(response.StatusCode, text, errors);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or ExecutionRejectedException)
+        {
+            return new ApiResult<string>(null, null);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ApiResult<string>(null, null);
+        }
+    }
+
     private async Task<ApiResult<string>> PostJsonRawAsync(
         string path, object body, CancellationToken cancellationToken)
     {

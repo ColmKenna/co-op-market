@@ -108,6 +108,7 @@ public sealed class RoleNavigationTests
     [InlineData(AlertKind.MeetingDeclined, "/Meetings/Index", "A former member declined a meeting request · Food club")]
     [InlineData(AlertKind.MeetingRescheduled, "/Meetings/Index", "A former member proposed a new meeting time · Food club")]
     [InlineData(AlertKind.MeetingExpired, "/Meetings/Index", "A meeting request expired · Food club")]
+    [InlineData(AlertKind.MeetingLogReminder, "/Meetings/Index", "Please log post-meeting notes · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

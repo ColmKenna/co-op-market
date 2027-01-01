@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101143600_AddSalespersonCalendar";
+    public override string LastMigrationId => "20270101143904_AddPostMeetingLogs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -314,6 +314,9 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("nvarchar(500)");
 
+                b.Property<DateTimeOffset?>("AwaitingLogSinceUtc")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<string>("CancelReason")
                     .HasMaxLength(500)
                     .HasColumnType("nvarchar(500)");
@@ -339,6 +342,9 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("LocationType")
                     .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("LogReminderSentAtUtc")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<Guid>("ProposedByMemberId")
                     .HasColumnType("uniqueidentifier");
@@ -390,7 +396,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_MeetingRequests_ValidLocation", "[LocationType] IN (1, 2)");
 
-                        t.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6)");
+                        t.HasCheckConstraint("CK_MeetingRequests_ValidStatus", "[Status] IN (1, 2, 3, 4, 5, 6, 7, 8)");
                     });
             });
 
@@ -418,6 +424,142 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MemberRoles", "commerce", t =>
                     {
                         t.HasCheckConstraint("CK_MemberRoles_ValidRole", "[Role] IN (1, 2, 3, 4)");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("AttendanceOutcome")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("MeetingRequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<bool>("OrderPlaced")
+                    .HasColumnType("bit");
+
+                b.Property<int>("OverallResult")
+                    .HasColumnType("int");
+
+                b.Property<string>("ProductsDiscussedJson")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<DateTimeOffset>("ReadOnlyAfterUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("RetailerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MeetingRequestId")
+                    .IsUnique();
+
+                b.HasIndex("WholesalerBusinessId", "RetailerBusinessId", "CreatedAtUtc");
+
+                b.ToTable("PostMeetingLogs", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_PostMeetingLogs_ValidAttendance", "[AttendanceOutcome] IN (1, 2, 3)");
+
+                        t.HasCheckConstraint("CK_PostMeetingLogs_ValidResult", "[OverallResult] IN (1, 2, 3)");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLogEdit", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ChangedFields")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<DateTimeOffset>("EditedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("EditedByMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("PostMeetingLogId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("PreviousAttendanceOutcome")
+                    .HasColumnType("int");
+
+                b.Property<string>("PreviousNotes")
+                    .HasMaxLength(4000)
+                    .HasColumnType("nvarchar(4000)");
+
+                b.Property<bool>("PreviousOrderPlaced")
+                    .HasColumnType("bit");
+
+                b.Property<int>("PreviousOverallResult")
+                    .HasColumnType("int");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PostMeetingLogId", "EditedAtUtc");
+
+                b.ToTable("PostMeetingLogEdits", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalesOpportunity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("LastActivityAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("RetailerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("Stage")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("WholesalerBusinessId", "RetailerBusinessId");
+
+                b.HasIndex("SalespersonMemberId", "WholesalerBusinessId", "RetailerBusinessId")
+                    .IsUnique();
+
+                b.ToTable("SalesOpportunities", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_SalesOpportunities_ValidStage", "[Stage] IN (1, 2, 3, 4, 5, 6, 7)");
                     });
             });
 
@@ -502,9 +644,32 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", null)
+                    .WithOne()
+                    .HasForeignKey("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", "MeetingRequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLogEdit", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", null)
+                    .WithMany("Edits")
+                    .HasForeignKey("PostMeetingLogId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingRequest", b =>
             {
                 b.Navigation("ProductReferences");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.PostMeetingLog", b =>
+            {
+                b.Navigation("Edits");
             });
 #pragma warning restore 612, 618
     }

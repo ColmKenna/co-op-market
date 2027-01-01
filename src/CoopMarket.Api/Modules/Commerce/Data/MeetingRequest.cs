@@ -11,7 +11,9 @@ internal enum MeetingStatus
     Declined = 3,
     Rescheduling = 4,
     Cancelled = 5,
-    Expired = 6
+    Expired = 6,
+    AwaitingLog = 7,
+    Completed = 8
 }
 
 /// <summary>Stored by number, so never reuse a value.</summary>
@@ -52,6 +54,8 @@ internal sealed class MeetingRequest
     public DateTimeOffset? ConfirmedAtUtc { get; set; }
     public DateTimeOffset? CancelledAtUtc { get; set; }
     public DateTimeOffset? ExpiredAtUtc { get; set; }
+    public DateTimeOffset? AwaitingLogSinceUtc { get; set; }
+    public DateTimeOffset? LogReminderSentAtUtc { get; set; }
     public byte[] Version { get; init; } = [];
     public List<MeetingProductReference> ProductReferences { get; } = [];
 }
