@@ -3,6 +3,7 @@ using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
 namespace CoopMarket.Api.Modules.Commerce;
@@ -33,7 +34,66 @@ internal sealed record MeetingSummaryDto(
     string? CancelReason,
     string? DeclineReason,
     DateTimeOffset CreatedAtUtc,
-    MeetingProductRefDto[] ProductReferences);
+    MeetingProductRefDto[] ProductReferences,
+    string Region = "",
+    int RetailerColorIndex = 0,
+    bool HasScheduleConflict = false,
+    MeetingConflictDto[]? ConflictingMeetings = null);
+
+internal sealed record CalendarEntryDto(
+    Guid Id,
+    CalendarEntryKind Kind,
+    string Title,
+    string? Notes,
+    DateTimeOffset StartUtc,
+    int DurationMinutes,
+    Guid? WholesalerBusinessId,
+    string? WholesalerName,
+    Guid? RelatedMeetingId,
+    string? Region,
+    bool IsCompleted);
+
+internal sealed record TerritoryGroupDto(
+    string Region,
+    DateOnly WeekStart,
+    int MeetingCount,
+    Guid[] MeetingIds);
+
+internal sealed record CalendarMeetingItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    Guid RetailerBusinessId,
+    string RetailerName,
+    string RetailerPlace,
+    string Region,
+    int RetailerColorIndex,
+    DateTimeOffset ProposedStartUtc,
+    int DurationMinutes,
+    MeetingLocationType LocationType,
+    string Agenda,
+    MeetingStatus Status,
+    bool ProposedByOther,
+    bool HasScheduleConflict,
+    bool IsTerritoryGroup,
+    DateOnly Day);
+
+internal sealed record SalespersonCalendarDto(
+    string View,
+    DateOnly AnchorDate,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    string? RegionFilter,
+    string[] AvailableRegions,
+    CalendarMeetingItemDto[] Meetings,
+    CalendarEntryDto[] Entries,
+    TerritoryGroupDto[] TerritoryGroups);
+
+internal sealed record CreateBlockedTimeInput(
+    string? Title,
+    DateTimeOffset? StartUtc,
+    int DurationMinutes,
+    string? Notes = null);
 
 internal sealed record MeetingsViewDto(
     MeetingSummaryDto[] Items,
@@ -145,12 +205,36 @@ internal sealed class Meetings(
         Dictionary<Guid, string> salespersonNames = await members.FindNamesAsync(salespersonIds, token);
         Dictionary<Guid, bool> availability = await catalogue.FindProductAvailabilityAsync(productIds, token);
 
+        var confirmed = isSalesperson
+            ? rows.Where(m => m.Status == MeetingStatus.Confirmed)
+                .Select(m => new { m.Id, m.WholesalerBusinessId, m.RetailerBusinessId, m.ProposedStartUtc, m.DurationMinutes })
+                .ToArray()
+            : [];
+
         MeetingSummaryDto[] items =
         [
             .. rows.Select(m =>
             {
                 var wholesaler = businesses.GetValueOrDefault(m.WholesalerBusinessId);
                 var retailer = businesses.GetValueOrDefault(m.RetailerBusinessId);
+                string retailerPlace = retailer?.Place ?? "";
+                bool proposedByOther = m.ProposedByMemberId != memberId;
+                MeetingConflictDto[]? conflicts = null;
+                if (isSalesperson && (m.Status == MeetingStatus.Pending || (m.Status == MeetingStatus.Rescheduling && proposedByOther)))
+                {
+                    DateTimeOffset end = m.ProposedStartUtc.AddMinutes(m.DurationMinutes);
+                    var hits = confirmed
+                        .Where(c => c.Id != m.Id && c.ProposedStartUtc < end && c.ProposedStartUtc.AddMinutes(c.DurationMinutes) > m.ProposedStartUtc)
+                        .Select(c => new MeetingConflictDto(
+                            c.Id,
+                            businesses.GetValueOrDefault(c.WholesalerBusinessId)?.Name ?? "Wholesaler",
+                            businesses.GetValueOrDefault(c.RetailerBusinessId)?.Name ?? "Retailer",
+                            c.ProposedStartUtc,
+                            c.DurationMinutes))
+                        .ToArray();
+                    if (hits.Length > 0)
+                        conflicts = hits;
+                }
                 return new MeetingSummaryDto(
                     m.Id,
                     m.SalespersonMemberId,
@@ -159,21 +243,25 @@ internal sealed class Meetings(
                     wholesaler?.Name ?? "Wholesaler",
                     m.RetailerBusinessId,
                     retailer?.Name ?? "Retailer",
-                    retailer?.Place ?? "",
+                    retailerPlace,
                     m.ProposedStartUtc,
                     m.DurationMinutes,
                     m.LocationType,
                     m.Agenda,
                     m.Status,
                     m.RescheduleRoundCount,
-                    m.ProposedByMemberId != memberId,
+                    proposedByOther,
                     m.CancelReason,
                     m.DeclineReason,
                     m.CreatedAtUtc,
                     [.. m.ProductReferences.OrderBy(p => p.Position)
                         .Select(p => new MeetingProductRefDto(
                             p.ProductId, p.ProductName, p.ImageId, p.RetailerUnitPrice,
-                            availability.GetValueOrDefault(p.ProductId)))]);
+                            availability.GetValueOrDefault(p.ProductId)))],
+                    RegionOf(retailerPlace),
+                    RetailerColorIndex(m.RetailerBusinessId),
+                    conflicts is { Length: > 0 },
+                    conflicts);
             })
         ];
 
@@ -589,6 +677,231 @@ internal sealed class Meetings(
             }
         }
         await db.SaveChangesAsync(token);
+    }
+
+    public async Task<SalespersonCalendarDto> GetCalendarAsync(
+        Guid salespersonMemberId, string? view, DateOnly? date, string? region, CancellationToken token)
+    {
+        bool isMonth = string.Equals(view, "month", StringComparison.OrdinalIgnoreCase);
+        string normalizedView = isMonth ? "month" : "week";
+        DateOnly anchor = date ?? Ireland.Today(clock);
+        DateOnly startDate = isMonth
+            ? new DateOnly(anchor.Year, anchor.Month, 1)
+            : StartOfIsoWeek(anchor);
+        DateOnly endDate = isMonth
+            ? startDate.AddMonths(1).AddDays(-1)
+            : startDate.AddDays(6);
+
+        DateTimeOffset windowStart = Ireland.StartOf(startDate);
+        DateTimeOffset windowEnd = Ireland.StartOf(endDate.AddDays(1));
+
+        MeetingStatus[] visibleStatuses =
+        [
+            MeetingStatus.Pending,
+            MeetingStatus.Rescheduling,
+            MeetingStatus.Confirmed
+        ];
+        MeetingRequest[] rows = await db.MeetingRequests.AsNoTracking()
+            .Where(m => m.SalespersonMemberId == salespersonMemberId
+                        && visibleStatuses.Contains(m.Status)
+                        && m.ProposedStartUtc >= windowStart
+                        && m.ProposedStartUtc < windowEnd)
+            .OrderBy(m => m.ProposedStartUtc)
+            .ThenBy(m => m.Id)
+            .ToArrayAsync(token);
+
+        SalespersonCalendarEntry[] entryRows = await db.SalespersonCalendarEntries.AsNoTracking()
+            .Where(e => e.SalespersonMemberId == salespersonMemberId
+                        && e.StartUtc >= windowStart
+                        && e.StartUtc < windowEnd)
+            .OrderBy(e => e.StartUtc)
+            .ThenBy(e => e.Id)
+            .ToArrayAsync(token);
+
+        Guid[] businessIds =
+        [
+            .. rows.SelectMany(m => new[] { m.WholesalerBusinessId, m.RetailerBusinessId })
+                .Concat(entryRows.Where(e => e.WholesalerBusinessId.HasValue).Select(e => e.WholesalerBusinessId!.Value))
+                .Distinct()
+        ];
+        var businesses = businessIds.Length == 0
+            ? []
+            : await db.Businesses.AsNoTracking()
+                .Where(b => businessIds.Contains(b.Id))
+                .Select(b => new { b.Id, b.Name, b.Place })
+                .ToDictionaryAsync(b => b.Id, token);
+
+        var mapped = rows.Select(m =>
+        {
+            var wholesaler = businesses.GetValueOrDefault(m.WholesalerBusinessId);
+            var retailer = businesses.GetValueOrDefault(m.RetailerBusinessId);
+            string retailerPlace = retailer?.Place ?? "";
+            return new
+            {
+                Meeting = m,
+                WholesalerName = wholesaler?.Name ?? "Wholesaler",
+                RetailerName = retailer?.Name ?? "Retailer",
+                RetailerPlace = retailerPlace,
+                Region = RegionOf(retailerPlace),
+                Day = Ireland.Day(m.ProposedStartUtc)
+            };
+        }).ToArray();
+
+        string[] availableRegions =
+        [
+            .. mapped.Select(x => x.Region)
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase)
+        ];
+
+        string? normalizedRegion = string.IsNullOrWhiteSpace(region) ? null : region.Trim();
+        var filtered = normalizedRegion is null
+            ? mapped
+            : [.. mapped.Where(x =>
+                string.Equals(x.Region, normalizedRegion, StringComparison.OrdinalIgnoreCase) ||
+                x.RetailerPlace.Contains(normalizedRegion, StringComparison.OrdinalIgnoreCase))];
+
+        var confirmedRows = mapped.Where(x => x.Meeting.Status == MeetingStatus.Confirmed).ToArray();
+        TerritoryGroupDto[] territoryGroups =
+        [
+            .. filtered
+                .Where(x => x.Meeting.Status == MeetingStatus.Confirmed && !string.IsNullOrWhiteSpace(x.Region))
+                .GroupBy(x => (Week: StartOfIsoWeek(x.Day), Region: x.Region))
+                .Where(g => g.Count() >= 2)
+                .OrderBy(g => g.Key.Week)
+                .ThenBy(g => g.Key.Region, StringComparer.OrdinalIgnoreCase)
+                .Select(g => new TerritoryGroupDto(
+                    g.Key.Region,
+                    g.Key.Week,
+                    g.Count(),
+                    [.. g.Select(x => x.Meeting.Id)]))
+        ];
+        HashSet<Guid> territoryMeetingIds = [.. territoryGroups.SelectMany(g => g.MeetingIds)];
+
+        CalendarMeetingItemDto[] meetings =
+        [
+            .. filtered.Select(x =>
+            {
+                bool proposedByOther = x.Meeting.ProposedByMemberId != salespersonMemberId;
+                DateTimeOffset end = x.Meeting.ProposedStartUtc.AddMinutes(x.Meeting.DurationMinutes);
+                bool hasConflict = (x.Meeting.Status == MeetingStatus.Pending || (x.Meeting.Status == MeetingStatus.Rescheduling && proposedByOther)) &&
+                    confirmedRows.Any(c => c.Meeting.Id != x.Meeting.Id &&
+                                           c.Meeting.ProposedStartUtc < end &&
+                                           c.Meeting.ProposedStartUtc.AddMinutes(c.Meeting.DurationMinutes) > x.Meeting.ProposedStartUtc);
+                return new CalendarMeetingItemDto(
+                    x.Meeting.Id,
+                    x.Meeting.WholesalerBusinessId,
+                    x.WholesalerName,
+                    x.Meeting.RetailerBusinessId,
+                    x.RetailerName,
+                    x.RetailerPlace,
+                    x.Region,
+                    RetailerColorIndex(x.Meeting.RetailerBusinessId),
+                    x.Meeting.ProposedStartUtc,
+                    x.Meeting.DurationMinutes,
+                    x.Meeting.LocationType,
+                    x.Meeting.Agenda,
+                    x.Meeting.Status,
+                    proposedByOther,
+                    hasConflict,
+                    territoryMeetingIds.Contains(x.Meeting.Id),
+                    x.Day);
+            })
+        ];
+
+        CalendarEntryDto[] entries =
+        [
+            .. entryRows.Select(e => new CalendarEntryDto(
+                e.Id,
+                e.Kind,
+                e.Title,
+                e.Notes,
+                e.StartUtc,
+                e.DurationMinutes,
+                e.WholesalerBusinessId,
+                e.WholesalerBusinessId is { } wid ? businesses.GetValueOrDefault(wid)?.Name : null,
+                e.RelatedMeetingId,
+                e.Region,
+                e.IsCompleted))
+        ];
+
+        return new SalespersonCalendarDto(
+            normalizedView,
+            anchor,
+            startDate,
+            endDate,
+            normalizedRegion,
+            availableRegions,
+            meetings,
+            entries,
+            territoryGroups);
+    }
+
+    public async Task<IResult> CreateBlockedTimeAsync(
+        Guid salespersonMemberId, CreateBlockedTimeInput input, CancellationToken token)
+    {
+        Dictionary<string, string[]> errors = [];
+        string? title = string.IsNullOrWhiteSpace(input.Title) ? null : input.Title.Trim();
+        if (title is null || title.Length > SalespersonCalendarEntry.TitleMaxLength)
+            errors["title"] = [$"Enter a title of up to {SalespersonCalendarEntry.TitleMaxLength} characters."];
+        if (input.StartUtc is null)
+            errors["startUtc"] = ["Choose a date and time."];
+        if (input.DurationMinutes is < SalespersonCalendarEntry.MinDurationMinutes or > SalespersonCalendarEntry.MaxDurationMinutes)
+            errors["durationMinutes"] = [$"Choose a duration between {SalespersonCalendarEntry.MinDurationMinutes} and {SalespersonCalendarEntry.MaxDurationMinutes} minutes."];
+        string? notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+        if (notes?.Length > SalespersonCalendarEntry.NotesMaxLength)
+            errors["notes"] = [$"Use up to {SalespersonCalendarEntry.NotesMaxLength} characters."];
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        var entry = new SalespersonCalendarEntry
+        {
+            Id = Guid.NewGuid(),
+            SalespersonMemberId = salespersonMemberId,
+            Kind = CalendarEntryKind.BlockedTime,
+            Title = title!,
+            Notes = notes,
+            StartUtc = input.StartUtc!.Value,
+            DurationMinutes = input.DurationMinutes,
+            CreatedAtUtc = clock.GetUtcNow()
+        };
+        db.SalespersonCalendarEntries.Add(entry);
+        await db.SaveChangesAsync(token);
+        return Results.Created($"/api/v1/meetings/blocked-time/{entry.Id}", new { id = entry.Id });
+    }
+
+    public async Task<IResult> DeleteBlockedTimeAsync(Guid id, Guid salespersonMemberId, CancellationToken token)
+    {
+        SalespersonCalendarEntry? entry = await db.SalespersonCalendarEntries.SingleOrDefaultAsync(e => e.Id == id, token);
+        if (entry is null)
+            return Results.NotFound();
+        if (entry.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+
+        db.SalespersonCalendarEntries.Remove(entry);
+        await db.SaveChangesAsync(token);
+        return Results.NoContent();
+    }
+
+    internal static string RegionOf(string place)
+    {
+        if (string.IsNullOrWhiteSpace(place))
+            return "";
+        var (_, county) = DeliveryEndpoints.SplitPlace(place);
+        return county ?? place.Trim();
+    }
+
+    internal static int RetailerColorIndex(Guid retailerBusinessId)
+    {
+        int raw = BitConverter.ToInt32(retailerBusinessId.ToByteArray(), 0);
+        return ((raw % 8) + 8) % 8;
+    }
+
+    private static DateOnly StartOfIsoWeek(DateOnly date)
+    {
+        int diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        return date.AddDays(-diff);
     }
 
     internal async Task<MeetingConflictDto[]> FindConfirmedConflictsAsync(

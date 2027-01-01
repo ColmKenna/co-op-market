@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101120139_AddMeetingRequests";
+    public override string LastMigrationId => "20270101143600_AddSalespersonCalendar";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -418,6 +418,60 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("MemberRoles", "commerce", t =>
                     {
                         t.HasCheckConstraint("CK_MemberRoles_ValidRole", "[Role] IN (1, 2, 3, 4)");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.SalespersonCalendarEntry", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<int>("DurationMinutes")
+                    .HasColumnType("int");
+
+                b.Property<bool>("IsCompleted")
+                    .HasColumnType("bit");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("int");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(500)
+                    .HasColumnType("nvarchar(500)");
+
+                b.Property<string>("Region")
+                    .HasMaxLength(80)
+                    .HasColumnType("nvarchar(80)");
+
+                b.Property<Guid?>("RelatedMeetingId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("StartUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<Guid?>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SalespersonMemberId", "StartUtc");
+
+                b.ToTable("SalespersonCalendarEntries", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_SalespersonCalendarEntries_ValidDuration", "[DurationMinutes] BETWEEN 15 AND 720");
+
+                        t.HasCheckConstraint("CK_SalespersonCalendarEntries_ValidKind", "[Kind] IN (1, 2)");
                     });
             });
 

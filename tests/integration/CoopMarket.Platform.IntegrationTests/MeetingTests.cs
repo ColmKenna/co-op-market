@@ -237,6 +237,128 @@ public sealed class MeetingTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
         Assert.True((await AlertsAsync(Carol)).Count(a => Read(a).Item1 == "MeetingExpired") >= 2);
     }
 
+    [Fact]
+    public async Task Should_ConsolidateSalespersonCalendar_FlagTerritoryGroups_FilterByRegion_AndManageBlockedTime()
+    {
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+
+        // Seed a 2nd retailer in Cork and a 3rd retailer in Dublin, and a 2nd wholesaler for Carol.
+        Guid corkRetailer2 = Guid.NewGuid();
+        Guid corkRetailer2Owner = Guid.NewGuid();
+        Guid dublinRetailer = Guid.NewGuid();
+        Guid dublinRetailerOwner = Guid.NewGuid();
+        Guid carolMemberId = await MemberIdAsync(Carol);
+        Guid wholesaler2 = Guid.NewGuid();
+        Guid wholesaler2Owner = Guid.NewGuid();
+        DateTimeOffset now = Clock.GetUtcNow();
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            db.Businesses.AddRange(
+                new Business
+                {
+                    Id = corkRetailer2, OwnerMemberId = corkRetailer2Owner, Name = "Bantry Grocer",
+                    ContactEmail = "bantry@example.ie", IsNotVatRegistered = true, AddressLine1 = "1 Quay",
+                    Place = "Bantry, Co. Cork", Phone = "027 555 0100", IsComplete = true, CreatedAtUtc = now, UpdatedAtUtc = now
+                },
+                new Business
+                {
+                    Id = dublinRetailer, OwnerMemberId = dublinRetailerOwner, Name = "Liffey Mart",
+                    ContactEmail = "liffey@example.ie", IsNotVatRegistered = true, AddressLine1 = "10 Eden Quay",
+                    Place = "Dublin, Co. Dublin", Phone = "01 555 0100", IsComplete = true, CreatedAtUtc = now, UpdatedAtUtc = now
+                },
+                new Business
+                {
+                    Id = wholesaler2, OwnerMemberId = wholesaler2Owner, Name = "Atlantic Foods",
+                    ContactEmail = "atlantic@example.ie", IsNotVatRegistered = true, AddressLine1 = "5 Pier",
+                    Place = "Galway, Co. Galway", Phone = "091 555 0100", IsComplete = true, CreatedAtUtc = now, UpdatedAtUtc = now
+                });
+            db.Affiliations.Add(new Affiliation
+            {
+                Id = Guid.NewGuid(), BusinessId = wholesaler2, WholesalerMemberId = wholesaler2Owner,
+                SalespersonMemberId = carolMemberId, Status = AffiliationStatus.Accepted,
+                RequestedAtUtc = now, DecidedAtUtc = now
+            });
+            DateTimeOffset monday = now.AddDays(7);
+            int toMonday = ((int)monday.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+            DateTimeOffset weekStart = monday.AddDays(-toMonday).Date.AddHours(10);
+            Guid bobMemberId = db.Businesses.Where(b => b.Id == _retailerId).Select(b => b.OwnerMemberId).Single();
+
+            db.MeetingRequests.AddRange(
+                new MeetingRequest
+                {
+                    Id = Guid.NewGuid(), SalespersonMemberId = carolMemberId, WholesalerBusinessId = _wholesalerId,
+                    RetailerBusinessId = _retailerId, RetailerMemberId = bobMemberId,
+                    ProposedStartUtc = weekStart, DurationMinutes = 60, LocationType = MeetingLocationType.InPerson,
+                    Agenda = "Cork 1", Status = MeetingStatus.Confirmed, ProposedByMemberId = carolMemberId,
+                    CreatedAtUtc = now, UpdatedAtUtc = now, ConfirmedAtUtc = now
+                },
+                new MeetingRequest
+                {
+                    Id = Guid.NewGuid(), SalespersonMemberId = carolMemberId, WholesalerBusinessId = wholesaler2,
+                    RetailerBusinessId = corkRetailer2, RetailerMemberId = corkRetailer2Owner,
+                    ProposedStartUtc = weekStart.AddDays(1), DurationMinutes = 45, LocationType = MeetingLocationType.InPerson,
+                    Agenda = "Cork 2", Status = MeetingStatus.Confirmed, ProposedByMemberId = carolMemberId,
+                    CreatedAtUtc = now, UpdatedAtUtc = now, ConfirmedAtUtc = now
+                },
+                new MeetingRequest
+                {
+                    Id = Guid.NewGuid(), SalespersonMemberId = carolMemberId, WholesalerBusinessId = wholesaler2,
+                    RetailerBusinessId = dublinRetailer, RetailerMemberId = dublinRetailerOwner,
+                    ProposedStartUtc = weekStart.AddDays(2), DurationMinutes = 30, LocationType = MeetingLocationType.Virtual,
+                    Agenda = "Dublin 1", Status = MeetingStatus.Confirmed, ProposedByMemberId = carolMemberId,
+                    CreatedAtUtc = now, UpdatedAtUtc = now, ConfirmedAtUtc = now
+                });
+            return db.SaveChangesAsync();
+        });
+
+        DateTimeOffset targetDay = now.AddDays(7);
+        int delta = ((int)targetDay.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        string weekDate = DateOnly.FromDateTime(targetDay.AddDays(-delta).Date).ToString("yyyy-MM-dd");
+
+        SwitchTo(Carol, "Salesperson");
+        // Blocked time create -> appears in calendar -> delete.
+        using HttpResponseMessage createdBlock = await Carol.PostAsJsonAsync($"{MeetingsPath}/blocked-time", new
+        {
+            title = "Admin focus",
+            startUtc = targetDay.AddDays(-delta).Date.AddHours(14),
+            durationMinutes = 60,
+            notes = "Monthly report"
+        });
+        Assert.Equal(HttpStatusCode.Created, createdBlock.StatusCode);
+        Guid blockId = (await createdBlock.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        JsonElement weekCal = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/calendar?view=week&date={weekDate}");
+        Assert.Equal(3, weekCal.GetProperty("meetings").GetArrayLength());
+        Assert.Single(weekCal.GetProperty("entries").EnumerateArray(), e => e.GetProperty("id").GetGuid() == blockId);
+        var corkGroup = Assert.Single(weekCal.GetProperty("territoryGroups").EnumerateArray());
+        Assert.Equal("Cork", corkGroup.GetProperty("region").GetString());
+        Assert.Equal(2, corkGroup.GetProperty("meetingCount").GetInt32());
+
+        // Region filter returns only Dublin meeting.
+        JsonElement dublinCal = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/calendar?view=week&date={weekDate}&region=Dublin");
+        var onlyDublin = Assert.Single(dublinCal.GetProperty("meetings").EnumerateArray());
+        Assert.Equal("Liffey Mart", onlyDublin.GetProperty("retailerName").GetString());
+
+        // Reschedule conflict detection: Retailer proposes time overlapping Cork 1 -> hasScheduleConflict & accept 409 without confirmConflict.
+        Guid rescheduleId = await SendMeetingAsync(targetDay.AddDays(15), "Conflict check", []);
+        SwitchTo(Bob, "Retailer");
+        using HttpResponseMessage rs = await Bob.PostAsJsonAsync($"{MeetingsPath}/{rescheduleId}/reschedule", new
+        {
+            proposedStartUtc = targetDay.AddDays(-delta).Date.AddHours(10).AddMinutes(15),
+            durationMinutes = 30
+        });
+        Assert.Equal(HttpStatusCode.OK, rs.StatusCode);
+        SwitchTo(Carol, "Salesperson");
+        JsonElement list = await Carol.GetFromJsonAsync<JsonElement>(MeetingsPath);
+        JsonElement flagged = list.GetProperty("items").EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == rescheduleId);
+        Assert.True(flagged.GetProperty("hasScheduleConflict").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Carol.PostAsJsonAsync($"{MeetingsPath}/{rescheduleId}/accept", new { })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Carol.PostAsJsonAsync($"{MeetingsPath}/{rescheduleId}/accept", new { confirmConflict = true })));
+
+        // Delete blocked time.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Carol.DeleteAsync($"{MeetingsPath}/blocked-time/{blockId}")));
+    }
+
     private async Task<Guid> SendMeetingAsync(DateTimeOffset start, string agenda, Guid[] productIds)
     {
         SwitchTo(Carol, "Salesperson");

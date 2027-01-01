@@ -1,0 +1,162 @@
+@page "/meetings/calendar"
+@model CoopMarket.Web.Pages.Meetings.CalendarModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Salesperson calendar";
+    ViewData["HasForm"] = true;
+}
+<p><a asp-page="/Meetings/Index">Back to meeting requests</a></p>
+<h1>Calendar</h1>
+
+@if (TempData["CalendarStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+@if (TempData["CalendarError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+@if (Model.Calendar is not { } cal)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card">
+        <div class="actions">
+            <a class="btn @(Model.NormalizedView == "week" ? "btn-primary" : "btn-secondary")"
+               asp-page="/Meetings/Calendar" asp-route-view="week"
+               asp-route-date="@cal.AnchorDate.ToString("yyyy-MM-dd")" asp-route-region="@cal.RegionFilter">Week view</a>
+            <a class="btn @(Model.NormalizedView == "month" ? "btn-primary" : "btn-secondary")"
+               asp-page="/Meetings/Calendar" asp-route-view="month"
+               asp-route-date="@cal.AnchorDate.ToString("yyyy-MM-dd")" asp-route-region="@cal.RegionFilter">Month view</a>
+            <a class="btn btn-secondary" asp-page="/Meetings/Calendar" asp-route-view="@Model.NormalizedView"
+               asp-route-date="@Model.PreviousDate.ToString("yyyy-MM-dd")" asp-route-region="@cal.RegionFilter">Previous</a>
+            <a class="btn btn-secondary" asp-page="/Meetings/Calendar" asp-route-view="@Model.NormalizedView"
+               asp-route-date="@Model.NextDate.ToString("yyyy-MM-dd")" asp-route-region="@cal.RegionFilter">Next</a>
+        </div>
+        <p><strong>@cal.StartDate.ToString("d MMM yyyy") – @cal.EndDate.ToString("d MMM yyyy")</strong></p>
+        <form method="get" class="actions">
+            <input type="hidden" name="view" value="@Model.NormalizedView" />
+            <input type="hidden" name="date" value="@cal.AnchorDate.ToString("yyyy-MM-dd")" />
+            <label for="region-filter">Region</label>
+            <select id="region-filter" name="region">
+                <option value="">All regions</option>
+                @foreach (string reg in cal.AvailableRegions)
+                {
+                    <option value="@reg" selected="@(string.Equals(reg, cal.RegionFilter, StringComparison.OrdinalIgnoreCase))">@reg</option>
+                }
+            </select>
+            <button type="submit" class="btn btn-secondary">Filter region</button>
+        </form>
+    </section>
+
+    @if (Model.NormalizedView == "week" && cal.TerritoryGroups.Length > 0)
+    {
+        <section class="card" aria-labelledby="territory-heading">
+            <h2 id="territory-heading">Territory groups</h2>
+            <ul>
+                @foreach (var tg in cal.TerritoryGroups)
+                {
+                    <li>
+                        <span class="territory-group-badge">Territory Group</span>
+                        <strong>@tg.Region</strong> — @tg.MeetingCount confirmed meetings week of @tg.WeekStart.ToString("d MMM yyyy")
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    <section class="card" aria-labelledby="schedule-heading">
+        <h2 id="schedule-heading">Schedule (@(Model.NormalizedView == "week" ? "Week" : "Month"))</h2>
+        @if (cal.Meetings.Length == 0 && cal.Entries.Length == 0)
+        {
+            <p>No meetings or blocked time in this period.</p>
+        }
+        else
+        {
+            <div class="cal-grid">
+                @foreach (var day in cal.Meetings.Select(m => m.Day)
+                    .Concat(cal.Entries.Select(e => IrishTime.ToIrishDate(e.StartUtc)))
+                    .Distinct()
+                    .Order())
+                {
+                    <div class="cal-day">
+                        <h3>@day.ToString("ddd d MMM")</h3>
+                        @foreach (var m in cal.Meetings.Where(x => x.Day == day))
+                        {
+                            bool isConfirmed = m.Status == MeetingStatus.Confirmed;
+                            string entryClass = isConfirmed
+                                ? $"cal-entry cal-entry--confirmed cal-retailer-{m.RetailerColorIndex}"
+                                : "cal-entry cal-entry--pending";
+                            <div class="@entryClass" id="cal-meeting-@m.Id">
+                                <strong>@m.RetailerName</strong> · <span class="badge">@m.Status</span>
+                                <div>@m.WholesalerName · @m.Region</div>
+                                <div>@IrishTime.Describe(m.ProposedStartUtc) (@m.DurationMinutes min)</div>
+                                @if (m.IsTerritoryGroup && Model.NormalizedView == "week")
+                                {
+                                    <span class="territory-group-badge">Territory Group</span>
+                                }
+                                @if (m.HasScheduleConflict)
+                                {
+                                    <div class="alert alert-error" role="alert">Conflict with confirmed meeting</div>
+                                }
+                            </div>
+                        }
+                        @foreach (var entry in cal.Entries.Where(e => IrishTime.ToIrishDate(e.StartUtc) == day))
+                        {
+                            <div class="cal-entry cal-entry--blocked" id="cal-entry-@entry.Id">
+                                <strong>@(entry.Kind == CalendarEntryKind.BlockedTime ? "Blocked Time" : "Follow-up"): @entry.Title</strong>
+                                <div>@IrishTime.Describe(entry.StartUtc) (@entry.DurationMinutes min)</div>
+                                @if (entry.Notes is { Length: > 0 } notes)
+                                {
+                                    <div class="hint">@notes</div>
+                                }
+                                @if (entry.Kind == CalendarEntryKind.BlockedTime)
+                                {
+                                    <form method="post" asp-page-handler="DeleteBlock">
+                                        <input type="hidden" name="id" value="@entry.Id" />
+                                        <button type="submit" class="btn btn-secondary">Remove</button>
+                                    </form>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="card" aria-labelledby="blocked-time-heading">
+        <h2 id="blocked-time-heading">Reserve blocked time</h2>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Block" class="form-stack">
+            <div class="field-grid">
+                <div class="field">
+                    <label asp-for="BlockTitle">Title</label>
+                    <input asp-for="BlockTitle" type="text" maxlength="160" required aria-describedby="block-title-error" />
+                    <span id="block-title-error" asp-validation-for="BlockTitle" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="BlockStart">Date and time</label>
+                    <input asp-for="BlockStart" type="datetime-local"
+                           value="@(Model.BlockStart ?? Model.DefaultBlockStart.ToString("yyyy-MM-ddTHH:mm"))"
+                           required aria-describedby="block-start-error" />
+                    <span id="block-start-error" asp-validation-for="BlockStart" role="alert"></span>
+                </div>
+                <div class="field">
+                    <label asp-for="BlockDurationMinutes">Duration (minutes)</label>
+                    <input asp-for="BlockDurationMinutes" type="number" min="15" max="720" required aria-describedby="block-duration-error" />
+                    <span id="block-duration-error" asp-validation-for="BlockDurationMinutes" role="alert"></span>
+                </div>
+            </div>
+            <div class="field">
+                <label asp-for="BlockNotes">Notes (optional)</label>
+                <textarea asp-for="BlockNotes" rows="2" maxlength="500" aria-describedby="block-notes-error"></textarea>
+                <span id="block-notes-error" asp-validation-for="BlockNotes" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Add blocked time</button>
+        </form>
+    </section>
+}

@@ -6,6 +6,10 @@
     ViewData["HasForm"] = true;
 }
 <h1>Meetings</h1>
+@if (Model.ActiveRole == CommerceRole.Salesperson)
+{
+    <p><a class="btn btn-secondary" asp-page="/Meetings/Calendar">View calendar</a></p>
+}
 
 @if (TempData["MeetingStatus"] is string status)
 {
@@ -324,8 +328,21 @@ else
                     }
                     @if (meeting.Status == MeetingStatus.Rescheduling && meeting.ProposedByOther)
                     {
+                        @if (meeting.HasScheduleConflict)
+                        {
+                            <div class="alert alert-error" role="alert">
+                                <strong>Schedule conflict:</strong> This proposed time overlaps an existing confirmed meeting on your calendar.
+                            </div>
+                        }
                         <form method="post" asp-page-handler="Accept" class="actions">
                             <input type="hidden" name="id" value="@meeting.Id" />
+                            @if (meeting.HasScheduleConflict)
+                            {
+                                <label class="checkbox-row">
+                                    <input type="checkbox" name="confirmConflict" value="true" required asp-validation-aria="false" />
+                                    Confirm overlap
+                                </label>
+                            }
                             <button type="submit" class="btn btn-primary">Accept proposed time</button>
                         </form>
                         <form method="post" asp-page-handler="Reschedule" class="actions">

@@ -7,8 +7,11 @@ internal static class IrishTime
     private static readonly TimeZoneInfo Ireland = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
 
     /// <summary>Today's date in Ireland, where every member is.</summary>
-    public static DateOnly Today(TimeProvider clock) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), Ireland).DateTime);
+    public static DateOnly Today(TimeProvider clock) => ToIrishDate(clock.GetUtcNow());
+
+    /// <summary>The date in Ireland corresponding to a UTC or offset timestamp.</summary>
+    public static DateOnly ToIrishDate(DateTimeOffset time) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time, Ireland).DateTime);
 
     /// <summary>HTML date input format (yyyy-MM-dd).</summary>
     public static string ToHtmlDate(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

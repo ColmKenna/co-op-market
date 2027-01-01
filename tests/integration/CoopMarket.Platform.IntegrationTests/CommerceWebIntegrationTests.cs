@@ -1296,6 +1296,49 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderSalespersonCalendarWeekMonthTerritoryGroupsAndBlockedTime()
+    {
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                ["/api/v1/meetings/calendar"] = (HttpStatusCode.OK, """
+                    {"view":"week","anchorDate":"2027-01-04","startDate":"2027-01-04","endDate":"2027-01-10",
+                     "regionFilter":null,"availableRegions":["Cork","Dublin"],
+                     "meetings":[
+                       {"id":"11111111-1111-1111-1111-111111111111","wholesalerBusinessId":"22222222-2222-2222-2222-222222222222",
+                        "wholesalerName":"Emerald Growers","retailerBusinessId":"33333333-3333-3333-3333-333333333333",
+                        "retailerName":"Cobh Shop","retailerPlace":"Cobh, Co. Cork","region":"Cork","retailerColorIndex":1,
+                        "proposedStartUtc":"2027-01-05T10:00:00Z","durationMinutes":30,"locationType":"InPerson",
+                        "agenda":"Pitch 1","status":"Confirmed","proposedByOther":false,"hasScheduleConflict":false,
+                        "isTerritoryGroup":true,"day":"2027-01-05"},
+                       {"id":"44444444-4444-4444-4444-444444444444","wholesalerBusinessId":"22222222-2222-2222-2222-222222222222",
+                        "wholesalerName":"Emerald Growers","retailerBusinessId":"55555555-5555-5555-5555-555555555555",
+                        "retailerName":"Midleton Mart","retailerPlace":"Midleton, Co. Cork","region":"Cork","retailerColorIndex":2,
+                        "proposedStartUtc":"2027-01-06T10:00:00Z","durationMinutes":45,"locationType":"InPerson",
+                        "agenda":"Pitch 2","status":"Pending","proposedByOther":false,"hasScheduleConflict":false,
+                        "isTerritoryGroup":false,"day":"2027-01-06"}
+                     ],
+                     "entries":[
+                       {"id":"66666666-6666-6666-6666-666666666666","kind":"BlockedTime","title":"Admin block",
+                        "notes":"Reports","startUtc":"2027-01-05T14:00:00Z","durationMinutes":60,"wholesalerBusinessId":null,
+                        "wholesalerName":null,"relatedMeetingId":null,"region":null,"isCompleted":false}
+                     ],
+                     "territoryGroups":[
+                       {"region":"Cork","weekStart":"2027-01-04","meetingCount":2,"meetingIds":["11111111-1111-1111-1111-111111111111"]}
+                     ]}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync("/meetings/calendar?view=week&date=2027-01-04");
+        foreach (string text in new[] { "Territory Group", "cal-entry--confirmed", "cal-entry--pending", "Admin block", "Reserve blocked time", "Emerald Growers", "Midleton Mart" })
+            Assert.Contains(text, html);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

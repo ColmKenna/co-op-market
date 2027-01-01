@@ -14,6 +14,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<Affiliation> Affiliations => Set<Affiliation>();
     public DbSet<MeetingRequest> MeetingRequests => Set<MeetingRequest>();
     public DbSet<MeetingProductReference> MeetingProductReferences => Set<MeetingProductReference>();
+    public DbSet<SalespersonCalendarEntry> SalespersonCalendarEntries => Set<SalespersonCalendarEntry>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -111,6 +112,20 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             reference.HasKey(x => new { x.MeetingRequestId, x.ProductId });
             reference.Property(x => x.ProductName).HasMaxLength(MeetingProductReference.NameMaxLength);
             reference.Property(x => x.RetailerUnitPrice).HasPrecision(12, 2);
+        });
+
+        modelBuilder.Entity<SalespersonCalendarEntry>(entry =>
+        {
+            entry.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_SalespersonCalendarEntries_ValidKind", "[Kind] IN (1, 2)");
+                table.HasCheckConstraint("CK_SalespersonCalendarEntries_ValidDuration", "[DurationMinutes] BETWEEN 15 AND 720");
+            });
+            entry.Property(x => x.Id).ValueGeneratedNever();
+            entry.Property(x => x.Title).HasMaxLength(SalespersonCalendarEntry.TitleMaxLength);
+            entry.Property(x => x.Notes).HasMaxLength(SalespersonCalendarEntry.NotesMaxLength);
+            entry.Property(x => x.Region).HasMaxLength(SalespersonCalendarEntry.RegionMaxLength);
+            entry.HasIndex(x => new { x.SalespersonMemberId, x.StartUtc });
         });
 
         modelBuilder.AddOutgoingAlerts();

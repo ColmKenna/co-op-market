@@ -32,6 +32,11 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
             .ThenBy(m => m.Id)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
+        List<SalespersonCalendarEntry> calendarEntries = await db.SalespersonCalendarEntries.AsNoTracking()
+            .Where(entry => entry.SalespersonMemberId == member.Id)
+            .OrderBy(entry => entry.StartUtc)
+            .ThenBy(entry => entry.Id)
+            .ToListAsync(cancellationToken);
         Guid[] businessIds =
         [
             .. affiliations.Select(affiliation => affiliation.BusinessId)
@@ -132,6 +137,17 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                     Products = meeting.ProductReferences.OrderBy(p => p.Position)
                         .Select(p => new { p.ProductName, p.RetailerUnitPrice }).ToArray()
                 };
+            }).ToArray()),
+            new ExportSection("salespersonCalendar", "Your calendar entries", calendarEntries.Select(entry => new
+            {
+                entry.Kind,
+                entry.Title,
+                entry.Notes,
+                entry.StartUtc,
+                entry.DurationMinutes,
+                entry.Region,
+                entry.IsCompleted,
+                entry.CreatedAtUtc
             }).ToArray())
         ]);
     }

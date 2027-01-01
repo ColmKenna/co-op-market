@@ -32,6 +32,16 @@ public sealed record MeetingProductOptionPageDto(MeetingProductOptionDto[] Items
 public sealed record MeetingProductRefDto(
     Guid ProductId, string Name, Guid? ImageId, decimal? RetailerUnitPrice, bool IsAvailable);
 
+[JsonConverter(typeof(JsonStringEnumConverter<CalendarEntryKind>))]
+public enum CalendarEntryKind
+{
+    BlockedTime,
+    FollowUpTask
+}
+
+public sealed record MeetingConflictDto(
+    Guid Id, string WholesalerName, string RetailerName, DateTimeOffset StartUtc, int DurationMinutes);
+
 public sealed record MeetingSummaryDto(
     Guid Id,
     Guid SalespersonMemberId,
@@ -51,7 +61,66 @@ public sealed record MeetingSummaryDto(
     string? CancelReason,
     string? DeclineReason,
     DateTimeOffset CreatedAtUtc,
-    MeetingProductRefDto[] ProductReferences);
+    MeetingProductRefDto[] ProductReferences,
+    string Region = "",
+    int RetailerColorIndex = 0,
+    bool HasScheduleConflict = false,
+    MeetingConflictDto[]? ConflictingMeetings = null);
+
+public sealed record CalendarEntryDto(
+    Guid Id,
+    CalendarEntryKind Kind,
+    string Title,
+    string? Notes,
+    DateTimeOffset StartUtc,
+    int DurationMinutes,
+    Guid? WholesalerBusinessId,
+    string? WholesalerName,
+    Guid? RelatedMeetingId,
+    string? Region,
+    bool IsCompleted);
+
+public sealed record TerritoryGroupDto(
+    string Region,
+    DateOnly WeekStart,
+    int MeetingCount,
+    Guid[] MeetingIds);
+
+public sealed record CalendarMeetingItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    Guid RetailerBusinessId,
+    string RetailerName,
+    string RetailerPlace,
+    string Region,
+    int RetailerColorIndex,
+    DateTimeOffset ProposedStartUtc,
+    int DurationMinutes,
+    MeetingLocationType LocationType,
+    string Agenda,
+    MeetingStatus Status,
+    bool ProposedByOther,
+    bool HasScheduleConflict,
+    bool IsTerritoryGroup,
+    DateOnly Day);
+
+public sealed record SalespersonCalendarDto(
+    string View,
+    DateOnly AnchorDate,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    string? RegionFilter,
+    string[] AvailableRegions,
+    CalendarMeetingItemDto[] Meetings,
+    CalendarEntryDto[] Entries,
+    TerritoryGroupDto[] TerritoryGroups);
+
+public sealed record CreateBlockedTimeInput(
+    string Title,
+    DateTimeOffset StartUtc,
+    int DurationMinutes,
+    string? Notes = null);
 
 public sealed record MeetingsViewDto(
     MeetingSummaryDto[] Items,

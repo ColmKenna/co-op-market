@@ -16,6 +16,9 @@ internal static class MeetingEndpoints
         group.MapGet("/", ListAsync).RequireCommerceRole(CommerceRole.Salesperson, CommerceRole.Retailer);
         group.MapGet("/retailers", FindRetailersAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapGet("/wholesaler-products", ListWholesalerProductsAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapGet("/calendar", GetCalendarAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapPost("/blocked-time", CreateBlockedTimeAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapDelete("/blocked-time/{id:guid}", DeleteBlockedTimeAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPost("/", SendAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPost("/{id:guid}/cancel", CancelAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPost("/{id:guid}/accept", AcceptAsync).RequireCommerceRole(CommerceRole.Retailer, CommerceRole.Salesperson);
@@ -50,6 +53,33 @@ internal static class MeetingEndpoints
 
         var (allowed, products) = await meetings.ListWholesalerProductsAsync(member.Id, businessId, token);
         return allowed ? Results.Ok(new { Items = products }) : Results.Forbid();
+    }
+
+    private static async Task<IResult> GetCalendarAsync(
+        string? view, DateOnly? date, string? region, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return Results.Ok(await meetings.GetCalendarAsync(member.Id, view, date, region, token));
+    }
+
+    private static async Task<IResult> CreateBlockedTimeAsync(
+        CreateBlockedTimeInput input, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.CreateBlockedTimeAsync(member.Id, input, token);
+    }
+
+    private static async Task<IResult> DeleteBlockedTimeAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.DeleteBlockedTimeAsync(id, member.Id, token);
     }
 
     private static async Task<IResult> SendAsync(

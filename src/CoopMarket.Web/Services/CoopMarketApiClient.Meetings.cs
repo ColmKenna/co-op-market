@@ -71,6 +71,22 @@ public sealed partial class CoopMarketApiClient
         Guid id, RescheduleMeetingInput input, CancellationToken cancellationToken) =>
         PostJsonRawAsync($"/api/v1/meetings/{id}/reschedule", input, cancellationToken);
 
+    public Task<ApiResult<SalespersonCalendarDto>> GetMeetingCalendarAsync(
+        string view, DateOnly date, string? region, CancellationToken cancellationToken)
+    {
+        string path = $"/api/v1/meetings/calendar?view={Uri.EscapeDataString(view)}&date={date:yyyy-MM-dd}";
+        if (!string.IsNullOrWhiteSpace(region))
+            path += $"&region={Uri.EscapeDataString(region.Trim())}";
+        return SendAsync<SalespersonCalendarDto>(token => httpClient.GetAsync(path, token), cancellationToken);
+    }
+
+    public Task<ApiResult<string>> CreateBlockedTimeAsync(
+        CreateBlockedTimeInput input, CancellationToken cancellationToken) =>
+        PostJsonRawAsync("/api/v1/meetings/blocked-time", input, cancellationToken);
+
+    public Task<ApiResult<Done>> DeleteBlockedTimeAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync(token => httpClient.DeleteAsync($"/api/v1/meetings/blocked-time/{id}", token), Nothing, cancellationToken);
+
     private async Task<ApiResult<string>> PostJsonRawAsync(
         string path, object body, CancellationToken cancellationToken)
     {
