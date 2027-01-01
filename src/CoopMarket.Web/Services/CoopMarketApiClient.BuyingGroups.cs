@@ -64,6 +64,22 @@ public sealed partial class CoopMarketApiClient
             $"/api/v1/catalogue/me/group-requests/{requestId}/shortfall-decision",
             new ShortfallDecisionInput(decision), ct), Nothing, token);
 
+    public Task<ApiResult<SellerGroupOrderPageDto>> SellerGroupOrdersAsync(CancellationToken token) =>
+        SendAsync<SellerGroupOrderPageDto>(
+            ct => httpClient.GetAsync("/api/v1/catalogue/me/group-orders", ct), token);
+
+    public Task<ApiResult<Done>> UpdateGroupOrderStatusAsync(
+        Guid orderId, UpdateGroupOrderStatusInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PutAsJsonAsync(
+            $"/api/v1/catalogue/me/group-orders/{orderId}/status", input, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> ConfirmGroupOrderReceiptAsync(Guid groupId, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsync($"{Groups}/{groupId}/order/confirm-receipt", null, ct), Nothing, token);
+
+    public Task<ApiResult<Done>> RaiseGroupOrderDisputeAsync(
+        Guid groupId, RaiseGroupOrderDisputeInput input, CancellationToken token) =>
+        SendAsync(ct => httpClient.PostAsJsonAsync($"{Groups}/{groupId}/order/dispute", input, ct), Nothing, token);
+
     public Task<ApiResult<SellerGroupRequestPageDto>> SellerGroupRequestsAsync(CancellationToken token) =>
         SendAsync<SellerGroupRequestPageDto>(
             ct => httpClient.GetAsync("/api/v1/catalogue/me/group-requests", ct), token);

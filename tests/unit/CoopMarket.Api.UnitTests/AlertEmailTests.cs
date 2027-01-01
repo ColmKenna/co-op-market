@@ -85,6 +85,12 @@ public sealed class AlertEmailTests
     [InlineData(AlertKind.GroupCommitmentExcluded, "You were excluded after missing the commitment deadline · Food club", "/buying-groups/")]
     [InlineData(AlertKind.GroupMoqShortfall, "Group volume fell below the seller's MOQ · Food club", "/buying-groups/")]
     [InlineData(AlertKind.GroupMoqShortfallSeller, "Committed group volume fell below your MOQ · Food club", "/products/group-requests")]
+    [InlineData(AlertKind.GroupOrderCreated, "New consolidated group order · Food club", "/products/group-requests")]
+    [InlineData(AlertKind.GroupOrderDispatched, "Your group order has been dispatched · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOrderDelivered, "Your group order has been delivered · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOrderCompleted, "Your group order is complete — rate the seller · Food club", "/buying-groups/")]
+    [InlineData(AlertKind.GroupOrderCompletedSeller, "Group order complete — rate the buyers · Food club", "/products/group-requests")]
+    [InlineData(AlertKind.GroupOrderDisputeRaised, "A dispute was raised on a group order portion · Food club", "/products/group-requests")]
     public void Should_RouteBulkPurchaseAlertsToBusinessGroup(AlertKind kind, string expectedSubject, string expectedPath)
     {
         Guid subjectId = Guid.NewGuid();

@@ -78,6 +78,8 @@ internal static class BuyingGroupEndpoints
         groups.MapPut("/{id:guid}/vote", VoteAsync);
         groups.MapPost("/{id:guid}/commit", ConfirmCommitmentAsync);
         groups.MapPost("/{id:guid}/shortfall-decision", GroupShortfallDecisionAsync);
+        groups.MapPost("/{id:guid}/order/confirm-receipt", GroupOrderFulfilment.ConfirmReceiptAsync);
+        groups.MapPost("/{id:guid}/order/dispute", GroupOrderFulfilment.RaiseDisputeAsync);
         groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
@@ -142,6 +144,7 @@ internal static class BuyingGroupEndpoints
         GroupOfferSummary[] offers = [];
         GroupVotingSummary? voting = null;
         GroupCommitmentSummary? commitment = null;
+        MemberGroupOrderSummary? groupOrder = null;
         if (membership is not null && bulkRequest is not null)
         {
             var voteState = await db.BulkPurchaseRequests.AsNoTracking()
@@ -273,6 +276,54 @@ internal static class BuyingGroupEndpoints
                     myCommitment.PaymentInvoiceReference,
                     myCommitment.ConfirmedAtUtc);
             }
+            var manifestRow = await db.GroupOrderManifests.AsNoTracking()
+                .Where(m => m.GroupOrder.GroupId == id && m.MemberId == member.Id)
+                .Select(m => new
+                {
+                    OrderId = m.GroupOrderId,
+                    m.GroupOrder.Status,
+                    m.Quantity,
+                    m.GroupOrder.UnitPrice,
+                    m.TotalAmount,
+                    m.PaymentInvoiceReference,
+                    m.EstimatedDeliveryDate,
+                    m.TrackingReference,
+                    m.DispatchedAtUtc,
+                    m.GroupOrder.DeliveredAtUtc,
+                    m.GroupOrder.CompletedAtUtc,
+                    m.ReceiptConfirmedAtUtc,
+                    m.GroupOrder.DisputeWindowEndsOn,
+                    m.DisputeReason,
+                    m.DisputeNotes,
+                    m.DisputedAtUtc
+                })
+                .SingleOrDefaultAsync(token);
+            if (manifestRow is not null)
+            {
+                DateOnly todayIrish = Ireland.Today(clock);
+                bool withinWindow = manifestRow.Status == GroupOrderStatus.Delivered &&
+                                    manifestRow.DisputeWindowEndsOn is { } end &&
+                                    todayIrish <= end;
+                groupOrder = new MemberGroupOrderSummary(
+                    manifestRow.OrderId,
+                    manifestRow.Status.ToString(),
+                    manifestRow.Quantity,
+                    manifestRow.UnitPrice,
+                    manifestRow.TotalAmount,
+                    manifestRow.PaymentInvoiceReference,
+                    manifestRow.EstimatedDeliveryDate,
+                    manifestRow.TrackingReference,
+                    manifestRow.DispatchedAtUtc,
+                    manifestRow.DeliveredAtUtc,
+                    manifestRow.CompletedAtUtc,
+                    manifestRow.ReceiptConfirmedAtUtc,
+                    manifestRow.DisputeWindowEndsOn,
+                    manifestRow.Status == GroupOrderStatus.Delivered && manifestRow.ReceiptConfirmedAtUtc is null && manifestRow.DisputedAtUtc is null,
+                    withinWindow && manifestRow.DisputedAtUtc is null,
+                    manifestRow.DisputeReason?.ToString(),
+                    manifestRow.DisputeNotes,
+                    manifestRow.DisputedAtUtc);
+            }
         }
         bool open = group.Status == nameof(BuyingGroupStatus.Forming) && group.Deadline >= Ireland.Today(clock);
         string? supportEmail = group.IsOrganiser &&
@@ -292,7 +343,8 @@ internal static class BuyingGroupEndpoints
             BulkRequest = bulkRequest,
             Offers = offers,
             Voting = voting,
-            Commitment = commitment
+            Commitment = commitment,
+            GroupOrder = groupOrder
         });
     }
 
@@ -659,14 +711,16 @@ internal static class BuyingGroupEndpoints
     }
 
     private static async Task<IResult> ConfirmCommitmentAsync(Guid id, ConfirmCommitmentInput input, ClaimsPrincipal user,
-        IMemberDirectory members, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+        IMemberDirectory members, CatalogueDbContext db, ICommerceDirectory commerce,
+        AlertSender<CatalogueDbContext> alerts, TimeProvider clock, CancellationToken token)
     {
         if (await members.FindAsync(user, token) is not { } member)
             return Results.Forbid();
         if (input.Validate() is { Count: > 0 } errors)
             return Results.ValidationProblem(errors);
 
-        return await LockGroupAsync(
+        bool orderCreated = false;
+        IResult result = await LockGroupAsync(
             db,
             id,
             group => group.Status == BuyingGroupStatus.Committed,
@@ -677,6 +731,7 @@ internal static class BuyingGroupEndpoints
                 if (membership is null)
                     return Results.Forbid();
                 var request = await db.BulkPurchaseRequests
+                    .Include(r => r.Offers)
                     .Include(r => r.Commitments)
                     .SingleOrDefaultAsync(r => r.GroupId == id, token);
                 DateTimeOffset now = clock.GetUtcNow();
@@ -704,9 +759,21 @@ internal static class BuyingGroupEndpoints
                 membership.Quantity = input.Quantity;
                 membership.PendingAction = null;
                 membership.ActionDueOn = null;
+
+                bool allConfirmed = request.Commitments.All(c => c.Status == CommitmentStatus.Confirmed);
+                SellerGroupOffer? winner = request.Offers.FirstOrDefault(o => o.Id == request.WinningOfferId);
+                int committedQty = request.Commitments.Where(c => c.Status == CommitmentStatus.Confirmed).Sum(c => c.Quantity);
+                if (allConfirmed && winner is not null && committedQty >= winner.MinQuantity)
+                {
+                    orderCreated = await GroupOrderFulfilment.StageCreateOrderAsync(
+                        db, group, request, winner, commerce, clock, token) is not null;
+                }
                 return null;
             },
             token);
+        if (orderCreated)
+            await alerts.DeliverAsync(token);
+        return result;
     }
 
     private static async Task<IResult> GroupShortfallDecisionAsync(Guid id, ShortfallDecisionInput input, ClaimsPrincipal user,

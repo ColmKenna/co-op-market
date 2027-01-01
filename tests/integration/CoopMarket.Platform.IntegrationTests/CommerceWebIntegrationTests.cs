@@ -1063,6 +1063,80 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderGroupOrderFulfilmentAndDisputeControls()
+    {
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string orderId = "88888888-8888-8888-8888-888888888888";
+        const string link = "/buying-groups/" + groupId;
+        const string endpoint = "/api/v1" + link;
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                [endpoint] = (HttpStatusCode.OK, $$"""
+                    {"group":{"id":"{{groupId}}","name":"Fulfil club","focus":"Carrots","scope":"Cork","targetSize":2,
+                      "memberCount":2,"deadline":"2027-01-20","isMember":true,"isOrganiser":false,"status":"Fulfilled"},
+                     "open":false,"preferredProducts":[],
+                     "groupOrder":{"id":"{{orderId}}","status":"Delivered","quantity":3,"unitPrice":6.00,"totalAmount":18.00,
+                      "paymentInvoiceReference":"GP-123456","estimatedDeliveryDate":"2027-01-12","trackingReference":"TRK-42",
+                      "dispatchedAtUtc":"2027-01-10T10:00:00Z","deliveredAtUtc":"2027-01-12T10:00:00Z",
+                      "completedAtUtc":null,"receiptConfirmedAtUtc":null,"disputeWindowEndsOn":"2027-01-26",
+                      "canConfirmReceipt":true,"canRaiseDispute":true,"disputeReason":null,"disputeNotes":null,"disputedAtUtc":null} }
+                    """),
+                [endpoint + "/order/confirm-receipt"] = (HttpStatusCode.NoContent, ""),
+                [endpoint + "/order/dispute"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+        string html = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, link);
+        foreach (string text in new[] { "Your group order portion", "TRK-42", "Confirm receipt", "Raise dispute" })
+            Assert.Contains(text, html);
+
+        string token = ExtractToken(html);
+        using var confirmResp = await SendFormAsync(client, cookies, link + "?handler=ConfirmReceipt", new()
+        {
+            ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, confirmResp.StatusCode);
+
+        using var disputeResp = await SendFormAsync(client, cookies, link + "?handler=RaiseDispute", new()
+        {
+            ["DisputeReason"] = "Damaged", ["DisputeNotes"] = "Box torn", ["__RequestVerificationToken"] = token
+        });
+        Assert.Equal(HttpStatusCode.Redirect, disputeResp.StatusCode);
+
+        using var sellerApi = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson),
+                ["/api/v1/catalogue/me/group-requests"] = (HttpStatusCode.OK, """{"items":[]}"""),
+                ["/api/v1/catalogue/me/group-orders"] = (HttpStatusCode.OK, $$"""
+                    {"items":[{"id":"{{orderId}}","groupId":"{{groupId}}","groupName":"Fulfil club","status":"Processing",
+                      "totalQuantity":5,"unitPrice":6.00,"totalAmount":30.00,"createdAtUtc":"2027-01-09T10:00:00Z",
+                      "processingAtUtc":"2027-01-09T12:00:00Z","dispatchedAtUtc":null,"deliveredAtUtc":null,
+                      "completedAtUtc":null,"disputeWindowEndsOn":null,
+                      "manifests":[{"id":"99999999-9999-9999-9999-999999999999","memberId":"11111111-1111-1111-1111-111111111111",
+                        "quantity":5,"totalAmount":30.00,"recipientName":"Bob Byrne","phone":"021 555 0100",
+                        "addressLine1":"1 Main St","addressLine2":null,"town":"Cobh","county":"Cork","postcode":"P24 AB12",
+                        "paymentInvoiceReference":"GP-123456","estimatedDeliveryDate":null,"trackingReference":null,
+                        "dispatchedAtUtc":null,"receiptConfirmedAtUtc":null,"disputeReason":null,"disputeNotes":null,"disputedAtUtc":null}]}]}
+                    """),
+                [$"/api/v1/catalogue/me/group-orders/{orderId}/status"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var sellerFactory = CreateFactory(sellerApi);
+        using var sellerClient = CreateClient(sellerFactory, Alice);
+        var sellerCookies = new CookieContainer();
+        string sellerHtml = await SendWithCookiesAsync(sellerClient, sellerCookies, HttpMethod.Get, "/products/group-requests");
+        foreach (string text in new[] { "Consolidated group orders", "Bob Byrne", "Mark Dispatched" })
+            Assert.Contains(text, sellerHtml);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

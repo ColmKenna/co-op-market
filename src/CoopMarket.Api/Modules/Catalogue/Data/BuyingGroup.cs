@@ -2,7 +2,7 @@ using CoopMarket.Api.Modules.Commerce.Data;
 
 namespace CoopMarket.Api.Modules.Catalogue.Data;
 
-internal enum BuyingGroupStatus { Forming, Negotiating, Committed, Completed, Expired, Dissolved }
+internal enum BuyingGroupStatus { Forming, Negotiating, Committed, Completed, Expired, Dissolved, Fulfilled }
 
 internal enum BuyingGroupAction { Pay, Confirm, Vote }
 
@@ -11,6 +11,10 @@ internal enum BulkPurchaseTargetStatus { Pending, Responded, Declined, NoRespons
 internal enum CommitmentStatus { Pending, Confirmed, Excluded, Withdrawn }
 
 internal enum ShortfallDecision { None, HonourLowerVolume, Renegotiate, Withdraw }
+
+internal enum GroupOrderStatus { Placed, Processing, Dispatched, Delivered, Complete }
+
+internal enum GroupPortionDisputeReason { Damaged, Incomplete, Missing }
 
 internal sealed class BuyingGroup
 {
@@ -158,6 +162,58 @@ internal sealed class BuyingGroupCommitment
     public string? PaymentInvoiceReference { get; set; }
     public DateTimeOffset? ConfirmedAtUtc { get; set; }
     public DateTimeOffset? ExcludedAtUtc { get; set; }
+}
+
+internal sealed class GroupOrder
+{
+    public const int TrackingLimit = 80;
+    public const int DisputeWindowDays = 14;
+
+    public Guid Id { get; init; }
+    public Guid GroupId { get; init; }
+    public BuyingGroup Group { get; init; } = null!;
+    public Guid RequestId { get; init; }
+    public BulkPurchaseRequest Request { get; init; } = null!;
+    public Guid BusinessId { get; init; }
+    public CommerceRole SellerRole { get; init; }
+    public GroupOrderStatus Status { get; set; } = GroupOrderStatus.Placed;
+    public int TotalQuantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal TotalAmount { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; init; }
+    public DateTimeOffset? ProcessingAtUtc { get; set; }
+    public DateTimeOffset? DispatchedAtUtc { get; set; }
+    public DateTimeOffset? DeliveredAtUtc { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; set; }
+    public DateOnly? DisputeWindowEndsOn { get; set; }
+    public List<GroupOrderManifest> Manifests { get; } = [];
+}
+
+internal sealed class GroupOrderManifest
+{
+    public const int DisputeNotesLimit = 1000;
+
+    public Guid Id { get; init; }
+    public Guid GroupOrderId { get; init; }
+    public GroupOrder GroupOrder { get; init; } = null!;
+    public Guid MemberId { get; init; }
+    public int Quantity { get; init; }
+    public decimal TotalAmount { get; init; }
+    public required string RecipientName { get; init; }
+    public required string Phone { get; init; }
+    public required string AddressLine1 { get; init; }
+    public string? AddressLine2 { get; init; }
+    public required string Town { get; init; }
+    public required string County { get; init; }
+    public string? Postcode { get; init; }
+    public string? PaymentInvoiceReference { get; init; }
+    public DateOnly? EstimatedDeliveryDate { get; set; }
+    public string? TrackingReference { get; set; }
+    public DateTimeOffset? DispatchedAtUtc { get; set; }
+    public DateTimeOffset? ReceiptConfirmedAtUtc { get; set; }
+    public GroupPortionDisputeReason? DisputeReason { get; set; }
+    public string? DisputeNotes { get; set; }
+    public DateTimeOffset? DisputedAtUtc { get; set; }
 }
 
 internal sealed class DismissedGroupSuggestion

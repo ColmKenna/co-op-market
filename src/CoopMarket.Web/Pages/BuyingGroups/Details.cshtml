@@ -133,6 +133,10 @@ else
     {
         <partial name="_GroupCommitment" model="Model" />
     }
+    @if (group.IsMember && details.GroupOrder is not null)
+    {
+        <partial name="_GroupOrder" model="Model" />
+    }
     @if (group.IsMember && details.Feed is not null)
     {
         <partial name="_GroupMessages" model="Model" />

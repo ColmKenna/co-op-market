@@ -972,6 +972,171 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Assert.Contains("GP-", await ExportAsync<CatalogueData>(await MemberIdAsync(Bob), "buyingGroups"));
     }
 
+    [Fact]
+    public async Task Should_CoordinateGroupOrderFulfilmentDispatchCompletionAndDisputes()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Fulfil club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), quantity = 3
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=3", null)));
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 6.00m, minQuantity = 4, maxQuantity = 20, deliveryTimeline = "3 days", expiryDate = Today.AddDays(20)
+        });
+        offer.EnsureSuccessStatusCode();
+        Guid offerId = (await offer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Clock.Advance(TimeSpan.FromHours(49));
+        await CheckDeadlinesAsync();
+
+        // Both confirm -> auto-finalises consolidated group order and marks group Fulfilled.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 3, recipientName = "Bob Byrne", phone = "021 555 0100",
+            line1 = "1 Main St", town = "Cobh", county = "Cork", postcode = "P24 AB12"
+        })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 2, recipientName = "Alice O'Neill", phone = "021 555 0200",
+            line1 = "2 Quay St", town = "Cork", county = "Cork", postcode = "T12 XY34"
+        })));
+        Assert.Equal("Fulfilled", (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("group").GetProperty("status").GetString());
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupOrderCreated");
+
+        SwitchTo(Alice, "Wholesaler");
+        var orderJson = Assert.Single((await Alice.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-orders"))
+            .GetProperty("items").EnumerateArray());
+        Guid orderId = orderJson.GetProperty("id").GetGuid();
+        Assert.Equal(5, orderJson.GetProperty("totalQuantity").GetInt32());
+        Assert.Equal(2, orderJson.GetProperty("manifests").GetArrayLength());
+
+        // Cannot skip Processing -> Dispatched.
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new
+            {
+                status = "Dispatched", estimatedDeliveryDate = Today.AddDays(3), trackingReference = "TRK-123"
+            })));
+
+        // Sequential transitions: Processing -> Dispatched -> Delivered.
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new { status = "Processing" })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new
+            {
+                status = "Dispatched", estimatedDeliveryDate = Today.AddDays(3), trackingReference = "TRK-123"
+            })));
+        Assert.Contains(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupOrderDispatched" && Read(a).Item3?.Contains("TRK-123") == true);
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new { status = "Delivered" })));
+
+        // Bob confirms receipt; Alice raises a portion dispute within 14 days (blocks auto-complete & alerts seller).
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{path}/order/confirm-receipt", null)));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsJsonAsync($"{path}/order/dispute", new
+        {
+            reason = "Damaged", notes = "One box crushed"
+        })));
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupOrderDisputeRaised");
+
+        Clock.Advance(TimeSpan.FromDays(15));
+        await RunAutoCompleteAsync();
+        Assert.Equal("Delivered", (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("groupOrder").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/order/dispute", new
+        {
+            reason = "Missing", notes = "Too late"
+        })));
+    }
+
+    [Fact]
+    public async Task Should_AutoCompleteGroupOrderAfter14DaysWithRatingPrompts()
+    {
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Guid groupId = await CreateAsync(Bob, new
+        {
+            name = "Auto complete club", productId = Carrots, targetSize = 2, scope = "Cork",
+            deadline = Today.AddDays(10), quantity = 2
+        });
+        string path = $"{Groups}/{groupId}";
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsync($"{path}/join?quantity=2", null)));
+        Guid requestId = (await Bob.GetFromJsonAsync<JsonElement>(path))
+            .GetProperty("bulkRequest").GetProperty("id").GetGuid();
+
+        SwitchTo(Alice, "Wholesaler");
+        using var offer = await Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-requests/{requestId}/offer", new
+        {
+            unitPrice = 6.00m, minQuantity = 2, maxQuantity = 20, deliveryTimeline = "2 days", expiryDate = Today.AddDays(20)
+        });
+        offer.EnsureSuccessStatusCode();
+        Guid offerId = (await offer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Clock.Advance(TimeSpan.FromDays(8));
+        await CheckDeadlinesAsync();
+        SwitchTo(Bob, "Customer");
+        SwitchTo(Alice, "Customer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PutAsJsonAsync($"{path}/vote", new { offerId, accept = true })));
+        Clock.Advance(TimeSpan.FromHours(49));
+        await CheckDeadlinesAsync();
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 2, recipientName = "Bob", phone = "021 555 0100", line1 = "1 Main", town = "Cobh", county = "Cork"
+        })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Alice.PostAsJsonAsync($"{path}/commit", new
+        {
+            quantity = 2, recipientName = "Alice", phone = "021 555 0200", line1 = "2 Main", town = "Cork", county = "Cork"
+        })));
+
+        SwitchTo(Alice, "Wholesaler");
+        Guid orderId = (await Alice.GetFromJsonAsync<JsonElement>("/api/v1/catalogue/me/group-orders"))
+            .GetProperty("items")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new { status = "Processing" })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new
+            {
+                status = "Dispatched", estimatedDeliveryDate = Today.AddDays(2), trackingReference = "TRK-999"
+            })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"/api/v1/catalogue/me/group-orders/{orderId}/status", new { status = "Delivered" })));
+
+        Clock.Advance(TimeSpan.FromDays(15));
+        await RunAutoCompleteAsync();
+        SwitchTo(Bob, "Customer");
+        Assert.Equal("Complete", (await Bob.GetFromJsonAsync<JsonElement>(path)).GetProperty("groupOrder").GetProperty("status").GetString());
+        Assert.Single(await AlertsAsync(Bob), a => Read(a).Item1 == "GroupOrderCompleted");
+        Assert.Single(await AlertsAsync(Alice), a => Read(a).Item1 == "GroupOrderCompletedSeller");
+    }
+
+    private async Task RunAutoCompleteAsync()
+    {
+        await WithAsync<GroupOrderFulfilment, int>(async fulfilment =>
+        {
+            await fulfilment.CheckAutoCompleteAsync(CancellationToken.None);
+            return 0;
+        });
+        await WithAsync<CoopMarket.Api.Modules.Alerts.AlertSender<CatalogueDbContext>, int>(async alerts =>
+        {
+            await alerts.DeliverAsync(CancellationToken.None);
+            return 0;
+        });
+    }
+
     private async Task RunLifecycleAsync()
     {
         await WithAsync<BuyingGroupLifecycle, int>(async lifecycle =>

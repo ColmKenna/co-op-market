@@ -146,6 +146,12 @@ public sealed class ActivityModel(
             AlertKind.GroupCommitmentExcluded => $"You were excluded after missing the commitment deadline · {alert.Title}",
             AlertKind.GroupMoqShortfall => $"Group volume fell below the seller's MOQ · {alert.Title}",
             AlertKind.GroupMoqShortfallSeller => $"Committed group volume fell below your MOQ · {alert.Title}",
+            AlertKind.GroupOrderCreated => $"New consolidated group order · {alert.Title}",
+            AlertKind.GroupOrderDispatched => $"Your group order has been dispatched · {alert.Title}",
+            AlertKind.GroupOrderDelivered => $"Your group order has been delivered · {alert.Title}",
+            AlertKind.GroupOrderCompleted => $"Your group order is complete — rate the seller · {alert.Title}",
+            AlertKind.GroupOrderCompletedSeller => $"Group order complete — rate the buyers · {alert.Title}",
+            AlertKind.GroupOrderDisputeRaised => $"A dispute was raised on a group order portion · {alert.Title}",
             AlertKind.BackInStock => $"Back in stock · {alert.Title}",
             AlertKind.LowStock => $"Low stock · {alert.Title}",
             AlertKind.OrderReceived => $"{who} placed an order with you: {alert.Title}",
@@ -195,8 +201,11 @@ public sealed class ActivityModel(
                 or AlertKind.GroupOfferReceived or AlertKind.GroupOfferRevised or AlertKind.BuyingGroupExpired
                 or AlertKind.GroupVotingOpened or AlertKind.GroupOfferSelected
                 or AlertKind.GroupCommitmentRequested or AlertKind.GroupCommitmentExcluded
-                or AlertKind.GroupMoqShortfall => "/BuyingGroups/Details",
-            AlertKind.BulkPurchaseRequestReceived or AlertKind.GroupMoqShortfallSeller => "/Products/GroupRequests",
+                or AlertKind.GroupMoqShortfall or AlertKind.GroupOrderDispatched
+                or AlertKind.GroupOrderDelivered or AlertKind.GroupOrderCompleted => "/BuyingGroups/Details",
+            AlertKind.BulkPurchaseRequestReceived or AlertKind.GroupMoqShortfallSeller
+                or AlertKind.GroupOrderCreated or AlertKind.GroupOrderCompletedSeller
+                or AlertKind.GroupOrderDisputeRaised => "/Products/GroupRequests",
             AlertKind.BackInStock => "/Catalogue/Details",
             AlertKind.LowStock => "/Products/Inventory",
             AlertKind.OrderReceived or AlertKind.OrderProcessing or AlertKind.OrderDispatched or AlertKind.OrderDelivered

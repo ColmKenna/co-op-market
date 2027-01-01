@@ -18,7 +18,8 @@ public sealed record GroupDetailsDto(BuyingGroupDto Group, bool Open, Guid[] Pre
     string? PendingAction, DateOnly? ActionDueOn, GroupFeedDto? Feed = null,
     BulkPurchaseRequestDto? BulkRequest = null, GroupOfferDto[]? Offers = null,
     bool InvitationActive = true, string? SupportEmail = null,
-    GroupVotingDto? Voting = null, GroupCommitmentDto? Commitment = null);
+    GroupVotingDto? Voting = null, GroupCommitmentDto? Commitment = null,
+    MemberGroupOrderDto? GroupOrder = null);
 public sealed record GroupFeedDto(GroupPostDto[] Posts, long? OlderThan);
 public sealed record GroupPostDto(string Text, DateTimeOffset SentAtUtc, bool IsSystem, bool IsOrganiser, GroupAuthorDto? Author);
 public sealed record GroupAuthorDto(string FirstName, DateOnly MemberSince);
@@ -54,3 +55,27 @@ public sealed record GroupCommitmentDto(string Status, int Quantity, decimal Uni
     string? RecipientName, string? Phone, string? AddressLine1, string? AddressLine2,
     string? Town, string? County, string? Postcode, string? PaymentInvoiceReference,
     DateTimeOffset? ConfirmedAtUtc);
+
+public sealed record MemberGroupOrderDto(Guid Id, string Status, int Quantity, decimal UnitPrice, decimal TotalAmount,
+    string? PaymentInvoiceReference, DateOnly? EstimatedDeliveryDate, string? TrackingReference,
+    DateTimeOffset? DispatchedAtUtc, DateTimeOffset? DeliveredAtUtc, DateTimeOffset? CompletedAtUtc,
+    DateTimeOffset? ReceiptConfirmedAtUtc, DateOnly? DisputeWindowEndsOn, bool CanConfirmReceipt,
+    bool CanRaiseDispute, string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc);
+
+public sealed record GroupOrderManifestDto(Guid Id, Guid MemberId, int Quantity, decimal TotalAmount,
+    string RecipientName, string Phone, string AddressLine1, string? AddressLine2, string Town,
+    string County, string? Postcode, string? PaymentInvoiceReference, DateOnly? EstimatedDeliveryDate,
+    string? TrackingReference, DateTimeOffset? DispatchedAtUtc, DateTimeOffset? ReceiptConfirmedAtUtc,
+    string? DisputeReason, string? DisputeNotes, DateTimeOffset? DisputedAtUtc);
+
+public sealed record SellerGroupOrderDto(Guid Id, Guid GroupId, string GroupName, string Status,
+    int TotalQuantity, decimal UnitPrice, decimal TotalAmount, DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? ProcessingAtUtc, DateTimeOffset? DispatchedAtUtc, DateTimeOffset? DeliveredAtUtc,
+    DateTimeOffset? CompletedAtUtc, DateOnly? DisputeWindowEndsOn, GroupOrderManifestDto[] Manifests);
+
+public sealed record SellerGroupOrderPageDto(SellerGroupOrderDto[] Items);
+
+public sealed record UpdateGroupOrderStatusInput(
+    string Status, Guid? ManifestId = null, DateOnly? EstimatedDeliveryDate = null, string? TrackingReference = null);
+
+public sealed record RaiseGroupOrderDisputeInput(string Reason, string Notes);

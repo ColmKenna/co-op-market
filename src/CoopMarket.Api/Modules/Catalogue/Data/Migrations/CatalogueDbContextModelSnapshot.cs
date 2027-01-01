@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101113148_AddGroupCommitments";
+    public override string LastMigrationId => "20270101113507_AddGroupOrderFulfilment";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -521,6 +521,163 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DismissedGroupSuggestions", "catalogue");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.GroupOrder", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("CompletedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("DeliveredAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("DispatchedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateOnly?>("DisputeWindowEndsOn")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ProcessingAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("RequestId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<int>("SellerRole")
+                    .HasColumnType("int");
+
+                b.Property<int>("Status")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("TotalAmount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<int>("TotalQuantity")
+                    .HasColumnType("int");
+
+                b.Property<decimal>("UnitPrice")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("GroupId");
+
+                b.HasIndex("RequestId")
+                    .IsUnique();
+
+                b.HasIndex("BusinessId", "SellerRole", "Status");
+
+                b.HasIndex("Status", "DisputeWindowEndsOn", "Id")
+                    .HasFilter("[Status] = 3");
+
+                b.ToTable("GroupOrders", "catalogue", t =>
+                    {
+                        t.HasCheckConstraint("CK_GroupOrders_Values", "[TotalQuantity] >= 1 AND [UnitPrice] > 0 AND [TotalAmount] >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.GroupOrderManifest", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("AddressLine1")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<string>("AddressLine2")
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<string>("County")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
+                b.Property<DateTimeOffset?>("DispatchedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("DisputeNotes")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
+
+                b.Property<int?>("DisputeReason")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("DisputedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateOnly?>("EstimatedDeliveryDate")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("GroupOrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("PaymentInvoiceReference")
+                    .HasMaxLength(64)
+                    .HasColumnType("nvarchar(64)");
+
+                b.Property<string>("Phone")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("nvarchar(40)");
+
+                b.Property<string>("Postcode")
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("int");
+
+                b.Property<DateTimeOffset?>("ReceiptConfirmedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<string>("RecipientName")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("nvarchar(120)");
+
+                b.Property<decimal>("TotalAmount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("decimal(12,2)");
+
+                b.Property<string>("Town")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("nvarchar(160)");
+
+                b.Property<string>("TrackingReference")
+                    .HasMaxLength(80)
+                    .HasColumnType("nvarchar(80)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MemberId");
+
+                b.HasIndex("GroupOrderId", "MemberId")
+                    .IsUnique();
+
+                b.ToTable("GroupOrderManifests", "catalogue");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
             {
                 b.Property<Guid>("Id")
@@ -941,6 +1098,36 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Group");
             });
 
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.GroupOrder", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", "Group")
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BulkPurchaseRequest", "Request")
+                    .WithOne()
+                    .HasForeignKey("CoopMarket.Api.Modules.Catalogue.Data.GroupOrder", "RequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Group");
+
+                b.Navigation("Request");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.GroupOrderManifest", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.GroupOrder", "GroupOrder")
+                    .WithMany("Manifests")
+                    .HasForeignKey("GroupOrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("GroupOrder");
+            });
+
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
             {
                 b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.Product", null)
@@ -1022,6 +1209,11 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DeliverySettings", b =>
             {
                 b.Navigation("Fees");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.GroupOrder", b =>
+            {
+                b.Navigation("Manifests");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.Product", b =>

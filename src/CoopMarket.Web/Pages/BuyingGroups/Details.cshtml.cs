@@ -35,6 +35,9 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
     [BindProperty] public string? County { get; set; }
     [BindProperty] public string? Postcode { get; set; }
 
+    [BindProperty] public string? DisputeReason { get; set; }
+    [BindProperty] public string? DisputeNotes { get; set; }
+
     public static readonly string[] IrishCounties =
     [
         "Carlow", "Cavan", "Clare", "Cork", "Donegal", "Dublin", "Galway", "Kerry", "Kildare",
@@ -53,7 +56,8 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
                 or nameof(ExtendDays) or nameof(AdjustedTargetPrice) or nameof(ClearTargetPrice)
                 or nameof(CommitQuantity) or nameof(RecipientName) or nameof(Phone)
                 or nameof(AddressLine1) or nameof(AddressLine2) or nameof(Town)
-                or nameof(County) or nameof(Postcode)));
+                or nameof(County) or nameof(Postcode)
+                or nameof(DisputeReason) or nameof(DisputeNotes)));
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken token)
     {
@@ -314,6 +318,47 @@ public sealed class DetailsModel(CoopMarketApiClient api) : PageModel
                 ? "This shortfall cannot be updated right now."
                 : "Unable to save your decision. Try again.";
         return RedirectToPage("Details", null, new { id }, "commitment");
+    }
+
+    public async Task<IActionResult> OnPostConfirmReceiptAsync(Guid id, CancellationToken token)
+    {
+        var result = await api.ConfirmGroupOrderReceiptAsync(id, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupStatus"] = "Receipt confirmed for your portion of the group order.";
+        else
+            TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+                ? "Receipt cannot be confirmed right now."
+                : "Unable to confirm receipt. Try again.";
+        return RedirectToPage("Details", null, new { id }, "group-order");
+    }
+
+    public async Task<IActionResult> OnPostRaiseDisputeAsync(Guid id, CancellationToken token)
+    {
+        if (DisputeReason is not ("Damaged" or "Incomplete" or "Missing"))
+            ModelState.AddModelError(nameof(DisputeReason), "Choose Damaged, Incomplete, or Missing.");
+        if (string.IsNullOrWhiteSpace(DisputeNotes) || DisputeNotes.Trim().Length > 1000)
+            ModelState.AddModelError(nameof(DisputeNotes), "Describe the issue in up to 1,000 characters.");
+        if (ModelState[nameof(DisputeReason)]?.Errors.Count > 0 || ModelState[nameof(DisputeNotes)]?.Errors.Count > 0)
+            return await OnGetAsync(id, token);
+
+        var result = await api.RaiseGroupOrderDisputeAsync(
+            id, new RaiseGroupOrderDisputeInput(DisputeReason!, DisputeNotes!.Trim()), token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+        {
+            TempData["GroupStatus"] = "Your dispute has been logged and the seller was notified.";
+            return RedirectToPage("Details", null, new { id }, "group-order");
+        }
+        if (MapValidationError(result, "reason", nameof(DisputeReason)) ||
+            MapValidationError(result, "notes", nameof(DisputeNotes)))
+            return await OnGetAsync(id, token);
+        TempData["GroupError"] = result.Status == HttpStatusCode.Conflict
+            ? "The 14-day dispute window has closed."
+            : "Unable to log your dispute. Try again.";
+        return RedirectToPage("Details", null, new { id }, "group-order");
     }
 
     public async Task<IActionResult> OnPostPreferenceAsync(Guid id, Guid productId, bool preferred, CancellationToken token)

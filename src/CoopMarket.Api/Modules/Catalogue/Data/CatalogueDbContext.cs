@@ -22,6 +22,8 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<SellerGroupOffer> SellerGroupOffers => Set<SellerGroupOffer>();
     public DbSet<BuyingGroupOfferVote> BuyingGroupOfferVotes => Set<BuyingGroupOfferVote>();
     public DbSet<BuyingGroupCommitment> BuyingGroupCommitments => Set<BuyingGroupCommitment>();
+    public DbSet<GroupOrder> GroupOrders => Set<GroupOrder>();
+    public DbSet<GroupOrderManifest> GroupOrderManifests => Set<GroupOrderManifest>();
     public DbSet<DismissedGroupSuggestion> DismissedGroupSuggestions => Set<DismissedGroupSuggestion>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
@@ -120,6 +122,37 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
             commitment.ToTable(table => table.HasCheckConstraint(
                 "CK_BuyingGroupCommitments_Values",
                 "[Quantity] >= 1 AND [UnitPrice] > 0 AND [TotalAmount] >= 0"));
+        });
+        model.Entity<GroupOrder>(order =>
+        {
+            order.Property(o => o.UnitPrice).HasPrecision(12, 2);
+            order.Property(o => o.TotalAmount).HasPrecision(12, 2);
+            order.HasIndex(o => o.RequestId).IsUnique();
+            order.HasIndex(o => new { o.BusinessId, o.SellerRole, o.Status });
+            order.HasIndex(o => new { o.Status, o.DisputeWindowEndsOn, o.Id })
+                .HasFilter($"[Status] = {(int)GroupOrderStatus.Delivered}");
+            order.HasOne(o => o.Group).WithMany().HasForeignKey(o => o.GroupId).OnDelete(DeleteBehavior.Restrict);
+            order.HasOne(o => o.Request).WithOne().HasForeignKey<GroupOrder>(o => o.RequestId).OnDelete(DeleteBehavior.Cascade);
+            order.ToTable(table => table.HasCheckConstraint(
+                "CK_GroupOrders_Values",
+                "[TotalQuantity] >= 1 AND [UnitPrice] > 0 AND [TotalAmount] >= 0"));
+        });
+        model.Entity<GroupOrderManifest>(manifest =>
+        {
+            manifest.Property(m => m.TotalAmount).HasPrecision(12, 2);
+            manifest.Property(m => m.RecipientName).HasMaxLength(BuyingGroupCommitment.NameLimit);
+            manifest.Property(m => m.Phone).HasMaxLength(BuyingGroupCommitment.PhoneLimit);
+            manifest.Property(m => m.AddressLine1).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            manifest.Property(m => m.AddressLine2).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            manifest.Property(m => m.Town).HasMaxLength(BuyingGroupCommitment.LineLimit);
+            manifest.Property(m => m.County).HasMaxLength(32);
+            manifest.Property(m => m.Postcode).HasMaxLength(BuyingGroupCommitment.PostcodeLimit);
+            manifest.Property(m => m.PaymentInvoiceReference).HasMaxLength(BuyingGroupCommitment.ReferenceLimit);
+            manifest.Property(m => m.TrackingReference).HasMaxLength(GroupOrder.TrackingLimit);
+            manifest.Property(m => m.DisputeNotes).HasMaxLength(GroupOrderManifest.DisputeNotesLimit);
+            manifest.HasIndex(m => new { m.GroupOrderId, m.MemberId }).IsUnique();
+            manifest.HasIndex(m => m.MemberId);
+            manifest.HasOne(m => m.GroupOrder).WithMany(o => o.Manifests).HasForeignKey(m => m.GroupOrderId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<DismissedGroupSuggestion>(dismissed =>
         {

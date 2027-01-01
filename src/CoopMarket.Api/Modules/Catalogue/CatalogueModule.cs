@@ -22,11 +22,13 @@ internal static class CatalogueModule
         builder.Services.AddScoped<RestockNotifications>();
         builder.Services.AddScoped<BulkPurchaseRequests>();
         builder.Services.AddScoped<BuyingGroupLifecycle>();
+        builder.Services.AddScoped<GroupOrderFulfilment>();
         builder.Services.AddEveryMinute(async (services, token) =>
         {
             await services.GetRequiredService<RestockNotifications>().QueueReadyAsync(null, token);
             await services.GetRequiredService<BuyingGroupLifecycle>().CheckAsync(token);
             await services.GetRequiredService<BulkPurchaseRequests>().CheckDeadlinesAsync(token);
+            await services.GetRequiredService<GroupOrderFulfilment>().CheckAutoCompleteAsync(token);
             await services.GetRequiredService<AlertSender<CatalogueDbContext>>().DeliverAsync(token);
         });
         builder.Services.AddScoped<IMemberDataSource, CatalogueData>();

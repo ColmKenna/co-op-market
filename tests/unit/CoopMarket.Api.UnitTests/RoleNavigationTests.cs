@@ -96,6 +96,12 @@ public sealed class RoleNavigationTests
     [InlineData(AlertKind.GroupCommitmentExcluded, "/BuyingGroups/Details", "You were excluded after missing the commitment deadline · Food club")]
     [InlineData(AlertKind.GroupMoqShortfall, "/BuyingGroups/Details", "Group volume fell below the seller's MOQ · Food club")]
     [InlineData(AlertKind.GroupMoqShortfallSeller, "/Products/GroupRequests", "Committed group volume fell below your MOQ · Food club")]
+    [InlineData(AlertKind.GroupOrderCreated, "/Products/GroupRequests", "New consolidated group order · Food club")]
+    [InlineData(AlertKind.GroupOrderDispatched, "/BuyingGroups/Details", "Your group order has been dispatched · Food club")]
+    [InlineData(AlertKind.GroupOrderDelivered, "/BuyingGroups/Details", "Your group order has been delivered · Food club")]
+    [InlineData(AlertKind.GroupOrderCompleted, "/BuyingGroups/Details", "Your group order is complete — rate the seller · Food club")]
+    [InlineData(AlertKind.GroupOrderCompletedSeller, "/Products/GroupRequests", "Group order complete — rate the buyers · Food club")]
+    [InlineData(AlertKind.GroupOrderDisputeRaised, "/Products/GroupRequests", "A dispute was raised on a group order portion · Food club")]
     public void Should_DescribeAndRouteBulkPurchaseAlerts(AlertKind kind, string expectedPage, string expectedText)
     {
         var alert = new AlertDto(

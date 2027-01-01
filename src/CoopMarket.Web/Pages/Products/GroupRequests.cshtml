@@ -148,3 +148,93 @@ else
         </section>
     }
 }
+
+@if (Model.Orders is { Items.Length: > 0 } orderPage)
+{
+    <h2>Consolidated group orders</h2>
+    @foreach (var order in orderPage.Items)
+    {
+        <section class="card" id="order-@order.Id" aria-labelledby="order-heading-@order.Id">
+            <h3 id="order-heading-@order.Id">@order.GroupName</h3>
+            <p>
+                <span class="badge">@order.Status</span> ·
+                Total quantity <strong>@order.TotalQuantity</strong> ·
+                Unit price <strong>€@order.UnitPrice.ToString("0.00")</strong> ·
+                Total <strong>€@order.TotalAmount.ToString("0.00")</strong>
+            </p>
+            @if (order.Manifests.Length > 0)
+            {
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Recipient</th>
+                                <th scope="col">Address</th>
+                                <th scope="col">Quantity</th>
+                                <th scope="col">Total</th>
+                                <th scope="col">Tracking</th>
+                                <th scope="col">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var m in order.Manifests)
+                            {
+                                <tr>
+                                    <td>@m.RecipientName (@m.Phone)</td>
+                                    <td>@m.AddressLine1, @m.Town, Co. @m.County @m.Postcode</td>
+                                    <td>@m.Quantity</td>
+                                    <td>€@m.TotalAmount.ToString("0.00")</td>
+                                    <td>@(m.TrackingReference ?? "—")@(m.EstimatedDeliveryDate is { } eta ? $" ({eta:d MMM yyyy})" : "")</td>
+                                    <td>
+                                        @(m.DisputedAtUtc is not null ? $"Disputed ({m.DisputeReason})"
+                                            : m.ReceiptConfirmedAtUtc is not null ? "Receipt confirmed"
+                                            : m.DispatchedAtUtc is not null ? "Dispatched"
+                                            : "Awaiting dispatch")
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (order.Status == "Placed")
+            {
+                <form method="post" asp-page-handler="UpdateOrderStatus">
+                    <input type="hidden" name="OrderId" value="@order.Id" />
+                    <button type="submit" name="status" value="Processing" class="btn btn-primary">Mark Processing</button>
+                </form>
+            }
+            else if (order.Status == "Processing")
+            {
+                <form method="post" asp-page-handler="UpdateOrderStatus" class="form-stack">
+                    <input type="hidden" name="OrderId" value="@order.Id" />
+                    <div class="field-grid">
+                        <div class="field">
+                            <label for="eta-@order.Id">Estimated delivery date</label>
+                            <input id="eta-@order.Id" name="EstimatedDeliveryDate" type="date"
+                                   value="@IrishTime.ToHtmlDate(Model.Today.AddDays(3))"
+                                   required asp-validation-aria="false" />
+                        </div>
+                        <div class="field">
+                            <label for="tracking-@order.Id">Tracking reference</label>
+                            <input id="tracking-@order.Id" name="TrackingReference" type="text" maxlength="80"
+                                   required asp-validation-aria="false" />
+                        </div>
+                    </div>
+                    <button type="submit" name="status" value="Dispatched" class="btn btn-primary">Mark Dispatched</button>
+                </form>
+            }
+            else if (order.Status == "Dispatched")
+            {
+                <form method="post" asp-page-handler="UpdateOrderStatus">
+                    <input type="hidden" name="OrderId" value="@order.Id" />
+                    <button type="submit" name="status" value="Delivered" class="btn btn-primary">Mark Delivered</button>
+                </form>
+            }
+            else if (order.Status == "Complete")
+            {
+                <p class="alert alert-success" role="status">Complete. Please rate the participating buyers.</p>
+            }
+        </section>
+    }
+}

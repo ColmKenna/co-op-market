@@ -12,6 +12,7 @@ namespace CoopMarket.Web.Pages.Products;
 public sealed class GroupRequestsModel(CoopMarketApiClient api, TimeProvider clock) : PageModel
 {
     public SellerGroupRequestPageDto? Requests { get; private set; }
+    public SellerGroupOrderPageDto? Orders { get; private set; }
     public DateOnly Today { get; } = IrishTime.Today(clock);
     public Guid? FailedRequestId { get; private set; }
 
@@ -23,13 +24,20 @@ public sealed class GroupRequestsModel(CoopMarketApiClient api, TimeProvider clo
     [BindProperty] public DateOnly? ExpiryDate { get; set; }
     [BindProperty] public string? Notes { get; set; }
     [BindProperty] public string? Reason { get; set; }
+    [BindProperty] public Guid OrderId { get; set; }
+    [BindProperty] public DateOnly? EstimatedDeliveryDate { get; set; }
+    [BindProperty] public string? TrackingReference { get; set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken token)
     {
-        var result = await api.SellerGroupRequestsAsync(token);
+        var requestsTask = api.SellerGroupRequestsAsync(token);
+        var ordersTask = api.SellerGroupOrdersAsync(token);
+        await Task.WhenAll(requestsTask, ordersTask);
+        var result = await requestsTask;
         if (result.Status == HttpStatusCode.Forbidden)
             return Forbid();
         Requests = result.Value;
+        Orders = (await ordersTask).Value;
         return Page();
     }
 
@@ -115,6 +123,23 @@ public sealed class GroupRequestsModel(CoopMarketApiClient api, TimeProvider clo
             TempData["GroupRequestError"] = result.Status == HttpStatusCode.Conflict
                 ? "This shortfall cannot be updated right now."
                 : "Unable to save your decision. Try again.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostUpdateOrderStatusAsync(string status, Guid? manifestId, CancellationToken token)
+    {
+        var result = await api.UpdateGroupOrderStatusAsync(
+            OrderId,
+            new UpdateGroupOrderStatusInput(status, manifestId, EstimatedDeliveryDate, TrackingReference),
+            token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["GroupRequestStatus"] = $"Group order updated to {status}.";
+        else
+            TempData["GroupRequestError"] = result.Status == HttpStatusCode.Conflict
+                ? "That fulfilment transition is not allowed right now."
+                : "Unable to update the group order. Check delivery date and tracking reference.";
         return RedirectToPage();
     }
 }

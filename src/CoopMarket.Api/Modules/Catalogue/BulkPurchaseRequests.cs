@@ -564,6 +564,8 @@ internal sealed class BulkPurchaseRequests(
                     group.Id,
                     $"Commitment window closed with {confirmed.Length} committed {(confirmed.Length == 1 ? "member" : "members")} ({committedQty} total units).",
                     clock);
+                if (winner is not null && confirmed.Length > 0)
+                    await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
             }
 
             await db.SaveChangesAsync(token);
@@ -826,6 +828,7 @@ internal sealed class BulkPurchaseRequests(
                 group.Id,
                 $"The seller agreed to honour the offer at the lower volume of {committedQty} units.",
                 clock);
+            await GroupOrderFulfilment.StageCreateOrderAsync(db, group, request, winner, commerce, clock, token);
         }
         else if (decision == ShortfallDecision.HonourLowerVolume)
         {

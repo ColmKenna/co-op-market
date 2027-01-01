@@ -243,7 +243,13 @@ public enum AlertKind
     GroupCommitmentRequested = 94,
     GroupCommitmentExcluded = 95,
     GroupMoqShortfall = 96,
-    GroupMoqShortfallSeller = 97
+    GroupMoqShortfallSeller = 97,
+    GroupOrderCreated = 98,
+    GroupOrderDispatched = 99,
+    GroupOrderDelivered = 100,
+    GroupOrderCompleted = 101,
+    GroupOrderCompletedSeller = 102,
+    GroupOrderDisputeRaised = 103
 }
 
 /// <summary>Something a member should know about.</summary>

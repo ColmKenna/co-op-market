@@ -1,0 +1,72 @@
+@model CoopMarket.Web.Pages.BuyingGroups.DetailsModel
+@{
+    var details = Model.Details!;
+    var group = details.Group;
+    var order = details.GroupOrder!;
+}
+<section class="card" id="group-order" aria-labelledby="group-order-heading">
+    <h2 id="group-order-heading">Your group order portion</h2>
+    <p>
+        Status <span class="badge">@order.Status</span> ·
+        Quantity <strong>@order.Quantity</strong> ·
+        Unit price <strong>€@order.UnitPrice.ToString("0.00")</strong> ·
+        Total <strong>€@order.TotalAmount.ToString("0.00")</strong>
+        @if (order.PaymentInvoiceReference is { } reference)
+        {
+            @: · Reference <strong>@reference</strong>
+        }
+    </p>
+    @if (order.DispatchedAtUtc is not null)
+    {
+        <p>
+            Estimated delivery <strong>@(order.EstimatedDeliveryDate?.ToString("d MMM yyyy") ?? "Pending")</strong> ·
+            Tracking reference <strong>@(order.TrackingReference ?? "Pending")</strong>
+        </p>
+    }
+    @if (order.Status == "Delivered" && order.DisputeWindowEndsOn is { } windowEnd)
+    {
+        <p class="hint">Confirm receipt or report an issue before @windowEnd.ToString("d MMM yyyy").</p>
+    }
+    @if (order.ReceiptConfirmedAtUtc is { } confirmedAt)
+    {
+        <p class="alert alert-success" role="status">Receipt confirmed on @IrishTime.Describe(confirmedAt).</p>
+    }
+    @if (order.DisputedAtUtc is not null)
+    {
+        <p class="alert alert-error" role="status">
+            Dispute logged (@order.DisputeReason): @order.DisputeNotes
+        </p>
+    }
+    @if (order.Status == "Complete")
+    {
+        <p class="alert alert-success" role="status">This group order is complete. Please rate the seller.</p>
+    }
+    @if (order.CanConfirmReceipt)
+    {
+        <form method="post" asp-page-handler="ConfirmReceipt" asp-route-id="@group.Id" asp-fragment="group-order">
+            <button type="submit" class="btn btn-primary">Confirm receipt</button>
+        </form>
+    }
+    @if (order.CanRaiseDispute)
+    {
+        <form method="post" asp-page-handler="RaiseDispute" asp-route-id="@group.Id" asp-fragment="group-order" class="form-stack">
+            <h3>Report an issue with your portion</h3>
+            <div class="field">
+                <label asp-for="DisputeReason">Issue type</label>
+                <select asp-for="DisputeReason" required aria-describedby="dispute-reason-error">
+                    <option value="">Choose an issue</option>
+                    <option value="Damaged">Damaged</option>
+                    <option value="Incomplete">Incomplete</option>
+                    <option value="Missing">Missing</option>
+                </select>
+                <span id="dispute-reason-error" asp-validation-for="DisputeReason" role="alert"></span>
+            </div>
+            <div class="field">
+                <label asp-for="DisputeNotes">Details</label>
+                <textarea asp-for="DisputeNotes" rows="3" maxlength="1000" required aria-describedby="dispute-notes-error"></textarea>
+                <span id="dispute-notes-error" asp-validation-for="DisputeNotes" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-secondary">Raise dispute</button>
+        </form>
+    }
+</section>
