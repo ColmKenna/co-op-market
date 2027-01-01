@@ -21,6 +21,8 @@ public sealed class NewModel(CoopMarketApiClient api, TimeProvider clock) : Page
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
     [BindProperty(SupportsGet = true)] public int Number { get; set; } = 1;
     [BindProperty(SupportsGet = true)] public Guid? From { get; set; }
+    [BindProperty(SupportsGet = true)] public Guid? CategoryId { get; set; }
+    [BindProperty(SupportsGet = true)] public string? InitialScope { get; set; }
     public DateOnly Today { get; } = IrishTime.Today(clock);
     public SearchPageDto? Options { get; private set; }
 
@@ -40,6 +42,13 @@ public sealed class NewModel(CoopMarketApiClient api, TimeProvider clock) : Page
                 TargetPrice = prev.TargetPrice;
                 Deadline = Today.AddDays(14);
             }
+        }
+        else if (HttpMethods.IsGet(Request.Method) && CategoryId is { } catId && catId != Guid.Empty &&
+                 string.IsNullOrEmpty(Focus))
+        {
+            Focus = $"category:{catId}";
+            if (!string.IsNullOrWhiteSpace(InitialScope) && string.IsNullOrEmpty(Scope))
+                Scope = InitialScope;
         }
         var options = await api.GroupProductsAsync(Q, null, Number, token);
         if (options.Status == HttpStatusCode.Forbidden)

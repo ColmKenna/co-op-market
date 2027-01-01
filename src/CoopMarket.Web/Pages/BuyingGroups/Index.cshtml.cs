@@ -25,4 +25,16 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
         Groups = result.Value;
         return Page();
     }
+
+    public async Task<IActionResult> OnPostDismissAsync(Guid id, string? returnUrl, CancellationToken token)
+    {
+        var result = await api.DismissGroupSuggestionAsync(id, token);
+        if (result.Status == HttpStatusCode.Forbidden)
+            return Forbid();
+        if (result.Value is not null)
+            TempData["StatusMessage"] = "Suggestion dismissed.";
+        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToPage("Index");
+    }
 }

@@ -207,6 +207,8 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         Guid bob = await MemberIdAsync(Bob);
         await WithAsync<CatalogueDbContext, int>(async db =>
         {
+            Guid food = (await db.Products.FindAsync(Carrots))!.CategoryId;
+            db.CategoryVisits.Add(new CategoryVisit { MemberId = bob, Role = CommerceRole.Customer, CategoryId = food, County = "Cork", Visits = 3 });
             var membership = (await db.BuyingGroupMembers.FindAsync(joined, bob))!;
             membership.PendingAction = BuyingGroupAction.Confirm;
             membership.ActionDueOn = Today.AddDays(1);
@@ -691,6 +693,98 @@ public sealed class BuyingGroupTests(SqlServerFixture sqlServer) : OrderTests(sq
         var body = await blocked.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("support", body.GetProperty("detail").GetString(), StringComparison.OrdinalIgnoreCase);
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("supportEmail").GetString()));
+    }
+
+    [Fact]
+    public async Task Should_SuggestGroupsAfterThresholdWithReasonsDismissAndLifecycleRemoval()
+    {
+        const string home = "/api/v1/orders/customer-dashboard";
+        SwitchTo(Alice, "Customer");
+        SwitchTo(Bob, "Customer");
+        await SetAreaAsync(Bob, "Cork");
+
+        Guid food = await WithAsync<CatalogueDbContext, Guid>(async db => (await db.Products.FindAsync(Carrots))!.CategoryId);
+        Guid[] groupIds = new Guid[6];
+        for (int i = 0; i < 6; i++)
+        {
+            groupIds[i] = await CreateAsync(Alice, new
+            {
+                name = $"Group {i}", categoryId = food, targetSize = 3, scope = "Cork", deadline = Today.AddDays(5 + i)
+            });
+        }
+
+        // Below threshold (2 visits): no personalised suggestions or initiation prompt.
+        Guid bob = await MemberIdAsync(Bob);
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            db.CategoryVisits.Add(new CategoryVisit { MemberId = bob, Role = CommerceRole.Customer, CategoryId = food, County = "Cork", Visits = 2 });
+            return await db.SaveChangesAsync();
+        });
+        var below = (await Bob.GetFromJsonAsync<JsonElement>(home)).GetProperty("buyingGroups");
+        Assert.Empty(below.GetProperty("suggested").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, below.GetProperty("initiationPrompt").ValueKind);
+
+        // View product detail (3rd interaction): up to 5 suggestions with plain-English match reasons.
+        Assert.Equal(HttpStatusCode.OK, await StatusOfAsync(Bob.GetAsync($"/api/v1/catalogue/products/{Carrots}")));
+        var suggested = (await Bob.GetFromJsonAsync<JsonElement>(home)).GetProperty("buyingGroups").GetProperty("suggested").EnumerateArray().ToArray();
+        Assert.Equal(5, suggested.Length);
+        Assert.All(suggested, item => Assert.Contains("Food", item.GetProperty("matchReason").GetString()));
+
+        // Dismiss first suggestion permanently (idempotent).
+        Guid dismissed = suggested[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Groups}/{dismissed}/dismiss", null)));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsync($"{Groups}/{dismissed}/dismiss", null)));
+        Assert.Contains(dismissed.ToString(), await ExportAsync<CatalogueData>(bob, "dismissedGroupSuggestions"));
+
+        // Transition three groups out of Forming (Negotiating, Expired, Dissolved) — removed automatically.
+        await WithAsync<CatalogueDbContext, int>(async db =>
+        {
+            (await db.BuyingGroups.FindAsync(groupIds[1]))!.Status = BuyingGroupStatus.Negotiating;
+            (await db.BuyingGroups.FindAsync(groupIds[2]))!.Status = BuyingGroupStatus.Expired;
+            (await db.BuyingGroups.FindAsync(groupIds[3]))!.Status = BuyingGroupStatus.Dissolved;
+            return await db.SaveChangesAsync();
+        });
+        Guid[] remaining = [.. (await Bob.GetFromJsonAsync<JsonElement>(home))
+            .GetProperty("buyingGroups").GetProperty("suggested").EnumerateArray()
+            .Select(g => g.GetProperty("id").GetGuid())];
+        Assert.DoesNotContain(dismissed, remaining);
+        Assert.DoesNotContain(groupIds[1], remaining);
+        Assert.DoesNotContain(groupIds[2], remaining);
+        Assert.DoesNotContain(groupIds[3], remaining);
+        Assert.Equal(new[] { groupIds[4], groupIds[5] }, remaining);
+    }
+
+    [Fact]
+    public async Task Should_PromptToStartGroupWhenPeersShareAlignedBrowsingInterest()
+    {
+        const string home = "/api/v1/orders/customer-dashboard";
+        SwitchTo(Alice, "Customer");
+        SwitchTo(Bob, "Customer");
+        await SetAreaAsync(Bob, "Cork");
+        await SetAreaAsync(Alice, "Cork");
+
+        Guid bob = await MemberIdAsync(Bob);
+        Guid alice = await MemberIdAsync(Alice);
+        Guid bakeryCat = await WithAsync<CatalogueDbContext, Guid>(async db =>
+        {
+            Product bread = (await db.Products.FindAsync(Bread))!;
+            var category = new Category { Id = Guid.NewGuid(), Name = "Artisan Bakery" };
+            db.Categories.Add(category);
+            bread.CategoryId = category.Id;
+            db.CategoryVisits.AddRange(
+                new CategoryVisit { MemberId = bob, Role = CommerceRole.Customer, CategoryId = category.Id, County = "Cork", Visits = 3 },
+                new CategoryVisit { MemberId = alice, Role = CommerceRole.Customer, CategoryId = category.Id, County = "Cork", Visits = 1 });
+            await db.SaveChangesAsync();
+            return category.Id;
+        });
+
+        var prompt = (await Bob.GetFromJsonAsync<JsonElement>(home))
+            .GetProperty("buyingGroups").GetProperty("initiationPrompt");
+        Assert.Equal(bakeryCat, prompt.GetProperty("categoryId").GetGuid());
+        Assert.Equal("Artisan Bakery", prompt.GetProperty("categoryName").GetString());
+        Assert.Equal("Cork", prompt.GetProperty("scope").GetString());
+        Assert.Equal(2, prompt.GetProperty("interestedBuyers").GetInt32());
+        Assert.Contains("Artisan Bakery", prompt.GetProperty("reason").GetString());
     }
 
     private async Task RunLifecycleAsync()

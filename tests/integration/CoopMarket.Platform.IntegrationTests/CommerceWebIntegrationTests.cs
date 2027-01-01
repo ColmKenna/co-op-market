@@ -926,6 +926,48 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderSuggestedGroupReasonsDismissAndInitiationPrompt()
+    {
+        const string groupId = "33333333-3333-3333-3333-333333333333";
+        const string categoryId = "22222222-2222-2222-2222-222222222222";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, CompleteWholesalerJson.Replace("Wholesaler", "Customer", StringComparison.Ordinal)),
+                ["/api/v1/orders/customer-dashboard"] = (HttpStatusCode.OK, $$"""
+                    {"purchases":{"pendingCount":0,"pending":[],"onItsWay":null},"orderCount":0,"county":"Cork",
+                     "categories":[],"picks":[],"retailers":[],
+                     "buyingGroups":{"pendingCount":0,"pending":[],
+                       "suggested":[{"id":"{{groupId}}","name":"Green veg","focus":"Food","categoryId":"{{categoryId}}",
+                         "targetSize":4,"memberCount":1,"scope":"Cork","deadline":"2027-01-20","status":"Forming",
+                         "isOrganiser":false,"isMember":false,"matchReason":"Based on your browsing in Food in Co. Cork."}],
+                       "initiationPrompt":{"categoryId":"{{categoryId}}","categoryName":"Bakery","scope":"Cork",
+                         "interestedBuyers":2,"reason":"You and 1 other buyer in Co. Cork have been browsing Bakery."} } }
+                    """),
+                [$"/api/v1/buying-groups/{groupId}/dismiss"] = (HttpStatusCode.NoContent, "")
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        var cookies = new CookieContainer();
+
+        string home = await SendWithCookiesAsync(client, cookies, HttpMethod.Get, "/");
+        Assert.Contains("Based on your browsing in Food in Co. Cork.", home);
+        Assert.Contains("Dismiss", home);
+        Assert.Contains("You and 1 other buyer in Co. Cork have been browsing Bakery.", home);
+        Assert.Contains("Start a buying group for Bakery", home);
+        Assert.Contains($"categoryId={categoryId}", home, StringComparison.OrdinalIgnoreCase);
+
+        using var dismissed = await SendFormAsync(client, cookies, "/buying-groups?handler=Dismiss", new()
+        {
+            ["id"] = groupId, ["returnUrl"] = "/", ["__RequestVerificationToken"] = ExtractToken(home)
+        });
+        Assert.Equal(HttpStatusCode.Redirect, dismissed.StatusCode);
+        Assert.Equal("/", dismissed.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

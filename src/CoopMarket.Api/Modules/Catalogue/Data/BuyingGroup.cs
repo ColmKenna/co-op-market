@@ -102,3 +102,11 @@ internal sealed class SellerGroupOffer
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public int Revision { get; set; } = 1;
 }
+
+internal sealed class DismissedGroupSuggestion
+{
+    public Guid MemberId { get; init; }
+    public Guid GroupId { get; init; }
+    public BuyingGroup Group { get; init; } = null!;
+    public DateTimeOffset DismissedAtUtc { get; init; }
+}

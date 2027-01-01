@@ -16,7 +16,7 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101101226_AddBuyingGroupLifecycleTimestamps";
+    public override string LastMigrationId => "20270101101628_AddGroupSuggestionMatching";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -316,12 +316,18 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<string>("County")
+                    .HasMaxLength(32)
+                    .HasColumnType("nvarchar(32)");
+
                 b.Property<long>("Visits")
                     .HasColumnType("bigint");
 
                 b.HasKey("MemberId", "Role", "CategoryId");
 
                 b.HasIndex("CategoryId");
+
+                b.HasIndex("Role", "CategoryId", "County");
 
                 b.ToTable("CategoryVisits", "catalogue");
             });
@@ -362,6 +368,24 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("BusinessId");
 
                 b.ToTable("DeliverySettings", "catalogue");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DismissedGroupSuggestion", b =>
+            {
+                b.Property<Guid>("MemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("DismissedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.HasKey("MemberId", "GroupId");
+
+                b.HasIndex("GroupId");
+
+                b.ToTable("DismissedGroupSuggestions", "catalogue");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>
@@ -743,6 +767,17 @@ partial class CatalogueDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("BusinessId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.DismissedGroupSuggestion", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Catalogue.Data.BuyingGroup", "Group")
+                    .WithMany()
+                    .HasForeignKey("GroupId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Group");
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Catalogue.Data.PriceTier", b =>

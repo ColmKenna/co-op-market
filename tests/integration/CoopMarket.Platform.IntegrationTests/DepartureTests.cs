@@ -36,6 +36,7 @@ public sealed class DepartureTests(SqlServerFixture sqlServer) : LadderTests(sql
         ["catalogue.BuyingGroupMessages"] = "Deleted with the author or group",
         ["catalogue.BuyingGroups"] = "Deleted for the organiser",
         ["catalogue.BuyingGroupMembers"] = "Deleted for the member or with the group",
+        ["catalogue.DismissedGroupSuggestions"] = "Deleted for the member or with the group",
         ["catalogue.BulkPurchaseRequests"] = "Deleted with the group",
         ["catalogue.BulkPurchaseRequestTargets"] = "Deleted with the group or targeted business",
         ["catalogue.SellerGroupOffers"] = "Deleted with the group or offering business",

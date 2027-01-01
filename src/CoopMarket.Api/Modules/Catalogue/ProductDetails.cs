@@ -57,6 +57,8 @@ internal static class ProductDetails
         var categories = await services.Categories.GetAsync(services.Db, product.CategoryId, token);
         if (!categories.ContainsKey(product.CategoryId))
             return Results.NotFound();
+        if (role == CommerceRole.Customer)
+            await CategoryHistory.RecordAsync(services.Db, member.Id, role, product.CategoryId, token);
         var price = ProductPricing.Quote(product, role, units, seller.Business.IsNotVatRegistered, Ireland.Today(services.Clock));
         return Results.Ok(BuildDetailsPayload(product, seller, item.Images, units, item.Subscribed,
             (await business)?.Id == product.BusinessId, price, categories));

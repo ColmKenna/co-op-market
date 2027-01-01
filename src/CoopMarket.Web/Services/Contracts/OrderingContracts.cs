@@ -311,7 +311,10 @@ public sealed record CustomerUpdateDto(Guid Id, string Name, string SellerName, 
 public sealed record CustomerNewsPageDto(CustomerUpdateDto[] Items, bool HasMore);
 
 public sealed record GroupActionDto(Guid Id, string Name, string Action, DateOnly? DueOn);
-public sealed record CustomerGroupsDto(int PendingCount, GroupActionDto[] Pending, BuyingGroupDto[] Suggested);
+public sealed record GroupInitiationPromptDto(Guid CategoryId, string CategoryName, string Scope,
+    int InterestedBuyers, string Reason);
+public sealed record CustomerGroupsDto(int PendingCount, GroupActionDto[] Pending, BuyingGroupDto[] Suggested,
+    GroupInitiationPromptDto? InitiationPrompt = null);
 
 public sealed record CustomerDashboardDto(
     PurchasesDto Purchases, int OrderCount, string? County,

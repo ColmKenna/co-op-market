@@ -191,7 +191,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         var browse = await BuyerCatalogue.BrowseAsync(available, db, sellersFor, categories, buyerId, token);
         HomeCategories browser = await CategoryHistory.ReadAsync(db, browse, buyerId, CommerceRole.Customer, purchases, token);
         DateOnly today = Ireland.Today(clock);
-        CustomerGroups buyingGroups = await CustomerGroups.ReadAsync(db, buyerId, county, browse, today, token);
+        CustomerGroups buyingGroups = await CustomerGroups.ReadAsync(db, buyerId, county, browse, purchases, today, token);
         var (groups, sellers, _, _) = browse;
         if (sellers.Count == 0)
             return new CustomerDiscovery(browser, [], [], [], buyingGroups);
@@ -316,6 +316,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
         await db.BuyingGroups.Where(g => g.OrganiserId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMessages.Where(m => m.AuthorId == memberId).ExecuteDeleteAsync(token);
         await db.BuyingGroupMembers.Where(m => m.MemberId == memberId).ExecuteDeleteAsync(token);
+        await db.DismissedGroupSuggestions.Where(d => d.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.CategoryVisits.Where(v => v.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.RestockRequests.Where(r => r.MemberId == memberId).ExecuteDeleteAsync(token);
         await db.OutgoingAlerts.Where(a => a.MemberId == memberId).ExecuteDeleteAsync(token);
@@ -354,12 +355,16 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 Messages = db.BuyingGroupMessages.Where(post => post.GroupId == m.GroupId && post.AuthorId == member.Id)
                     .OrderBy(post => post.Id).Select(post => new { post.Text, post.SentAtUtc }).ToArray()
             }).ToArrayAsync(token);
+        var dismissed = await db.DismissedGroupSuggestions.AsNoTracking().Where(d => d.MemberId == member.Id)
+            .OrderBy(d => d.DismissedAtUtc).ThenBy(d => d.GroupId)
+            .Select(d => new { d.GroupId, d.DismissedAtUtc }).ToArrayAsync(token);
+        var dismissedSection = new ExportSection("dismissedGroupSuggestions", "Buying group suggestions you dismissed", dismissed);
         var groups = new ExportSection("buyingGroups", "Your buying groups and product preferences", memberships);
         var history = new ExportSection("categoryVisits", "Your category visits by role", visits);
         var changed = new ExportSection("productChanges", "Changes you made to products", changes);
         var restock = new ExportSection("restockRequests", "Your restock requests", requests);
         if (await businessTask is not { } business)
-            return PendingExportSections.Ready([changed, restock, history, groups]);
+            return PendingExportSections.Ready([changed, restock, history, groups, dismissedSection]);
 
         var products = await db.Products.AsNoTracking().Where(p => p.BusinessId == business.Id)
             .OrderBy(p => p.Sku)
@@ -419,7 +424,7 @@ internal sealed class CatalogueData(CatalogueDbContext db, ICommerceDirectory co
                 .Where(i => i.Id == id).Select(i => i.Content).SingleOrDefaultAsync(ct))).ToArray()
         }).ToArray()), new ExportSection("delivery", "Delivery and collection", delivery),
             new ExportSection("groupRequests", "Bulk purchase requests sent to your business", groupRequests),
-            changed, restock, history, groups]);
+            changed, restock, history, groups, dismissedSection]);
     }
 
     private async Task<SellerBusiness?> FindBusinessInScopeAsync(Guid memberId, CancellationToken token)

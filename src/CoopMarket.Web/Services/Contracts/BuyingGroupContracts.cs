@@ -7,7 +7,8 @@ public sealed record ReopenBulkRequestInput(int? ExtendDays = null, decimal? Tar
 public sealed record GroupCreatedDto(Guid Id);
 public sealed record BuyingGroupDto(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
     int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember,
-    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null);
+    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null,
+    string? MatchReason = null);
 public sealed record BulkPurchaseRequestDto(Guid Id, int CombinedQuantity, int MemberCount, string Scope,
     decimal? TargetPrice, DateTimeOffset SentAtUtc, DateOnly ResponseDeadline, int Round, bool NoOffersPrompted,
     int TargetedSellerCount, int PendingSellerCount, int RespondedSellerCount, int DeclinedSellerCount,

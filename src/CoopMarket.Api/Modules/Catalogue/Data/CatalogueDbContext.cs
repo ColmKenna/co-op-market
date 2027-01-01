@@ -20,6 +20,7 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
     public DbSet<BulkPurchaseRequest> BulkPurchaseRequests => Set<BulkPurchaseRequest>();
     public DbSet<BulkPurchaseRequestTarget> BulkPurchaseRequestTargets => Set<BulkPurchaseRequestTarget>();
     public DbSet<SellerGroupOffer> SellerGroupOffers => Set<SellerGroupOffer>();
+    public DbSet<DismissedGroupSuggestion> DismissedGroupSuggestions => Set<DismissedGroupSuggestion>();
     public DbSet<CategoryVisit> CategoryVisits => Set<CategoryVisit>();
     public DbSet<ProductChange> ProductChanges => Set<ProductChange>();
 
@@ -89,9 +90,16 @@ internal sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> op
                 "CK_SellerGroupOffers_Values",
                 "[UnitPrice] > 0 AND [MinQuantity] >= 1 AND [MaxQuantity] >= [MinQuantity] AND [Revision] >= 1"));
         });
+        model.Entity<DismissedGroupSuggestion>(dismissed =>
+        {
+            dismissed.HasKey(d => new { d.MemberId, d.GroupId });
+            dismissed.HasOne(d => d.Group).WithMany().HasForeignKey(d => d.GroupId).OnDelete(DeleteBehavior.Cascade);
+        });
         model.Entity<CategoryVisit>(visit =>
         {
             visit.HasKey(v => new { v.MemberId, v.Role, v.CategoryId });
+            visit.Property(v => v.County).HasMaxLength(32);
+            visit.HasIndex(v => new { v.Role, v.CategoryId, v.County });
             visit.HasOne<Category>().WithMany().HasForeignKey(v => v.CategoryId);
         });
         model.Entity<RestockRequest>(request =>
@@ -176,6 +184,7 @@ internal sealed class CategoryVisit
     public Guid MemberId { get; init; }
     public CommerceRole Role { get; init; }
     public Guid CategoryId { get; init; }
+    public string? County { get; set; }
     public long Visits { get; set; }
 }
 

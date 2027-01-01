@@ -50,7 +50,8 @@ internal sealed record ReopenBulkRequestInput(
 
 internal sealed record BuyingGroupSummary(Guid Id, string Name, string Focus, Guid CategoryId, Guid? ProductId,
     int TargetSize, int MemberCount, string Scope, DateOnly Deadline, string Status, bool IsOrganiser, bool IsMember,
-    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null);
+    decimal? TargetPrice = null, bool IsArchived = false, DateTimeOffset? ArchivedAtUtc = null,
+    string? MatchReason = null);
 
 internal sealed record GroupMessageInput(string? Text);
 
@@ -71,6 +72,7 @@ internal static class BuyingGroupEndpoints
         groups.MapPost("/{id:guid}/bulk-request", TriggerEarlyAsync);
         groups.MapPost("/{id:guid}/bulk-request/reopen", ReopenRequestAsync);
         groups.MapPost("/{id:guid}/dissolve", DissolveAsync);
+        groups.MapPost("/{id:guid}/dismiss", DismissSuggestionAsync);
         groups.MapPost("/{id:guid}/messages", PostMessageAsync);
         groups.MapPut("/{id:guid}/preferences/{productId:guid}", SetPreferenceAsync);
     }
@@ -519,6 +521,31 @@ internal static class BuyingGroupEndpoints
         if (result is Microsoft.AspNetCore.Http.HttpResults.NoContent)
             await alerts.DeliverAsync(token);
         return result;
+    }
+
+    private static async Task<IResult> DismissSuggestionAsync(Guid id, ClaimsPrincipal user,
+        IMemberDirectory members, CatalogueDbContext db, TimeProvider clock, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+        if (!await db.BuyingGroups.AsNoTracking().AnyAsync(g => g.Id == id, token))
+            return Results.NotFound();
+
+        db.DismissedGroupSuggestions.Add(new DismissedGroupSuggestion
+        {
+            MemberId = member.Id,
+            GroupId = id,
+            DismissedAtUtc = clock.GetUtcNow()
+        });
+        try
+        {
+            await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateException error) when (SqlErrorChecks.IsDuplicateKey(error) || SqlErrorChecks.IsDuplicateIndexKey(error))
+        {
+            db.ChangeTracker.Clear();
+        }
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SetPreferenceAsync(Guid id, Guid productId, bool preferred, ClaimsPrincipal user,
