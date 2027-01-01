@@ -54,3 +54,31 @@ public sealed record SalespersonLocationSearchItemDto(
     DateTimeOffset? LastVisitedAtUtc);
 
 public sealed record SalespersonLocationSearchPageDto(SalespersonLocationSearchItemDto[] Items);
+
+public sealed record AssignedLocationItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string Name,
+    string AddressLine1,
+    string Town,
+    string County,
+    string? Postcode,
+    string AssignmentSource,
+    bool IsOutsidePrimaryTerritory,
+    DateTimeOffset? LastVisitedAtUtc,
+    DateTimeOffset? LastOrderAtUtc);
+
+public sealed record TerritoryBoundaryDto(
+    Guid TerritoryId,
+    string TerritoryName,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string[] Counties);
+
+public sealed record MyLocationsViewDto(
+    bool HasActiveAffiliation,
+    AssignedLocationItemDto[] Locations,
+    TerritoryBoundaryDto[] TerritoryBoundaries,
+    int InsideBoundaryCount,
+    int OutsideBoundaryCount);

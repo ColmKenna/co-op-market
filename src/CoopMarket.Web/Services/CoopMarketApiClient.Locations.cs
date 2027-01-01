@@ -39,6 +39,15 @@ public sealed partial class CoopMarketApiClient
         }
     }
 
+    public Task<ApiResult<MyLocationsViewDto>> GetMyLocationsAsync(
+        string? query, CancellationToken cancellationToken)
+    {
+        string path = string.IsNullOrWhiteSpace(query)
+            ? "/api/v1/locations/mine"
+            : $"/api/v1/locations/mine?query={Uri.EscapeDataString(query.Trim())}";
+        return SendAsync<MyLocationsViewDto>(token => httpClient.GetAsync(path, token), cancellationToken);
+    }
+
     public Task<ApiResult<SalespersonLocationSearchPageDto>> SearchSalespersonLocationsAsync(
         string? query, Guid? wholesalerId, CancellationToken cancellationToken)
     {

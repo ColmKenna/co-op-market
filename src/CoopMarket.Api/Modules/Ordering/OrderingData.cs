@@ -23,6 +23,10 @@ internal interface IOrderingDirectory
     /// <summary>Non-cancelled orders received by a Wholesaler in a date window for sales-team reporting.</summary>
     Task<WholesalerOrderMetric[]> FindWholesalerSalesOrdersAsync(
         Guid wholesalerBusinessId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token);
+
+    /// <summary>Most recent non-cancelled order timestamp per (Wholesaler, Buyer) pair.</summary>
+    Task<Dictionary<(Guid WholesalerBusinessId, Guid BuyerMemberId), DateTimeOffset>> FindLastOrderDatesAsync(
+        Guid[] wholesalerBusinessIds, Guid[] buyerMemberIds, CancellationToken token);
 }
 
 internal sealed record RetailerOrderHistoryItem(
@@ -81,6 +85,26 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
             .OrderByDescending(o => o.PlacedAtUtc)
             .Select(o => new WholesalerOrderMetric(o.Id, o.BuyerId, o.PlacedAtUtc, o.Total))
             .ToArrayAsync(token);
+
+    public async Task<Dictionary<(Guid WholesalerBusinessId, Guid BuyerMemberId), DateTimeOffset>> FindLastOrderDatesAsync(
+        Guid[] wholesalerBusinessIds, Guid[] buyerMemberIds, CancellationToken token)
+    {
+        if (wholesalerBusinessIds.Length == 0 || buyerMemberIds.Length == 0)
+            return [];
+
+        Guid[] wIds = [.. wholesalerBusinessIds.Distinct()];
+        Guid[] bIds = [.. buyerMemberIds.Distinct()];
+        var rows = await db.Orders.AsNoTracking()
+            .Where(o => o.SellerRole == Commerce.Data.CommerceRole.Wholesaler
+                        && o.Status != OrderStatus.Cancelled
+                        && wIds.Contains(o.BusinessId)
+                        && bIds.Contains(o.BuyerId))
+            .GroupBy(o => new { o.BusinessId, o.BuyerId })
+            .Select(g => new { g.Key.BusinessId, g.Key.BuyerId, LastPlacedAtUtc = g.Max(o => o.PlacedAtUtc) })
+            .ToArrayAsync(token);
+
+        return rows.ToDictionary(r => (r.BusinessId, r.BuyerId), r => r.LastPlacedAtUtc);
+    }
     public async Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token) =>
         (await orders.FindUnfinishedAsync(memberId, token)).Length > 0;
 

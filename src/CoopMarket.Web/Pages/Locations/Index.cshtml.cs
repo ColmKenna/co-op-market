@@ -11,13 +11,20 @@ namespace CoopMarket.Web.Pages.Locations;
 [RequireCommerceRole(CommerceRole.Salesperson)]
 public sealed class IndexModel(CoopMarketApiClient api) : PageModel
 {
-    public SalespersonLocationSearchItemDto[] Results { get; private set; } = [];
+    public MyLocationsViewDto? MyLocations { get; private set; }
+    public SalespersonLocationSearchItemDto[] SearchResults { get; private set; } = [];
 
     [BindProperty(SupportsGet = true)] public string? Query { get; set; }
+    [BindProperty(SupportsGet = true)] public string? SearchQuery { get; set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken token)
     {
-        Results = (await api.SearchSalespersonLocationsAsync(Query, null, token)).Value?.Items ?? [];
+        Task<ApiResult<MyLocationsViewDto>> mineTask = api.GetMyLocationsAsync(Query, token);
+        Task<ApiResult<SalespersonLocationSearchPageDto>> searchTask = api.SearchSalespersonLocationsAsync(SearchQuery, null, token);
+        await Task.WhenAll(mineTask, searchTask);
+
+        MyLocations = (await mineTask).Value;
+        SearchResults = (await searchTask).Value?.Items ?? [];
         return Page();
     }
 
@@ -30,7 +37,7 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
                 : result.Status == HttpStatusCode.Conflict
                     ? "That location is already on your list."
                     : "Could not add that location.";
-        return RedirectToPage(new { query = Query });
+        return RedirectToPage(new { query = Query, searchQuery = SearchQuery });
     }
 
     public async Task<IActionResult> OnPostRemoveAsync(
@@ -43,6 +50,6 @@ public sealed class IndexModel(CoopMarketApiClient api) : PageModel
                 : result.Status == HttpStatusCode.Conflict
                     ? "This location was assigned by a Wholesaler Admin. Confirm removal to proceed."
                     : "Could not remove that location.";
-        return RedirectToPage(new { query = Query });
+        return RedirectToPage(new { query = Query, searchQuery = SearchQuery });
     }
 }

@@ -2,6 +2,7 @@ using CoopMarket.Api.Modules.Alerts;
 using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Modules;
 using Microsoft.EntityFrameworkCore;
 
@@ -60,10 +61,39 @@ internal sealed record SalespersonLocationSearchItemDto(
     string AssignmentSource,
     DateTimeOffset? LastVisitedAtUtc);
 
+internal sealed record AssignedLocationItemDto(
+    Guid Id,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string Name,
+    string AddressLine1,
+    string Town,
+    string County,
+    string? Postcode,
+    string AssignmentSource,
+    bool IsOutsidePrimaryTerritory,
+    DateTimeOffset? LastVisitedAtUtc,
+    DateTimeOffset? LastOrderAtUtc);
+
+internal sealed record TerritoryBoundaryDto(
+    Guid TerritoryId,
+    string TerritoryName,
+    Guid WholesalerBusinessId,
+    string WholesalerName,
+    string[] Counties);
+
+internal sealed record MyLocationsViewDto(
+    bool HasActiveAffiliation,
+    AssignedLocationItemDto[] Locations,
+    TerritoryBoundaryDto[] TerritoryBoundaries,
+    int InsideBoundaryCount,
+    int OutsideBoundaryCount);
+
 /// <summary>Manages Wholesaler trade Locations and primary Salesperson assignments (including out-of-territory).</summary>
 internal sealed class TradeLocations(
     CommerceDbContext db,
     IMemberDirectory members,
+    IOrderingDirectory ordering,
     AlertSender<CommerceDbContext> alerts,
     TimeProvider clock)
 {
@@ -440,6 +470,135 @@ internal sealed class TradeLocations(
             })
         ];
         return Results.Ok(new { Items = items });
+    }
+
+    public async Task<IResult> GetMyLocationsAsync(
+        Guid salespersonMemberId, string? query, CancellationToken token)
+    {
+        var affiliated = await (
+            from aff in db.Affiliations.AsNoTracking()
+            join biz in db.Businesses.AsNoTracking() on aff.BusinessId equals biz.Id
+            where aff.SalespersonMemberId == salespersonMemberId
+                  && aff.Status == AffiliationStatus.Accepted
+                  && !biz.IsHidden
+            select new { biz.Id, biz.Name })
+            .Distinct()
+            .ToArrayAsync(token);
+
+        if (affiliated.Length == 0)
+            return Results.Ok(new MyLocationsViewDto(false, [], [], 0, 0));
+
+        Guid[] wholesalerIds = [.. affiliated.Select(w => w.Id)];
+        Dictionary<Guid, string> wholesalerNames = affiliated.ToDictionary(w => w.Id, w => w.Name);
+
+        var territoryRows = await (
+            from assignment in db.SalesTerritoryAssignments.AsNoTracking()
+            join territory in db.SalesTerritories.AsNoTracking() on assignment.TerritoryId equals territory.Id
+            where assignment.SalespersonMemberId == salespersonMemberId
+                  && territory.IsActive
+                  && wholesalerIds.Contains(assignment.WholesalerBusinessId)
+            orderby territory.Name
+            select new { territory.Id, territory.Name, territory.WholesalerBusinessId })
+            .ToArrayAsync(token);
+
+        Guid[] territoryIds = [.. territoryRows.Select(t => t.Id).Distinct()];
+        Dictionary<Guid, string[]> countiesByTerritory = territoryIds.Length == 0
+            ? []
+            : (await db.SalesTerritoryCounties.AsNoTracking()
+                .Where(c => territoryIds.Contains(c.TerritoryId))
+                .ToArrayAsync(token))
+                .GroupBy(c => c.TerritoryId)
+                .ToDictionary(g => g.Key, g => g.Select(c => c.County).OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToArray());
+
+        TerritoryBoundaryDto[] boundaries =
+        [
+            .. territoryRows.Select(t => new TerritoryBoundaryDto(
+                t.Id,
+                t.Name,
+                t.WholesalerBusinessId,
+                wholesalerNames.GetValueOrDefault(t.WholesalerBusinessId) ?? "Wholesaler",
+                countiesByTerritory.GetValueOrDefault(t.Id) ?? []))
+        ];
+
+        Dictionary<Guid, HashSet<string>> territoryCountiesByWholesaler = boundaries
+            .GroupBy(b => b.WholesalerBusinessId)
+            .ToDictionary(
+                g => g.Key,
+                g => new HashSet<string>(g.SelectMany(b => b.Counties), StringComparer.OrdinalIgnoreCase));
+
+        Guid[] selfAssignedLocIds = await db.SalespersonLocationAssignments.AsNoTracking()
+            .Where(a => a.SalespersonMemberId == salespersonMemberId && wholesalerIds.Contains(a.WholesalerBusinessId))
+            .Select(a => a.LocationId)
+            .ToArrayAsync(token);
+        HashSet<Guid> selfSet = [.. selfAssignedLocIds];
+
+        TradeLocation[] candidates = await db.TradeLocations.AsNoTracking()
+            .Where(l => l.IsActive && wholesalerIds.Contains(l.WholesalerBusinessId))
+            .OrderBy(l => l.Name)
+            .ToArrayAsync(token);
+
+        var combined = new List<(TradeLocation Location, string Source, bool IsOot)>();
+        foreach (TradeLocation loc in candidates)
+        {
+            bool isAdmin = loc.PrimarySalespersonMemberId == salespersonMemberId;
+            bool isSelf = selfSet.Contains(loc.Id);
+            bool inTerritory = territoryCountiesByWholesaler.TryGetValue(loc.WholesalerBusinessId, out HashSet<string>? tc)
+                               && tc.Contains(loc.County);
+
+            if (!isAdmin && !isSelf && !inTerritory)
+                continue;
+
+            string source = isAdmin ? "AdminAssigned" : isSelf ? "SelfAssigned" : "Territory";
+            combined.Add((loc, source, !inTerritory));
+        }
+
+        string trimmed = query?.Trim() ?? "";
+        if (trimmed.Length > 0)
+        {
+            combined =
+            [
+                .. combined.Where(c =>
+                    c.Location.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    c.Location.County.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    (c.Location.Postcode?.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ?? false))
+            ];
+        }
+
+        Guid[] buyerIds = [.. combined.Where(c => c.Location.RetailerMemberId != null).Select(c => c.Location.RetailerMemberId!.Value).Distinct()];
+        Dictionary<(Guid, Guid), DateTimeOffset> lastOrders =
+            await ordering.FindLastOrderDatesAsync(wholesalerIds, buyerIds, token);
+
+        AssignedLocationItemDto[] items =
+        [
+            .. combined
+                .OrderBy(c => c.IsOot ? 1 : 0)
+                .ThenBy(c => wholesalerNames.GetValueOrDefault(c.Location.WholesalerBusinessId) ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.Location.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(c =>
+                {
+                    DateTimeOffset? lastOrder = c.Location.RetailerMemberId is { } bid
+                        && lastOrders.TryGetValue((c.Location.WholesalerBusinessId, bid), out DateTimeOffset ts)
+                        ? ts
+                        : null;
+                    return new AssignedLocationItemDto(
+                        c.Location.Id,
+                        c.Location.WholesalerBusinessId,
+                        wholesalerNames.GetValueOrDefault(c.Location.WholesalerBusinessId) ?? "Wholesaler",
+                        c.Location.Name,
+                        c.Location.AddressLine1,
+                        c.Location.Town,
+                        c.Location.County,
+                        c.Location.Postcode,
+                        c.Source,
+                        c.IsOot,
+                        c.Location.LastVisitedAtUtc,
+                        lastOrder);
+                })
+        ];
+
+        int insideCount = items.Count(i => !i.IsOutsidePrimaryTerritory);
+        int outsideCount = items.Count(i => i.IsOutsidePrimaryTerritory);
+        return Results.Ok(new MyLocationsViewDto(true, items, boundaries, insideCount, outsideCount));
     }
 
     public async Task<IResult> SelfAssignAsync(Guid locationId, Guid salespersonMemberId, CancellationToken token)

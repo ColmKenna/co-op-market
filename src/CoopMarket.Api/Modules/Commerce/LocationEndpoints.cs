@@ -23,6 +23,7 @@ internal static class LocationEndpoints
             .RequireCommerceRole(CommerceRole.Salesperson)
             .WithTags(CommerceModule.Name);
 
+        salesperson.MapGet("/mine", GetMineAsync);
         salesperson.MapGet("/search", SearchAsync);
         salesperson.MapPost("/mine/{locationId:guid}", SelfAssignAsync);
         salesperson.MapDelete("/mine/{locationId:guid}", RemoveMineAsync);
@@ -53,6 +54,15 @@ internal static class LocationEndpoints
             return Results.Forbid();
 
         return await locations.AssignPrimarySalespersonAsync(id, member.Id, input, token);
+    }
+
+    private static async Task<IResult> GetMineAsync(
+        string? query, ClaimsPrincipal user, IMemberDirectory members, TradeLocations locations, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await locations.GetMyLocationsAsync(member.Id, query, token);
     }
 
     private static async Task<IResult> SearchAsync(

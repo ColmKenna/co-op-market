@@ -454,6 +454,10 @@ internal static class MembersLifecycleTestSupport
         public Task<CoopMarket.Api.Modules.Ordering.WholesalerOrderMetric[]> FindWholesalerSalesOrdersAsync(
             Guid wholesalerBusinessId, DateTimeOffset fromUtc, DateTimeOffset toUtc, CancellationToken token) =>
             Task.FromResult<CoopMarket.Api.Modules.Ordering.WholesalerOrderMetric[]>([]);
+
+        public Task<Dictionary<(Guid WholesalerBusinessId, Guid BuyerMemberId), DateTimeOffset>> FindLastOrderDatesAsync(
+            Guid[] wholesalerBusinessIds, Guid[] buyerMemberIds, CancellationToken token) =>
+            Task.FromResult(new Dictionary<(Guid WholesalerBusinessId, Guid BuyerMemberId), DateTimeOffset>());
     }
 
     internal sealed class StubCatalogueDirectory(

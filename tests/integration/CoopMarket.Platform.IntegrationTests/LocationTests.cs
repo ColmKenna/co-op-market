@@ -144,6 +144,71 @@ public sealed class LocationTests(SqlServerFixture sqlServer) : LadderTests(sqlS
             Carol.DeleteAsync($"/api/v1/locations/mine/{kerryLocId}?confirmAdminAssigned=true")));
     }
 
+    [Fact]
+    public async Task Should_CombineAssignedAndTerritoryLocationsAcrossWholesalers_AndFilterByNameCountyOrEircode()
+    {
+        await GrantRoleAsync(Bob, "Wholesaler");
+        Guid betaId = await SaveCompleteBusinessAsync(Bob, "Beta Wholesaler", "Cobh, Co. Cork", "IE1234567WA");
+        Guid carolId = await MemberIdAsync(Carol);
+
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        await AffiliateAsync(Carol, Bob, betaId);
+
+        // Assign Carol to Cork territory for Alice only.
+        SwitchTo(Alice, "Wholesaler");
+        using HttpResponseMessage tResp = await Alice.PostAsJsonAsync("/api/v1/commerce/territories", new
+        {
+            name = "Cork Metro",
+            counties = new[] { "Cork" }
+        });
+        Guid corkTerritoryId = (await tResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"/api/v1/commerce/territories/{corkTerritoryId}/assignments", new { salespersonMemberId = carolId })));
+
+        // Alice: Cork territory-derived location + Kerry Admin-assigned (OOT).
+        Guid corkLocId = await CreateLocationAsync(Alice, "Harbour Deli", "Cork");
+        using HttpResponseMessage kerryResp = await Alice.PostAsJsonAsync(WholesalerLocationsPath, new
+        {
+            name = "Killarney Shop",
+            addressLine1 = "5 Main St",
+            town = "Killarney",
+            county = "Kerry",
+            postcode = "V93 XY12",
+            primarySalespersonMemberId = carolId
+        });
+        Guid kerryLocId = (await kerryResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Bob: Self-assigned location in Galway (OOT for Bob).
+        SwitchTo(Bob, "Wholesaler");
+        Guid galwayLocId = await CreateLocationAsync(Bob, "Galway Bay Store", "Galway");
+        SwitchTo(Carol, "Salesperson");
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Carol.PostAsJsonAsync($"/api/v1/locations/mine/{galwayLocId}", new { })));
+
+        // Combined My Locations view shows all 3 (1 inside, 2 outside).
+        JsonElement mine = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/locations/mine");
+        Assert.Equal(3, mine.GetProperty("locations").GetArrayLength());
+        Assert.Equal(1, mine.GetProperty("insideBoundaryCount").GetInt32());
+        Assert.Equal(2, mine.GetProperty("outsideBoundaryCount").GetInt32());
+        Assert.Single(mine.GetProperty("territoryBoundaries").EnumerateArray());
+
+        // Filter by Eircode returns Killarney Shop only.
+        JsonElement filtered = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/locations/mine?query=V93");
+        JsonElement only = Assert.Single(filtered.GetProperty("locations").EnumerateArray());
+        Assert.Equal(kerryLocId, only.GetProperty("id").GetGuid());
+
+        // Remove Cork territory -> territory-derived Cork location disappears, explicitly Admin-assigned Kerry location stays!
+        SwitchTo(Alice, "Wholesaler");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Alice.DeleteAsync($"/api/v1/commerce/territories/{corkTerritoryId}/assignments/{carolId}")));
+
+        SwitchTo(Carol, "Salesperson");
+        JsonElement afterRemove = await Carol.GetFromJsonAsync<JsonElement>("/api/v1/locations/mine");
+        Guid[] remainingIds = [.. afterRemove.GetProperty("locations").EnumerateArray().Select(l => l.GetProperty("id").GetGuid())];
+        Assert.DoesNotContain(corkLocId, remainingIds);
+        Assert.Contains(kerryLocId, remainingIds);
+        Assert.Contains(galwayLocId, remainingIds);
+    }
+
     private async Task<Guid> CreateLocationAsync(HttpClient client, string name, string county)
     {
         using HttpResponseMessage resp = await client.PostAsJsonAsync(WholesalerLocationsPath, new

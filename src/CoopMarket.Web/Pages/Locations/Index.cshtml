@@ -6,7 +6,7 @@
 }
 
 <h1>My Locations</h1>
-<p>Search trade locations across your affiliated wholesalers and manage your active call list.</p>
+<p>All assigned trade locations and primary territory boundaries across your affiliated wholesalers.</p>
 
 @if (TempData["LocationStatus"] is string status)
 {
@@ -17,72 +17,112 @@
     <p class="alert alert-error" role="alert">@error</p>
 }
 
-<section class="card">
-    <h2>Find locations</h2>
-    <form method="get" class="form-row">
-        <div class="field">
-            <label for="query">Name, town, county, or Eircode</label>
-            <input id="query" name="query" value="@Model.Query" placeholder="Search affiliated locations" />
-        </div>
-        <button type="submit" class="btn btn-primary">Search</button>
-    </form>
-</section>
+@if (Model.MyLocations is { } mine)
+{
+    <section class="card" aria-labelledby="territory-overview-heading">
+        <h2 id="territory-overview-heading">Territory overview</h2>
+        @if (mine.TerritoryBoundaries.Length == 0)
+        {
+            <p class="hint">No primary territory has been assigned to you yet. Ask a wholesaler admin to assign a territory.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var b in mine.TerritoryBoundaries)
+                {
+                    <li>
+                        <strong>@b.TerritoryName</strong> (@b.WholesalerName) — @string.Join(", ", b.Counties)
+                    </li>
+                }
+            </ul>
+        }
+        <p>
+            <span class="badge">Inside primary territory: @mine.InsideBoundaryCount</span>
+            <span class="badge">Outside primary territory: @mine.OutsideBoundaryCount</span>
+        </p>
+    </section>
+
+    <section class="card" aria-labelledby="assigned-locations-heading">
+        <h2 id="assigned-locations-heading">Assigned locations (@mine.Locations.Length)</h2>
+        <form method="get" class="form-row">
+            <div class="field">
+                <label for="location-filter">Filter by name, county, or Eircode</label>
+                <input id="location-filter" name="query" type="search" value="@Model.Query" placeholder="e.g. Cork, V93, Corner Shop" />
+            </div>
+            <button type="submit" class="btn btn-secondary">Filter</button>
+        </form>
+
+        @if (mine.Locations.Length == 0)
+        {
+            <p>
+                You currently have zero locations assigned across your affiliated wholesalers.
+                Search below to add locations to your call list or request a territory assignment from a wholesaler admin.
+            </p>
+        }
+        else
+        {
+            <div id="assigned-locations-list">
+                @foreach (var loc in mine.Locations)
+                {
+                    <article class="card" id="location-@loc.Id"
+                             data-filter="@($"{loc.Name} {loc.County} {loc.Postcode}".ToLowerInvariant())">
+                        <h3>@loc.Name</h3>
+                        <p>
+                            <span class="badge">@loc.WholesalerName</span>
+                            <span class="badge">@(loc.AssignmentSource switch { "AdminAssigned" => "Admin assigned", "SelfAssigned" => "Self assigned", _ => "Territory" })</span>
+                            @if (loc.IsOutsidePrimaryTerritory)
+                            {
+                                <span class="badge">Outside your primary territory</span>
+                            }
+                        </p>
+                        <p>@loc.AddressLine1, @loc.Town, Co. @loc.County @loc.Postcode</p>
+                        <p class="hint">
+                            Last visited: @(loc.LastVisitedAtUtc is { } lv ? IrishTime.Describe(lv) : "Never") ·
+                            Last order: @(loc.LastOrderAtUtc is { } lo ? IrishTime.Describe(lo) : "None")
+                        </p>
+                        @if (loc.AssignmentSource == "AdminAssigned")
+                        {
+                            <partial name="_ConfirmAction" model='new ConfirmAction(
+                                TriggerText: "Remove",
+                                Consequence: "Warning: this location was explicitly assigned to you by a Wholesaler Admin. Removing it notifies them.",
+                                ConfirmText: "Confirm remove admin-assigned location",
+                                Handler: "Remove",
+                                HiddenFields: new Dictionary<string, string?>
+                                {
+                                    ["locationId"] = loc.Id.ToString(),
+                                    ["confirmAdminAssigned"] = "true"
+                                }) { Context = loc.Name }' />
+                        }
+                        else if (loc.AssignmentSource == "SelfAssigned")
+                        {
+                            <partial name="_ConfirmAction" model='new ConfirmAction(
+                                TriggerText: "Remove",
+                                Consequence: "Removes this location from your active list and notifies the wholesaler admin.",
+                                ConfirmText: "Confirm remove",
+                                Handler: "Remove",
+                                HiddenFields: new Dictionary<string, string?> { ["locationId"] = loc.Id.ToString() }) { Context = loc.Name }' />
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+}
 
 @{
-    SalespersonLocationSearchItemDto[] activeList = [.. Model.Results.Where(r => r.IsOnActiveList)];
-    SalespersonLocationSearchItemDto[] available = [.. Model.Results.Where(r => !r.IsOnActiveList)];
+    SalespersonLocationSearchItemDto[] available = [.. Model.SearchResults.Where(r => !r.IsOnActiveList)];
 }
 
 <section class="card">
-    <h2>Your active locations (@activeList.Length)</h2>
-    @if (activeList.Length == 0)
-    {
-        <p>No locations are on your active list yet. Search above to add locations or ask a wholesaler admin to assign a territory.</p>
-    }
-    else
-    {
-        @foreach (var loc in activeList)
-        {
-            <article class="card" id="location-@loc.Id">
-                <h3>@loc.Name</h3>
-                <p>
-                    <span class="badge">@loc.WholesalerName</span>
-                    <span class="badge">@(loc.AssignmentSource == "AdminAssigned" ? "Admin assigned" : "Self assigned")</span>
-                    @if (loc.IsOutsidePrimaryTerritory)
-                    {
-                        <span class="badge">Outside your primary territory</span>
-                    }
-                </p>
-                <p>@loc.AddressLine1, @loc.Town, Co. @loc.County @loc.Postcode</p>
-                @if (loc.AssignmentSource == "AdminAssigned")
-                {
-                    <partial name="_ConfirmAction" model='new ConfirmAction(
-                        TriggerText: "Remove",
-                        Consequence: "Warning: this location was explicitly assigned to you by a Wholesaler Admin. Removing it notifies them.",
-                        ConfirmText: "Confirm remove admin-assigned location",
-                        Handler: "Remove",
-                        HiddenFields: new Dictionary<string, string?>
-                        {
-                            ["locationId"] = loc.Id.ToString(),
-                            ["confirmAdminAssigned"] = "true"
-                        }) { Context = loc.Name }' />
-                }
-                else
-                {
-                    <partial name="_ConfirmAction" model='new ConfirmAction(
-                        TriggerText: "Remove",
-                        Consequence: "Removes this location from your active list and notifies the wholesaler admin.",
-                        ConfirmText: "Confirm remove",
-                        Handler: "Remove",
-                        HiddenFields: new Dictionary<string, string?> { ["locationId"] = loc.Id.ToString() }) { Context = loc.Name }' />
-                }
-            </article>
-        }
-    }
-</section>
+    <h2>Find locations to add</h2>
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="search-query">Search affiliated wholesaler locations</label>
+            <input id="search-query" name="searchQuery" value="@Model.SearchQuery" placeholder="Name, town, county, or Eircode" />
+        </div>
+        <button type="submit" class="btn btn-primary">Search</button>
+    </form>
 
-<section class="card">
-    <h2>Available locations (@available.Length)</h2>
     @if (available.Length == 0)
     {
         <p class="hint">No additional locations match your search across your affiliated wholesalers.</p>
@@ -109,3 +149,18 @@
         }
     }
 </section>
+
+<script>
+    (function () {
+        const input = document.getElementById('location-filter');
+        const list = document.getElementById('assigned-locations-list');
+        if (!input || !list) return;
+        input.addEventListener('input', function () {
+            const term = input.value.trim().toLowerCase();
+            for (const card of list.querySelectorAll('article[data-filter]')) {
+                const hay = card.getAttribute('data-filter') || '';
+                card.hidden = term.length > 0 && !hay.includes(term);
+            }
+        });
+    })();
+</script>
