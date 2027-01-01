@@ -144,6 +144,95 @@ public sealed class SalesReportTests(SqlServerFixture sqlServer) : LadderTests(s
         Assert.Contains("Salesperson,ActiveAffiliation,MeetingsRequested", csv);
     }
 
+    [Fact]
+    public async Task Should_ReportOutOfTerritoryVisitsAndOrders_WithPrimaryTerritory_AndExportCsv()
+    {
+        const string ootPath = "/api/v1/commerce/reports/out-of-territory";
+        Guid carolId = await MemberIdAsync(Carol);
+        DateTimeOffset now = Clock.GetUtcNow();
+
+        // Initially zero OOT activity.
+        SwitchTo(Alice, "Wholesaler");
+        JsonElement empty = await Alice.GetFromJsonAsync<JsonElement>(ootPath);
+        Assert.False(empty.GetProperty("hasActivity").GetBoolean());
+
+        // Assign Carol to Cork territory only.
+        using HttpResponseMessage tResp = await Alice.PostAsJsonAsync("/api/v1/commerce/territories", new
+        {
+            name = "Cork Metro",
+            counties = new[] { "Cork" }
+        });
+        Guid corkTerritoryId = (await tResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, await StatusOfAsync(Alice.PostAsJsonAsync(
+            $"/api/v1/commerce/territories/{corkTerritoryId}/assignments", new { salespersonMemberId = carolId })));
+
+        // Create location in Kerry (outside Cork) and one in Cork (inside).
+        using HttpResponseMessage kerryResp = await Alice.PostAsJsonAsync("/api/v1/commerce/locations", new
+        {
+            name = "Dingle Pier Store",
+            addressLine1 = "1 Pier Road",
+            town = "Dingle",
+            county = "Kerry",
+            primarySalespersonMemberId = carolId
+        });
+        Guid kerryLocId = (await kerryResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using HttpResponseMessage corkResp = await Alice.PostAsJsonAsync("/api/v1/commerce/locations", new
+        {
+            name = "Cork City Shop",
+            addressLine1 = "10 Patrick Street",
+            town = "Cork",
+            county = "Cork",
+            primarySalespersonMemberId = carolId
+        });
+        Guid corkLocId = (await corkResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Seed 1 OOT visit and 1 in-territory visit.
+        await WithAsync<CommerceDbContext, int>(async db =>
+        {
+            db.LocationVisits.AddRange(
+                new LocationVisit
+                {
+                    Id = Guid.NewGuid(),
+                    LocationId = kerryLocId,
+                    WholesalerBusinessId = _wholesalerAId,
+                    SalespersonMemberId = carolId,
+                    VisitedAtUtc = now,
+                    Outcome = VisitOutcome.NoOrder,
+                    IsOutOfTerritory = true,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now
+                },
+                new LocationVisit
+                {
+                    Id = Guid.NewGuid(),
+                    LocationId = corkLocId,
+                    WholesalerBusinessId = _wholesalerAId,
+                    SalespersonMemberId = carolId,
+                    VisitedAtUtc = now,
+                    Outcome = VisitOutcome.NoOrder,
+                    IsOutOfTerritory = false,
+                    CreatedAtUtc = now,
+                    UpdatedAtUtc = now
+                });
+            return await db.SaveChangesAsync();
+        });
+
+        JsonElement report = await Alice.GetFromJsonAsync<JsonElement>(ootPath);
+        Assert.True(report.GetProperty("hasActivity").GetBoolean());
+        JsonElement visit = Assert.Single(report.GetProperty("visits").EnumerateArray());
+        Assert.Equal("Dingle Pier Store", visit.GetProperty("locationName").GetString());
+        Assert.Equal("Kerry", visit.GetProperty("locationCounty").GetString());
+        Assert.Contains(visit.GetProperty("assignedPrimaryTerritories").EnumerateArray(),
+            e => e.GetString() == "Cork Metro");
+
+        using HttpResponseMessage csvResp = await Alice.GetAsync($"{ootPath}/export");
+        Assert.Equal(HttpStatusCode.OK, csvResp.StatusCode);
+        Assert.Equal("text/csv", csvResp.Content.Headers.ContentType?.MediaType);
+        string csv = await csvResp.Content.ReadAsStringAsync();
+        Assert.Contains("Dingle Pier Store", csv);
+        Assert.DoesNotContain("Cork City Shop", csv);
+    }
+
     private async Task<Guid> MemberIdAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>("/api/v1/commerce/me")).GetProperty("memberId").GetGuid();
 

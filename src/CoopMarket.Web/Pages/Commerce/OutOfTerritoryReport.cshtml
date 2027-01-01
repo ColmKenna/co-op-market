@@ -1,0 +1,118 @@
+@page "/commerce/out-of-territory-report"
+@model CoopMarket.Web.Pages.Commerce.OutOfTerritoryReportModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Out-of-territory activity report";
+}
+
+<h1>Out-of-territory activity report</h1>
+<p>Visits and orders occurring outside each salesperson's assigned primary territory.</p>
+
+@if (TempData["ReportError"] is string error)
+{
+    <p class="alert alert-error" role="alert">@error</p>
+}
+
+<section class="card">
+    <form method="get" class="form-row">
+        <div class="field">
+            <label for="from">From</label>
+            <input id="from" name="from" type="date" value="@(Model.From?.ToString("yyyy-MM-dd"))" />
+        </div>
+        <div class="field">
+            <label for="to">To</label>
+            <input id="to" name="to" type="date" value="@(Model.To?.ToString("yyyy-MM-dd"))" />
+        </div>
+        <button type="submit" class="btn btn-primary">Apply</button>
+        <a class="btn btn-secondary" asp-page="/Commerce/OutOfTerritoryReport" asp-page-handler="Export"
+           asp-route-from="@Model.From?.ToString("yyyy-MM-dd")" asp-route-to="@Model.To?.ToString("yyyy-MM-dd")">Export CSV</a>
+    </form>
+</section>
+
+@if (Model.Report is not { } report)
+{
+    <partial name="_ApiFailed" />
+}
+else if (!report.HasActivity)
+{
+    <section class="card">
+        <h2>No out-of-territory activity</h2>
+        <p>Zero out-of-territory visits or orders were recorded between @report.FromDate.ToString("yyyy-MM-dd") and @report.ToDate.ToString("yyyy-MM-dd").</p>
+    </section>
+}
+else
+{
+    <section class="card">
+        <h2>Out-of-territory visits (@report.Visits.Length)</h2>
+        @if (report.Visits.Length == 0)
+        {
+            <p>No out-of-territory visits in this period.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Salesperson</th>
+                        <th>Primary territory</th>
+                        <th>Location</th>
+                        <th>County</th>
+                        <th>Order resulted?</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in report.Visits)
+                    {
+                        <tr>
+                            <td>@IrishTime.Describe(v.VisitedAtUtc)</td>
+                            <td>@v.SalespersonName</td>
+                            <td>@(v.AssignedPrimaryTerritories.Length > 0 ? string.Join(", ", v.AssignedPrimaryTerritories) : "None")</td>
+                            <td>@v.LocationName</td>
+                            <td>@v.LocationCounty</td>
+                            <td>@(v.OrderResulted ? "Yes" : "No")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+
+    <section class="card">
+        <h2>Out-of-territory orders (@report.Orders.Length)</h2>
+        @if (report.Orders.Length == 0)
+        {
+            <p>No out-of-territory orders in this period.</p>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Flag</th>
+                        <th>Date</th>
+                        <th>Salesperson</th>
+                        <th>Primary territory</th>
+                        <th>Location</th>
+                        <th>County</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in report.Orders)
+                    {
+                        <tr>
+                            <td><span class="badge">@o.Indicator</span></td>
+                            <td>@IrishTime.Describe(o.OrderPlacedAtUtc)</td>
+                            <td>@o.SalespersonName</td>
+                            <td>@(o.AssignedPrimaryTerritories.Length > 0 ? string.Join(", ", o.AssignedPrimaryTerritories) : "None")</td>
+                            <td>@o.LocationName</td>
+                            <td>@o.LocationCounty</td>
+                            <td>€@o.OrderTotal.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+}

@@ -27,6 +27,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
     public DbSet<SalesTerritoryAssignmentAudit> SalesTerritoryAssignmentAudits => Set<SalesTerritoryAssignmentAudit>();
     public DbSet<TradeLocation> TradeLocations => Set<TradeLocation>();
     public DbSet<SalespersonLocationAssignment> SalespersonLocationAssignments => Set<SalespersonLocationAssignment>();
+    public DbSet<LocationVisit> LocationVisits => Set<LocationVisit>();
     public DbSet<OutgoingAlert> OutgoingAlerts => Set<OutgoingAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -275,6 +276,19 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
                 .OnDelete(DeleteBehavior.Cascade);
             assignment.HasIndex(x => new { x.SalespersonMemberId, x.WholesalerBusinessId });
             assignment.HasIndex(x => new { x.WholesalerBusinessId, x.LocationId });
+        });
+
+        modelBuilder.Entity<LocationVisit>(visit =>
+        {
+            visit.ToTable(table => table.HasCheckConstraint("CK_LocationVisits_ValidOutcome", "[Outcome] IN (1, 2, 3)"));
+            visit.Property(x => x.Id).ValueGeneratedNever();
+            visit.Property(x => x.Notes).HasMaxLength(LocationVisit.NotesMaxLength);
+            visit.HasOne<TradeLocation>()
+                .WithMany()
+                .HasForeignKey(x => x.LocationId)
+                .OnDelete(DeleteBehavior.Cascade);
+            visit.HasIndex(x => new { x.LocationId, x.VisitedAtUtc });
+            visit.HasIndex(x => new { x.WholesalerBusinessId, x.IsOutOfTerritory, x.VisitedAtUtc });
         });
 
         modelBuilder.AddOutgoingAlerts();

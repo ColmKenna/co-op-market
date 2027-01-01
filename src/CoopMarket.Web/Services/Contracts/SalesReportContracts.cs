@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CoopMarket.Web.Services;
 
 public sealed record SalesReportStageCountDto(OpportunityStage Stage, int Count);
@@ -64,3 +66,43 @@ public sealed record SalespersonDrillDownDto(
     SalesCoachingNoteDto[] CoachingNotes);
 
 public sealed record AddCoachingNoteInput(string Note);
+
+[JsonConverter(typeof(JsonStringEnumConverter<VisitOutcome>))]
+public enum VisitOutcome
+{
+    NoOrder = 1,
+    OrderPlaced = 2,
+    FollowUpRequired = 3
+}
+
+public sealed record OutOfTerritoryVisitDto(
+    Guid VisitId,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    string[] AssignedPrimaryTerritories,
+    Guid LocationId,
+    string LocationName,
+    string LocationCounty,
+    DateTimeOffset VisitedAtUtc,
+    VisitOutcome Outcome,
+    bool OrderResulted,
+    Guid? LinkedOrderId);
+
+public sealed record OutOfTerritoryOrderDto(
+    Guid OrderId,
+    string Indicator,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    string[] AssignedPrimaryTerritories,
+    Guid LocationId,
+    string LocationName,
+    string LocationCounty,
+    DateTimeOffset OrderPlacedAtUtc,
+    decimal OrderTotal);
+
+public sealed record OutOfTerritoryReportDto(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    bool HasActivity,
+    OutOfTerritoryVisitDto[] Visits,
+    OutOfTerritoryOrderDto[] Orders);

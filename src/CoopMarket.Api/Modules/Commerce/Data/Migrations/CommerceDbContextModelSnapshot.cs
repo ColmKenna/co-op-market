@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101174605_AddSalespersonLocationAssignments";
+    public override string LastMigrationId => "20270101174846_AddLocationVisits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -274,6 +274,54 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("BusinessId", "ChangedAtUtc");
 
                 b.ToTable("BusinessChanges", "commerce");
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.LocationVisit", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<bool>("IsOutOfTerritory")
+                    .HasColumnType("bit");
+
+                b.Property<Guid?>("LinkedOrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("LocationId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(2000)
+                    .HasColumnType("nvarchar(2000)");
+
+                b.Property<int>("Outcome")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("SalespersonMemberId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("UpdatedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("VisitedAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("WholesalerBusinessId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("LocationId", "VisitedAtUtc");
+
+                b.HasIndex("WholesalerBusinessId", "IsOutOfTerritory", "VisitedAtUtc");
+
+                b.ToTable("LocationVisits", "commerce", t =>
+                    {
+                        t.HasCheckConstraint("CK_LocationVisits_ValidOutcome", "[Outcome] IN (1, 2, 3)");
+                    });
             });
 
         modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.MeetingProductReference", b =>
@@ -986,6 +1034,15 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("CoopMarket.Api.Modules.Commerce.Data.Business", null)
                     .WithMany()
                     .HasForeignKey("BusinessId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("CoopMarket.Api.Modules.Commerce.Data.LocationVisit", b =>
+            {
+                b.HasOne("CoopMarket.Api.Modules.Commerce.Data.TradeLocation", null)
+                    .WithMany()
+                    .HasForeignKey("LocationId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

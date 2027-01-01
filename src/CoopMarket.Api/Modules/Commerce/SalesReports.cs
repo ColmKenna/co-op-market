@@ -74,6 +74,38 @@ internal sealed record SalespersonDrillDownDto(
 
 internal sealed record AddCoachingNoteInput(string? Note);
 
+internal sealed record OutOfTerritoryVisitDto(
+    Guid VisitId,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    string[] AssignedPrimaryTerritories,
+    Guid LocationId,
+    string LocationName,
+    string LocationCounty,
+    DateTimeOffset VisitedAtUtc,
+    VisitOutcome Outcome,
+    bool OrderResulted,
+    Guid? LinkedOrderId);
+
+internal sealed record OutOfTerritoryOrderDto(
+    Guid OrderId,
+    string Indicator,
+    Guid SalespersonMemberId,
+    string SalespersonName,
+    string[] AssignedPrimaryTerritories,
+    Guid LocationId,
+    string LocationName,
+    string LocationCounty,
+    DateTimeOffset OrderPlacedAtUtc,
+    decimal OrderTotal);
+
+internal sealed record OutOfTerritoryReportDto(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    bool HasActivity,
+    OutOfTerritoryVisitDto[] Visits,
+    OutOfTerritoryOrderDto[] Orders);
+
 /// <summary>Wholesaler-scoped sales team activity reporting, drill-down, coaching notes, and CSV export.</summary>
 internal sealed class SalesReports(
     CommerceDbContext db,
@@ -591,5 +623,209 @@ internal sealed class SalesReports(
         {
             return [];
         }
+    }
+
+    public async Task<IResult> GetOutOfTerritoryReportAsync(
+        Guid wholesalerMemberId, DateOnly? from, DateOnly? to, CancellationToken token)
+    {
+        var (fromDate, toDate, rangeErrors) = ResolveDateRange(from, to);
+        if (rangeErrors is not null)
+            return Results.ValidationProblem(rangeErrors);
+
+        Business? business = await db.Businesses.AsNoTracking()
+            .SingleOrDefaultAsync(b => b.OwnerMemberId == wholesalerMemberId, token);
+        if (business is null)
+            return Results.Forbid();
+
+        return Results.Ok(await BuildOutOfTerritoryReportAsync(business.Id, fromDate, toDate, token));
+    }
+
+    public async Task<IResult> ExportOutOfTerritoryCsvAsync(
+        Guid wholesalerMemberId, DateOnly? from, DateOnly? to, CancellationToken token)
+    {
+        var (fromDate, toDate, rangeErrors) = ResolveDateRange(from, to);
+        if (rangeErrors is not null)
+            return Results.ValidationProblem(rangeErrors);
+
+        Business? business = await db.Businesses.AsNoTracking()
+            .SingleOrDefaultAsync(b => b.OwnerMemberId == wholesalerMemberId, token);
+        if (business is null)
+            return Results.Forbid();
+
+        OutOfTerritoryReportDto report = await BuildOutOfTerritoryReportAsync(business.Id, fromDate, toDate, token);
+        var sb = new StringBuilder();
+        sb.AppendLine("RecordType,Indicator,Date,Salesperson,AssignedTerritories,LocationName,LocationCounty,OutcomeOrStatus,OrderTotalEUR");
+        foreach (OutOfTerritoryVisitDto v in report.Visits)
+        {
+            sb.Append("Visit,OOT,")
+              .Append(v.VisitedAtUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(CsvCell(v.SalespersonName)).Append(',')
+              .Append(CsvCell(string.Join("; ", v.AssignedPrimaryTerritories))).Append(',')
+              .Append(CsvCell(v.LocationName)).Append(',')
+              .Append(CsvCell(v.LocationCounty)).Append(',')
+              .Append(v.Outcome).Append(',')
+              .AppendLine();
+        }
+        foreach (OutOfTerritoryOrderDto o in report.Orders)
+        {
+            sb.Append("Order,OOT,")
+              .Append(o.OrderPlacedAtUtc.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(CsvCell(o.SalespersonName)).Append(',')
+              .Append(CsvCell(string.Join("; ", o.AssignedPrimaryTerritories))).Append(',')
+              .Append(CsvCell(o.LocationName)).Append(',')
+              .Append(CsvCell(o.LocationCounty)).Append(',')
+              .Append("OrderPlaced,")
+              .Append(o.OrderTotal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture))
+              .AppendLine();
+        }
+
+        byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
+        return Results.File(
+            bytes,
+            "text/csv; charset=utf-8",
+            $"out-of-territory-{fromDate:yyyy-MM-dd}-to-{toDate:yyyy-MM-dd}.csv");
+    }
+
+    private async Task<OutOfTerritoryReportDto> BuildOutOfTerritoryReportAsync(
+        Guid wholesalerBusinessId, DateOnly fromDate, DateOnly toDate, CancellationToken token)
+    {
+        DateTimeOffset fromUtc = new(fromDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
+        DateTimeOffset toUtc = new(toDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+
+        LocationVisit[] ootVisits = await db.LocationVisits.AsNoTracking()
+            .Where(v => v.WholesalerBusinessId == wholesalerBusinessId
+                        && v.IsOutOfTerritory
+                        && v.VisitedAtUtc >= fromUtc
+                        && v.VisitedAtUtc <= toUtc)
+            .OrderByDescending(v => v.VisitedAtUtc)
+            .ToArrayAsync(token);
+
+        TradeLocation[] locations = await db.TradeLocations.AsNoTracking()
+            .Where(l => l.WholesalerBusinessId == wholesalerBusinessId)
+            .ToArrayAsync(token);
+        Dictionary<Guid, TradeLocation> locationsById = locations.ToDictionary(l => l.Id);
+
+        WholesalerOrderMetric[] orders = await ordering.FindWholesalerSalesOrdersAsync(
+            wholesalerBusinessId, fromUtc, toUtc, token);
+
+        var assignedTerritories = await (
+            from assignment in db.SalesTerritoryAssignments.AsNoTracking()
+            join territory in db.SalesTerritories.AsNoTracking() on assignment.TerritoryId equals territory.Id
+            where assignment.WholesalerBusinessId == wholesalerBusinessId && territory.IsActive
+            select new { assignment.SalespersonMemberId, territory.Id, territory.Name })
+            .ToArrayAsync(token);
+
+        Guid[] activeTerritoryIds = [.. assignedTerritories.Select(t => t.Id).Distinct()];
+        Dictionary<Guid, string[]> countiesByTerritory = activeTerritoryIds.Length == 0
+            ? []
+            : (await db.SalesTerritoryCounties.AsNoTracking()
+                .Where(c => activeTerritoryIds.Contains(c.TerritoryId))
+                .ToArrayAsync(token))
+                .GroupBy(c => c.TerritoryId)
+                .ToDictionary(g => g.Key, g => g.Select(c => c.County).ToArray());
+
+        Dictionary<Guid, string[]> territoryNamesByRep = assignedTerritories
+            .GroupBy(t => t.SalespersonMemberId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n).ToArray());
+
+        Dictionary<Guid, HashSet<string>> territoryCountiesByRep = assignedTerritories
+            .GroupBy(t => t.SalespersonMemberId)
+            .ToDictionary(
+                g => g.Key,
+                g => new HashSet<string>(
+                    g.SelectMany(x => countiesByTerritory.GetValueOrDefault(x.Id) ?? []),
+                    StringComparer.OrdinalIgnoreCase));
+
+        Guid[] salespersonIds =
+        [
+            .. ootVisits.Select(v => v.SalespersonMemberId)
+                .Concat(locations.Where(l => l.PrimarySalespersonMemberId != null).Select(l => l.PrimarySalespersonMemberId!.Value))
+                .Distinct()
+        ];
+        Dictionary<Guid, string> memberNames = salespersonIds.Length == 0
+            ? []
+            : await members.FindNamesAsync(salespersonIds, token);
+
+        OutOfTerritoryVisitDto[] visitDtos =
+        [
+            .. ootVisits.Select(v =>
+            {
+                locationsById.TryGetValue(v.LocationId, out TradeLocation? loc);
+                return new OutOfTerritoryVisitDto(
+                    v.Id,
+                    v.SalespersonMemberId,
+                    memberNames.GetValueOrDefault(v.SalespersonMemberId) ?? "Former member",
+                    territoryNamesByRep.GetValueOrDefault(v.SalespersonMemberId) ?? [],
+                    v.LocationId,
+                    loc?.Name ?? "Location",
+                    loc?.County ?? "",
+                    v.VisitedAtUtc,
+                    v.Outcome,
+                    v.Outcome == VisitOutcome.OrderPlaced || v.LinkedOrderId != null,
+                    v.LinkedOrderId);
+            })
+        ];
+
+        var orderDtos = new List<OutOfTerritoryOrderDto>();
+        var seenOrderIds = new HashSet<Guid>();
+        Dictionary<Guid, WholesalerOrderMetric> ordersById = orders.ToDictionary(o => o.OrderId);
+        foreach (LocationVisit v in ootVisits)
+        {
+            if (v.LinkedOrderId is { } oid && seenOrderIds.Add(oid) && ordersById.TryGetValue(oid, out WholesalerOrderMetric? om))
+            {
+                locationsById.TryGetValue(v.LocationId, out TradeLocation? loc);
+                orderDtos.Add(new OutOfTerritoryOrderDto(
+                    oid,
+                    "OOT",
+                    v.SalespersonMemberId,
+                    memberNames.GetValueOrDefault(v.SalespersonMemberId) ?? "Former member",
+                    territoryNamesByRep.GetValueOrDefault(v.SalespersonMemberId) ?? [],
+                    v.LocationId,
+                    loc?.Name ?? "Location",
+                    loc?.County ?? "",
+                    om.PlacedAtUtc,
+                    om.Total));
+            }
+        }
+
+        Dictionary<Guid, TradeLocation[]> locationsByBuyer = locations
+            .Where(l => l.RetailerMemberId != null && l.PrimarySalespersonMemberId != null)
+            .GroupBy(l => l.RetailerMemberId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToArray());
+
+        foreach (WholesalerOrderMetric order in orders)
+        {
+            if (seenOrderIds.Contains(order.OrderId))
+                continue;
+            if (!locationsByBuyer.TryGetValue(order.BuyerMemberId, out TradeLocation[]? buyerLocs))
+                continue;
+            TradeLocation loc = buyerLocs[0];
+            Guid repId = loc.PrimarySalespersonMemberId!.Value;
+            bool isOot = !territoryCountiesByRep.TryGetValue(repId, out HashSet<string>? repCounties)
+                         || !repCounties.Contains(loc.County);
+            if (!isOot)
+                continue;
+
+            seenOrderIds.Add(order.OrderId);
+            orderDtos.Add(new OutOfTerritoryOrderDto(
+                order.OrderId,
+                "OOT",
+                repId,
+                memberNames.GetValueOrDefault(repId) ?? "Former member",
+                territoryNamesByRep.GetValueOrDefault(repId) ?? [],
+                loc.Id,
+                loc.Name,
+                loc.County,
+                order.PlacedAtUtc,
+                order.Total));
+        }
+
+        OutOfTerritoryOrderDto[] sortedOrders = [.. orderDtos.OrderByDescending(o => o.OrderPlacedAtUtc)];
+        return new OutOfTerritoryReportDto(
+            fromDate,
+            toDate,
+            visitDtos.Length > 0 || sortedOrders.Length > 0,
+            visitDtos,
+            sortedOrders);
     }
 }

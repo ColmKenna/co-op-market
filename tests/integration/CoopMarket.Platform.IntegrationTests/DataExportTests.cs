@@ -61,6 +61,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
         ["commerce.SalesTerritoryAssignmentAudits"] = "None. Internal wholesaler assignment audit trail",
         ["commerce.TradeLocations"] = "All trade locations registered under the member's wholesaler business",
         ["commerce.SalespersonLocationAssignments"] = "Self-assigned locations for the salesperson",
+        ["commerce.LocationVisits"] = "Field visits logged by the salesperson or at the wholesaler's locations",
         ["commerce.BusinessChanges"] = "All for the member's business",
         ["commerce.Businesses"] = "All for the member's business",
         ["commerce.MemberRoles"] = "All",
@@ -153,7 +154,7 @@ public sealed class DataExportTests(SqlServerFixture sqlServer) : BorrowedLadder
                 "blockedMembers", "suspensions", "listings", "projects", "volunteerCommitments", "projectReviewsWritten",
                 "projectReviewsReceived", "listingInterests", "requests", "reviewsWritten", "reviewsReceived", "payouts", "alerts",
                 "emailPreferences", "reportsSent", "decisionsAboutYou", "marketplaceRoles", "businessProfile",
-                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "salesTerritories", "salesTerritoryAssignments", "tradeLocations", "locationAssignments", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
+                "businessProfileChanges", "affiliations", "meetingRequests", "salespersonCalendar", "postMeetingLogs", "salesOpportunities", "productOutreach", "salesCoachingNotes", "salesTerritories", "salesTerritoryAssignments", "tradeLocations", "locationAssignments", "locationVisits", "products", "delivery", "groupRequests", "productChanges", "restockRequests", "categoryVisits", "buyingGroups", "dismissedGroupSuggestions", "carts",
                 "savedAddresses", "ordersPlaced", "ordersReceived", "ratingsGiven", "ratingsReceived", "creditSettings",
                 "sellerTerms"
             ],
