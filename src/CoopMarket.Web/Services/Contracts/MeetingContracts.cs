@@ -190,3 +190,32 @@ public sealed record MeetingLogViewDto(
     Guid MeetingId, string WholesalerName, string RetailerName, DateTimeOffset ProposedStartUtc,
     int DurationMinutes, MeetingStatus Status, bool CanEdit, DateTimeOffset? ReadOnlyAfterUtc,
     bool PromptReschedule, PostMeetingLogDto? Log, MeetingProductOptionDto[] WholesalerProducts);
+
+public sealed record BriefingRetailerProfileDto(
+    string Name, string Place, string AddressLine1, string? AddressLine2,
+    string? Postcode, string ContactEmail, string? Phone, DateTimeOffset JoinedAtUtc);
+
+public sealed record BriefingOrderDto(
+    Guid OrderId, long OrderNumber, DateTimeOffset PlacedAtUtc, string Status,
+    decimal Total, int ItemCount, string[] ProductNames);
+
+public sealed record BriefingTeamLogDto(
+    Guid Id, string AuthorFirstName, string AuthorRole,
+    MeetingAttendanceOutcome AttendanceOutcome, MeetingOverallResult OverallResult,
+    string? Notes, bool OrderPlaced, DateTimeOffset CreatedAtUtc);
+
+public sealed record BriefingOpportunityDto(
+    Guid Id, string Stage, DateTimeOffset LastActivityAtUtc);
+
+public sealed record MeetingBriefingDto(
+    Guid MeetingId, string WholesalerName, DateTimeOffset ProposedStartUtc, int DurationMinutes,
+    MeetingLocationType LocationType, string Agenda, MeetingStatus Status,
+    BriefingRetailerProfileDto RetailerProfile,
+    BriefingOrderDto[] PurchaseHistory,
+    BriefingTeamLogDto[] TeamLogs,
+    BriefingOpportunityDto[] OpenOpportunities,
+    MeetingProductRefDto[] ProductReferences,
+    bool IsNewProspect,
+    string? PrivatePrepNotes);
+
+public sealed record SavePrivateNotesInput(string? Notes);

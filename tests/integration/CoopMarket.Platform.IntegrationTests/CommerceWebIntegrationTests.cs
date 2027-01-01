@@ -1371,6 +1371,34 @@ public sealed class CommerceWebIntegrationTests
     }
 
     [Fact]
+    public async Task Should_RenderPreMeetingBriefingWithNewProspectAndPrivateNotes()
+    {
+        const string meetingId = "77777777-7777-7777-7777-777777777777";
+        using var api = new StubApi
+        {
+            Responses =
+            {
+                ["/api/v1/commerce/me"] = (HttpStatusCode.OK, """{"memberId":"0b7f3c52-8c11-4f0a-9d43-6a1f0c2e5b77","roles":["Salesperson"],"defaultRole":"Salesperson","needsBusinessProfile":false,"business":null}"""),
+                [$"/api/v1/meetings/{meetingId}/briefing"] = (HttpStatusCode.OK, $$"""
+                    {"meetingId":"{{meetingId}}","wholesalerName":"Emerald Growers",
+                     "proposedStartUtc":"2027-01-10T10:00:00Z","durationMinutes":30,"locationType":"InPerson",
+                     "agenda":"Spring intro","status":"Confirmed",
+                     "retailerProfile":{"name":"Cobh Shop","place":"Cobh, Co. Cork","addressLine1":"1 Main",
+                       "addressLine2":null,"postcode":"P24 AB12","contactEmail":"shop@example.ie","phone":"021 555 0100",
+                       "joinedAtUtc":"2026-06-01T10:00:00Z"},
+                     "purchaseHistory":[],"teamLogs":[],"openOpportunities":[],"productReferences":[],
+                     "isNewProspect":true,"privatePrepNotes":"Bring price sheet"}
+                    """)
+            }
+        };
+        await using var factory = CreateFactory(api);
+        using var client = CreateClient(factory, Alice);
+        string html = await client.GetStringAsync($"/meetings/{meetingId}/briefing");
+        foreach (string text in new[] { "Prepare for Meeting", "New prospect", "Cobh Shop", "Emerald Growers", "Private pre-meeting notes", "Bring price sheet" })
+            Assert.Contains(text, html);
+    }
+
+    [Fact]
     public async Task Should_CreateAndShareACategoryBuyingGroupAndChooseProducts()
     {
         const string groups = "/api/v1/buying-groups";

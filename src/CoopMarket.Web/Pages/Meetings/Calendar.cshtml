@@ -102,6 +102,10 @@ else
                                 {
                                     <div class="alert alert-error" role="alert">Conflict with confirmed meeting</div>
                                 }
+                                @if (m.Status == MeetingStatus.Confirmed)
+                                {
+                                    <div><a asp-page="/Meetings/Briefing" asp-route-id="@m.Id">Prepare for Meeting</a></div>
+                                }
                                 @if (m.Status is MeetingStatus.AwaitingLog or MeetingStatus.Completed)
                                 {
                                     <div><a asp-page="/Meetings/Log" asp-route-id="@m.Id">@(m.Status == MeetingStatus.AwaitingLog ? "Log outcome" : "View log")</a></div>

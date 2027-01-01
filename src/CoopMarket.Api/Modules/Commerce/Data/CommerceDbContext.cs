@@ -103,6 +103,7 @@ internal sealed class CommerceDbContext(DbContextOptions<CommerceDbContext> opti
             meeting.Property(x => x.Agenda).HasMaxLength(MeetingRequest.AgendaMaxLength);
             meeting.Property(x => x.CancelReason).HasMaxLength(MeetingRequest.ReasonMaxLength);
             meeting.Property(x => x.DeclineReason).HasMaxLength(MeetingRequest.ReasonMaxLength);
+            meeting.Property(x => x.PrivatePrepNotes).HasMaxLength(MeetingRequest.PrivateNotesMaxLength);
             meeting.Property(x => x.Version).IsRowVersion();
             meeting.HasIndex(x => new { x.SalespersonMemberId, x.Status, x.ProposedStartUtc });
             meeting.HasIndex(x => new { x.RetailerMemberId, x.Status, x.ProposedStartUtc });

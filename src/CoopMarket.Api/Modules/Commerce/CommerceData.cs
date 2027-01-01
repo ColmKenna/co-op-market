@@ -145,6 +145,7 @@ internal sealed class CommerceData(CommerceDbContext db) : IMemberDataSource
                     meeting.RescheduleRoundCount,
                     meeting.CancelReason,
                     meeting.DeclineReason,
+                    PrivatePrepNotes = isSalesperson ? meeting.PrivatePrepNotes : null,
                     meeting.CreatedAtUtc,
                     Products = meeting.ProductReferences.OrderBy(p => p.Position)
                         .Select(p => new { p.ProductName, p.RetailerUnitPrice }).ToArray()

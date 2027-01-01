@@ -15,7 +15,15 @@ internal interface IOrderingDirectory
 
     /// <summary>Generates one individual order and VAT invoice per committed member of a consolidated group order.</summary>
     Task<CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(CreateGroupInvoicesInput input, CancellationToken token);
+
+    /// <summary>Purchase history for a Retailer scoped strictly to one Wholesaler.</summary>
+    Task<RetailerOrderHistoryItem[]> FindRetailerPurchaseHistoryAsync(
+        Guid wholesalerBusinessId, Guid retailerMemberId, CancellationToken token);
 }
+
+internal sealed record RetailerOrderHistoryItem(
+    Guid OrderId, long OrderNumber, DateTimeOffset PlacedAtUtc, string Status,
+    decimal Total, int ItemCount, string[] ProductNames);
 
 internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory commerce, Orders orders,
     GroupPurchaseInvoicing groupInvoicing, IServiceScopeFactory scopeFactory, TimeProvider clock)
@@ -24,6 +32,36 @@ internal sealed class OrderingData(OrderingDbContext db, ICommerceDirectory comm
     public Task<CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(
         CreateGroupInvoicesInput input, CancellationToken token) =>
         groupInvoicing.CreateAsync(input, token);
+
+    public async Task<RetailerOrderHistoryItem[]> FindRetailerPurchaseHistoryAsync(
+        Guid wholesalerBusinessId, Guid retailerMemberId, CancellationToken token)
+    {
+        var rows = await db.Orders.AsNoTracking()
+            .Where(o => o.BusinessId == wholesalerBusinessId
+                        && o.SellerRole == Commerce.Data.CommerceRole.Wholesaler
+                        && o.BuyerId == retailerMemberId
+                        && o.Status != OrderStatus.Cancelled)
+            .OrderByDescending(o => o.PlacedAtUtc)
+            .ThenByDescending(o => o.Number)
+            .Take(20)
+            .Select(o => new
+            {
+                o.Id,
+                o.Number,
+                o.PlacedAtUtc,
+                o.Status,
+                o.Total,
+                ProductNames = o.Lines.OrderBy(l => l.Position).Select(l => l.Name).ToArray()
+            })
+            .ToArrayAsync(token);
+
+        return
+        [
+            .. rows.Select(r => new RetailerOrderHistoryItem(
+                r.Id, r.Number, r.PlacedAtUtc, r.Status.ToString(),
+                r.Total, r.ProductNames.Length, r.ProductNames))
+        ];
+    }
     public async Task<bool> HasUnfinishedAsync(Guid memberId, CancellationToken token) =>
         (await orders.FindUnfinishedAsync(memberId, token)).Length > 0;
 

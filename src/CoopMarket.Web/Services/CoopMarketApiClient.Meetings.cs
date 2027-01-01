@@ -133,4 +133,13 @@ public sealed partial class CoopMarketApiClient
             return new ApiResult<string>(null, null);
         }
     }
+
+    public Task<ApiResult<MeetingBriefingDto>> GetMeetingBriefingAsync(Guid id, CancellationToken cancellationToken) =>
+        SendAsync<MeetingBriefingDto>(token => httpClient.GetAsync($"/api/v1/meetings/{id}/briefing", token), cancellationToken);
+
+    public Task<ApiResult<Done>> SavePrivateNotesAsync(Guid id, string? notes, CancellationToken cancellationToken) =>
+        SendAsync(
+            token => httpClient.PutAsJsonAsync($"/api/v1/meetings/{id}/private-notes", new SavePrivateNotesInput(notes), token),
+            Nothing,
+            cancellationToken);
 }

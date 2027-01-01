@@ -4,6 +4,7 @@ using CoopMarket.Api.Modules.Alerts.Data;
 using CoopMarket.Api.Modules.Catalogue;
 using CoopMarket.Api.Modules.Commerce.Data;
 using CoopMarket.Api.Modules.Members;
+using CoopMarket.Api.Modules.Ordering;
 using CoopMarket.Api.Places;
 using Microsoft.EntityFrameworkCore;
 
@@ -150,11 +151,37 @@ internal sealed record DeclineMeetingInput(string? Reason = null);
 
 internal sealed record RescheduleMeetingInput(DateTimeOffset? ProposedStartUtc, int? DurationMinutes = null, string? Note = null);
 
+internal sealed record BriefingRetailerProfileDto(
+    string Name, string Place, string AddressLine1, string? AddressLine2,
+    string? Postcode, string ContactEmail, string? Phone, DateTimeOffset JoinedAtUtc);
+
+internal sealed record BriefingTeamLogDto(
+    Guid Id, string AuthorFirstName, string AuthorRole,
+    MeetingAttendanceOutcome AttendanceOutcome, MeetingOverallResult OverallResult,
+    string? Notes, bool OrderPlaced, DateTimeOffset CreatedAtUtc);
+
+internal sealed record BriefingOpportunityDto(
+    Guid Id, OpportunityStage Stage, DateTimeOffset LastActivityAtUtc);
+
+internal sealed record MeetingBriefingDto(
+    Guid MeetingId, string WholesalerName, DateTimeOffset ProposedStartUtc, int DurationMinutes,
+    MeetingLocationType LocationType, string Agenda, MeetingStatus Status,
+    BriefingRetailerProfileDto RetailerProfile,
+    RetailerOrderHistoryItem[] PurchaseHistory,
+    BriefingTeamLogDto[] TeamLogs,
+    BriefingOpportunityDto[] OpenOpportunities,
+    MeetingProductRefDto[] ProductReferences,
+    bool IsNewProspect,
+    string? PrivatePrepNotes);
+
+internal sealed record SavePrivateNotesInput(string? Notes);
+
 /// <summary>Structured Salesperson-to-Retailer meeting requests scoped to a single represented Wholesaler.</summary>
 internal sealed class Meetings(
     CommerceDbContext db,
     IMemberDirectory members,
     ICatalogueDirectory catalogue,
+    IOrderingDirectory ordering,
     AlertSender<CommerceDbContext> alerts,
     TimeProvider clock)
 {
@@ -1240,6 +1267,137 @@ internal sealed class Meetings(
         {
             return [];
         }
+    }
+
+    public async Task<IResult> GetBriefingAsync(Guid meetingId, Guid salespersonMemberId, CancellationToken token)
+    {
+        MeetingRequest? meeting = await db.MeetingRequests.AsNoTracking()
+            .Include(m => m.ProductReferences)
+            .SingleOrDefaultAsync(m => m.Id == meetingId, token);
+        if (meeting is null)
+            return Results.NotFound();
+        if (meeting.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+        if (!await HasActiveAffiliationAsync(salespersonMemberId, meeting.WholesalerBusinessId, token))
+            return Results.Forbid();
+        if (meeting.Status is not (MeetingStatus.Confirmed or MeetingStatus.AwaitingLog or MeetingStatus.Completed))
+            return Results.Conflict();
+
+        string wholesalerName = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.WholesalerBusinessId)
+            .Select(b => b.Name)
+            .SingleOrDefaultAsync(token) ?? "Wholesaler";
+
+        var retailer = await db.Businesses.AsNoTracking()
+            .Where(b => b.Id == meeting.RetailerBusinessId)
+            .Select(b => new BriefingRetailerProfileDto(
+                b.Name, b.Place, b.AddressLine1, b.AddressLine2,
+                b.Postcode, b.ContactEmail, b.Phone, b.CreatedAtUtc))
+            .SingleOrDefaultAsync(token);
+        if (retailer is null)
+            return Results.NotFound();
+
+        RetailerOrderHistoryItem[] purchaseHistory = await ordering.FindRetailerPurchaseHistoryAsync(
+            meeting.WholesalerBusinessId, meeting.RetailerMemberId, token);
+
+        var logs = await db.PostMeetingLogs.AsNoTracking()
+            .Where(l => l.WholesalerBusinessId == meeting.WholesalerBusinessId
+                        && l.RetailerBusinessId == meeting.RetailerBusinessId)
+            .OrderByDescending(l => l.CreatedAtUtc)
+            .Take(25)
+            .Select(l => new
+            {
+                l.Id, l.SalespersonMemberId, l.AttendanceOutcome, l.OverallResult,
+                l.Notes, l.OrderPlaced, l.CreatedAtUtc
+            })
+            .ToArrayAsync(token);
+
+        Guid[] authorIds = [.. logs.Select(l => l.SalespersonMemberId).Distinct()];
+        Dictionary<Guid, string> authorNames = authorIds.Length == 0
+            ? []
+            : await members.FindNamesAsync(authorIds, token);
+
+        BriefingTeamLogDto[] teamLogs =
+        [
+            .. logs.Select(l => new BriefingTeamLogDto(
+                l.Id,
+                FirstNameOf(authorNames.GetValueOrDefault(l.SalespersonMemberId)),
+                "Salesperson",
+                l.AttendanceOutcome,
+                l.OverallResult,
+                l.Notes,
+                l.OrderPlaced,
+                l.CreatedAtUtc))
+        ];
+
+        BriefingOpportunityDto[] opportunities = await db.SalesOpportunities.AsNoTracking()
+            .Where(o => o.WholesalerBusinessId == meeting.WholesalerBusinessId
+                        && o.RetailerBusinessId == meeting.RetailerBusinessId
+                        && o.Stage != OpportunityStage.ClosedLost)
+            .OrderByDescending(o => o.LastActivityAtUtc)
+            .Take(10)
+            .Select(o => new BriefingOpportunityDto(o.Id, o.Stage, o.LastActivityAtUtc))
+            .ToArrayAsync(token);
+
+        Guid[] productIds = [.. meeting.ProductReferences.Select(p => p.ProductId).Distinct()];
+        Dictionary<Guid, bool> availability = await catalogue.FindProductAvailabilityAsync(productIds, token);
+        MeetingProductRefDto[] productRefs =
+        [
+            .. meeting.ProductReferences.OrderBy(p => p.Position)
+                .Select(p => new MeetingProductRefDto(
+                    p.ProductId, p.ProductName, p.ImageId, p.RetailerUnitPrice,
+                    availability.GetValueOrDefault(p.ProductId)))
+        ];
+
+        bool isNewProspect = purchaseHistory.Length == 0 && teamLogs.Length == 0;
+        return Results.Ok(new MeetingBriefingDto(
+            meeting.Id,
+            wholesalerName,
+            meeting.ProposedStartUtc,
+            meeting.DurationMinutes,
+            meeting.LocationType,
+            meeting.Agenda,
+            meeting.Status,
+            retailer,
+            purchaseHistory,
+            teamLogs,
+            opportunities,
+            productRefs,
+            isNewProspect,
+            meeting.PrivatePrepNotes));
+    }
+
+    public async Task<IResult> SavePrivateNotesAsync(
+        Guid meetingId, Guid salespersonMemberId, SavePrivateNotesInput input, CancellationToken token)
+    {
+        string? notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+        if (notes?.Length > MeetingRequest.PrivateNotesMaxLength)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["notes"] = [$"Private notes must be at most {MeetingRequest.PrivateNotesMaxLength:N0} characters."]
+            });
+        }
+
+        MeetingRequest? meeting = await db.MeetingRequests.SingleOrDefaultAsync(m => m.Id == meetingId, token);
+        if (meeting is null)
+            return Results.NotFound();
+        if (meeting.SalespersonMemberId != salespersonMemberId)
+            return Results.Forbid();
+
+        meeting.PrivatePrepNotes = notes;
+        meeting.UpdatedAtUtc = clock.GetUtcNow();
+        await db.SaveChangesAsync(token);
+        return Results.NoContent();
+    }
+
+    private static string FirstNameOf(string? fullName)
+    {
+        if (string.IsNullOrWhiteSpace(fullName))
+            return "Colleague";
+        string trimmed = fullName.Trim();
+        int space = trimmed.IndexOf(' ');
+        return space > 0 ? trimmed[..space] : trimmed;
     }
 
     internal async Task<MeetingConflictDto[]> FindConfirmedConflictsAsync(

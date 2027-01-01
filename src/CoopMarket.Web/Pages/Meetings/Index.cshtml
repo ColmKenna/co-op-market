@@ -354,6 +354,12 @@ else
                             <button type="submit" class="btn btn-secondary">Counter-propose time</button>
                         </form>
                     }
+                    @if (meeting.Status == MeetingStatus.Confirmed)
+                    {
+                        <p>
+                            <a class="btn btn-primary" asp-page="/Meetings/Briefing" asp-route-id="@meeting.Id">Prepare for Meeting</a>
+                        </p>
+                    }
                     @if (meeting.Status is MeetingStatus.AwaitingLog or MeetingStatus.Completed)
                     {
                         <p>

@@ -446,6 +446,10 @@ internal static class MembersLifecycleTestSupport
         public Task<CoopMarket.Api.Modules.Ordering.CreatedGroupInvoice[]> CreateGroupPurchaseInvoicesAsync(
             CoopMarket.Api.Modules.Ordering.CreateGroupInvoicesInput input, CancellationToken token) =>
             Task.FromResult<CoopMarket.Api.Modules.Ordering.CreatedGroupInvoice[]>([]);
+
+        public Task<CoopMarket.Api.Modules.Ordering.RetailerOrderHistoryItem[]> FindRetailerPurchaseHistoryAsync(
+            Guid wholesalerBusinessId, Guid retailerMemberId, CancellationToken token) =>
+            Task.FromResult<CoopMarket.Api.Modules.Ordering.RetailerOrderHistoryItem[]>([]);
     }
 
     internal sealed class StubCatalogueDirectory(

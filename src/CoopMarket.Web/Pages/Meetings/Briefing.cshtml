@@ -1,0 +1,170 @@
+@page "/meetings/{id:guid}/briefing"
+@model CoopMarket.Web.Pages.Meetings.BriefingModel
+@using CoopMarket.Web.Services
+@{
+    ViewData["Title"] = "Prepare for Meeting";
+    ViewData["HasForm"] = true;
+}
+<p><a asp-page="/Meetings/Index">Back to meetings</a> · <a asp-page="/Meetings/Calendar">Calendar</a></p>
+<h1>Prepare for Meeting</h1>
+
+@if (TempData["BriefingStatus"] is string status)
+{
+    <p class="alert alert-success" role="status">@status</p>
+}
+
+@if (Model.Briefing is not { } briefing)
+{
+    <partial name="_ApiFailed" />
+}
+else
+{
+    <section class="card" aria-labelledby="briefing-header">
+        <h2 id="briefing-header">
+            @briefing.RetailerProfile.Name
+            @if (briefing.IsNewProspect)
+            {
+                <span class="badge">New prospect</span>
+            }
+        </h2>
+        <p>
+            Representing <strong>@briefing.WholesalerName</strong> ·
+            @IrishTime.Describe(briefing.ProposedStartUtc) (@briefing.DurationMinutes min) ·
+            @(briefing.LocationType == MeetingLocationType.InPerson ? "In person" : "Virtual")
+        </p>
+        <p>@briefing.Agenda</p>
+        @if (briefing.IsNewProspect)
+        {
+            <p class="alert" role="status">
+                <strong>New prospect:</strong> No prior orders or meeting logs exist between @briefing.RetailerProfile.Name and @briefing.WholesalerName.
+            </p>
+        }
+    </section>
+
+    <section class="card" aria-labelledby="profile-heading">
+        <h2 id="profile-heading">Retailer profile</h2>
+        <dl class="facts">
+            <div><dt>Location</dt><dd>@briefing.RetailerProfile.Place</dd></div>
+            <div><dt>Address</dt><dd>@briefing.RetailerProfile.AddressLine1 @briefing.RetailerProfile.AddressLine2 @briefing.RetailerProfile.Postcode</dd></div>
+            <div><dt>Contact</dt><dd>@briefing.RetailerProfile.ContactEmail @(briefing.RetailerProfile.Phone is { Length: > 0 } ph ? $"· {ph}" : "")</dd></div>
+        </dl>
+    </section>
+
+    @if (!briefing.IsNewProspect)
+    {
+        <section class="card" aria-labelledby="history-heading">
+            <h2 id="history-heading">Purchase history with @briefing.WholesalerName</h2>
+            @if (briefing.PurchaseHistory.Length == 0)
+            {
+                <p>No prior orders with @briefing.WholesalerName yet.</p>
+            }
+            else
+            {
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Order</th>
+                                <th scope="col">Date</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Total</th>
+                                <th scope="col">Items</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var order in briefing.PurchaseHistory)
+                            {
+                                <tr>
+                                    <td>@order.OrderNumber</td>
+                                    <td>@IrishTime.DescribeDay(order.PlacedAtUtc)</td>
+                                    <td>@order.Status</td>
+                                    <td>€@order.Total.ToString("F2")</td>
+                                    <td>@string.Join(", ", order.ProductNames)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="card" aria-labelledby="logs-heading">
+            <h2 id="logs-heading">Previous @briefing.WholesalerName team logs</h2>
+            @if (briefing.TeamLogs.Length == 0)
+            {
+                <p>No prior meeting logs recorded by the @briefing.WholesalerName sales team.</p>
+            }
+            else
+            {
+                <ul>
+                    @foreach (var log in briefing.TeamLogs)
+                    {
+                        <li>
+                            <strong>@log.AuthorFirstName · @log.AuthorRole</strong>
+                            (@IrishTime.DescribeDay(log.CreatedAtUtc)) —
+                            @log.AttendanceOutcome, @log.OverallResult
+                            @if (log.OrderPlaced)
+                            {
+                                <span class="badge">Order placed</span>
+                            }
+                            @if (log.Notes is { Length: > 0 } notes)
+                            {
+                                <div>@notes</div>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
+    @if (briefing.OpenOpportunities.Length > 0)
+    {
+        <section class="card" aria-labelledby="opps-heading">
+            <h2 id="opps-heading">Open opportunities (@briefing.WholesalerName)</h2>
+            <ul>
+                @foreach (var opp in briefing.OpenOpportunities)
+                {
+                    <li><span class="badge">@opp.Stage</span> · Last activity @IrishTime.DescribeDay(opp.LastActivityAtUtc)</li>
+                }
+            </ul>
+        </section>
+    }
+
+    @if (briefing.ProductReferences.Length > 0)
+    {
+        <section class="card" aria-labelledby="refs-heading">
+            <h2 id="refs-heading">Referenced products</h2>
+            <ul>
+                @foreach (var p in briefing.ProductReferences)
+                {
+                    <li>
+                        <a asp-page="/Catalogue/Details" asp-route-id="@p.ProductId">@p.Name</a>
+                        @if (p.RetailerUnitPrice is { } price)
+                        {
+                            @: · €@price.ToString("0.00")
+                        }
+                        @if (!p.IsAvailable)
+                        {
+                            <span class="badge">Currently Unavailable</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+
+    <section class="card" aria-labelledby="private-notes-heading">
+        <h2 id="private-notes-heading">Private pre-meeting notes</h2>
+        <p class="hint">Visible exclusively to you.</p>
+        <partial name="_ValidationAlert" />
+        <form method="post" asp-page-handler="Notes" class="form-stack">
+            <div class="field">
+                <label asp-for="PrivatePrepNotes">Your private notes (up to 1,000 characters)</label>
+                <textarea asp-for="PrivatePrepNotes" rows="4" maxlength="1000" aria-describedby="private-notes-error"></textarea>
+                <span id="private-notes-error" asp-validation-for="PrivatePrepNotes" role="alert"></span>
+            </div>
+            <button type="submit" class="btn btn-primary">Save private notes</button>
+        </form>
+    </section>
+}

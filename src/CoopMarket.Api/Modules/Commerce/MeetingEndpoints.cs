@@ -26,6 +26,8 @@ internal static class MeetingEndpoints
         group.MapPost("/{id:guid}/reschedule", RescheduleAsync).RequireCommerceRole(CommerceRole.Retailer, CommerceRole.Salesperson);
         group.MapGet("/{id:guid}/log", GetLogAsync).RequireCommerceRole(CommerceRole.Salesperson);
         group.MapPut("/{id:guid}/log", SaveLogAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapGet("/{id:guid}/briefing", GetBriefingAsync).RequireCommerceRole(CommerceRole.Salesperson);
+        group.MapPut("/{id:guid}/private-notes", SavePrivateNotesAsync).RequireCommerceRole(CommerceRole.Salesperson);
     }
 
     private static async Task<IResult> ListAsync(
@@ -147,5 +149,23 @@ internal static class MeetingEndpoints
             return Results.Forbid();
 
         return await meetings.SaveLogAsync(id, member.Id, input, token);
+    }
+
+    private static async Task<IResult> GetBriefingAsync(
+        Guid id, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.GetBriefingAsync(id, member.Id, token);
+    }
+
+    private static async Task<IResult> SavePrivateNotesAsync(
+        Guid id, SavePrivateNotesInput input, ClaimsPrincipal user, IMemberDirectory members, Meetings meetings, CancellationToken token)
+    {
+        if (await members.FindAsync(user, token) is not { } member)
+            return Results.Forbid();
+
+        return await meetings.SavePrivateNotesAsync(id, member.Id, input, token);
     }
 }

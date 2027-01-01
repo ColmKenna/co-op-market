@@ -29,6 +29,7 @@ internal sealed class MeetingRequest
 {
     public const int AgendaMaxLength = 500;
     public const int ReasonMaxLength = 500;
+    public const int PrivateNotesMaxLength = 1000;
     public const int MaxProductReferences = 3;
     public const int MaxRescheduleRounds = 3;
     public const int PendingExpiryDays = 7;
@@ -56,6 +57,7 @@ internal sealed class MeetingRequest
     public DateTimeOffset? ExpiredAtUtc { get; set; }
     public DateTimeOffset? AwaitingLogSinceUtc { get; set; }
     public DateTimeOffset? LogReminderSentAtUtc { get; set; }
+    public string? PrivatePrepNotes { get; set; }
     public byte[] Version { get; init; } = [];
     public List<MeetingProductReference> ProductReferences { get; } = [];
 }

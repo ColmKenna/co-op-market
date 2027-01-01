@@ -439,6 +439,150 @@ public sealed class MeetingTests(SqlServerFixture sqlServer) : LadderTests(sqlSe
         Assert.Single(afterLock.GetProperty("log").GetProperty("edits").EnumerateArray());
     }
 
+    [Fact]
+    public async Task Should_ShowWholesalerScopedBriefing_NewProspectIndicator_ColleagueFirstNameOnly_AndPrivateNotesIsolation()
+    {
+        await AffiliateAsync(Carol, Alice, _wholesalerId);
+        DateTimeOffset start = Clock.GetUtcNow().AddDays(3);
+        Guid meetingId = await SendMeetingAsync(start, "Briefing check", [_productId]);
+        SwitchTo(Bob, "Retailer");
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(Bob.PostAsJsonAsync($"{MeetingsPath}/{meetingId}/accept", new { })));
+
+        // Zero orders and zero team logs -> New prospect indicator is true.
+        SwitchTo(Carol, "Salesperson");
+        JsonElement initialBriefing = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/{meetingId}/briefing");
+        Assert.True(initialBriefing.GetProperty("isNewProspect").GetBoolean());
+        Assert.Empty(initialBriefing.GetProperty("purchaseHistory").EnumerateArray());
+        Assert.Empty(initialBriefing.GetProperty("teamLogs").EnumerateArray());
+
+        // Carol saves private prep notes (> 1000 chars rejected, <= 1000 succeeds).
+        Assert.Equal(HttpStatusCode.BadRequest, await StatusOfAsync(
+            Carol.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/private-notes", new { notes = new string('x', 1001) })));
+        Assert.Equal(HttpStatusCode.NoContent, await StatusOfAsync(
+            Carol.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/private-notes", new { notes = "Remember to pitch autumn cases" })));
+
+        // Seed 1 order for Bob from represented wholesaler (_wholesalerId) and 1 order from another wholesaler.
+        Guid bobMemberId = await MemberIdAsync(Bob);
+        Guid otherWholesaler = Guid.NewGuid();
+        Guid carolMemberId = await MemberIdAsync(Carol);
+        Guid colleagueId = Guid.NewGuid();
+        Guid outsiderId = Guid.NewGuid();
+        DateTimeOffset now = Clock.GetUtcNow();
+        await WithAsync<CoopMarket.Api.Modules.Ordering.Data.OrderingDbContext, int>(db =>
+        {
+            var matchOrder = new CoopMarket.Api.Modules.Ordering.Data.Order
+            {
+                Id = Guid.NewGuid(),
+                CheckoutId = Guid.NewGuid(),
+                BusinessId = _wholesalerId,
+                SellerRole = CommerceRole.Wholesaler,
+                BuyerId = bobMemberId,
+                BuyerRole = CommerceRole.Retailer,
+                Status = CoopMarket.Api.Modules.Ordering.Data.OrderStatus.Completed,
+                PlacedAtUtc = now.AddDays(-10),
+                Seller = new CoopMarket.Api.Modules.Ordering.Data.Party { Name = "Emerald Growers" },
+                Buyer = new CoopMarket.Api.Modules.Ordering.Data.Party { Name = "Cobh Corner Shop" },
+                Goods = 50m, Net = 50m, Vat = 11.50m, Total = 61.50m,
+                Lines = [new CoopMarket.Api.Modules.Ordering.Data.OrderLine { OrderId = Guid.Empty, Position = 0, ProductId = _productId, Name = "Organic Apples", Sku = "APP-1", Unit = "case", Quantity = 5, UnitPrice = 10m, Total = 50m }],
+                Invoice = new CoopMarket.Api.Modules.Ordering.Data.Invoice { BusinessId = _wholesalerId, BuyerId = bobMemberId, Number = 9001, IssuedOn = DateOnly.FromDateTime(now.UtcDateTime), DueOn = DateOnly.FromDateTime(now.UtcDateTime), LateAfter = DateOnly.FromDateTime(now.UtcDateTime), Total = 61.50m, Status = CoopMarket.Api.Modules.Ordering.Data.InvoiceStatus.Paid }
+            };
+            matchOrder.Lines[0] = new CoopMarket.Api.Modules.Ordering.Data.OrderLine { OrderId = matchOrder.Id, Position = 0, ProductId = _productId, Name = "Organic Apples", Sku = "APP-1", Unit = "case", Quantity = 5, UnitPrice = 10m, Total = 50m };
+            matchOrder.Invoice.GetType().GetProperty("OrderId")!.SetValue(matchOrder.Invoice, matchOrder.Id);
+
+            var otherOrder = new CoopMarket.Api.Modules.Ordering.Data.Order
+            {
+                Id = Guid.NewGuid(),
+                CheckoutId = Guid.NewGuid(),
+                BusinessId = otherWholesaler,
+                SellerRole = CommerceRole.Wholesaler,
+                BuyerId = bobMemberId,
+                BuyerRole = CommerceRole.Retailer,
+                Status = CoopMarket.Api.Modules.Ordering.Data.OrderStatus.Completed,
+                PlacedAtUtc = now.AddDays(-5),
+                Seller = new CoopMarket.Api.Modules.Ordering.Data.Party { Name = "Rival Wholesaler" },
+                Buyer = new CoopMarket.Api.Modules.Ordering.Data.Party { Name = "Cobh Corner Shop" },
+                Goods = 99m, Net = 99m, Vat = 0m, Total = 99m,
+                Invoice = new CoopMarket.Api.Modules.Ordering.Data.Invoice { BusinessId = otherWholesaler, BuyerId = bobMemberId, Number = 9002, IssuedOn = DateOnly.FromDateTime(now.UtcDateTime), DueOn = DateOnly.FromDateTime(now.UtcDateTime), LateAfter = DateOnly.FromDateTime(now.UtcDateTime), Total = 99m, Status = CoopMarket.Api.Modules.Ordering.Data.InvoiceStatus.Paid }
+            };
+            otherOrder.Invoice.GetType().GetProperty("OrderId")!.SetValue(otherOrder.Invoice, otherOrder.Id);
+            db.Orders.AddRange(matchOrder, otherOrder);
+            return db.SaveChangesAsync();
+        });
+
+        // Seed a colleague profile ("Dan Murphy") and a log for the SAME wholesaler, plus a log for a DIFFERENT wholesaler.
+        await WithAsync<CoopMarket.Api.Modules.Members.Data.MembersDbContext, int>(db =>
+        {
+            db.Members.Add(new CoopMarket.Api.Modules.Members.Data.Member
+            {
+                Id = colleagueId,
+                AccountId = $"colleague-{Guid.NewGuid():N}",
+                DisplayName = "Dan Murphy",
+                JoinedAtUtc = now.AddMonths(-6)
+            });
+            return db.SaveChangesAsync();
+        });
+        await WithAsync<CommerceDbContext, int>(db =>
+        {
+            Guid m1 = Guid.NewGuid();
+            Guid m2 = Guid.NewGuid();
+            db.MeetingRequests.AddRange(
+                new MeetingRequest
+                {
+                    Id = m1, SalespersonMemberId = colleagueId, WholesalerBusinessId = _wholesalerId,
+                    RetailerBusinessId = _retailerId, RetailerMemberId = bobMemberId,
+                    ProposedStartUtc = now.AddDays(-20), DurationMinutes = 30, LocationType = MeetingLocationType.InPerson,
+                    Agenda = "Colleague visit", Status = MeetingStatus.Completed, ProposedByMemberId = colleagueId,
+                    CreatedAtUtc = now.AddDays(-21), UpdatedAtUtc = now.AddDays(-20)
+                },
+                new MeetingRequest
+                {
+                    Id = m2, SalespersonMemberId = outsiderId, WholesalerBusinessId = otherWholesaler,
+                    RetailerBusinessId = _retailerId, RetailerMemberId = bobMemberId,
+                    ProposedStartUtc = now.AddDays(-15), DurationMinutes = 30, LocationType = MeetingLocationType.Virtual,
+                    Agenda = "Rival visit", Status = MeetingStatus.Completed, ProposedByMemberId = outsiderId,
+                    CreatedAtUtc = now.AddDays(-16), UpdatedAtUtc = now.AddDays(-15)
+                });
+            db.PostMeetingLogs.AddRange(
+                new PostMeetingLog
+                {
+                    Id = Guid.NewGuid(), MeetingRequestId = m1, WholesalerBusinessId = _wholesalerId,
+                    RetailerBusinessId = _retailerId, SalespersonMemberId = colleagueId,
+                    AttendanceOutcome = MeetingAttendanceOutcome.Completed, OverallResult = MeetingOverallResult.Positive,
+                    Notes = "Team shared note", CreatedAtUtc = now.AddDays(-20), UpdatedAtUtc = now.AddDays(-20),
+                    ReadOnlyAfterUtc = now.AddDays(-13)
+                },
+                new PostMeetingLog
+                {
+                    Id = Guid.NewGuid(), MeetingRequestId = m2, WholesalerBusinessId = otherWholesaler,
+                    RetailerBusinessId = _retailerId, SalespersonMemberId = outsiderId,
+                    AttendanceOutcome = MeetingAttendanceOutcome.Completed, OverallResult = MeetingOverallResult.Negative,
+                    Notes = "Secret rival note", CreatedAtUtc = now.AddDays(-15), UpdatedAtUtc = now.AddDays(-15),
+                    ReadOnlyAfterUtc = now.AddDays(-8)
+                });
+            return db.SaveChangesAsync();
+        });
+
+        // Carol's briefing: scoped strictly to Emerald Growers, shows Dan's first name + role ONLY, shows Carol's private notes.
+        JsonElement briefing = await Carol.GetFromJsonAsync<JsonElement>($"{MeetingsPath}/{meetingId}/briefing");
+        Assert.False(briefing.GetProperty("isNewProspect").GetBoolean());
+        var onlyOrder = Assert.Single(briefing.GetProperty("purchaseHistory").EnumerateArray());
+        Assert.Equal(61.50m, onlyOrder.GetProperty("total").GetDecimal());
+        var onlyLog = Assert.Single(briefing.GetProperty("teamLogs").EnumerateArray());
+        Assert.Equal("Dan", onlyLog.GetProperty("authorFirstName").GetString());
+        Assert.Equal("Salesperson", onlyLog.GetProperty("authorRole").GetString());
+        Assert.Equal("Team shared note", onlyLog.GetProperty("notes").GetString());
+        Assert.DoesNotContain("Murphy", briefing.ToString());
+        Assert.DoesNotContain("Secret rival note", briefing.ToString());
+        Assert.Equal("Remember to pitch autumn cases", briefing.GetProperty("privatePrepNotes").GetString());
+
+        // Another salesperson (Alice switched to Salesperson) gets 403 accessing Carol's briefing or private notes.
+        await GrantRoleAsync(Alice, "Salesperson");
+        SwitchTo(Alice, "Salesperson");
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(Alice.GetAsync($"{MeetingsPath}/{meetingId}/briefing")));
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusOfAsync(
+            Alice.PutAsJsonAsync($"{MeetingsPath}/{meetingId}/private-notes", new { notes = "Sneak" })));
+    }
+
     private async Task<Guid> SendMeetingAsync(DateTimeOffset start, string agenda, Guid[] productIds)
     {
         SwitchTo(Carol, "Salesperson");

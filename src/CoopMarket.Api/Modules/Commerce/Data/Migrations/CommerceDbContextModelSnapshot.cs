@@ -16,7 +16,7 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101143904_AddPostMeetingLogs";
+    public override string LastMigrationId => "20270101144122_AddMeetingPrivatePrepNotes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -345,6 +345,10 @@ partial class CommerceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("LogReminderSentAtUtc")
                     .HasColumnType("datetimeoffset");
+
+                b.Property<string>("PrivatePrepNotes")
+                    .HasMaxLength(1000)
+                    .HasColumnType("nvarchar(1000)");
 
                 b.Property<Guid>("ProposedByMemberId")
                     .HasColumnType("uniqueidentifier");
